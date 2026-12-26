@@ -1,4 +1,4 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Role } from '@kashyap/contracts';
 
 /**
@@ -65,6 +65,10 @@ export function requestFamilySql(request: string): string {
 /** SQL: do the two accounts belong to a family together, as far as the first of them may see? */
 export const sharesFamilySql = (viewer: string, account: string): string =>
   `EXISTS (SELECT 1 FROM (${accountFamiliesSql(account)}) theirs WHERE ${inFamilySql(viewer, 'theirs.family_id')})`;
+
+/** SQL: is the sender's own person in one of the families in `families` (a uuid[] parameter)? */
+export const reportedInFamiliesSql = (account: string, families: string): string =>
+  `EXISTS (SELECT 1 FROM user_accounts su JOIN persons sp ON sp.id = su.person_id WHERE su.id = ${account} AND sp.family_id = ANY(${families}::uuid[]))`;
 
 /**
  * SQL that finds a row when these accounts (a uuid[] parameter) have no family all of them belong to. A group of
@@ -133,11 +137,12 @@ const firstFamilyRoleSql = (accountParam: string): string =>
  */
 export async function startMembership(tx: Queryable, accountId: string, personId: string): Promise<void> {
   // Only a server version from before memberships can have left somebody else in this place.
-  await tx.query(
+  const gone = (await tx.query(
     `UPDATE family_memberships SET status = 'ENDED', person_id = NULL, role = 'MEMBER', ended_at = NOW(), updated_at = NOW()
-      WHERE person_id = $2 AND account_id <> $1`,
+      WHERE person_id = $2 AND account_id <> $1 RETURNING account_id, family_id`,
     [accountId, personId],
-  );
+  )) as { rows?: { account_id: string; family_id: string }[] };
+  for (const was of gone.rows ?? []) await syncFamilyAdminRoles(tx, was.account_id, was.family_id);
   await tx.query(
     `INSERT INTO family_memberships AS m (account_id, family_id, person_id, role)
      SELECT $1::uuid, p.family_id, p.id, CASE WHEN p.family_id = '${FIRST_FAMILY_ID}' THEN ${firstFamilyRoleSql('$1')} ELSE 'MEMBER' END
@@ -150,10 +155,86 @@ export async function startMembership(tx: Queryable, accountId: string, personId
 
 /** The account has just been taken off this person, so it leaves that family. Its other families stay. */
 export async function endMembership(tx: Queryable, accountId: string, personId: string): Promise<void> {
-  await tx.query(
+  await assertNoFamilyLeftOwnerless(tx, accountId, personId);
+  const gone = (await tx.query(
     `UPDATE family_memberships SET status = 'ENDED', person_id = NULL, role = 'MEMBER', ended_at = NOW(), updated_at = NOW()
-      WHERE account_id = $1 AND person_id = $2`,
+      WHERE account_id = $1 AND person_id = $2 RETURNING family_id`,
     [accountId, personId],
+  )) as { rows?: { family_id: string }[] };
+  for (const was of gone.rows ?? []) await syncFamilyAdminRoles(tx, accountId, was.family_id);
+}
+
+/**
+ * The owner of a family somebody else is still in does not go without handing over first. `personId` keeps to the
+ * family of that record; without it every family of the account is asked about. The first family's owners are the
+ * app-wide Super Admins, whose roles decide.
+ */
+export async function assertNoFamilyLeftOwnerless(tx: Queryable, accountId: string, personId: string | null = null): Promise<void> {
+  const found = (await tx.query(
+    `SELECT 1 FROM family_memberships mine
+      WHERE mine.account_id = $1 AND mine.role = 'OWNER' AND mine.status = 'ACTIVE' AND mine.family_id <> '${FIRST_FAMILY_ID}'
+        AND ($2::uuid IS NULL OR mine.person_id = $2::uuid)
+        AND EXISTS (SELECT 1 FROM family_memberships other
+              WHERE other.family_id = mine.family_id AND other.account_id <> mine.account_id AND other.status = 'ACTIVE')
+      FOR UPDATE OF mine`,
+    [accountId, personId],
+  )) as { rows?: unknown[] };
+  if (found.rows?.length) {
+    throw new ConflictException({
+      errorCode: 'FAMILY_HAND_OVER_FIRST',
+      message: 'You own a family that others are in. Make somebody else its owner first.',
+      messageNepali: 'तपाईंको परिवारमा अरू पनि हुनुहुन्छ। पहिले अर्को व्यक्तिलाई परिवारको प्रमुख बनाउनुहोस्।',
+    });
+  }
+}
+
+/**
+ * A deletion that is due is carried out, whatever joined the family since it was asked for: each family the account
+ * owns goes to its longest-standing admin, else its longest-standing member who is not a protected minor. A family
+ * nobody else is in stays as it is, without an owner.
+ */
+export async function passOnFamilies(tx: Queryable, accountId: string): Promise<void> {
+  const owned = (await tx.query(
+    `SELECT family_id FROM family_memberships WHERE account_id = $1 AND role = 'OWNER' AND status = 'ACTIVE'
+        AND family_id <> '${FIRST_FAMILY_ID}' FOR UPDATE`,
+    [accountId],
+  )) as { rows?: { family_id: string }[] };
+  for (const { family_id: familyId } of owned.rows ?? []) {
+    const next = (await tx.query(
+      `SELECT m.account_id FROM family_memberships m JOIN persons p ON p.id = m.person_id JOIN user_accounts u ON u.id = m.account_id
+        WHERE m.family_id = $1 AND m.account_id <> $2 AND m.status = 'ACTIVE' AND p.is_minor_protected = FALSE
+          AND u.is_active AND NOT u.is_suspended AND u.deleted_at IS NULL AND u.deletion_effective_at IS NULL
+        ORDER BY m.role = 'ADMIN' DESC, m.created_at, m.account_id LIMIT 1`,
+      [familyId, accountId],
+    )) as { rows?: { account_id: string }[] };
+    const successor = next.rows?.[0]?.account_id;
+    if (!successor) continue;
+    for (const [account, role] of [[accountId, 'MEMBER'], [successor, 'OWNER']]) {
+      await tx.query('UPDATE family_memberships SET role = $3, updated_at = NOW() WHERE account_id = $1 AND family_id = $2', [account, familyId, role]);
+      await syncFamilyAdminRoles(tx, account, familyId);
+    }
+  }
+}
+
+/**
+ * Keeps the branch rows of an owner or admin in step with their membership: BRANCH_ADMIN on each branch of the
+ * family, marked as the family's own. So every branch rule of today answers for them, inside their family only.
+ * Call it after any change of a membership's role or status.
+ */
+export async function syncFamilyAdminRoles(tx: Queryable, accountId: string, familyId: string): Promise<void> {
+  if (familyId === FIRST_FAMILY_ID) return;
+  await tx.query(
+    `DELETE FROM user_roles r USING branches b
+      WHERE r.user_id = $1 AND r.family_grant AND r.branch_id = b.id AND b.family_id = $2`,
+    [accountId, familyId],
+  );
+  await tx.query(
+    `INSERT INTO user_roles (user_id, role, branch_id, family_grant)
+     SELECT m.account_id, '${Role.BRANCH_ADMIN}', b.id, TRUE FROM family_memberships m JOIN branches b ON b.family_id = m.family_id
+      WHERE m.account_id = $1 AND m.family_id = $2 AND m.status = 'ACTIVE' AND m.role IN ('OWNER', 'ADMIN')
+        AND NOT EXISTS (SELECT 1 FROM user_roles has
+              WHERE has.user_id = m.account_id AND has.branch_id = b.id AND has.role = '${Role.BRANCH_ADMIN}')`,
+    [accountId, familyId],
   );
 }
 

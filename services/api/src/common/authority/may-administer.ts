@@ -2,7 +2,8 @@ import { Role } from '@kashyap/contracts';
 
 export interface AdministeringActor {
   roles?: readonly string[];
-  roleAssignments?: ReadonlyArray<{ role: string; branchId?: string | null }>;
+  /** `familyId` is set on the rows that come from being owner or admin of that family (families.ts). */
+  roleAssignments?: ReadonlyArray<{ role: string; branchId?: string | null; familyId?: string | null }>;
   branchId?: string | null;
   branchIds?: readonly string[];
 }
@@ -12,6 +13,29 @@ const isMainRole = (role: string) => role === Role.SUPER_ADMIN || role === Role.
 
 export function isMainAdmin(actor: AdministeringActor): boolean {
   return Boolean(actor.roles?.some(isMainRole) || actor.roleAssignments?.some((a) => isMainRole(a.role)));
+}
+
+/**
+ * Owners and admins of a family hold, on that family's branches, what a branch admin holds, so the branch rule
+ * below covers them. These say what goes further: what only the main admin could do in the first family, a
+ * family admin does in their own, and nowhere else.
+ */
+export const administeredFamilies = (actor: AdministeringActor): string[] =>
+  [...new Set((actor.roleAssignments ?? []).flatMap((a) => (a.familyId ? [a.familyId] : [])))];
+
+export const administersFamily = (actor: AdministeringActor, familyId: string | null | undefined): boolean =>
+  !!familyId && administeredFamilies(actor).includes(familyId);
+
+/** The same for a record that is named by its branch. */
+export const administersFamilyBranch = (actor: AdministeringActor, branchId: string | null | undefined): boolean =>
+  !!branchId && !!actor.roleAssignments?.some((a) => !!a.familyId && a.branchId === branchId);
+
+/**
+ * The roles that are authority over the app: what needs an authenticator, ends a session early or lifts an
+ * app-wide limit. Running one's own family is none of that.
+ */
+export function authorityRoles<T extends string>(actor: { roles: T[]; roleAssignments?: ReadonlyArray<{ role: T; familyId?: string | null }> }): T[] {
+  return actor.roleAssignments ? actor.roleAssignments.filter((a) => !a.familyId).map((a) => a.role) : actor.roles;
 }
 
 /**

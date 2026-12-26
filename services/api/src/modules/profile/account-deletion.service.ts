@@ -1,3 +1,4 @@
+import { passOnFamilies } from '../../database/repositories/families';
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { PoolClient } from 'pg';
 import { DatabaseService } from '../../database/database.service';
@@ -95,6 +96,8 @@ export class AccountDeletionService implements OnModuleInit, OnModuleDestroy {
       email = (await client.query<{ email: string }>(
         'SELECT email FROM account_email_identities WHERE user_id = $1', [userId])).rows[0]?.email ?? null;
 
+      // Asking was refused while others were in their family; somebody who joined since takes it over now.
+      await passOnFamilies(client, userId);
       const person = await this.unclaimPerson(client, userId, user.person_id);
       const claims = await this.closeClaims(client, userId);
       await this.releaseMedia(client, userId);

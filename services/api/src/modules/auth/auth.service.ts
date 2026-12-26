@@ -31,7 +31,7 @@ import {
 } from '@kashyap/contracts';
 import { AnalyticsService } from '../analytics';
 import { RedisService } from '../../redis/redis.service';
-import { UserAccountRecord, UserRepository } from '../../database/repositories/user.repository';
+import { UserAccountRecord, UserRepository, UserRoleRecord } from '../../database/repositories/user.repository';
 import { SessionRepository, SessionRotationResult } from '../../database/repositories/session.repository';
 import { BranchRepository } from '../../database/repositories/branch.repository';
 import { AuditRepository } from '../../database/repositories/audit.repository';
@@ -848,7 +848,7 @@ export class AuthService {
     // Fetch up-to-date roles from database
     const roleRecords = await this.userRepo.getUserRoles(user.id);
     const roles = roleRecords.map((r) => r.role);
-    if (privilegedSessionExpired(roles, newSession.authenticated_at)) {
+    if (privilegedSessionExpired(roleRecords.filter((r) => !r.family_id).map((r) => r.role), newSession.authenticated_at)) {
       await this.sessionRepo.revokeSession(newSession.id);
       throw new UnauthorizedException({
         errorCode: ErrorCode.SESSION_EXPIRED,
@@ -1051,6 +1051,21 @@ export class AuthService {
   }
 
   /**
+   * Whoever runs a family of their own hands out only help that stays on its branches: checking and moderating.
+   * Writing culture stories is for the whole app, and membership comes from joining, never from here.
+   */
+  private assertFamilyMayGrant(operator: UserRoleRecord[], branchId: string | null, role: Role): void {
+    if (![Role.BRANCH_VERIFIER, Role.COMMUNITY_MODERATOR].includes(role) &&
+        operator.some((r) => r.role === Role.BRANCH_ADMIN && r.family_id && r.branch_id === branchId)) {
+      throw new ForbiddenException({
+        errorCode: ErrorCode.ROLE_ASSIGNMENT_DENIED,
+        message: 'A family admin can only choose who helps with checking and moderating.',
+        messageNepali: 'परिवारको व्यवस्थापकले जाँच्ने र हेरचाह गर्ने सहयोगी मात्र छान्न सक्नुहुन्छ।',
+      });
+    }
+  }
+
+  /**
    * Role assignment with self-elevation check and authority governance (BR-GOV-004, EC-0230)
    */
   async assignUserRole(
@@ -1101,6 +1116,7 @@ export class AuthService {
         });
       }
 
+      this.assertFamilyMayGrant(operatorRoleRecords, branchId, role);
       if (!adminBranches.includes(branchId)) {
         throw new ForbiddenException({
           errorCode: ErrorCode.BRANCH_MISMATCH,
@@ -1193,6 +1209,7 @@ export class AuthService {
         });
       }
 
+      this.assertFamilyMayGrant(operatorRoleRecords, branchId, role);
       if (!branchId || !adminBranches.includes(branchId)) {
         throw new ForbiddenException({
           errorCode: ErrorCode.BRANCH_MISMATCH,

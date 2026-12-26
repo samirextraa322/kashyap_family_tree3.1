@@ -4,6 +4,8 @@ import { Role } from '@kashyap/contracts';
 export interface UserRoleAssignment {
   role: Role;
   branchId: string | null;
+  /** Set when the row comes from being owner or admin of this family. */
+  familyId?: string | null;
 }
 
 export interface AuthenticatedUser {

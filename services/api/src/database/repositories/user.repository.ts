@@ -34,6 +34,8 @@ export interface UserRoleRecord {
   branch_id: string | null;
   granted_by: string | null;
   created_at: Date;
+  /** The family, on a row that comes from being its owner or admin. */
+  family_id?: string | null;
 }
 
 @Injectable()
@@ -157,10 +159,11 @@ export class UserRepository {
 
   async getUserRoles(userId: string): Promise<UserRoleRecord[]> {
     const query = `
-      SELECT id, user_id, role, branch_id, granted_by, created_at
-      FROM user_roles
-      WHERE user_id = $1
-      ORDER BY created_at ASC;
+      SELECT r.id, r.user_id, r.role, r.branch_id, r.granted_by, r.created_at,
+             CASE WHEN r.family_grant THEN b.family_id END AS family_id
+      FROM user_roles r LEFT JOIN branches b ON b.id = r.branch_id
+      WHERE r.user_id = $1
+      ORDER BY r.created_at ASC;
     `;
     const res = await this.db.query<UserRoleRecord>(query, [userId]);
     return res.rows;

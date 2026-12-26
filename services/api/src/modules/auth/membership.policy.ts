@@ -1,6 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
 import { Role } from '@kashyap/contracts';
 import { AuthenticatedUser } from './decorators/current-user.decorator';
+import { administersFamily } from '../../common/authority/may-administer';
 
 /** Membership and role-scope checks shared by every module. */
 
@@ -35,8 +36,9 @@ export function globalAdmin(user: AuthenticatedUser): boolean {
   return user.roles.some(r => r === Role.SUPER_ADMIN || r === Role.CENTRAL_ADMIN);
 }
 
-export function canModerate(user: AuthenticatedUser, branchId?: string): boolean {
-  return globalAdmin(user) || user.roleAssignments.some(a =>
+/** `familyId` is that of the thing moderated: its family's owner and admins may, whatever its branch. */
+export function canModerate(user: AuthenticatedUser, branchId?: string, familyId?: string): boolean {
+  return globalAdmin(user) || administersFamily(user, familyId) || user.roleAssignments.some(a =>
     (a.role === Role.COMMUNITY_MODERATOR && (!a.branchId || a.branchId === branchId)) ||
     (a.role === Role.BRANCH_ADMIN && !!branchId && a.branchId === branchId));
 }

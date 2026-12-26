@@ -18,7 +18,7 @@ export function postAudience(value: unknown): PostAudience {
 /** The reader, as SQL parameters: account, Persons near them, and where they moderate. */
 export interface AudienceReader { me: string; near: string; moderatesAll: string; moderatedBranches: string }
 
-const moderates = (p: string, r: AudienceReader) => `(${r.moderatesAll} OR ${p}.branch_id = ANY(${r.moderatedBranches}::uuid[]))`;
+const moderates = (p: string, r: AudienceReader) => `(${r.moderatesAll} OR COALESCE(${p}.branch_id, ${p}.family_id) = ANY(${r.moderatedBranches}::uuid[]))`;
 
 /** Someone has to look at this post: it waits for a decision, or it, or a comment on it, was reported. */
 export const awaitsModeratorSql = (p: string) => `(${p}.status <> 'PUBLISHED'

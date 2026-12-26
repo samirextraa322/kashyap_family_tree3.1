@@ -58,9 +58,12 @@ export class NotificationBroadcastsService {
   private async authorize(user: AuthenticatedUser, input: NoticeInput, client?: PoolClient): Promise<string> {
     const authority = await this.db.query(`SELECT
       EXISTS(SELECT 1 FROM user_roles WHERE user_id=$1 AND role IN ('SUPER_ADMIN','CENTRAL_ADMIN')) AS global_admin,
-      EXISTS(SELECT 1 FROM user_roles WHERE user_id=$1 AND role='BRANCH_ADMIN' AND branch_id=$2) AS branch_admin`,
+      EXISTS(SELECT 1 FROM user_roles WHERE user_id=$1 AND role='BRANCH_ADMIN' AND branch_id=$2) AS branch_admin,
+      ARRAY(SELECT DISTINCT b.family_id FROM user_roles r JOIN branches b ON b.id=r.branch_id
+        WHERE r.user_id=$1 AND r.role='BRANCH_ADMIN' AND r.family_grant) AS own_families`,
       [user.id, input.branchId], client);
-    if (!authority.rows[0].global_admin && (!input.branchId || !authority.rows[0].branch_admin)) {
+    const { global_admin: global, branch_admin: ofBranch, own_families: own } = authority.rows[0];
+    if (!global && !(input.branchId ? ofBranch : own.length)) {
       throw new ForbiddenException('Broadcast authority for this audience is required');
     }
     if (input.branchId) {
@@ -69,8 +72,9 @@ export class NotificationBroadcastsService {
     }
     const at = client ?? { query: (sql: string, params?: unknown[]) => this.db.query(sql, params) };
     const family = await familyForWrite(at, user.id, { familyId: input.familyId, branchId: input.branchId });
-    // A main admin's reach is the first family; elsewhere only the branch admin of the branch may send.
-    if (family !== FIRST_FAMILY_ID && !authority.rows[0].branch_admin) {
+    // A main admin's reach is the first family; elsewhere the family's own admins and the branch admin send.
+    const reaches = (family === FIRST_FAMILY_ID && global) || ofBranch || (!input.branchId && own.includes(family));
+    if (!reaches) {
       throw new ForbiddenException('Broadcast authority for this audience is required');
     }
     return family;
@@ -155,6 +159,8 @@ export class NotificationBroadcastsService {
         WHERE r.broadcast_id=b.id AND r.user_id=u.id))
       OR (b.created_by_user_id=u.id AND (
         EXISTS(SELECT 1 FROM user_roles role WHERE role.user_id=u.id AND role.role IN ('SUPER_ADMIN','CENTRAL_ADMIN'))
+        OR (b.branch_id IS NULL AND EXISTS(SELECT 1 FROM user_roles role JOIN branches own ON own.id=role.branch_id
+          WHERE role.user_id=u.id AND role.family_grant AND own.family_id=b.family_id))
         OR (b.branch_id IS NOT NULL AND EXISTS(SELECT 1 FROM user_roles role WHERE role.user_id=u.id
           AND role.role='BRANCH_ADMIN' AND role.branch_id=b.branch_id)))))`;
 

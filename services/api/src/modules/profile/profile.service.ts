@@ -1,3 +1,4 @@
+import { assertNoFamilyLeftOwnerless } from '../../database/repositories/families';
 import { applyDueFirstEmails, noWayBackSql } from '../../database/repositories/qr-first-email';
 import { tellAccountKeepers } from '../../database/repositories/safety-notices';
 import { livingMinorSql } from '../../common/privacy/known-minor';
@@ -919,6 +920,8 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
       const user = (await client.query(
         'SELECT id, deleted_at, deletion_requested_at, deletion_effective_at FROM user_accounts WHERE id = $1 FOR UPDATE', [userId])).rows[0];
       if (!user || user.deleted_at) throw new NotFoundException('User not found');
+      // The owner of a family others are in hands it over first.
+      await assertNoFamilyLeftOwnerless(client, userId);
 
       // Doc 19 section 2 steps 1-2: the OTP-confirmed request starts a 30-day grace period. Nothing is removed yet.
       // Repeating the request while one is pending keeps the original dates.

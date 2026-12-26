@@ -18,3 +18,4 @@ export * from './capability-cohorts.js';
 export * from './life.js';
 export * from './members.js';
 export * from './attention.js';
+export * from './families.js';

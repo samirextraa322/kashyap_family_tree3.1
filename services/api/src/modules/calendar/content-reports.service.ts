@@ -1,3 +1,4 @@
+import { administeredFamilies } from '../../common/authority/may-administer';
 import { inFamilySql } from '../../database/repositories/families';
 import {
   BadRequestException,
@@ -65,6 +66,13 @@ function isModeratorOrAdmin(user: AuthenticatedUser): boolean {
   return user.roles.some((role) =>
     [Role.SUPER_ADMIN, Role.CENTRAL_ADMIN, Role.BRANCH_ADMIN, Role.COMMUNITY_MODERATOR].includes(role),
   );
+}
+
+/** Where a moderator looks: their branches, and the families they run (for events without a branch). */
+function moderatedPlaces(user: AuthenticatedUser): string[] {
+  return [...user.roleAssignments
+    .filter((a) => (a.role === Role.BRANCH_ADMIN || a.role === Role.COMMUNITY_MODERATOR) && a.branchId)
+    .map((a) => a.branchId as string), ...administeredFamilies(user)];
 }
 
 @Injectable()
@@ -191,9 +199,7 @@ export class ContentReportsService {
       throw new BadRequestException('Invalid status filter');
     }
     const global = user.roles.some((r) => r === Role.SUPER_ADMIN || r === Role.CENTRAL_ADMIN);
-    const branchIds = user.roleAssignments
-      .filter((a) => (a.role === Role.BRANCH_ADMIN || a.role === Role.COMMUNITY_MODERATOR) && a.branchId)
-      .map((a) => a.branchId as string);
+    const branchIds = moderatedPlaces(user);
     if (!global && branchIds.length === 0) {
       return { items: [] };
     }
@@ -204,7 +210,7 @@ export class ContentReportsService {
        FROM content_reports r
        JOIN calendar_events e ON e.id = r.event_id
        WHERE ($1 = 'ALL' OR r.status = $1)
-         AND ($2 OR e.branch_id = ANY($3::uuid[]))
+         AND ($2 OR COALESCE(e.branch_id, e.family_id) = ANY($3::uuid[]))
          AND ${inFamilySql('$4::uuid', 'e.family_id')}
          -- A private repeating reminder is never here.
          AND e.recurrence_rule_id IS NULL
@@ -250,9 +256,7 @@ export class ContentReportsService {
         : textField(payload.notes, 'notes', 1000);
 
     const global = user.roles.some((r) => r === Role.SUPER_ADMIN || r === Role.CENTRAL_ADMIN);
-    const branchIds = user.roleAssignments
-      .filter((a) => (a.role === Role.BRANCH_ADMIN || a.role === Role.COMMUNITY_MODERATOR) && a.branchId)
-      .map((a) => a.branchId as string);
+    const branchIds = moderatedPlaces(user);
 
     return this.db.transaction(async (client) => {
       const row = (
@@ -261,13 +265,13 @@ export class ContentReportsService {
           target_type: ContentReportTargetType;
           target_id: string;
           event_id: string;
-          branch_id: string | null;
+          place_id: string;
           status: ContentReportStatus;
           reporter_user_id: string | null;
           host_user_id: string;
           uploader_user_id: string | null;
         }>(
-          `SELECT r.id, r.target_type, r.target_id, r.event_id, e.branch_id, r.status, r.reporter_user_id, e.host_user_id,
+          `SELECT r.id, r.target_type, r.target_id, r.event_id, COALESCE(e.branch_id, e.family_id) AS place_id, r.status, r.reporter_user_id, e.host_user_id,
                   (SELECT ph.uploader_user_id FROM calendar_event_photos ph
                     WHERE r.target_type = 'EVENT_PHOTO' AND ph.id = r.target_id) AS uploader_user_id
            FROM content_reports r
@@ -278,7 +282,7 @@ export class ContentReportsService {
         )
       ).rows[0];
 
-      if (!row || (!global && (!row.branch_id || !branchIds.includes(row.branch_id)))) {
+      if (!row || (!global && !branchIds.includes(row.place_id))) {
         throw new NotFoundException('Report not found');
       }
       if (row.reporter_user_id === user.id) {

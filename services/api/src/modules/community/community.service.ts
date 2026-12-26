@@ -1,3 +1,4 @@
+import { administeredFamilies, administersFamily } from '../../common/authority/may-administer';
 import { familyForWrite } from '../../database/repositories/families';
 import { FamilyCirclesService, PersonPhotoService, type MemberPhoto, type ViewerContext } from '../genealogy';
 import { authorFields, memberNames, type MemberName, type SeesPerson } from '../../common/names/member-names';
@@ -120,8 +121,10 @@ export class CommunityService {
 
   /** Where this member moderates, as the lists and the audience rule ask it. */
   private moderation(user: AuthenticatedUser) {
+    // Branch ids, and the ids of the families run: a post without a branch is matched by its family.
     return { all: canModerate(user, undefined),
-      branches: user.roleAssignments.filter(a => canModerate({ ...user, roles: [a.role], roleAssignments: [a] }, a.branchId)).map(a => a.branchId).filter(Boolean) };
+      branches: [...user.roleAssignments.filter(a => canModerate({ ...user, roles: [a.role], roleAssignments: [a] }, a.branchId)).map(a => a.branchId).filter(Boolean),
+        ...administeredFamilies(user)] };
   }
 
   /**
@@ -140,14 +143,14 @@ export class CommunityService {
         { me: '$2', near: '$3', moderatesAll: '$4::boolean', moderatedBranches: '$5' })}`,
         [id, user.id, this.nearPersons(await this.viewer(user, client)), all, branches], client);
       if (!inside.rows.length) throw new NotFoundException('Post not found');
-      if (row.branch_id && !globalAdmin(user) && !user.branchIds.includes(row.branch_id) && !canModerate(user, row.branch_id)) throw new NotFoundException('Post not found');
+      if (row.branch_id && !globalAdmin(user) && !user.branchIds.includes(row.branch_id) && !canModerate(user,row.branch_id,row.family_id)) throw new NotFoundException('Post not found');
     }
     branchAccess(user, row.branch_id);
-    if (row.reported_by_me && !options.reporterToo && row.author_user_id !== user.id && !canModerate(user, row.branch_id)) throw new NotFoundException('Post not found');
-    if (row.status !== 'PUBLISHED' && row.author_user_id !== user.id && !canModerate(user, row.branch_id)) {
+    if (row.reported_by_me && !options.reporterToo && row.author_user_id !== user.id && !canModerate(user,row.branch_id,row.family_id)) throw new NotFoundException('Post not found');
+    if (row.status !== 'PUBLISHED' && row.author_user_id !== user.id && !canModerate(user,row.branch_id,row.family_id)) {
       throw new NotFoundException('Post not found');
     }
-    if (!globalAdmin(user) && !canModerate(user, row.branch_id) && row.author_user_id && row.author_user_id !== user.id) {
+    if (!globalAdmin(user) && !canModerate(user,row.branch_id,row.family_id) && row.author_user_id && row.author_user_id !== user.id) {
       const blocked = await this.db.query(
         'SELECT 1 FROM chat_blocks WHERE (blocker_id=$1 AND blocked_id=$2) OR (blocker_id=$2 AND blocked_id=$1) LIMIT 1',
         [user.id, row.author_user_id], client);
@@ -204,18 +207,18 @@ export class CommunityService {
          (SELECT count(*)::int FROM community_reactions r WHERE r.post_id = p.id) AS reaction_count,
          EXISTS(SELECT 1 FROM community_reactions r WHERE r.post_id = p.id AND r.user_id = $1) AS is_liked,
          (SELECT count(*)::int FROM community_comments c WHERE c.post_id = p.id AND c.deleted_at IS NULL
-            AND ($5 OR $6 OR p.branch_id = ANY($7::uuid[]) OR ${notBlockedSql('$1', 'c.author_user_id')})) AS comment_count,
+            AND ($5 OR $6 OR COALESCE(p.branch_id, p.family_id) = ANY($7::uuid[]) OR ${notBlockedSql('$1', 'c.author_user_id')})) AS comment_count,
          EXISTS(SELECT 1 FROM community_escalations e WHERE e.post_id=p.id AND e.status='OPEN') AS escalated,
          (SELECT count(*)::int FROM community_reports r WHERE r.post_id = p.id AND r.status = 'OPEN') AS report_count
        FROM community_posts p LEFT JOIN user_accounts u ON u.id=p.author_user_id LEFT JOIN persons person ON person.id=u.person_id WHERE p.deleted_at IS NULL
          AND ($2 OR p.branch_id IS NULL OR p.branch_id = ANY($3::uuid[]))
          AND ($4::uuid IS NULL OR p.branch_id = $4)
          AND ${inAudienceSql('p', { me: '$1', near: '$16', moderatesAll: '$6', moderatedBranches: '$7' })}
-         AND (p.author_user_id = $1 OR $6 OR p.branch_id = ANY($7::uuid[]) OR NOT ${hiddenForReporterSql('p', '$1')})
+         AND (p.author_user_id = $1 OR $6 OR COALESCE(p.branch_id, p.family_id) = ANY($7::uuid[]) OR NOT ${hiddenForReporterSql('p', '$1')})
          AND ($17::uuid IS NULL OR p.id = $17)
-         AND (CASE WHEN $5 THEN (p.status = 'PENDING' OR (p.status = 'PUBLISHED' AND p.author_user_id <> $1 AND EXISTS(SELECT 1 FROM community_reports r WHERE r.post_id = p.id AND r.status = 'OPEN'))) AND ($6 OR p.branch_id = ANY($7::uuid[]))
-              ELSE p.status = 'PUBLISHED' OR p.author_user_id = $1 OR ($6 OR p.branch_id = ANY($7::uuid[])) END)
-         AND ($5 OR $6 OR p.branch_id = ANY($7::uuid[]) OR ${notBlockedSql('$1', 'p.author_user_id')})
+         AND (CASE WHEN $5 THEN (p.status = 'PENDING' OR (p.status = 'PUBLISHED' AND p.author_user_id <> $1 AND EXISTS(SELECT 1 FROM community_reports r WHERE r.post_id = p.id AND r.status = 'OPEN'))) AND ($6 OR COALESCE(p.branch_id, p.family_id) = ANY($7::uuid[]))
+              ELSE p.status = 'PUBLISHED' OR p.author_user_id = $1 OR ($6 OR COALESCE(p.branch_id, p.family_id) = ANY($7::uuid[])) END)
+         AND ($5 OR $6 OR COALESCE(p.branch_id, p.family_id) = ANY($7::uuid[]) OR ${notBlockedSql('$1', 'p.author_user_id')})
          AND (CASE WHEN $9 THEN EXISTS (
            SELECT 1 FROM community_post_media m
            JOIN media_assets a ON a.id=m.asset_id
@@ -253,7 +256,7 @@ export class CommunityService {
   }
 
   private dto(row: any, user: AuthenticatedUser, names: ReadonlyMap<string, MemberName>) {
-    const privileged=row.author_user_id===user.id||canModerate(user,row.branch_id);
+    const privileged=row.author_user_id===user.id||canModerate(user,row.branch_id,row.family_id);
     const adultAuthor=row.author_active&&!row.author_suspended&&!row.author_deleted&&row.author_person_id&&row.living_status==='LIVING'&&!row.is_archived&&row.is_claimed&&row.claimed_user_id===row.author_user_id
       &&!this.privacy.isMinorOrUncertainAge(row);
     // "Verified community" means the author's relatives; PUBLIC on the record stays open to every member who sees the author.
@@ -283,17 +286,17 @@ export class CommunityService {
       version: row.version, createdAt: row.created_at, updatedAt: row.updated_at,
       likesCount: row.reaction_count || 0, isLiked: !!row.is_liked, commentsCount: row.comment_count || 0,
       // Not to the author, who would learn that somebody reported them.
-      reportsCount: canModerate(user, row.branch_id) && row.author_user_id !== user.id ? row.report_count || 0 : undefined,
-      canViewReports: canModerate(user,row.branch_id) && row.author_user_id!==user.id,
-      escalated: canModerate(user, row.branch_id) && row.author_user_id !== user.id ? !!row.escalated : undefined,
-      canEscalate: canModerate(user,row.branch_id) && row.author_user_id!==user.id && (row.status==='PENDING' || row.report_count>0) && !row.escalated,
-      canModerate: canModerate(user, row.branch_id) && row.author_user_id !== user.id && (!row.escalated || globalAdmin(user)),
-      moderationOutcome: row.author_user_id === user.id || canModerate(user,row.branch_id) ? row.outcome : undefined,
-      appealReason: row.author_user_id === user.id || canModerate(user,row.branch_id) ? row.appeal_reason : undefined,
+      reportsCount: canModerate(user,row.branch_id,row.family_id) && row.author_user_id !== user.id ? row.report_count || 0 : undefined,
+      canViewReports: canModerate(user,row.branch_id,row.family_id) && row.author_user_id!==user.id,
+      escalated: canModerate(user,row.branch_id,row.family_id) && row.author_user_id !== user.id ? !!row.escalated : undefined,
+      canEscalate: canModerate(user,row.branch_id,row.family_id) && row.author_user_id!==user.id && (row.status==='PENDING' || row.report_count>0) && !row.escalated,
+      canModerate: canModerate(user,row.branch_id,row.family_id) && row.author_user_id !== user.id && (!row.escalated || globalAdmin(user) || administersFamily(user,row.family_id)),
+      moderationOutcome: row.author_user_id === user.id || canModerate(user,row.branch_id,row.family_id) ? row.outcome : undefined,
+      appealReason: row.author_user_id === user.id || canModerate(user,row.branch_id,row.family_id) ? row.appeal_reason : undefined,
       canAppeal: row.author_user_id === user.id && row.status === 'REJECTED' && !!row.outcome && !row.outcome.appealed,
       canEdit: row.author_user_id === user.id,
-      canViewRevisions: row.author_user_id === user.id || canModerate(user, row.branch_id),
-      canDelete: row.author_user_id === user.id || canModerate(user, row.branch_id) };
+      canViewRevisions: row.author_user_id === user.id || canModerate(user,row.branch_id,row.family_id),
+      canDelete: row.author_user_id === user.id || canModerate(user,row.branch_id,row.family_id) };
   }
 
   async createPost(user: AuthenticatedUser, body: any) {
@@ -306,7 +309,6 @@ export class CommunityService {
     const content = textField(body.content, 'Content', 10000);
     const clientPostId = body.clientPostId !== undefined ? uuid(body.clientPostId, 'clientPostId').toLowerCase() : null;
     if (!POST_CATEGORIES.includes(body.category)) throw new BadRequestException('Invalid category');
-    if (body.category === 'ANNOUNCEMENT' && !canModerate(user, branchId)) throw new ForbiddenException('Announcements require moderator authority');
     const replayExisting = async (client: PoolClient) => {
       if (!clientPostId) return null;
       const existing = (await client.query(
@@ -323,6 +325,7 @@ export class CommunityService {
         if (replayed) return replayed;
         if (audience === 'RELATIVES') await this.assertRelatives(user, client);
         const family = await familyForWrite(client, user.id, { familyId, branchId });
+        if (body.category === 'ANNOUNCEMENT' && !canModerate(user, branchId, family)) throw new ForbiddenException('Announcements require moderator authority');
         const row = (await client.query(`INSERT INTO community_posts (author_user_id, branch_id, title, content, category, status, client_post_id, audience, family_id)
           VALUES ($1,$2,$3,$4,$5,'PENDING',$6,$7,$8) RETURNING *`, [user.id, branchId, title, content, body.category, clientPostId, audience, family])).rows[0];
         await this.saveRevision(row, user.id, 'Initial submission', client);
@@ -361,7 +364,7 @@ export class CommunityService {
       const post = await this.visiblePost(id, user, client);
       if (post.author_user_id !== user.id) throw new ForbiddenException('Only the author may edit this post');
       if (post.version !== body.version) throw new ConflictException('Post changed; reload before editing');
-      if (body.category === 'ANNOUNCEMENT' && !canModerate(user, post.branch_id)) throw new ForbiddenException('Announcements require moderator authority');
+      if (body.category === 'ANNOUNCEMENT' && !canModerate(user,post.branch_id,post.family_id)) throw new ForbiddenException('Announcements require moderator authority');
       const names = await memberNames(this.db, [user.id], user.id, client, () => false);
       if (post.title === title && post.content === content && post.category === body.category) return this.dto(post, user, names);
       const status = await this.statusAfterAuthorChange(post, body.category, client);
@@ -401,7 +404,7 @@ export class CommunityService {
       const post=await this.visiblePost(id,user,client);
       if(post.author_user_id!==user.id)throw new ForbiddenException('Only the author may change sharing');
       if(post.version!==body.version)throw new ConflictException('Post changed; reload before changing sharing');
-      if(post.category==='ANNOUNCEMENT'&&!canModerate(user,post.branch_id))throw new ForbiddenException('Announcements require moderator authority');
+      if(post.category==='ANNOUNCEMENT'&&!canModerate(user,post.branch_id,post.family_id))throw new ForbiddenException('Announcements require moderator authority');
       if((post.locality?.district??null)===(input.locality?.district??null)&&(post.locality?.municipality??null)===(input.locality?.municipality??null)&&post.locality_visibility===body.localityVisibility&&post.contact_visibility===body.contactVisibility&&post.contact_consent===body.contactConsent)return {version:post.version,unchanged:true};
       const status=await this.statusAfterAuthorChange(post,post.category,client);
       const updated=(await client.query(`UPDATE community_posts SET locality=$2,locality_visibility=$3,contact_visibility=$4,contact_consent=$5,
@@ -421,7 +424,7 @@ export class CommunityService {
     // Lock the post during authorization and history read so a concurrent deletion cannot expose history.
     return this.db.transaction(async client => {
       const post = await this.visiblePost(id,user,client);
-      if (post.author_user_id !== user.id && !canModerate(user,post.branch_id)) throw new ForbiddenException('Revision history requires author or moderator authority');
+      if (post.author_user_id !== user.id && !canModerate(user,post.branch_id,post.family_id)) throw new ForbiddenException('Revision history requires author or moderator authority');
       return (await client.query(`SELECT r.version,r.title,r.content,r.category,r.reason,r.locality,r.locality_visibility AS "localityVisibility",r.contact_visibility AS "contactVisibility",r.contact_consent AS "contactConsent",r.created_at AS "createdAt",
           (SELECT json_agg(json_build_object('assetId',a.id,'mimeType',a.mime_type,'fileName',a.file_name))
            FROM community_revision_media l JOIN media_assets a ON a.id=l.asset_id WHERE l.post_id=r.post_id AND l.version=r.version) AS media
@@ -435,7 +438,7 @@ export class CommunityService {
     }
     return this.db.transaction(async client => {
       const post = await this.visiblePost(id,user,client);
-      if (post.author_user_id !== user.id && !canModerate(user,post.branch_id)) {
+      if (post.author_user_id !== user.id && !canModerate(user,post.branch_id,post.family_id)) {
         throw new ForbiddenException('Moderation history requires author or moderator authority');
       }
       const rows = (await client.query(`SELECT d.version,d.decision,d.notes,d.created_at AS "createdAt",
@@ -473,13 +476,13 @@ export class CommunityService {
     const { type, countsPublic } = communityReactionConfig();
     const row = (await this.db.query(
       `SELECT count(*)::int AS count, COALESCE(bool_or(user_id=$2),false) AS mine FROM community_reactions WHERE post_id=$1`, [post.id, user.id])).rows[0];
-    const showCount = canSeeReactionCount({ isAuthor: post.author_user_id === user.id, isModerator: canModerate(user, post.branch_id) }, countsPublic);
+    const showCount = canSeeReactionCount({ isAuthor: post.author_user_id === user.id, isModerator: canModerate(user,post.branch_id,post.family_id) }, countsPublic);
     return { type, reactedByMe: !!row.mine, ...(showCount ? { count: row.count } : {}) };
   }
 
   async comments(id: string, user: AuthenticatedUser) {
     const post = await this.visiblePost(id, user);
-    const seesAll = globalAdmin(user) || canModerate(user, post.branch_id);
+    const seesAll = globalAdmin(user) || canModerate(user,post.branch_id,post.family_id);
     const rows = (await this.db.query<{ authorUserId: string | null }>(`SELECT id, post_id AS "postId", author_user_id AS "authorUserId", parent_comment_id AS "parentCommentId",
       content, created_at AS "createdAt" FROM community_comments WHERE post_id=$1 AND deleted_at IS NULL
         AND ($3 OR ${notBlockedSql('$2', 'author_user_id')})
@@ -492,7 +495,7 @@ export class CommunityService {
     const cursor = before === undefined ? null : uuid(before, 'comment cursor');
     const page = await this.db.transaction(async client => {
       const post = await this.visiblePost(id, user, client);
-      const seesAll = globalAdmin(user) || canModerate(user, post.branch_id);
+      const seesAll = globalAdmin(user) || canModerate(user,post.branch_id,post.family_id);
       if (cursor && !(await client.query('SELECT id FROM community_comments WHERE id=$1 AND post_id=$2', [cursor,id])).rows.length) {
         throw new BadRequestException('Comment cursor does not belong to this post');
       }
@@ -508,7 +511,7 @@ export class CommunityService {
           (c.created_at,c.id) < (SELECT boundary.created_at,boundary.id FROM community_comments boundary WHERE boundary.id=$2 AND boundary.post_id=$1))
         ORDER BY c.created_at DESC,c.id DESC LIMIT 51`,[id,cursor,user.id,seesAll])).rows;
       const names=await memberNames(this.db,rows.slice(0,50).map(c=>c.authorUserId),user.id,client,await this.sees(user,client));
-      return {names,items:rows.slice(0,50).map(c=>({...c,...authorFields(names,c.authorUserId),canRemove:c.authorUserId===user.id||canModerate(user,post.branch_id)})),nextBefore:rows.length>50?rows[49].id:null};
+      return {names,items:rows.slice(0,50).map(c=>({...c,...authorFields(names,c.authorUserId),canRemove:c.authorUserId===user.id||canModerate(user,post.branch_id,post.family_id)})),nextBefore:rows.length>50?rows[49].id:null};
     });
     // Asked after the transaction, so a page never holds two connections.
     const { names, ...rest } = page;
@@ -536,7 +539,7 @@ export class CommunityService {
         const replayed = await replayComment(client);
         if (replayed) return replayed;
         if (post.status !== 'PUBLISHED' || post.comments_enabled === false) throw new ConflictException('Comments are unavailable for this post');
-        const seesAll = globalAdmin(user) || canModerate(user, post.branch_id);
+        const seesAll = globalAdmin(user) || canModerate(user,post.branch_id,post.family_id);
         if (parent && !(await client.query(`SELECT id FROM community_comments WHERE id=$1 AND post_id=$2 AND deleted_at IS NULL
           AND ($4 OR ${notBlockedSql('$3', 'author_user_id')})`, [parent, id, user.id, seesAll])).rows.length) throw new BadRequestException('Reply must belong to this post');
         const row = (await client.query('INSERT INTO community_comments(post_id,author_user_id,parent_comment_id,content,client_comment_id) VALUES($1,$2,$3,$4,$5) RETURNING id', [id, user.id, parent, content, clientCommentId])).rows[0];
@@ -564,7 +567,7 @@ export class CommunityService {
       const comment=(await client.query('SELECT * FROM community_comments WHERE id=$1 AND post_id=$2 FOR UPDATE',[commentId,id])).rows[0];
       if(!comment)throw new NotFoundException('Comment not found');
       const own=comment.author_user_id===user.id;
-      if(!own&&!canModerate(user,post.branch_id))throw new ForbiddenException('Comment removal requires its author or a current scoped moderator');
+      if(!own&&!canModerate(user,post.branch_id,post.family_id))throw new ForbiddenException('Comment removal requires its author or a current scoped moderator');
       if(comment.deleted_at)return {success:true,unchanged:true};
       await client.query('UPDATE community_comments SET deleted_at=now(),moderation_version=moderation_version+1,removal_kind=$2 WHERE id=$1',[commentId,own?'AUTHOR':'MODERATOR']);
       await client.query("UPDATE community_comment_reports SET status='WITHDRAWN',resolved_at=now() WHERE comment_id=$1 AND status='OPEN'",[commentId]);
@@ -580,7 +583,7 @@ export class CommunityService {
     return this.db.transaction(async client=>{
       const post=await this.visiblePost(id,user,client);
       if(post.status!=='PUBLISHED')throw new ConflictException('Only published conversations accept reports');
-      const seesAll = globalAdmin(user) || canModerate(user, post.branch_id);
+      const seesAll = globalAdmin(user) || canModerate(user,post.branch_id,post.family_id);
       if(!(await client.query(`SELECT id FROM community_comments WHERE id=$1 AND post_id=$2 AND deleted_at IS NULL
         AND ($4 OR ${notBlockedSql('$3', 'author_user_id')})`,[commentId,id,user.id,seesAll])).rows.length)throw new NotFoundException('Comment not found');
       await assertReportQuota(client,user.id);
@@ -600,7 +603,7 @@ export class CommunityService {
     const cursor=this.commentCaseCursor(before);
     return this.db.transaction(async client=>{
       const post=await this.visiblePost(id,user,client);
-      if(!canModerate(user,post.branch_id)||post.author_user_id===user.id)throw new ForbiddenException('Independent scoped moderator required');
+      if(!canModerate(user,post.branch_id,post.family_id)||post.author_user_id===user.id)throw new ForbiddenException('Independent scoped moderator required');
       const rows=(await client.query(`SELECT r.sequence::text, r.comment_id AS "commentId", r.category,r.reason,r.status,r.review_notes AS "reviewNotes",r.created_at AS "createdAt",r.resolved_at AS "resolvedAt",c.content,c.deleted_at IS NOT NULL AS removed,c.moderation_version AS "moderationVersion",c.removal_kind AS "removalKind",
         (c.deleted_at IS NOT NULL AND c.removal_kind='CASE' AND NOT EXISTS(SELECT 1 FROM community_comment_reports other WHERE other.comment_id=c.id AND other.reporter_user_id=$2)) AS "canRestore"
         FROM community_comment_reports r JOIN community_comments c ON c.id=r.comment_id
@@ -616,7 +619,7 @@ export class CommunityService {
     if(!Number.isSafeInteger(body.version)||body.version<1)throw new BadRequestException('Current comment version required');
     return this.db.transaction(async client=>{
       const post=await this.visiblePost(id,user,client);
-      if(!canModerate(user,post.branch_id)||post.author_user_id===user.id)throw new ForbiddenException('Independent scoped moderator required');
+      if(!canModerate(user,post.branch_id,post.family_id)||post.author_user_id===user.id)throw new ForbiddenException('Independent scoped moderator required');
       if(post.status!=='PUBLISHED')throw new ConflictException('Only published conversations allow restoration');
       const c=(await client.query('SELECT * FROM community_comments WHERE id=$1 AND post_id=$2 FOR UPDATE',[commentId,id])).rows[0];
       if(!c)throw new NotFoundException('Comment not found');
@@ -634,7 +637,7 @@ export class CommunityService {
     if(!['KEEP','REMOVE'].includes(body.decision))throw new BadRequestException('Invalid decision');
     return this.db.transaction(async client=>{
       const post=await this.visiblePost(id,user,client);
-      if(!canModerate(user,post.branch_id)||post.author_user_id===user.id)throw new ForbiddenException('Independent scoped moderator required');
+      if(!canModerate(user,post.branch_id,post.family_id)||post.author_user_id===user.id)throw new ForbiddenException('Independent scoped moderator required');
       const row=(await client.query(`SELECT r.*,c.author_user_id,c.deleted_at FROM community_comment_reports r JOIN community_comments c ON c.id=r.comment_id WHERE r.sequence=$1 AND c.post_id=$2 FOR UPDATE OF r,c`,[sequence,id])).rows[0];
       if(!row)throw new NotFoundException('Case not found');
       if(row.author_user_id===user.id||row.reporter_user_id===user.id)throw new ForbiddenException('Authors and reporters cannot review their case');
@@ -674,7 +677,7 @@ export class CommunityService {
     for(const cursor of [before,beforeEscalation]) if(cursor!==undefined&&BigInt(cursor)>9223372036854775807n) throw new BadRequestException('Invalid evidence cursor');
     return this.db.transaction(async client=>{
       const post=await this.visiblePost(id,user,client);
-      if(!canModerate(user,post.branch_id)||post.author_user_id===user.id) throw new ForbiddenException('Independent scoped moderator authority required');
+      if(!canModerate(user,post.branch_id,post.family_id)||post.author_user_id===user.id) throw new ForbiddenException('Independent scoped moderator authority required');
       const reports=(await client.query(`SELECT evidence_sequence::text AS sequence,reason,status,reported_version AS "reportedVersion",review_notes AS "reviewNotes",created_at AS "createdAt",resolved_at AS "resolvedAt"
         FROM community_reports WHERE post_id=$1 AND ($2::bigint IS NULL OR evidence_sequence<$2) ORDER BY evidence_sequence DESC LIMIT 51`,[id,before||null])).rows;
       const escalations=(await client.query(`SELECT sequence::text,submitted_version AS "submittedVersion",reason,status,created_at AS "createdAt",resolved_at AS "resolvedAt"
@@ -690,7 +693,7 @@ export class CommunityService {
     if(!Number.isSafeInteger(body.version)||body.version<1) throw new BadRequestException('Invalid version');
     return this.db.transaction(async client=>{
       const post=await this.visiblePost(id,user,client);
-      if(!canModerate(user,post.branch_id)||post.author_user_id===user.id) throw new ForbiddenException('Independent scoped moderator authority required');
+      if(!canModerate(user,post.branch_id,post.family_id)||post.author_user_id===user.id) throw new ForbiddenException('Independent scoped moderator authority required');
       const reported=post.status==='PUBLISHED'&&(await client.query("SELECT 1 FROM community_reports WHERE post_id=$1 AND status='OPEN' LIMIT 1",[id])).rows.length>0;
       if(post.version!==body.version||(post.status!=='PENDING'&&!reported)) throw new ConflictException('Reload the pending post before escalating');
       if((await client.query("SELECT sequence FROM community_escalations WHERE post_id=$1 AND status='OPEN'",[id])).rows.length) throw new ConflictException('Case already escalated');
@@ -707,13 +710,13 @@ export class CommunityService {
     const notes = textField(body.notes, 'Review notes', 1000, 5);
     return this.db.transaction(async client => {
       const post = await this.visiblePost(id, user, client);
-      if (!canModerate(user, post.branch_id) || post.author_user_id === user.id) throw new ForbiddenException('An independent authorized moderator is required');
+      if (!canModerate(user,post.branch_id,post.family_id) || post.author_user_id === user.id) throw new ForbiddenException('An independent authorized moderator is required');
       if (post.version !== body.version) throw new ConflictException('Post changed; reload before reviewing');
       if ((await client.query("SELECT 1 FROM community_reports WHERE post_id=$1 AND reporter_user_id=$2 AND status='OPEN'", [id, user.id])).rows.length) {
         throw new ForbiddenException('You reported this post, so another moderator or a Super Admin has to decide it.');
       }
       const escalated=(await client.query("SELECT sequence FROM community_escalations WHERE post_id=$1 AND status='OPEN'",[id])).rows.length>0;
-      if(escalated&&!globalAdmin(user)) throw new ForbiddenException('An escalated case requires independent central review');
+      if(escalated&&!globalAdmin(user)&&!administersFamily(user,post.family_id)) throw new ForbiddenException('An escalated case requires independent central review');
       const appeal=(await client.query(`SELECT a.id,d.reviewer_user_id FROM community_post_appeals a
         JOIN community_moderation_decisions d ON d.id=a.decision_id WHERE a.post_id=$1 AND a.status='OPEN'`,[id])).rows[0];
       if (appeal?.reviewer_user_id === user.id) throw new ForbiddenException('An appeal requires a different independent moderator');
@@ -747,7 +750,7 @@ export class CommunityService {
   async deletePost(id: string, user: AuthenticatedUser) {
     return this.db.transaction(async client => {
       const post = await this.visiblePost(id, user, client);
-      if (post.author_user_id !== user.id && !canModerate(user,post.branch_id)) throw new ForbiddenException('Only the author or scoped moderator may delete this post');
+      if (post.author_user_id !== user.id && !canModerate(user,post.branch_id,post.family_id)) throw new ForbiddenException('Only the author or scoped moderator may delete this post');
       await client.query("UPDATE community_post_appeals SET status='WITHDRAWN',resolved_at=now() WHERE post_id=$1 AND status='OPEN'",[id]);
       await client.query("UPDATE community_comment_reports SET status='WITHDRAWN',resolved_at=now() WHERE status='OPEN' AND comment_id IN (SELECT id FROM community_comments WHERE post_id=$1)",[id]);
       await client.query("UPDATE community_escalations SET status='WITHDRAWN',resolved_by=$2,resolved_at=now() WHERE post_id=$1 AND status='OPEN'",[id,user.id]);

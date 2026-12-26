@@ -419,7 +419,8 @@ export class CalendarService {
   private async manageable(e:any,userId:string,client?:any){
     if(e.host_user_id===userId)return true;
     return !!(await this.db.query(`SELECT 1 FROM user_roles r WHERE r.user_id=$1 AND
-      (r.role='SUPER_ADMIN' OR (r.role='BRANCH_ADMIN' AND r.branch_id=$2))`,[userId,e.branch_id],client)).rows.length;
+      (r.role='SUPER_ADMIN' OR (r.role='BRANCH_ADMIN' AND r.branch_id=$2)
+        OR (r.family_grant AND EXISTS(SELECT 1 FROM branches fb WHERE fb.id=r.branch_id AND fb.family_id=$3)))`,[userId,e.branch_id,e.family_id],client)).rows.length;
   }
   private async locked(eventId:string,actor:AuthenticatedUser,client:any,version?:number){
     const e=(await client.query('SELECT * FROM calendar_events WHERE id=$1 FOR UPDATE',[uuid(eventId)])).rows[0];

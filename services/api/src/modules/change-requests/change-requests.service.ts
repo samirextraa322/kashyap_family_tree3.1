@@ -188,6 +188,9 @@ export class ChangeRequestsService {
   ): Promise<ChangeRequestDetailDto> {
     const { memorialPayload = null, clientRequestId } = options;
     await this.assertSeesNamedPeople(client, requesterUserId, dto.targetPersonId, changes);
+    const founding = isAddRelativeType(dto.type) && !!dto.targetPersonId && await this.familyAdd.foundingAlone(client, requesterUserId);
+    // The same order of locks as an approval, which this then is.
+    if (founding) await client.query("SELECT pg_advisory_xact_lock(hashtext('kashyap_lineage_graph'))");
     if (isAddRelativeType(dto.type)) {
       const account = await client.query('SELECT person_id FROM user_accounts WHERE id = $1', [requesterUserId]);
       if (!account.rows[0]?.person_id) {
@@ -270,6 +273,8 @@ export class ChangeRequestsService {
       [req.id, requesterUserId, dto.reason],
     );
 
+    if (founding) return this.addAtOnce(client, requesterUserId, req, changes, branchId);
+
     await this.auditOutboxRepo.recordAuditIntent(
       {
         action: 'CHANGE_REQUEST_SUBMITTED',
@@ -303,6 +308,34 @@ export class ChangeRequestsService {
       ...(route.reason ? { confirmationReason: route.reason } : {}),
       ...(route.similarPersonExists ? { similarPersonExists: true } : {}),
     };
+  }
+
+  /** A founder's own addition: stored as a request and carried out in the same step, so the history is complete. */
+  private async addAtOnce(
+    client: PoolClient, userId: string, req: ChangeRequestRecord, changes: Record<string, unknown>, branchId: string | null,
+  ): Promise<ChangeRequestDetailDto> {
+    const target = (await client.query('SELECT * FROM persons WHERE id = $1 FOR UPDATE', [req.target_person_id])).rows[0];
+    const type = req.request_type as string;
+    if (!(await this.familyAdd.allowedInTree(client, {
+      id: req.id, type, requesterUserId: userId, targetPersonId: target.id, changes,
+    }))) {
+      throw new ConflictException({
+        errorCode: 'ADDITION_DOES_NOT_FIT',
+        message: 'This does not fit what is already in the tree. Please check the details.',
+        messageNepali: 'यो वृक्षमा भएको विवरणसँग मिलेन। कृपया विवरण जाँच्नुहोस्।',
+      });
+    }
+    await applyAddition(client, this.linkRepo, {
+      requestType: type, changes, targetPerson: target, changeRequestId: req.id,
+      actor: { id: userId, roles: [Role.BRANCH_ADMIN], roleAssignments: [{ role: Role.BRANCH_ADMIN, branchId: target.branch_id }] },
+      notes: 'Added by the founder of the family',
+      origin: { createdVia: 'proposal', birthSource: 'self_reported', trust: 'verifier', minorProtected: false },
+    });
+    const updated = await finalizeApproval(client, this.auditOutboxRepo, {
+      gcr: req, requestType: type, reviewerId: userId, actorId: userId, actorRole: 'MEMBER',
+      reviewNotes: null, transitionNote: 'Added by the founder of the family', action: 'FOUNDING_ADDITION_APPLIED',
+    });
+    return this.mapToDetailDto(updated, branchId);
   }
 
   /** LIFE-03: search first. A likely duplicate in the tree blocks a new-person memorial unless the submitter confirms. */

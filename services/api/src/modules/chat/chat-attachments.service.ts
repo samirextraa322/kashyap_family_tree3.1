@@ -1,3 +1,5 @@
+import { administeredFamilies } from '../../common/authority/may-administer';
+import { reportedInFamiliesSql } from '../../database/repositories/families';
 import { ImageDerivativesService } from '../../media/image-derivatives.service';
 import { ImageProcessorService } from '../../media/image-processor.service';
 import { chatInlineAttachmentsEnabled } from '../../platform/config/chat-attachments';
@@ -99,12 +101,15 @@ export class ChatAttachmentsService {
   });
  }
  async downloadReported(reportId:string,user:AuthenticatedUser,variant='original'){
-  member(user);uuid(reportId,'report');if(!canModerate(user))throw new ForbiddenException('Central moderation authority required');
+  member(user);uuid(reportId,'report');
+  const families=administeredFamilies(user),central=canModerate(user);
+  if(!central&&!families.length)throw new ForbiddenException('Central moderation authority required');
   return this.db.transaction(async client=>{
    const row=(await client.query(`SELECT a.* FROM chat_message_reports r JOIN chat_messages m ON m.id=r.message_id
     JOIN chat_message_attachments link ON link.message_id=m.id JOIN media_assets a ON a.id=link.asset_id
     WHERE r.id=$1 AND m.deleted_at IS NULL AND a.bucket='private-chat' AND a.retention_status='ACTIVE' AND a.quarantine_status='CLEAN'
-    FOR SHARE OF m,a`,[reportId])).rows[0];
+      AND ($2 OR ${reportedInFamiliesSql('m.sender_id','$3')})
+    FOR SHARE OF m,a`,[reportId,central,families])).rows[0];
    if(!row)throw new NotFoundException('Reported attachment not available');
    return this.readFile(row,variant);
   });

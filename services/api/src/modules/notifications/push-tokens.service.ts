@@ -42,7 +42,7 @@ export class PushTokensService {
   private async authorize(client: PoolClient, user: AuthenticatedUser, family: string) {
     const session = (await client.query(`SELECT *, clock_timestamp() AS now FROM user_sessions
       WHERE id=$1 AND user_id=$2 AND session_family_id=$3 FOR SHARE`, [user.sessionId,user.id,family])).rows[0];
-    const roles = (await client.query('SELECT role FROM user_roles WHERE user_id=$1 FOR SHARE', [user.id])).rows.map(row=>row.role);
+    const roles = (await client.query('SELECT role FROM user_roles WHERE user_id=$1 AND NOT family_grant FOR SHARE', [user.id])).rows.map(row=>row.role);
     if (!session || session.revoked_at || session.owner_revoked_at || new Date(session.expires_at)<=new Date(session.now) ||
       privilegedSessionExpired(roles,session.authenticated_at,new Date(session.now).getTime())) throw new UnauthorizedException();
     return session;

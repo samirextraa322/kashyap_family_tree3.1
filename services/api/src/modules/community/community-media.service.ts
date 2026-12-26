@@ -22,7 +22,7 @@ export class CommunityMediaService {
   if(!account?.is_active||account.is_suspended||account.deleted_at)throw new ForbiddenException('Active account required');
   const post=await this.community.visiblePost(id,user,client);
   if(post.author_user_id!==user.id)throw new ForbiddenException('Only the author may change post media');
-  if(post.category==='ANNOUNCEMENT'&&!canModerate(user,post.branch_id))throw new ForbiddenException('Announcement authority required');
+  if(post.category==='ANNOUNCEMENT'&&!canModerate(user,post.branch_id,post.family_id))throw new ForbiddenException('Announcement authority required');
   return post;
  }
  private async replay(id:string,input:any,client:any){
@@ -92,7 +92,7 @@ export class CommunityMediaService {
  async download(id:string,assetId:string,user:AuthenticatedUser,variant='display'){
   uuid(assetId,'asset');
   return this.db.transaction(async client=>{
-   const post=await this.community.visiblePost(id,user,client),privateHistory=post.author_user_id===user.id||canModerate(user,post.branch_id);
+   const post=await this.community.visiblePost(id,user,client),privateHistory=post.author_user_id===user.id||canModerate(user,post.branch_id,post.family_id);
    if(variant==='original'&&!privateHistory)throw new ForbiddenException('Original image requires author or moderator authority');
    const asset=(await client.query(`SELECT a.* FROM community_post_media m JOIN media_assets a ON a.id=m.asset_id
     WHERE m.post_id=$1 AND m.asset_id=$2 AND m.reel_status IS NULL AND m.reel_duration_seconds IS NULL AND ($3 OR m.removed_at IS NULL) AND a.bucket='private-community'

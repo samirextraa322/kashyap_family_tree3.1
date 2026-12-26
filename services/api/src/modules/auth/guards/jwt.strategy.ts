@@ -10,6 +10,7 @@ import { privilegedSessionExpired } from '../privileged-session.policy';
 import { UserRoleAssignment } from '../decorators/current-user.decorator';
 import { DatabaseService } from '../../../database/database.service';
 import { wallRequest } from '../family-wall';
+import { authorityRoles } from '../../../common/authority/may-administer';
 
 export interface JwtPayload {
   sub: string;
@@ -119,19 +120,22 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     // 3. Derive permissions STRICTLY from current database assignments.
     // An empty role result must NEVER fall back to old JWT claims!
     const roles: Role[] = roleRecords.map((r) => r.role);
-    if (privilegedSessionExpired(roles, session.authenticated_at)) {
+    const roleAssignments: UserRoleAssignment[] = roleRecords.map((r) => ({
+      role: r.role,
+      branchId: r.branch_id,
+      ...(r.family_id ? { familyId: r.family_id } : {}),
+    }));
+    // A family's own admin rows ask for no authenticator and end no session early.
+    const authority = authorityRoles({ roles, roleAssignments });
+    if (privilegedSessionExpired(authority, session.authenticated_at)) {
       await this.sessionRepo.revokeSession(session.id);
       throw new UnauthorizedException({
         errorCode: ErrorCode.SESSION_EXPIRED,
         message: 'Privileged session requires fresh authentication. Please log in again.',
       });
     }
-    await this.mfa.enforce(user.id, session, roles, request?.method, request?.originalUrl || request?.url, factor);
+    await this.mfa.enforce(user.id, session, authority, request?.method, request?.originalUrl || request?.url, factor);
     const branchIds = roleRecords.map((r) => r.branch_id).filter((b): b is string => b !== null);
-    const roleAssignments: UserRoleAssignment[] = roleRecords.map((r) => ({
-      role: r.role,
-      branchId: r.branch_id,
-    }));
 
     // Ids of another family's records name nothing from here on (family-wall.ts).
     if (request) await wallRequest(this.db, user.id, request);

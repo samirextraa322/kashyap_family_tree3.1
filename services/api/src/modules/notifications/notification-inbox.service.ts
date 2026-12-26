@@ -1,3 +1,4 @@
+import { FAMILY_NOTICES, isFamilyNotice } from '../../database/repositories/family-notices';
 import { BadRequestException, Injectable, NotFoundException, Optional, Inject, forwardRef } from '@nestjs/common';
 import { AnalyticsEventName } from '@kashyap/contracts';
 import { AnalyticsService, classifyPushKind, lagBucket } from '../analytics';
@@ -212,6 +213,9 @@ export class NotificationInboxService {
         : action === 'CALENDAR_EVENT_RSVP_REMINDER' ? 'कार्यक्रमको जवाफ दिनुहोस्। (Please reply to a family event)'
         : action === 'CALENDAR_EVENT_PHOTOS_ADDED' ? 'कार्यक्रममा नयाँ फोटो थपिए। (New event photos were added)'
         : 'कार्यक्रम अपडेट उपलब्ध छ। (An event update is available)',
+    };
+    if (isFamilyNotice(action)) return {
+      category: 'WORKFLOW', destination: '/family', message: `${FAMILY_NOTICES[action].ne} (${FAMILY_NOTICES[action].en})`,
     };
     if (isSafetyNotice(action)) return {
       category: 'WORKFLOW', destination: '/link-requests', message: `${SAFETY_NOTICES[action].ne} (${SAFETY_NOTICES[action].en})`,
