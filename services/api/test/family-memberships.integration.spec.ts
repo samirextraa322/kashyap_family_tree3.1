@@ -56,6 +56,7 @@ describe('Memberships follow every join and every undone join', () => {
     const dispute = await ok(t.B.second, 'post', `/claims/${claim.id}/dispute`, { reason: 'Fictional: somebody else' });
     // Whoever approved the claim does not decide its dispute.
     const other = await t.f.account(null, Role.SUPER_ADMIN);
+    await t.db.query('INSERT INTO family_memberships(account_id,family_id) VALUES($1,$2)', [other, t.B.family]);
     await ok({ userId: other, personId: '', token: await t.f.token(other) }, 'post', `/claims/disputes/${dispute.id}/resolve`, { decision: 'RESOLVED', notes: 'Fictional: wrong person' });
     expect(await place(who)).toBeNull();
     expect(await memberships(who)).toEqual(left());

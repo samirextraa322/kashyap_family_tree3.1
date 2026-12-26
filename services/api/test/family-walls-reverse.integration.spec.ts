@@ -26,7 +26,7 @@ describe('What the first family sees when a second family gets busy', () => {
   };
   const queries = (route: string): string => ({
     '/calendar/invitees': 'q=Bem',
-    '/calendar/period': `source=AD&view=MONTH&date=${new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10)}`,
+    '/calendar/period': `source=AD&view=MONTH&date=${new Date(Date.now() + 5 * 86_400_000 + 20_700_000 /* the day in Nepal */).toISOString().slice(0, 10)}`,
     '/genealogy/family-suggestions': 'query=Bem&role=father',
     '/genealogy/search': 'query=Bem',
     '/notifications/broadcasts/eligible-members': 'query=000',
@@ -76,7 +76,7 @@ describe('What the first family sees when a second family gets busy', () => {
     await act('comment', B.member, 'post', `/community/posts/${post.id}/comments`, { content: 'BemComment' });
     await act('report post', B.owner, 'post', `/community/posts/${post.id}/flag`, { reason: 'BemReason of the report' });
     const event = await act('event', B.member, 'post', '/calendar/events', { title: 'BemEvent', description: 'BemEvent', location: 'BemPlace',
-      eventType: 'GENERAL_EVENT', audienceScope: 'COMMUNITY', startsAt: new Date(Date.now() + 5 * 86_400_000).toISOString(), reminderOffsets: [] });
+      eventType: 'GENERAL_EVENT', audienceScope: 'COMMUNITY', startsAt: new Date(Date.now() + 5 * 86_400_000 + 20_700_000 /* the day in Nepal */).toISOString(), reminderOffsets: [] });
     await act('report event', B.owner, 'post', `/calendar/events/${event.id}/report`, { reason: 'BemReason of the report' });
     await act('change request', B.member, 'post', '/change-requests', { type: 'ADD_CHILD', targetPersonId: B.member.personId, reason: 'BemReason of the record',
       proposedChanges: { primaryNameEnglish: 'BemBaby Madeup-Rai' } });

@@ -19,7 +19,7 @@ describe('Writing as a member of two families', () => {
   const familyOf = async (table: string, id: string) => (await t.db.query(`SELECT family_id FROM ${table} WHERE id=$1`, [id])).rows[0].family_id;
   const post = (extra: object) => t.call(t.A.asha, 'post', '/community/posts', { title: 'Fictional', content: 'Fictional words', category: 'DISCUSSION', ...extra });
   const event = (extra: object) => t.call(t.A.asha, 'post', '/calendar/events', { title: 'Fictional', description: 'Fictional', location: 'Fictional',
-    eventType: 'GENERAL_EVENT', audienceScope: 'INVITED_ONLY', startsAt: new Date(Date.now() + 5 * 86_400_000).toISOString(), reminderOffsets: [], ...extra });
+    eventType: 'GENERAL_EVENT', audienceScope: 'INVITED_ONLY', startsAt: new Date(Date.now() + 5 * 86_400_000 + 20_700_000 /* the day in Nepal */).toISOString(), reminderOffsets: [], ...extra });
 
   it('writes into the family of their own person when none is chosen, else into the chosen one', async () => {
     for (const [extra, family] of [[{}, FIRST_FAMILY_ID], [{ familyId: t.B.family }, t.B.family]] as const) {
