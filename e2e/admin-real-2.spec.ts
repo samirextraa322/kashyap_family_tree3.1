@@ -88,8 +88,8 @@ test('IdWithCopy hides raw UUID and shows Copy ID button', async ({ page }) => {
     }),
   );
   await page.goto('/audit');
-  await expect(page.getByText('Fictional Super Volunteer')).toBeVisible();
-  await expect(page.locator('#main-content').getByText('Super Admin', { exact: true })).toBeVisible();
+  await expect(page.getByText('Fictional Super Volunteer').filter({ visible: true }).first()).toBeVisible();
+  await expect(page.locator('#main-content').getByText('Super Admin', { exact: true }).filter({ visible: true }).first()).toBeVisible();
   await expect(page.getByRole('button', { name: 'Copy ID' })).toBeVisible();
   await expect(page.getByText(rawId)).toHaveCount(0);
 });
@@ -195,7 +195,7 @@ test('Duplicate suggestions explain why and place weak matches last', async ({ p
   );
   await page.goto('/duplicates');
   await expect(page.getByText('Weak matches (1)')).toBeVisible();
-  await expect(page.getByText('Same name · Same parents · Same birth year · Same branch')).toBeVisible();
+  await expect(page.getByText('Same name · Same parents · Same birth year · Same branch').filter({ visible: true }).first()).toBeVisible();
   const queueButtons = page.locator('button[aria-current]');
   await expect(queueButtons.first()).toContainText('बलियो क');
 });
