@@ -205,9 +205,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [accessToken]);
 
-  // Expose refreshSession on window for automated multi-tab E2E testing
+  // Expose refreshSession on window for automated multi-tab E2E testing. Never in a real build:
+  // it would hand any script on the page a fresh access token.
   useEffect(() => {
-    if (typeof window !== 'undefined') {
+    if (typeof window !== 'undefined' && (process.env.NODE_ENV === 'development' || process.env.NEXT_PUBLIC_E2E_HOOKS === 'true')) {
       (window as any).__kashyap_refreshSession = refreshSession;
     }
   }, [refreshSession]);

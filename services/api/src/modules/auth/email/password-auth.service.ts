@@ -76,11 +76,15 @@ export class PasswordAuthService {
     return 'email:pw:attempts:' + this.emailAuth.digest('password:' + email);
   }
 
-  private async consumeAttempt(email: string): Promise<void> {
+  /** Changing the password counts on its own, so strangers trying to sign in cannot block the signed-in owner. */
+  private changeKey(accountId: string): string {
+    return 'email:pw:change:' + this.emailAuth.digest('password-change:' + accountId);
+  }
+
+  private async consumeAttempt(key: string): Promise<void> {
     if (!this.redis.isReady()) {
       throw new ServiceUnavailableException('Password authentication is unavailable');
     }
-    const key = this.throttleKey(email);
     const raw = (await this.redis.eval(
       `
       local count = redis.call('INCR', KEYS[1])
@@ -107,7 +111,7 @@ export class PasswordAuthService {
       throw new ServiceUnavailableException('Password authentication is unavailable');
     }
     const email = normalizeEmail(dto.email);
-    await this.consumeAttempt(email);
+    await this.consumeAttempt(this.throttleKey(email));
 
     const identityRes = await this.db.query<LoginIdentityRow>(
       `SELECT e.user_id, e.password_hash, a.is_active, a.is_suspended, a.deleted_at
@@ -198,12 +202,12 @@ export class PasswordAuthService {
       if (!dto.currentPassword || !existing.password_hash) {
         throw new ForbiddenException('Sign in again or enter your current password');
       }
-      await this.consumeAttempt(existing.email);
+      await this.consumeAttempt(this.changeKey(owner.id));
       const currentOk = await verifyPassword(dto.currentPassword, existing.password_hash);
       if (!currentOk) {
         throw new ForbiddenException('Current password is incorrect');
       }
-      await this.redis.del(this.throttleKey(existing.email));
+      await this.redis.del(this.changeKey(owner.id));
     }
 
     const validation = validateNewPassword(dto.password, existing.email);

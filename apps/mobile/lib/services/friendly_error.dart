@@ -14,6 +14,12 @@ String friendlyError(Object error, {required bool nepali}) {
         'No connection. Check your internet and try again.');
   }
   if (error is ApiRequestException &&
+      error.errorCode == 'MINOR_BIRTH_DATE_LOCKED') {
+    return say(
+        'तपाईंको मितिअनुसार तपाईं १८ वर्ष नपुगेको हुनुहुन्छ, त्यसैले यो तपाईं आफैँ बदल्न सक्नुहुन्न। मिति गलत भए आफ्नो शाखाको एडमिनलाई सच्याउन भन्नुहोस्।',
+        'Your date says you are under 18, so you cannot change it yourself. If it is wrong, ask your branch admin to correct it.');
+  }
+  if (error is ApiRequestException &&
       error.errorCode == 'ADDITION_ALREADY_WAITING') {
     return say('यो व्यक्ति थप्न तपाईंले पहिले नै अनुरोध गर्नुभएको छ। पुष्टि हुन बाँकी छ।',
         'You already asked to add this person. It is waiting to be confirmed.');

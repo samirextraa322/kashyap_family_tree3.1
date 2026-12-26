@@ -189,6 +189,8 @@ jobs:
 
       - name: Build Next.js Admin Portal
         run: pnpm --filter @kashyap/admin run build
+        env:
+          NEXT_PUBLIC_E2E_HOOKS: 'true' # the browser tests below renew the session through a window hook
 
       - name: Install media inspection tools
         run: sudo apt-get update && sudo apt-get install -y ffmpeg

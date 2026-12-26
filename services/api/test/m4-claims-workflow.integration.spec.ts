@@ -17,6 +17,7 @@ describe('Milestone 4: Governed Claims & Two-Tier Verification Integration', () 
   let claimant2Id: string;
   let verifier1Id: string;
   let superAdminId: string;
+  let adjudicatorId: string;
   let person1Id: string;
   let person2Id: string;
 
@@ -95,6 +96,11 @@ describe('Milestone 4: Governed Claims & Two-Tier Verification Integration', () 
       'INSERT INTO user_roles (user_id, role, branch_id) VALUES ($1, $2, NULL)',
       [superAdminId, Role.SUPER_ADMIN],
     );
+    // A second Super Admin: whoever approved a claim cannot also decide a dispute about it.
+    adjudicatorId = (await db.query(
+      `INSERT INTO user_accounts (phone_number, is_phone_verified) VALUES ('${randPhone()}', TRUE) RETURNING id`,
+    )).rows[0].id;
+    await db.query('INSERT INTO user_roles (user_id, role, branch_id) VALUES ($1, $2, NULL)', [adjudicatorId, Role.SUPER_ADMIN]);
 
     await db.query(
       `INSERT INTO media_assets (id, uploader_user_id, storage_key, bucket, file_name, mime_type, byte_size, sha256_checksum, is_private, quarantine_status, retention_status)
@@ -319,7 +325,7 @@ describe('Milestone 4: Governed Claims & Two-Tier Verification Integration', () 
 
     // Super Admin dismisses dispute
     const superAdminUser = {
-      id: superAdminId,
+      id: adjudicatorId,
       roles: [Role.SUPER_ADMIN],
       roleAssignments: [{ role: Role.SUPER_ADMIN, branchId: null }],
     } as any;
@@ -334,11 +340,11 @@ describe('Milestone 4: Governed Claims & Two-Tier Verification Integration', () 
     });
 
     expect(resolved.status).toBe(DisputeStatus.DISMISSED);
-    expect((await claimsService.listClaimDisputes(claimId, superAdminUser))[0]).toMatchObject({ id: dispute.id, status: DisputeStatus.DISMISSED, resolutionNotes: resolved.resolutionNotes, resolvedByUserId: superAdminId });
+    expect((await claimsService.listClaimDisputes(claimId, superAdminUser))[0]).toMatchObject({ id: dispute.id, status: DisputeStatus.DISMISSED, resolutionNotes: resolved.resolutionNotes, resolvedByUserId: adjudicatorId });
 
     // Actual transactional adjudication event must reach BOTH parties, not just its actor.
     // Disable all external channels explicitly; this proves durable inbox routing, not providers.
-    for (const userId of [claimant1Id, claimant2Id, superAdminId]) {
+    for (const userId of [claimant1Id, claimant2Id, adjudicatorId]) {
       await db.query(`INSERT INTO notification_preferences(user_id,push_enabled,sms_enabled,email_enabled)
         VALUES($1,FALSE,FALSE,FALSE) ON CONFLICT(user_id) DO UPDATE
         SET push_enabled=FALSE,sms_enabled=FALSE,email_enabled=FALSE`, [userId]);
@@ -350,7 +356,7 @@ describe('Milestone 4: Governed Claims & Two-Tier Verification Integration', () 
     await dispatcher.processRecord(notice);
     await dispatcher.processRecord(notice);
     const inbox = await db.query('SELECT recipient_user_id,message FROM notification_inbox WHERE outbox_id=$1', [notice.id]);
-    expect(inbox.rows.map(row => row.recipient_user_id).sort()).toEqual([claimant1Id, claimant2Id, superAdminId].sort());
+    expect(inbox.rows.map(row => row.recipient_user_id).sort()).toEqual([claimant1Id, claimant2Id, adjudicatorId].sort());
     expect(inbox.rows.every(row => !row.message.includes(dispute.reason) && !row.message.includes(resolved.resolutionNotes))).toBe(true);
 
     const claimRestored = await claimsService.getClaimById(claimId, superAdminUser);
@@ -464,7 +470,7 @@ describe('Milestone 4: Governed Claims & Two-Tier Verification Integration', () 
   });
 
   it('takes the member role back with the link when a dispute shows the claim was wrong', async () => {
-    const superAdminUser = { id: superAdminId, roles: [Role.SUPER_ADMIN], roleAssignments: [{ role: Role.SUPER_ADMIN, branchId: null }] } as any;
+    const superAdminUser = { id: adjudicatorId, roles: [Role.SUPER_ADMIN], roleAssignments: [{ role: Role.SUPER_ADMIN, branchId: null }] } as any;
     const claim = (await db.query(
       "SELECT id FROM profile_claims WHERE claimant_user_id = $1 AND target_person_id = $2 AND status = 'APPROVED'", [claimant1Id, person1Id])).rows[0];
     const other = (await db.query("INSERT INTO user_roles (user_id, role, branch_id) VALUES ($1, $2, $3) RETURNING id",

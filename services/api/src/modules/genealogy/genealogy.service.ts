@@ -1,5 +1,5 @@
 import { highestRole } from '../auth';
-import { isLivingMinor } from '../../common/privacy/known-minor';
+import { isLivingMinor, MinorFacts } from '../../common/privacy/known-minor';
 import { assertLifeDates, isoDay } from './life-dates';
 import {
   Injectable,
@@ -56,6 +56,14 @@ export interface ActorContext {
 /** Every node of a tree, for one batch photo lookup. */
 function treeNodes(root: TreeNodeDto): TreeNodeDto[] {
   return [root, ...[...root.spouses, ...root.children, ...(root.ancestors || [])].flatMap(treeNodes)];
+}
+
+/** Which fields an edit named. Values only where they say nothing about the person; the rest is just marked as changed. */
+const AUDIT_VALUES = ['branchId', 'generation', 'gender', 'livingStatus', 'phoneVisibility', 'addressVisibility', 'dobVisibility',
+  'profileVisibility', 'privacyVisibility', 'isMinorProtected', 'showInFamilyLine'];
+function changedForAudit(dto: object): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(dto).filter(([, value]) => value !== undefined)
+    .map(([key, value]) => [key, AUDIT_VALUES.includes(key) ? value : 'changed']));
 }
 
 @Injectable()
@@ -147,8 +155,8 @@ export class GenealogyService {
 
   private checkDualBranchAuthority(actor?: ActorContext, branchA?: string, branchB?: string): void {
     if (!actor) return;
-    const allowedA = !branchA || this.privacyEngine.isAuthorizedAdmin(actor, branchA);
-    const allowedB = !branchB || this.privacyEngine.isAuthorizedAdmin(actor, branchB);
+    const allowedA = this.privacyEngine.isAuthorizedAdmin(actor, branchA);
+    const allowedB = this.privacyEngine.isAuthorizedAdmin(actor, branchB);
     if (!allowedA || !allowedB) {
       throw new ForbiddenException({
         errorCode: ErrorCode.BRANCH_MISMATCH,
@@ -284,11 +292,15 @@ export class GenealogyService {
       return this.db!.transaction(async (client: PoolClient) => {
         await this.linkRepo!.acquireGraphMutationLock(client);
         const [parent, child] = await Promise.all([
-          this.personRepo!.findById(parentId, false, client),
-          this.personRepo!.findById(childId, false, client),
+          this.personRepo!.findById(parentId, true, client),
+          this.personRepo!.findById(childId, true, client),
         ]);
 
-        if (parent && child && actor) {
+        // Archived relatives still belong to a branch, so both ends are always checked.
+        if (actor) {
+          if (!parent || !child) {
+            throw new NotFoundException({ errorCode: ErrorCode.PERSON_NOT_FOUND, message: 'Parent link not found to remove' });
+          }
           this.checkDualBranchAuthority(actor, parent.branch_id, child.branch_id);
         }
 
@@ -419,11 +431,15 @@ export class GenealogyService {
         await this.linkRepo!.acquireGraphMutationLock(client);
 
         const [p1, p2] = await Promise.all([
-          this.personRepo!.findById(personId, false, client),
-          this.personRepo!.findById(spouseId, false, client),
+          this.personRepo!.findById(personId, true, client),
+          this.personRepo!.findById(spouseId, true, client),
         ]);
 
-        if (p1 && p2 && actor) {
+        // Archived relatives still belong to a branch, so both ends are always checked.
+        if (actor) {
+          if (!p1 || !p2) {
+            throw new NotFoundException({ errorCode: ErrorCode.PERSON_NOT_FOUND, message: 'Spouse link not found to remove' });
+          }
           this.checkDualBranchAuthority(actor, p1.branch_id, p2.branch_id);
         }
 
@@ -691,7 +707,7 @@ export class GenealogyService {
         return created.id;
       });
 
-      return (await this.getPersonById(createdId, actor ? { userId: actor.id, roles: actor.roles, branchId: actor.branchId, branchIds: actor.branchIds } : { userId: 'system', roles: [Role.SUPER_ADMIN] }))!;
+      return (await this.getPersonById(createdId, actor ? { userId: actor.id, personId: actor.personId, roles: actor.roles, roleAssignments: actor.roleAssignments, branchId: actor.branchId, branchIds: actor.branchIds } : { userId: 'system', roles: [Role.SUPER_ADMIN] }))!;
     }
 
     // In-memory fallback
@@ -849,8 +865,8 @@ export class GenealogyService {
               action: 'GENEALOGY_UPDATE_PERSON',
               entityType: 'person',
               entityId: id,
-              oldValue: { version: existing.version, ...existing },
-              newValue: { version: updated.version, justificationReason: dto.justificationReason, ...dto },
+              oldValue: { version: existing.version, branchId: existing.branch_id, generation: existing.generation, gender: existing.gender, livingStatus: existing.living_status },
+              newValue: { ...changedForAudit(dto), version: updated.version, justificationReason: dto.justificationReason },
             },
             client,
           );
@@ -859,7 +875,7 @@ export class GenealogyService {
         return id;
       });
 
-      return (await this.getPersonById(updatedId, actor ? { userId: actor.id, roles: actor.roles, branchId: actor.branchId, branchIds: actor.branchIds } : { userId: 'system', roles: [Role.SUPER_ADMIN] }))!;
+      return (await this.getPersonById(updatedId, actor ? { userId: actor.id, personId: actor.personId, roles: actor.roles, roleAssignments: actor.roleAssignments, branchId: actor.branchId, branchIds: actor.branchIds } : { userId: 'system', roles: [Role.SUPER_ADMIN] }))!;
     }
 
     // In-memory fallback
@@ -1378,7 +1394,10 @@ export class GenealogyService {
         'SELECT person_id, spouse_id, status, marriage_date_bs FROM spouse_links WHERE person_id = ANY($1) AND spouse_id = ANY($1)',
         [sanitizedPersonIds],
       );
-      spouseLinks = sLinksRes.rows;
+      // A marriage date stays out of the export if either person is a living minor.
+      const minors = new Set((personsRes.rows as Array<MinorFacts & { id: string }>).filter((r) => isLivingMinor(r)).map((r) => r.id));
+      spouseLinks = (sLinksRes.rows as Array<{ person_id: string; spouse_id: string }>)
+        .map((s) => (minors.has(s.person_id) || minors.has(s.spouse_id) ? { ...s, marriage_date_bs: null } : s));
     }
 
     if (this.auditOutboxRepo) {

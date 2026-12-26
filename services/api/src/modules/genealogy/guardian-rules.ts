@@ -10,6 +10,7 @@ export type GuardianRefusal =
   | 'MINOR_ALREADY_CLAIMED'
   | 'NOT_VERIFIED_PARENT'
   | 'GUARDIAN_NOT_ADULT'
+  | 'GUARDIAN_AGE_UNKNOWN'
   | 'GUARDIAN_ACCOUNT_INACTIVE';
 
 export interface GuardianEligibilityInput {
@@ -18,6 +19,8 @@ export interface GuardianEligibilityInput {
   /** The caller has a live, VERIFIED parent link (biological or adoptive) to the minor from their own claimed Person. */
   hasVerifiedParentEdge: boolean;
   guardianBirthDateAd: string | null;
+  /** The guardian's own record is marked as a protected minor. */
+  guardianMarkedMinor?: boolean;
   guardianAccountUsable: boolean;
   today?: string;
 }
@@ -34,7 +37,10 @@ export function guardianEligibility(input: GuardianEligibilityInput): GuardianRe
   const today = input.today ?? todayInNepal();
   if (!input.guardianAccountUsable) return 'GUARDIAN_ACCOUNT_INACTIVE';
   if (!input.hasVerifiedParentEdge) return 'NOT_VERIFIED_PARENT';
-  if (isMinor(input.guardianBirthDateAd, today) === true) return 'GUARDIAN_NOT_ADULT';
+  const guardianMinor = isMinor(input.guardianBirthDateAd, today);
+  if (guardianMinor === true || input.guardianMarkedMinor) return 'GUARDIAN_NOT_ADULT';
+  // Nobody manages a child's record until their own age is known to be adult.
+  if (guardianMinor === null) return 'GUARDIAN_AGE_UNKNOWN';
   const under = isUnderGuardianAge(input.minorBirthDateAd, today);
   if (under === null) return 'MINOR_AGE_UNKNOWN';
   if (!under) return 'PERSON_NOT_UNDER_16';
@@ -43,8 +49,10 @@ export function guardianEligibility(input: GuardianEligibilityInput): GuardianRe
 }
 
 /** Why an active row no longer confers rights, or null when it still does. */
-export function guardianEndReason(input: { edgeStillVerified: boolean; minorBirthDateAd: string | null; today?: string }): 'EDGE_REMOVED' | 'MINOR_TURNED_16' | null {
+export function guardianEndReason(input: { edgeStillVerified: boolean; minorBirthDateAd: string | null; minorClaimed?: boolean; minorArchived?: boolean; today?: string }): 'EDGE_REMOVED' | 'MINOR_TURNED_16' | 'MINOR_CLAIMED' | 'PERSON_ARCHIVED' | null {
   if (!input.edgeStillVerified) return 'EDGE_REMOVED';
+  if (input.minorArchived) return 'PERSON_ARCHIVED';
+  if (input.minorClaimed) return 'MINOR_CLAIMED';
   return isUnderGuardianAge(input.minorBirthDateAd, input.today ?? todayInNepal()) === true ? null : 'MINOR_TURNED_16';
 }
 

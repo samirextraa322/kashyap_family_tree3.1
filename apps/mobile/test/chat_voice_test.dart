@@ -124,6 +124,17 @@ void main() {
     await _close(tester);
   });
 
+  testWidgets('An upload address on another server is refused', (tester) async {
+    for (final target in ['//elsewhere.example.test/x', r'/\elsewhere.example.test/x']) {
+      final page = await _open(tester, reply: (_) => http.Response(jsonEncode({'intentId': 'intent-1', 'upload': {'url': target}}), 201));
+      await _tapRecord(tester);
+      await tester.tap(find.byKey(const Key('voice-send')));
+      await tester.pumpAndSettle();
+      expect(page.api.where((r) => r.method == 'PUT'), isEmpty);
+      await _close(tester);
+    }
+  });
+
   testWidgets('A failed upload stays queued as a voice message', (tester) async {
     await _open(tester, reply: (_) => http.Response('{}', 503));
     await _tapRecord(tester);
