@@ -1,9 +1,11 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
+import 'package:kashyap_mobile/screens/family_book_screen.dart';
 import 'package:kashyap_mobile/screens/member_account_screen.dart';
 import 'package:kashyap_mobile/screens/profile_privacy_screen.dart';
 import 'package:kashyap_mobile/screens/settings_screen.dart';
@@ -195,6 +197,54 @@ void main() {
     expect(find.text('We couldn’t open your profile.'), findsOneWidget);
     for (final label in ['My requests', 'Settings']) {
       expect(find.text(label), findsOneWidget, reason: label);
+    }
+  });
+
+  testWidgets('Family book row shows on Android for linked members only',
+      (tester) async {
+    _size(tester, const Size(800, 2000));
+    final bookRow = find.byKey(const ValueKey('profile-family-book'));
+    try {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      await tester.pumpWidget(_app(MemberAccountScreen(api: _api())));
+      await tester.pumpAndSettle();
+      expect(bookRow, findsNothing);
+
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      final unlinked = GenealogyApiService(
+          client: MockClient((request) async => switch (request.url.path) {
+                '/profile/me' => jsonResponse({
+                    'personId': null,
+                    'phoneNumber': '',
+                    'person': {'primaryNameEnglish': 'Unlinked Member'},
+                  }),
+                _ => jsonResponse({}, 404),
+              }))
+        ..setAuthToken('x.${base64Url.encode(utf8.encode(jsonEncode({
+              'sub': 'unlinked',
+              'roles': ['MEMBER']
+            })))}.x');
+      addTearDown(unlinked.dispose);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(_app(MemberAccountScreen(api: unlinked)));
+      await tester.pumpAndSettle();
+      expect(bookRow, findsNothing);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(_app(MemberAccountScreen(api: _api())));
+      await tester.pumpAndSettle();
+      expect(bookRow, findsOneWidget);
+      expect(find.text('Family book'), findsOneWidget);
+      await tester.tap(bookRow);
+      await tester.pumpAndSettle();
+      expect(find.byType(FamilyBookScreen), findsOneWidget);
+      expect(
+          tester
+              .widget<FamilyBookScreen>(find.byType(FamilyBookScreen))
+              .focusId,
+          'me');
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
     }
   });
 }

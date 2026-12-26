@@ -972,6 +972,9 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
         padding: pageInsets(below, EdgeInsets.zero),
         children: [
           PageHeader(
+              leading: Navigator.maybeOf(below)?.canPop() == true
+                  ? const HeaderBack()
+                  : null,
               actions: _topActions(),
               child: PageTitle(copy(ne: 'वंशवृक्ष', en: 'Family tree'))),
           Padding(

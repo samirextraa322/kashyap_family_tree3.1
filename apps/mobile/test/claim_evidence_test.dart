@@ -137,4 +137,46 @@ void main(){
   final api=GenealogyApiService(client:MockClient((r)async{if(r.url.path=='/me/claim-evidence'){return http.Response('{"message":"private scan diagnostic"}',503);}claims.add(jsonDecode(r.body));return jsonResponse({'id':'claim'});}))..setAuthToken('old');addTearDown(api.dispose);await form(t,api);
   await openProof(t);await tap(t,find.byKey(const ValueKey('claim-evidence-notice')));await tap(t,find.widgetWithText(OutlinedButton,claimLabels()['upload']!));await fill(t);await tap(t,submit());expect(claims.single['evidenceAttachments'],isEmpty);expect(find.text('private scan diagnostic'),findsNothing);
  });
+ testWidgets('submit stays disabled until description and truth checkbox are filled',(t)async{
+  final api=GenealogyApiService(client:MockClient((_)async=>jsonResponse({})))..setAuthToken('old');
+  addTearDown(api.dispose);
+  await form(t,api);
+  final pageScroll=find.descendant(of:find.byType(ListView),matching:find.byType(Scrollable)).first;
+  final desc=find.byKey(const ValueKey('claim-description'));
+  final hint=find.byKey(const ValueKey('claim-missing-hint'));
+  Future<void> showSubmit()async{
+   await t.scrollUntilVisible(submit(),200,scrollable:pageScroll);
+   await t.pumpAndSettle();
+  }
+  Future<void> typeDesc(String text)async{
+   await t.scrollUntilVisible(desc,-200,scrollable:find.ancestor(of:desc,matching:find.byType(Scrollable)));
+   await t.enterText(desc,text);
+   await t.pumpAndSettle();
+  }
+
+  await showSubmit();
+  expect(t.widget<ElevatedButton>(submit()).onPressed,isNull);
+  expect(hint,findsOneWidget);
+  expect(t.widget<Text>(hint).data,'Write how you are related and tick the box above before sending.');
+
+  await typeDesc('   ');
+  await showSubmit();
+  expect(t.widget<ElevatedButton>(submit()).onPressed,isNull);
+
+  await typeDesc('Fictional cousin');
+  await showSubmit();
+  expect(t.widget<ElevatedButton>(submit()).onPressed,isNull);
+  expect(t.widget<Text>(hint).data,'Tick the box above before sending.');
+
+  await typeDesc('');
+  await tap(t,find.widgetWithText(CheckboxListTile,claimLabels()['truth']!));
+  await showSubmit();
+  expect(t.widget<ElevatedButton>(submit()).onPressed,isNull);
+  expect(t.widget<Text>(hint).data,'Write how you are related before sending.');
+
+  await typeDesc('Fictional cousin');
+  await showSubmit();
+  expect(hint,findsNothing);
+  expect(t.widget<ElevatedButton>(submit()).onPressed,isNotNull);
+ });
 }

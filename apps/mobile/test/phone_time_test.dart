@@ -34,7 +34,13 @@ void main() {
   test('Nepali words and digits, one language only', () {
     phoneOffsetAt = (_) => const Duration(hours: 1);
     expect(yourTimeLine('2027-01-02T22:30:00Z', nepali: true),
-        'तपाईंको समय (UTC+१): १८ पुस · शनि २ जनवरी, राति\u00A0११:३०');
+        'तपाईंको स्थानीय समय: १८ पुस · शनि २ जनवरी, राति\u00A0११:३०');
+    expect(yourTimeLine('2027-01-02T22:30:00Z', nepali: true, mine: true),
+        'मेरो स्थानीय समय: १८ पुस · शनि २ जनवरी, राति\u00A0११:३०');
+    expect(yourTimeLine('2027-01-02T22:30:00Z', nepali: true),
+        isNot(contains('UTC')));
+    phoneOffsetAt = (_) => const Duration(hours: 5, minutes: 45);
+    expect(yourTimeLine('2027-01-02T22:30:00Z', nepali: true), isNull);
   });
 
   test('nothing for a plain date, an all-day event or a bad value', () {

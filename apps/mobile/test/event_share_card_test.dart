@@ -474,7 +474,7 @@ void main() {
       findsOneWidget,
     );
   });
-  testWidgets('shared words carry the sender\'s time when away from Nepal',
+  testWidgets('shared words carry Nepal time only, even when away from Nepal',
       (tester) async {
     addTearDown(resetPhoneOffset);
     late BuildContext context;
@@ -485,8 +485,9 @@ void main() {
     phoneOffsetAt = (_) => const Duration(hours: -5);
     final away = buildEventShareText(context, _fictionalEvent());
     expect(away, contains('Nepal\u00A0time'));
-    expect(away, contains('My time (UTC-5): 17 Poush · Fri 1 Jan, 11:15\u00A0PM'));
+    expect(away, isNot(contains('My time')));
     expect(away, isNot(contains('Your time')));
+    expect(away, isNot(contains('UTC')));
     phoneOffsetAt = (_) => const Duration(hours: 5, minutes: 45);
     expect(buildEventShareText(context, _fictionalEvent()),
         isNot(contains('time')));
