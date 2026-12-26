@@ -47,7 +47,11 @@ class HeritageAvatar extends StatelessWidget {
       required this.name,
       this.size = 52,
       this.deceased = false,
-      this.photo});
+      this.photo,
+      this.personId});
+
+  /// Whose face this is, where known: it picks the colour.
+  final String? personId;
 
   /// Soft background and readable ink, as (background, foreground).
   static const palette = <(Color, Color)>[
@@ -98,8 +102,8 @@ class HeritageAvatar extends StatelessWidget {
         .toUpperCase();
   }
 
-  /// By the shown name, not an id: chats, posts and notices give a name and
-  /// no person, and one person must have one colour on every page.
+  /// Keyed by the person's id, so the colour is the same in both languages. By
+  /// the shown name only where no id is known, as for some chats and posts.
   /// Not [String.hashCode], which may differ between runs.
   static (Color, Color) colorsFor(String key,
       {bool deceased = false, Brightness brightness = Brightness.light}) {
@@ -119,8 +123,10 @@ class HeritageAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (background, foreground) = colorsFor(name,
-        deceased: deceased, brightness: Theme.of(context).brightness);
+    final (background, foreground) = colorsFor(
+        (personId?.isNotEmpty ?? false) ? personId! : name,
+        deceased: deceased,
+        brightness: Theme.of(context).brightness);
     final initials = initialsFor(name);
     final fallback = Center(
         child: initials.isEmpty

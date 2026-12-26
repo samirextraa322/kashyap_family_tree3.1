@@ -592,6 +592,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
               api: widget.api,
               assetId: _myPhoto,
               name: _myName,
+              personId: _personId,
               size: 80),
           other: PersonAvatar(
               api: widget.api,

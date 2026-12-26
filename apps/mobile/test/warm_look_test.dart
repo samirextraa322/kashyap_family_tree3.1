@@ -22,22 +22,25 @@ void main() {
         .color;
     final api = GenealogyApiService();
     addTearDown(api.dispose);
+    Future<Color?> shown(Widget face) async {
+      await tester.pumpWidget(MaterialApp(home: Center(child: face)));
+      await tester.pumpAndSettle();
+      return ground();
+    }
+
     for (final name in ['Maya Adhikari', 'Govinda Adhikari', 'गोविन्द अधिकारी']) {
-      // A tree page knows the person; a chat or post without a photo does not.
-      await tester.pumpWidget(MaterialApp(
-          home: Center(
-              child: PersonAvatar(
-                  api: api,
-                  personId: 'person-$name',
-                  photoVersion: null,
-                  name: name))));
-      await tester.pumpAndSettle();
-      final onTree = ground();
-      await tester.pumpWidget(MaterialApp(
-          home: Center(
-              child: MemberAvatar(api: api, photo: null, name: name))));
-      await tester.pumpAndSettle();
-      expect(ground(), onTree, reason: name);
+      // A chat or post row knows the person when the server names a photo.
+      final onTree = await shown(PersonAvatar(
+          api: api, personId: 'person-7', photoVersion: null, name: name));
+      expect(
+          await shown(MemberAvatar(
+              api: api, photo: const {'personId': 'person-7'}, name: name)),
+          onTree,
+          reason: name);
+      // Without an id the shown name is all there is.
+      expect(await shown(MemberAvatar(api: api, photo: null, name: name)),
+          HeritageAvatar.colorsFor(name).$1,
+          reason: name);
     }
   });
 }

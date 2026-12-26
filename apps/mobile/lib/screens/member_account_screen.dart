@@ -259,6 +259,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
         api: widget.api,
         assetId: _profile!['avatarAssetId'] as String?,
         name: name,
+        personId: personId,
         size: 96);
     return SoftCard(
         margin: EdgeInsets.zero,
@@ -584,8 +585,8 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                                       child: LinkRow(
                                         icon: Icons.link,
                                         title: copy(
-                                          ne: 'निमन्त्रणा कोड प्रयोग गर्नुहोस्',
-                                          en: 'Use invitation code',
+                                          ne: 'व्यवस्थापकको कोड प्रयोग गर्नुहोस्',
+                                          en: 'Use the admin’s code',
                                         ),
                                         onTap: () => _open(
                                             PersonInvitationScreen(

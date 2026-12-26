@@ -15,7 +15,10 @@ class OwnProfileAvatar extends StatefulWidget {
       required this.api,
       required this.assetId,
       required this.name,
+      this.personId,
       this.size = 52});
+
+  final String? personId;
 
   final GenealogyApiService api;
   final String? assetId;
@@ -105,6 +108,7 @@ class _OwnProfileAvatarState extends State<OwnProfileAvatar> {
     final bytes = widget.api.chatAccountId == _owner ? _bytes : null;
     return HeritageAvatar(
         name: widget.name,
+        personId: widget.personId,
         size: widget.size,
         photo: bytes == null ? null : MemoryImage(bytes));
   }

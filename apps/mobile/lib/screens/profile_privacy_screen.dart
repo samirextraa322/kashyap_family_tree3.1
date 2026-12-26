@@ -723,6 +723,7 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
       children: [
         HeritageHeading(copy(ne: 'व्यक्तिगत विवरण', en: 'Personal details')),
         ProfilePhotoEditor(
+          personId: _profile?['personId'] as String?,
             api: _api, initialAsset: _avatarAsset, displayName: _name(context)),
         const SizedBox(height: 12),
         if (name.isNotEmpty) ...[
