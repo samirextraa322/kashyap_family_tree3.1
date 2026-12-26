@@ -7,9 +7,10 @@ const shots = process.env.UI_SNAPSHOT_DIR;
 test('a join can be seen and undone, in plain words', async ({ page }) => {
   const user = { id: id(9), phoneNumber: '+9779800000001', roles: ['SUPER_ADMIN'] };
   const base = {
-    relation: 'CHILD', person: { id: id(2), nameNe: null, nameEn: 'Sita Fictional' }, inviter: { userId: id(3), nameNe: null, nameEn: 'Hari Fictional' },
+    way: 'LINK', relation: 'CHILD', person: { id: id(2), nameNe: null, nameEn: 'Sita Fictional' }, inviter: { userId: id(3), nameNe: null, nameEn: 'Hari Fictional' },
     account: { userId: id(4), name: 'Asha Fictional', contact: 's…@e…test' },
     createdAt: '2026-01-01T00:00:00.000Z', openedAt: '2026-01-02T00:00:00.000Z', decidedAt: '2026-01-02T01:00:00.000Z', undoneAt: null,
+    later: [],
   };
   let undone = false;
   const sent: unknown[] = [];

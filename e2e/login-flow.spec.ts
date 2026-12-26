@@ -69,7 +69,7 @@ test.describe('End-to-End Browser Session Flow (Milestone 2)', () => {
     // 5. Verify redirection to dashboard
     await expect(page).toHaveURL(/\/$/);
     await expect(page.locator('text=Home dashboard')).toBeVisible();
-    await expect(page.locator('text=Super Admin')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Account menu' })).toContainText('Super Admin');
 
     // 6. Verify refresh token cookie security properties
     const cookies = await context.cookies(API_BASE);
@@ -85,7 +85,7 @@ test.describe('End-to-End Browser Session Flow (Milestone 2)', () => {
     // 7. Session Restoration across page reload
     await page.reload();
     await expect(page.locator('text=Home dashboard')).toBeVisible();
-    await expect(page.locator('text=Super Admin')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Account menu' })).toContainText('Super Admin');
 
     // 8. Logout
     await page.getByRole('button', { name: 'Account menu' }).click();
