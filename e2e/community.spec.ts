@@ -144,6 +144,19 @@ test('Community publication, likes, comments and reports persist through authent
   await reviewer.getByRole('dialog').getByLabel(/Reason \/ notes/).fill('Fictional report for a second moderation review.');
   await reviewer.getByRole('dialog').getByRole('button',{name:/Submit report/}).click();
   await expect(reviewer.getByRole('dialog')).toHaveCount(0);
+  // One report leaves the post visible to the author until a second distinct non-author reports it.
+  await page.reload();await expect(authorCard).toContainText('Published');
+  await expect(authorCard.getByRole('button',{name:/Like/})).toBeVisible();
+  await expect(authorCard.getByRole('button',{name:/Report evidence/})).toHaveCount(0);
+  const secondPhone=`984${Math.floor(1000000+Math.random()*9000000)}`;
+  expect((await page.request.post(`${API}/auth/test-clear-cooldown`,{data:{phoneNumber:secondPhone}})).ok()).toBeTruthy();
+  const secondReq=await page.request.post(`${API}/auth/otp/request`,{data:{phoneNumber:secondPhone}});expect(secondReq.ok()).toBeTruthy();
+  const secondChallenge=await secondReq.json();
+  const secondOtpRes=await page.request.get(`${API}/auth/test-otp`,{params:{phoneNumber:`+977${secondPhone}`}});expect(secondOtpRes.ok()).toBeTruthy();
+  const secondVerify=await page.request.post(`${API}/auth/native/verify`,{data:{otpSessionId:secondChallenge.otpSessionId,code:(await secondOtpRes.json()).otp}});expect(secondVerify.ok()).toBeTruthy();
+  const secondAccount=await secondVerify.json();
+  const secondRole=await page.request.post(`${API}/auth/roles/assign`,{headers:await headers(reviewer),data:{userId:secondAccount.user.id,role:'VERIFIED_MEMBER',branchId:branch.id}});expect(secondRole.ok()).toBeTruthy();
+  const secondFlag=await page.request.post(`${API}/community/posts/${post.id}/flag`,{headers:{Authorization:`Bearer ${secondAccount.accessToken}`},data:{reason:'Second independent fictional report to hide the post.'}});expect(secondFlag.ok()).toBeTruthy();
   await page.reload();await expect(authorCard).toContainText('Pending');
   await expect(authorCard.getByRole('button',{name:/Like/})).toHaveCount(0);
   await expect(authorCard.getByRole('button',{name:/Report evidence/})).toHaveCount(0);

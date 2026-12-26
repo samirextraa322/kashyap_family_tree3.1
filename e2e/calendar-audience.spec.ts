@@ -11,8 +11,11 @@ test('late recurring reminder rows do not move the event creation control',async
  try{
   await page.goto('/calendar');const create=page.getByRole('button',{name:/Create event/i});await expect(create).toBeEnabled();
   const before=await create.boundingBox();expect(before).not.toBeNull();
-  release();await expect(page.getByRole('region',{name:'Annual recurring reminders'})).toContainText('Fictional layout evidence 11');
+  await page.getByRole('button',{name:'Annual reminders',exact:true}).click();
+  const reminders=page.getByRole('dialog',{name:'Annual reminders',exact:true});await expect(reminders).toBeVisible();
+  release();await expect(reminders.getByRole('region',{name:'Annual recurring reminders'})).toContainText('Fictional layout evidence 11');
   const after=await create.boundingBox();expect(after).not.toBeNull();expect(Math.abs(after!.y-before!.y)).toBeLessThan(1);
+  await reminders.getByRole('button',{name:'Close panel',exact:true}).click();await expect(reminders).toHaveCount(0);
   await create.click();const dialog=page.getByRole('dialog',{name:'New calendar event',exact:true});await expect(dialog).toBeVisible();
   await dialog.getByPlaceholder('e.g. Kul Puja BS 2083').fill('Fictional stable calendar creation');
   await expect(dialog.getByPlaceholder('e.g. Kul Puja BS 2083')).toHaveValue('Fictional stable calendar creation');
