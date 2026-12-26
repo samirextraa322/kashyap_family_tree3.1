@@ -411,7 +411,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       if (access == SocialAccess.unknown || access == SocialAccess.signedOut) {
         await _load();
       } else {
-        setState(() => _error = error is ApiRequestException ? error.message : '');
+        setState(() => _error = friendlyError(error, nepali: context.usesNepali));
       }
     } finally {
       if (_current) setState(() => _busy = false);
@@ -902,7 +902,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
   Timer? _highlightTimer;
   bool _jumping=false;
   bool _pendingInitialTarget=false;
-  bool _canLoadOlder=true;
+  bool _canLoadOlder=true,_loadingOlder=false;
   List<dynamic> _messages=[];
   DateTime? _staleAt;
   String? _error;
@@ -1395,7 +1395,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
 
   Future<void> _stop() async {_epoch++;_reconnect?.cancel();await _subscription?.cancel();await _connection?.close();_connection=null;}
   @override
-  void dispose(){_highlightTimer?.cancel();_scrollController.dispose();_callPoll?.cancel();_active=false;widget.api.chatOutbox.stop();_voice.removeListener(_voiceChanged);_voice.dispose();unawaited(_outboxSubscription?.cancel());WidgetsBinding.instance.removeObserver(this);unawaited(_stop());_composerFocus.dispose();_text.dispose();super.dispose();}
+  void dispose(){_highlightTimer?.cancel();_scrollController.dispose();_callPoll?.cancel();_active=false;_voice.removeListener(_voiceChanged);_voice.dispose();unawaited(_outboxSubscription?.cancel());WidgetsBinding.instance.removeObserver(this);unawaited(_stop());_composerFocus.dispose();_text.dispose();super.dispose();}
   @override
   void didChangeAppLifecycleState(AppLifecycleState state){
     _active=state==AppLifecycleState.resumed;
@@ -1517,7 +1517,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
       en: 'Choose PNG, JPEG, WebP or PDF up to 5 MB.',
     );
     try{final value=await _files.invokeMapMethod<String,String>('pick');if(mounted&&value!=null&&widget.api.chatAccountId==widget.userId){setState((){_attachment=Map<String,String>.from(value);_error=null;});}}
-    catch(e){if(mounted){setState(()=>_error='$invalidPrefix $e');}}
+    catch(_){if(mounted){setState(()=>_error=invalidPrefix);}}
   }
   Future<void> _downloadAttachment(Map message) async {
     try{final response=await widget.api.downloadChatAttachment(widget.conversation['id'] as String,message['id'] as String,widget.userId);
@@ -1538,8 +1538,20 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     catch(e){if(mounted){setState(()=>_error=friendlyError(e, nepali: context.usesNepali));}}
   }
   Future<void> _older()async{
-    try{final rows=await widget.api.requestJson('$_path/messages?before=${_messages.first['sequence']}') as List;if(mounted){setState(()=>_messages=[...rows,..._messages]);}}
+    if(_loadingOlder||_messages.isEmpty){return;}
+    setState(()=>_loadingOlder=true);
+    try{
+      final rows=await widget.api.requestJson('$_path/messages?before=${_messages.first['sequence']}') as List;
+      if(!mounted){return;}
+      final merged={for(final m in rows)if(m is Map)m['id']:m,for(final m in _messages)if(m is Map)m['id']:m};
+      setState((){
+        _messages=merged.values.toList()..sort((a,b)=>(a['sequence'] as num).compareTo(b['sequence'] as num));
+        // The server sends 100 at a time; fewer means the chat starts here.
+        if(rows.length<100){_canLoadOlder=false;}
+      });
+    }
     catch(e){if(mounted){setState(()=>_error=friendlyError(e, nepali: context.usesNepali));}}
+    finally{if(mounted){setState(()=>_loadingOlder=false);}}
   }
   Future<void> _action(String action)async{
     await _voice.stopAll();
@@ -2637,7 +2649,8 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                     if (_messages.length >= 100 && _canLoadOlder)
                       Center(
                         child: TextButton(
-                          onPressed: _older,
+                          key: const ValueKey('chat-older'),
+                          onPressed: _loadingOlder ? null : _older,
                           child: Text(copy(
                             ne: 'पुराना सन्देश लोड गर्नुहोस्',
                             en: 'Load earlier messages',

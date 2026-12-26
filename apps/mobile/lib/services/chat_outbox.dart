@@ -92,6 +92,8 @@ class ChatOutbox {
   int _generation=0;
   bool _auto=false,_disposed=false;
   Timer? _timer;
+  /// When the next waiting message may go; null while nothing waits.
+  int? _nextAt;
   Object? lastError;
   ChatOutbox({required this.store,required this.server,required this.currentOwner,required this.send,int Function()? now})
     :now=now??(()=>DateTime.now().millisecondsSinceEpoch);
@@ -130,7 +132,7 @@ class ChatOutbox {
     if(!_uuid.hasMatch(conversation)||content.isEmpty||content.length>4000||!_validAttachment(attachment)||(replyToMessageId!=null&&!_uuid.hasMatch(replyToMessageId))||(questionId!=null&&!_uuid.hasMatch(questionId))){throw ArgumentError('Invalid queued message');}
     final rows=await _read(owner);if(rows.length>=100){throw StateError('Message queue is full');}
     final row=QueuedChatMessage(id:_messageId(),conversationId:conversation,content:content,createdAt:now(),attachment:attachment==null?null:Map<String,String>.unmodifiable(attachment),replyToMessageId:replyToMessageId,questionId:questionId);
-    await _save(owner,[...rows,row],generation);_notify();return row;
+    await _save(owner,[...rows,row],generation);_notify();_wake();return row;
   });
   Future<void> retry(String id) => _locked(() async {
     final owner=_owner(),generation=_generation;
@@ -141,7 +143,7 @@ class ChatOutbox {
     for(var i=0;i<index;i++){
       if(rows[i].conversationId==rows[index].conversationId&&rows[i].state=='queued'&&rows[i].id!=_inFlight){rows[i]=rows[i].retry();}
     }
-    rows[index]=rows[index].retry();await _save(owner,rows,generation);_notify();
+    rows[index]=rows[index].retry();await _save(owner,rows,generation);_notify();_wake();
   });
   Future<void> discard(String id) => _locked(() async {
     final owner=_owner(),generation=_generation;
@@ -153,13 +155,22 @@ class ChatOutbox {
     _generation++;stop();
     return _locked(() async {await store.clear();_notify();});
   }
+  /// Keeps sending on every screen while the app is open. It sleeps when
+  /// nothing waits, and a new message wakes it.
   void start(){if(_disposed){return;}_auto=true;_tick();}
-  void stop(){_auto=false;_generation++;_timer?.cancel();}
+  void _wake(){if(_auto){scheduleMicrotask(_tick);}}
+  // After a quick start again the queue is looked at once more.
+  void stop(){_auto=false;_generation++;_nextAt=0;_timer?.cancel();}
   void _tick(){
-    if(!_auto||_disposed){return;}
+    if(!_auto||_disposed||(currentOwner()??'').isEmpty){return;}
     _timer?.cancel();
-    unawaited(pump().catchError((Object e){lastError=e;_notify();}).whenComplete((){
-      if(_auto&&!_disposed){_timer=Timer(const Duration(seconds:2),_tick);}
+    var broken=false;
+    unawaited(pump().catchError((Object e){broken=true;lastError=e;_notify();}).whenComplete((){
+      // Another tick may have set one meanwhile: there is only ever one.
+      _timer?.cancel();
+      final next=_nextAt;
+      if(!_auto||_disposed||(next==null&&!broken)){return;}
+      _timer=Timer(Duration(milliseconds:broken?2000:min(60000,max(2000,next!-now()))),_tick);
     }));
   }
   Future<void> pump() {
@@ -180,6 +191,8 @@ class ChatOutbox {
           if(item.nextAttemptAt>now()){blocked.add(item.conversationId);continue;}
           _inFlight=item.id;return item;
         }
+        final waiting=rows.where((r)=>r.state=='queued').map((r)=>r.nextAttemptAt);
+        _nextAt=waiting.isEmpty?null:waiting.reduce(min);
         return null;
       });
       if(row==null){return;}
