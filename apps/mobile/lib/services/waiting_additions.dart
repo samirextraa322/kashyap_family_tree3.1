@@ -75,6 +75,8 @@ class WaitingAddition {
   /// For one with an admin: relatives who could say yes once asked.
   final List<CanConfirm> canAsk;
 
+  String? maybeName(bool nepali) => _pick(_names, nepali);
+
   String name(BuildContext context) =>
       _pick(_names, context.usesNepali) ??
       context.launchText(ne: 'नाम छैन', en: 'No name');

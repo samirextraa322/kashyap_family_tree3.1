@@ -9,6 +9,7 @@ import '../../services/friendly_error.dart';
 import '../../services/friendly_time.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../services/newcomer.dart';
+import '../../services/waiting_additions.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/look/look_parts.dart';
 import '../../widgets/look/quiet_loading.dart';
@@ -38,6 +39,7 @@ class _WaitingScreenState extends State<WaitingScreen> {
   /// What else this account asked that is still open; each is shown on its own
   /// page. Null when the server could not say.
   List<_Other>? _others;
+  WaitingAdditions _waiting = WaitingAdditions.none;
   String? _error, _told;
   bool _busy = false;
 
@@ -54,10 +56,15 @@ class _WaitingScreenState extends State<WaitingScreen> {
     try {
       final items = await widget.api.waitingToJoin();
       final others = await _otherRequests({for (final item in items) item.id});
+      final waiting =
+          others != null && others.any((other) => other.row != null)
+              ? await _loadWaiting()
+              : WaitingAdditions.none;
       if (_current) {
         setState(() {
           _items = items;
           _others = others;
+          _waiting = waiting;
           _error = null;
         });
       }
@@ -66,6 +73,16 @@ class _WaitingScreenState extends State<WaitingScreen> {
         setState(() =>
             _error = friendlyError(error, nepali: context.usesNepali));
       }
+    }
+  }
+
+  /// Who can answer open family additions. Best effort: an older server has no
+  /// answer and the row keeps its general status text.
+  Future<WaitingAdditions> _loadWaiting() async {
+    try {
+      return await widget.api.myWaitingAdditions();
+    } catch (_) {
+      return WaitingAdditions.none;
     }
   }
 
@@ -122,6 +139,27 @@ class _WaitingScreenState extends State<WaitingScreen> {
     'ESCALATED',
   };
 
+  bool _hasWaitingName(BuildContext context, WaitingAddition item) {
+    final nepali = context.usesNepali;
+    return switch (item.waitingFor) {
+      'FIRST' => _waiting.byId(item.waitsForId)?.maybeName(nepali) != null,
+      'RELATIVE' =>
+        item.canConfirm.any((person) => person.name(nepali) != null),
+      _ => item.canAsk.any((person) => person.name(nepali) != null),
+    };
+  }
+
+  String _changeSubtitle(BuildContext context, Map row) {
+    final id = row['id'];
+    final asked = id is String ? _waiting.byId(id) : null;
+    if (asked != null &&
+        const {'PENDING', 'ON_HOLD'}.contains(row['status']) &&
+        _hasWaitingName(context, asked)) {
+      return waitingLine(context, asked, _waiting, everyone: true);
+    }
+    return changeStatusLabel(context, row['status']);
+  }
+
   List<Widget> _otherRows(BuildContext context, List<_Other> others) {
     final copy = context.launchText;
     final links = others.where((other) => other.kind == 'LINK').length;
@@ -151,7 +189,7 @@ class _WaitingScreenState extends State<WaitingScreen> {
                     key: ValueKey('waiting-other-${row['id']}'),
                     icon: Icons.edit_note,
                     title: '${changeTypeLabel(context, row['type'])}${name(row)}',
-                    subtitle: changeStatusLabel(context, row['status']),
+                    subtitle: _changeSubtitle(context, row),
                     onTap: () => open(MyChangeRequestsScreen(
                         api: widget.api, initialId: '${row['id']}'))),
             if (links > 0)

@@ -241,6 +241,60 @@ void main() {
     expect(find.byKey(const Key('waiting-others-failed')), findsOneWidget);
   });
 
+  testWidgets('2. open addition rows name who can answer when known',
+      (tester) async {
+    final api = _api({
+      '/newcomers/waiting': {'items': []},
+      '/change-requests': [
+        {..._change, 'id': 'w-rel', 'confirmation': 'RELATIVE'},
+        {..._change, 'id': 'w-admin'},
+        {..._change, 'id': 'w-anon'},
+      ],
+      '/change-requests/my-waiting': [
+        {
+          ..._waitingRow,
+          'id': 'w-rel',
+          'waitingFor': 'RELATIVE',
+          'canConfirm': [
+            {
+              'personId': 'p-3',
+              'name': {'en': 'Maya Gurung', 'ne': 'माया गुरुङ'}
+            }
+          ],
+          'canAsk': [],
+        },
+        {
+          ..._waitingRow,
+          'id': 'w-admin',
+          'waitingFor': 'ADMIN',
+          'canConfirm': [],
+          'canAsk': [
+            {
+              'personId': 'p-4',
+              'name': {'en': 'Pemba Sherpa', 'ne': 'पेम्बा शेर्पा'}
+            }
+          ],
+        },
+        {
+          ..._waitingRow,
+          'id': 'w-anon',
+          'waitingFor': 'ADMIN',
+          'canConfirm': [],
+          'canAsk': [],
+        },
+      ],
+      '/genealogy/link-requests': {'incoming': [], 'outgoing': []},
+      '/claims/mine': [],
+    });
+    await _show(tester, WaitingScreen(api: api));
+    expect(find.text('Waiting for Maya Gurung'), findsOneWidget);
+    expect(
+        find.text(
+            'Waiting for a family admin · Pemba Sherpa can also say yes'),
+        findsOneWidget);
+    expect(find.text('Waiting for review'), findsOneWidget);
+  });
+
   testWidgets('3. an addition waiting for my yes is on Home with both names',
       (tester) async {
     final api = _api(_home());

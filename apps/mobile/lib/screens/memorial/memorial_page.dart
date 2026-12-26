@@ -474,7 +474,7 @@ class _MemorialContentView extends StatelessWidget {
                 const SizedBox(height: 6),
                 Text(
                   copy(
-                    ne: 'श्राद्ध वा सम्झनाको मिति परिवारले नै छान्छ।',
+                    ne: 'सम्झना वा श्राद्धको मिति परिवारले नै छान्छ।',
                     en: 'The family chooses the day.',
                   ),
                   textAlign: TextAlign.center,
