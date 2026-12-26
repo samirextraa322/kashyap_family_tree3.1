@@ -70,8 +70,8 @@ class OurRootsCard extends StatelessWidget {
               style: theme.textTheme.titleLarge),
           Text(
               context.launchText(
-                  ne: 'गोत्र, पुर्ख्यौली थलो र घरका चलन',
-                  en: 'Our gotra, our village and our customs'),
+                  ne: 'पुर्ख्यौली थलो, इतिहास र परिवारका चलन',
+                  en: 'Places of origin, history and family customs'),
               style: theme.textTheme.bodySmall
                   ?.copyWith(color: colors.text)),
         ]);
@@ -426,8 +426,8 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
               ..._myVansha(context, vansha)
             else if (roots != null)
               _words(copy(
-                  ne: 'वंशवृक्षमा जोडिएपछि तपाईंको गोत्र, शाखा र परिवारले लेखेका कुरा यहाँ देखिन्छन्।',
-                  en: 'Once you are in the family tree, your gotra, your branch and what your family wrote appear here.'))
+                  ne: 'वंशवृक्षमा जोडिएपछि तपाईंको शाखा, गोत्र (चलेको भए) र परिवारले लेखेका कुरा यहाँ देखिन्छन्।',
+                  en: 'Once you are in the family tree, your branch, gotra (if your family uses one) and what your family wrote appear here.'))
             else if (_error != null) ...[
               _words(friendlyError(_error!, nepali: context.usesNepali)),
               Center(
@@ -482,9 +482,13 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
     return [
       MergeSemantics(
         child: Column(children: [
-          Text(copy(ne: 'मेरो गोत्र', en: 'My gotra'),
-              textAlign: TextAlign.center, style: muted),
-          Text(gotra ?? copy(ne: 'अहिलेसम्म थाहा छैन', en: 'Not known yet'),
+          Text(
+              gotra == null
+                  ? copy(ne: 'गोत्र (ऐच्छिक)', en: 'Gotra (optional)')
+                  : copy(ne: 'मेरो गोत्र', en: 'My gotra'),
+              textAlign: TextAlign.center,
+              style: muted),
+          Text(gotra ?? copy(ne: 'लेखिएको छैन', en: 'Not added'),
               key: const Key('roots-gotra'),
               textAlign: TextAlign.center,
               style: theme.headlineMedium?.copyWith(
@@ -524,7 +528,7 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
             key: const Key('roots-ask-gotra'),
             onPressed: () => _askGotra(vansha),
             child: Text(gotra == null
-                ? copy(ne: 'आफ्नो गोत्र लेख्नुहोस्', en: 'Write your gotra')
+                ? copy(ne: 'गोत्र थप्नुहोस् (चलेको भए)', en: 'Add gotra (if used)')
                 : copy(ne: 'के यो ठीक छ?', en: 'Is this right?'),
                 textAlign: TextAlign.center),
           ),
@@ -535,7 +539,7 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
         Text(
             copy(
                 ne: 'सबैभन्दा पुराना थाहा भएका पुर्खा $first। उहाँलाई पहिलो पुस्ता मान्दा तपाईं ${_number(back + 1)}औँ पुस्ताको हुनुहुन्छ।',
-                en: 'Our oldest known forefather is $first. Counting $first as the first, you are generation ${back + 1}.'),
+                en: 'Our oldest known ancestor is $first. Counting $first as the first, you are generation ${back + 1}.'),
             key: const Key('roots-generation'),
             textAlign: TextAlign.center,
             style: theme.bodyLarge)
@@ -898,8 +902,8 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
       if (articles != null)
         Text(
             copy(
-                ne: 'गोत्र, वंश र चाडपर्वका छोटा लेख तयार हुँदै छन्। जाँच भएपछि यहाँ आउँछन्।',
-                en: 'Short articles about gotra, vansha and festivals are being prepared. They come here after they are checked.'),
+                ne: 'परिवार, इतिहास, चलन र चाडपर्वका छोटा लेख तयार हुँदै छन्। जाँच भएपछि यहाँ आउँछन्।',
+                en: 'Short articles about family history, customs and festivals are being prepared. They come here after they are checked.'),
             style: Theme.of(context).textTheme.bodyLarge)
       else if (_articlesFailed)
         Text(

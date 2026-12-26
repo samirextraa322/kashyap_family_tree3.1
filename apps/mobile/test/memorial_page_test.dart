@@ -136,7 +136,7 @@ void main() {
         expect(find.text('1940-02-12 — Thu, 4 Nov 2021'), findsOneWidget);
         expect(find.text(_tithiTextNe), findsOneWidget);
         expect(find.text('Verified'), findsOneWidget);
-        expect(find.text("Source: Priest's record"), findsOneWidget);
+        expect(find.text('Source: Priest or guide’s record'), findsOneWidget);
         expect(find.text('Recorded in the family notebook'), findsOneWidget);
         expect(find.text(_biographySample), findsOneWidget);
       },
