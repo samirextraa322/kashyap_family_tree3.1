@@ -139,6 +139,9 @@ describe('Memberships follow every join and every undone join', () => {
     const asked = await ok(who, 'post', '/newcomers/ask', { fatherName: 'Bemowner' });
     await ok(t.A.chief, 'post', `/newcomers/${asked.id}/add`, { connectPersonId: goes.id });
     const version = async (id: string) => (await t.db.query('SELECT version FROM persons WHERE id=$1', [id])).rows[0].version;
+    await t.db.query(
+      `INSERT INTO duplicate_candidates (person_a_id, person_b_id, confidence_score, detection_signals)
+       VALUES (LEAST($1::uuid, $2::uuid), GREATEST($1::uuid, $2::uuid), 0.9, '{}') ON CONFLICT DO NOTHING`, [stays.id, goes.id]);
     await ok(t.A.chief, 'post', '/genealogy/duplicates/merge', { survivingPersonId: stays.id, mergedPersonId: goes.id, justificationReason: 'Fictional: one person twice',
       survivingPersonVersion: await version(stays.id), mergedPersonVersion: await version(goes.id) });
     expect(await place(who)).toBe(stays.id);

@@ -480,6 +480,8 @@ export class DuplicateService {
     dto: MergePersonsDto,
     actor: { id: string; roles: Role[]; branchId?: string; branchIds?: string[]; roleAssignments?: { role: Role; branchId?: string | null }[]; ipAddress?: string; userAgent?: string },
     externalClient?: PoolClient,
+    // The merge route: only a pair from the duplicates list. An approved merge request was checked by its review.
+    openPairOnly = false,
   ): Promise<MergeResultDto> {
     const { survivingPersonId, mergedPersonId, fieldResolutions, justificationReason } = dto;
 
@@ -572,6 +574,15 @@ export class DuplicateService {
         throw new ConflictException({
           errorCode: 'CANNOT_MERGE_DIFFERENT_FAMILIES',
           message: 'These two records belong to different families, so they cannot be merged. Each family keeps its own record.',
+        });
+      }
+
+      if (openPairOnly && !(await client.query(
+        `SELECT 1 FROM duplicate_candidates WHERE LEAST(person_a_id, person_b_id) = $1 AND GREATEST(person_a_id, person_b_id) = $2
+            AND status IN ('DETECTED', 'UNDER_REVIEW', 'CONFIRMED_DUPLICATE') FOR UPDATE`, [firstId.toLowerCase(), secondId.toLowerCase()])).rowCount) {
+        throw new ConflictException({
+          errorCode: 'NOT_A_DUPLICATE_CANDIDATE',
+          message: 'These two records are not an open pair in the duplicates list, so they cannot be merged.',
         });
       }
 

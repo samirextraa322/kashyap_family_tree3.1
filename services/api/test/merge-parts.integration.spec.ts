@@ -19,10 +19,18 @@ describe('A merge takes everything along', () => {
   const person = (opts: Parameters<FamilyFixture['person']>[1] = {}) => f.person(`Madeup${++made} Fictional`, opts);
   const two = async (opts: Parameters<FamilyFixture['person']>[1] = {}) => [await person(opts), await person(opts)] as const;
   const record = (personId: string) => one('SELECT * FROM persons WHERE id=$1', [personId]);
-  const merge = async (stays: string, goes: string, fieldResolutions?: object) => call(admin, 'post', '/genealogy/duplicates/merge', {
-    survivingPersonId: stays, mergedPersonId: goes, justificationReason: 'Fictional: one person twice', fieldResolutions,
-    survivingPersonVersion: (await record(stays)).version, mergedPersonVersion: (await record(goes)).version,
-  });
+  const merge = async (stays: string, goes: string, fieldResolutions?: object) => {
+    await listed(stays, goes);
+    return call(admin, 'post', '/genealogy/duplicates/merge', {
+      survivingPersonId: stays, mergedPersonId: goes, justificationReason: 'Fictional: one person twice', fieldResolutions,
+      survivingPersonVersion: (await record(stays)).version, mergedPersonVersion: (await record(goes)).version,
+    });
+  };
+  /** The route merges only a pair from the duplicates list. */
+  const listed = (a: string, b: string) => q(
+    `INSERT INTO duplicate_candidates (person_a_id, person_b_id, confidence_score, detection_signals)
+     SELECT LEAST($1::uuid, $2::uuid), GREATEST($1::uuid, $2::uuid), 0.9, '{}'
+      WHERE NOT EXISTS (SELECT 1 FROM duplicate_candidates WHERE person_a_id IN ($1, $2) AND person_b_id IN ($1, $2))`, [a, b]);
   const merged = async (stays: string, goes: string) => {
     const res = await merge(stays, goes);
     if (res.status !== 201) throw new Error(`merge answered ${res.status}: ${JSON.stringify(res.body)}`);
