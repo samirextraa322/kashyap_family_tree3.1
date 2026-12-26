@@ -175,6 +175,15 @@ describe('GET /notifications/deliveries/:deliveryId/target (real PostgreSQL and 
     expect(left.body).toEqual({ kind: 'inbox' });
   });
 
+  it('sends a change of who runs the family to the family page', async () => {
+    const { deliveryId } = await createPushDelivery('FAMILY_ADMIN_ADDED', owner.id, 'FAMILY', randomUUID(), other.id);
+    const res = await request(app.getHttpServer())
+      .get(`/notifications/deliveries/${deliveryId}/target`)
+      .set('Authorization', auth(owner))
+      .expect(200);
+    expect(res.body).toEqual({ kind: 'family' });
+  });
+
   it('resolves exact event target and degrades to inbox when invitation is revoked', async () => {
     const eventId = (
       await db.query<{ id: string }>(
