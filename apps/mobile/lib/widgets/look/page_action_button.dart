@@ -57,10 +57,10 @@ class PageActionButtonState extends State<PageActionButton> {
   final _button = GlobalKey();
 
   @override
-  void didUpdateWidget(covariant PageActionButton old) {
-    super.didUpdateWidget(old);
+  void didUpdateWidget(covariant PageActionButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
     // Another list under it: its own places are tried afresh.
-    if (old.scroll != widget.scroll) _narrow = false;
+    if (oldWidget.scroll != widget.scroll) _narrow = false;
   }
 
   /// The page says how it moved.

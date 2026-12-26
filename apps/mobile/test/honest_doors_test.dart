@@ -320,8 +320,15 @@ void main() {
       addTearDown(tester.view.reset);
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       await events(tester);
-      expect(find.byType(FloatingActionButton), findsNothing);
-      expect(find.byKey(const ValueKey('events-add')), findsOneWidget);
+      final add = find.byKey(const ValueKey('events-add'));
+      expect(add.hitTestable(), findsOneWidget);
+      final at = tester.getRect(add);
+      expect(at.overlaps(tester.getRect(find.byType(DateTile))), isFalse);
+      for (final line in find
+          .textContaining('${_now.add(const Duration(days: 20)).day} Jan')
+          .evaluate()) {
+        expect(at.overlaps(tester.getRect(find.byWidget(line.widget))), isFalse);
+      }
     });
   });
 
