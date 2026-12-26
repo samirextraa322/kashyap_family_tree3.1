@@ -63,7 +63,7 @@ describe('FILL-TREE (PostgreSQL)', () => {
     ]);
     // Those who can say yes, named because the asker sees them.
     expect(mine[0].canConfirm.map((person) => person.personId).sort()).toEqual([mother.personId, daughter.personId].sort());
-    expect(Object.keys(mine[0].canConfirm[0]).sort()).toEqual(['name', 'personId']);
+    expect(Object.keys(mine[0].canConfirm[0]).sort()).toEqual(['name', 'personId', 'remindAfter']);
 
     // Another member, a close relative and the person asked: not in their list, their tree, or by its number.
     const server = f.app.getHttpServer();

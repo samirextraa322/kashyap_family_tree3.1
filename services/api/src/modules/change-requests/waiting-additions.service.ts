@@ -3,8 +3,10 @@ import type { PoolClient } from 'pg';
 import {
   AdditionConfirmStatus, ConfirmAdditionsResultDto, ErrorCode, MyWaitingAdditionDto, SubmitChangeRequestDto,
 } from '@kashyap/contracts';
+import { memberNames } from '../../common/names/member-names';
 import { allowedFields, isUuid } from '../../common/validation/request-fields';
 import { DatabaseService } from '../../database/database.service';
+import { additionReviewers } from '../../database/repositories/addition-reviewers';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import { LinkService } from '../genealogy';
 import type { ChangeRequestRecord } from './change-requests.service';
@@ -163,6 +165,9 @@ export class WaitingAdditionsService {
         const canAsk = !held && row.status === 'PENDING' && !row.relative_state
           ? await this.familyAdd.visibleNames(client, await this.familyAdd.couldAsk(client, toProposal(row)), userId, NAMED_RELATIVES)
           : [];
+        const reminded = canConfirm.length || canAsk.length ? await this.familyAdd.remindAfter(client, row.id) : new Map<string, string>();
+        const withRemind = (list: MyWaitingAdditionDto['canConfirm']) => list.map((who) =>
+          reminded.has(who.personId) ? { ...who, remindAfter: reminded.get(who.personId) } : who);
         items.push({
           id: row.id,
           type: row.request_type,
@@ -175,12 +180,25 @@ export class WaitingAdditionsService {
           gender: changes.gender ?? 'UNKNOWN',
           livingStatus: changes.livingStatus ?? 'UNKNOWN',
           waitingFor: held ? 'FIRST' : relative ? 'RELATIVE' : 'ADMIN',
-          canConfirm,
-          ...(canAsk.length ? { canAsk } : {}),
+          // After "Not right": say so, and name who decides now. Never who said it.
+          ...(row.status === 'PENDING' && row.relative_state === 'OBJECTED'
+            ? { saidNotRight: true, admins: await this.admins(client, row.id, userId) }
+            : {}),
+          canConfirm: withRemind(canConfirm),
+          ...(canAsk.length ? { canAsk: withRemind(canAsk) } : {}),
         });
       }
       return items;
     });
+  }
+
+  /** The family admins who can decide it now, those of them whose name the sender may see. */
+  private async admins(client: PoolClient, requestId: string, userId: string) {
+    const accounts = await additionReviewers(client, requestId);
+    const names = await memberNames(this.db, accounts, userId, client);
+    return [...names.values()].slice(0, NAMED_RELATIVES).map((name) => ({
+      name: { ...(name.nepali ? { ne: name.nepali } : {}), ...(name.english ? { en: name.english } : {}) },
+    }));
   }
 
   /** One yes for several additions. Each is its own confirmation with all its checks, kept even if the next one fails. */

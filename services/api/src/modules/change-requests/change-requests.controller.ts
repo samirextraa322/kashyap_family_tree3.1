@@ -110,8 +110,10 @@ export class ChangeRequestsController {
   }
 
   @Post(':id/ask-relatives')
-  async askRelatives(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
-    return this.familyAdd.askRelativesAbout(id, user.id);
+  async askRelatives(
+    @Param('id') id: string, @CurrentUser() user: AuthenticatedUser, @Body() body?: Record<string, unknown>,
+  ) {
+    return this.familyAdd.askRelativesAbout(id, user.id, body);
   }
 
   @Post(':id/object')
