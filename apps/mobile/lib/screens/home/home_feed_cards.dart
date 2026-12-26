@@ -150,7 +150,6 @@ class _NeedsReplyRow extends StatelessWidget {
       title = item.title.trim().isNotEmpty ? item.title.trim() : fallbackName;
       leading = HeritageAvatar(
           name: title,
-          personId: req?.otherPersonId,
           size: 48);
       subtitle = req?.kind == 'spouse'
           ? copy(
@@ -941,14 +940,12 @@ class HomeConfirmedLinkCard extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.avatarName,
-    this.avatarPersonId,
     required this.onSeeInTree,
   });
 
   final String title;
   final String subtitle;
   final String avatarName;
-  final String? avatarPersonId;
   final VoidCallback onSeeInTree;
 
   @override
@@ -971,10 +968,7 @@ class HomeConfirmedLinkCard extends StatelessWidget {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  HeritageAvatar(
-                      name: avatarName,
-                      personId: avatarPersonId,
-                      size: 42),
+                  HeritageAvatar(name: avatarName, size: 42),
                   const SizedBox(width: 12),
                   Flexible(
                     child: Column(
@@ -1682,7 +1676,6 @@ class HomeNextStep extends StatelessWidget {
   const HomeNextStep.photo(
       {super.key,
       required this.name,
-      this.personId,
       required this.onPressed,
       required this.onLater})
       : photo = true,
@@ -1691,22 +1684,17 @@ class HomeNextStep extends StatelessWidget {
       {super.key, required this.onPressed, required this.onLater})
       : photo = false,
         invite = false,
-        name = '',
-        personId = null;
+        name = '';
   const HomeNextStep.invite(
       {super.key,
       required this.name,
       required this.onPressed,
       required this.onLater})
       : photo = false,
-        invite = true,
-        personId = null;
+        invite = true;
 
   final bool photo, invite;
   final String name;
-
-  /// The member's own id, for the colour of the photo step's letters.
-  final String? personId;
   final VoidCallback onPressed, onLater;
 
   @override
@@ -1720,9 +1708,7 @@ class HomeNextStep extends StatelessWidget {
               : 'home-next-parents'),
       leading: photo
           ? HeritageAvatar(
-              name: name.isEmpty ? copy(ne: 'म', en: 'Me') : name,
-              personId: personId,
-              size: 42)
+              name: name.isEmpty ? copy(ne: 'म', en: 'Me') : name, size: 42)
           : AppIcon(AppGlyph.family, size: 36, color: context.colors.accent),
       title: photo
           ? copy(ne: 'आफ्नो फोटो थप्नुहोस्', en: 'Add your photo')

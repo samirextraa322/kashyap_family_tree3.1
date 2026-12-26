@@ -539,10 +539,7 @@ class _AnswerForSheetState extends State<AnswerForSheet> {
                                             photoVersion: person.photoVersion,
                                             size: 42,
                                           )
-                                        : HeritageAvatar(
-                                            name: name,
-                                            personId: person.personId,
-                                            size: 42),
+                                        : HeritageAvatar(name: name, size: 42),
                                   ),
                                   const SizedBox(width: 12),
                                   Expanded(

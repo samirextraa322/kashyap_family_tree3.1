@@ -339,7 +339,6 @@ class _KinshipPathSheetState extends State<KinshipPathSheet> {
                 _ChainNodeCard(
                   api: widget.api,
                   person: _people[_path!.nodes[i].personId],
-                  personId: _path!.nodes[i].personId,
                   label: _nodeLabel(context, _path!.nodes[i], i),
                   // Letters and colour come from the name, also for "You".
                   name: _people[_path!.nodes[i].personId]
@@ -364,12 +363,9 @@ class _ChainNodeCard extends StatelessWidget {
     required this.hidden,
     required this.isEndpoint,
     this.person,
-    this.personId,
     this.name,
     this.link,
   });
-
-  final String? personId;
 
   final GenealogyApiService api;
   final PersonDetail? person;
@@ -408,7 +404,7 @@ class _ChainNodeCard extends StatelessWidget {
                 deceased: shown.livingStatus == LivingStatus.deceased,
               )
             else
-              HeritageAvatar(name: label, personId: personId, size: 44),
+              HeritageAvatar(name: label, size: 44),
             const SizedBox(width: 12),
             Expanded(
               child: Column(

@@ -889,7 +889,6 @@ class _HomeDashboardState extends State<HomeDashboard>
                 _feed.promptDue('next:photo')
             ? HomeNextStep.photo(
                 name: name,
-                personId: personId,
                 onPressed: _addPhoto,
                 onLater: () => _feed.dismissTreeGap('next:photo'))
             : _hasParent == false &&

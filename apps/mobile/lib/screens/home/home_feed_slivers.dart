@@ -149,7 +149,6 @@ Widget buildHomeFeedRowWidget({
           en: 'Added to your family tree',
         ),
         avatarName: item.confirmedLinks!.first.displayName(nepali: usesNepali),
-        avatarPersonId: item.confirmedLinks!.first.linkRequest.otherPersonId,
         onSeeInTree: () => callbacks.onOpenTree(myPersonId),
       ),
     HomeFeedItemKind.treeGap => HomeTreeGapCard(
@@ -218,7 +217,6 @@ Widget _confirmedLinkCard({
     title: displayName,
     subtitle: subtitle,
     avatarName: displayName,
-    avatarPersonId: link.linkRequest.otherPersonId,
     onSeeInTree: onSeeInTree,
   );
 }

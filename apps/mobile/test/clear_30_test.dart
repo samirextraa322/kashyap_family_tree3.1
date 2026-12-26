@@ -13,10 +13,8 @@ import 'package:kashyap_mobile/screens/person_search_screen.dart';
 import 'package:kashyap_mobile/screens/start/waiting_screen.dart';
 import 'package:kashyap_mobile/screens/community/community_filters.dart';
 import 'package:kashyap_mobile/services/friendly_time.dart';
-import 'package:kashyap_mobile/widgets/heritage.dart';
 import 'package:kashyap_mobile/widgets/look/sideways_fade.dart';
 import 'package:kashyap_mobile/widgets/no_family_yet.dart';
-import 'package:kashyap_mobile/widgets/person_avatar.dart';
 
 import 'join_29_test.dart' show server, search, waitingItem, key;
 import 'native_session_test.dart' show jsonResponse;
@@ -231,35 +229,6 @@ void main() {
     });
   });
 
-  group('6: one colour for one person', () {
-    Color faceColour(WidgetTester tester) => (tester
-            .widget<Container>(find.descendant(
-                of: find.byType(HeritageAvatar),
-                matching: find.byType(Container)))
-            .decoration! as BoxDecoration)
-        .color!;
-
-    testWidgets('in English and in Nepali', (tester) async {
-      final api = server().api();
-      // Names whose colours differ when taken from the letters.
-      expect(HeritageAvatar.colorsFor('Maya Test'),
-          isNot(HeritageAvatar.colorsFor('माया परीक्षण')));
-      for (final build in <Widget Function(String)>[
-        (name) => PersonAvatar(
-            api: api, personId: 'person-7', name: name, photoVersion: null),
-        (name) => MemberAvatar(
-            api: api, photo: const {'personId': 'person-7'}, name: name),
-      ]) {
-        final seen = <Color>{};
-        for (final name in ['Maya Test', 'माया परीक्षण']) {
-          await show(tester, Center(child: build(name)));
-          seen.add(faceColour(tester));
-        }
-        expect(seen, {HeritageAvatar.colorsFor('person-7').$1});
-      }
-    });
-  });
-
   for (final look in looks) {
     for (final (size, width, scale) in const [
       ('390', 390.0, 1.0),
@@ -327,21 +296,6 @@ void main() {
                 api: gallery, eventId: GalleryFixture.gatheringEventId),
             'event-your-time',
             height: 1900);
-        await shoot(
-            Scaffold(
-                body: SafeArea(
-                    child: Column(children: [
-              for (final (id, name) in [
-                ('person-1', look.language == 'ne' ? 'माया परीक्षण' : 'Maya Test'),
-                ('person-2', look.language == 'ne' ? 'निशा परीक्षण' : 'Nisha Test'),
-                ('person-3', look.language == 'ne' ? 'अनिल परीक्षण' : 'Anil Test'),
-              ])
-                ListTile(
-                    leading: HeritageAvatar(name: name, personId: id),
-                    title: Text(name)),
-            ]))),
-            'faces',
-            height: 320);
       });
     }
   }

@@ -188,10 +188,7 @@ class _EventRosterScreenState extends State<EventRosterScreen>
                 photoVersion: person.photoVersion,
                 size: 46,
               )
-            : HeritageAvatar(
-                name: person.name ?? '',
-                personId: person.personId,
-                size: 46),
+            : HeritageAvatar(name: person.name ?? '', size: 46),
       ),
       const SizedBox(width: 14),
       Expanded(

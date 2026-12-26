@@ -109,7 +109,6 @@ class _PersonAvatarState extends State<PersonAvatar> {
         child: HeritageAvatar(
             key: ValueKey(bytes != null),
             name: widget.name,
-            personId: widget.personId,
             size: widget.size,
             deceased: widget.deceased,
             photo: bytes == null
@@ -139,8 +138,7 @@ class MemberAvatar extends StatelessWidget {
     final personId = value is Map ? value['personId'] : null;
     final version = value is Map ? value['version'] : null;
     if (personId is! String || version is! String) {
-      return HeritageAvatar(
-          name: name, size: size, personId: personId is String ? personId : null);
+      return HeritageAvatar(name: name, size: size);
     }
     return PersonAvatar(
         api: api,

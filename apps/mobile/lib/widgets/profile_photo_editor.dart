@@ -16,9 +16,6 @@ class ProfilePhotoEditor extends StatefulWidget {
   final bool readOnly;
   final bool friendly;
   final String? displayName;
-
-  /// The member's own place in the tree, for the colour behind their letters.
-  final String? personId;
   final VoidCallback? onLater;
   const ProfilePhotoEditor({
     super.key,
@@ -27,7 +24,6 @@ class ProfilePhotoEditor extends StatefulWidget {
     this.readOnly = false,
     this.friendly = false,
     this.displayName,
-    this.personId,
     this.onLater,
   });
   @override
@@ -146,7 +142,6 @@ class _ProfilePhotoEditorState extends State<ProfilePhotoEditor> {
     if (widget.readOnly) {
       return HeritageAvatar(
         name: fallbackName,
-        personId: widget.personId,
         size: 88,
         photo: imageProvider,
       );
@@ -196,7 +191,6 @@ class _ProfilePhotoEditorState extends State<ProfilePhotoEditor> {
             children: [
               HeritageAvatar(
                 name: fallbackName,
-                personId: widget.personId,
                 size: 72,
                 photo: imageProvider,
               ),
