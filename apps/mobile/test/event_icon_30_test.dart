@@ -123,7 +123,10 @@ void main() {
       expect(tester.getRect(_add).right, closeTo(width - 16, 1));
       expect(barTop - tester.getRect(_add).bottom, lessThan(40));
       await _toEnd(tester);
-      expect(_add.hitTestable(), findsNothing);
+      // Down a page that scrolls it is away; on one that all fits it stays.
+      final end = _page(tester).maxScrollExtent;
+      expect(_add.hitTestable(), end > 0 ? findsNothing : findsOneWidget,
+          reason: 'the page scrolls $end and stands at ${_page(tester).pixels}');
 
       _page(tester).jumpTo(0);
       await tester.pumpAndSettle();
