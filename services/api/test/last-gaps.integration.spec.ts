@@ -8,6 +8,7 @@ import { AppModule } from '../src/app.module';
 import { DatabaseService } from '../src/database/database.service';
 import { PersonRepository } from '../src/database/repositories/person.repository';
 import { SessionRepository } from '../src/database/repositories/session.repository';
+import { FIRST_FAMILY_ID } from '../src/database/repositories/families';
 import { UserRepository } from '../src/database/repositories/user.repository';
 import { getJwtSecret, JWT_ALGORITHM, JWT_AUDIENCE, JWT_ISSUER } from '../src/modules/auth/auth.constants';
 import type { AuthenticatedUser } from '../src/modules/auth';
@@ -196,6 +197,8 @@ describe('last gaps: who gets into the tree (integration)', () => {
       expect(first).not.toBeNull();
       expect(await placeOf(pair[1 - won])).toBeNull();
       expect(await rolesOf(pair[won])).toEqual(['REGISTERED_USER', 'VERIFIED_MEMBER']);
+      expect((await db.query('SELECT family_id, person_id, role, status FROM family_memberships WHERE account_id = $1', [pair[won].id])).rows)
+        .toEqual([{ family_id: FIRST_FAMILY_ID, person_id: first, role: 'MEMBER', status: 'ACTIVE' }]);
       expect((await db.query('SELECT birth_source, gender, is_claimed FROM persons WHERE id = $1', [first])).rows[0])
         .toEqual({ birth_source: 'self_reported', gender: 'UNKNOWN', is_claimed: true });
       expect((await db.query('SELECT status, reviewed_by FROM profile_claims WHERE claimant_user_id = $1', [pair[won].id])).rows)
