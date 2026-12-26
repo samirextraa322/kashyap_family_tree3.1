@@ -71,7 +71,7 @@ const FACTS = [
 ];
 const empty = (v: unknown) => v === null || v === undefined || v === '';
 
-type Row = Record<string, any>;
+type Row = Record<string, unknown>;
 
 /**
  * The columns of the record that stays, after the merge: what only the other record knew is added, the narrower
@@ -91,8 +91,8 @@ export function mergedPersonColumns(survivor: Row, merged: Row, resolved: Row): 
     if (first === 'birth_year_bs') copy.push('birth_source');
   }
   for (const column of ['profile_visibility', 'phone_visibility', 'address_visibility', 'dob_visibility']) {
-    set[column] = stricter(survivor[column], merged[column]);
-    if (column in resolved) set[column] = stricter(set[column], resolved[column]);
+    set[column] = stricter(survivor[column] as string, merged[column] as string);
+    if (column in resolved) set[column] = stricter(set[column] as string, resolved[column] as string);
   }
   set.show_in_family_line = Boolean(survivor.show_in_family_line && merged.show_in_family_line);
   const result: Row = { ...after, ...set, ...Object.fromEntries(copy.map((c) => [c, merged[c]])) };
@@ -116,12 +116,12 @@ export async function writeMergedColumns(
 
 /** The person ids among these that were merged away, with the record that stayed. */
 export async function survivorsOf(
-  db: { query(sql: string, params?: unknown[]): Promise<{ rows: any[] }> }, personIds: string[],
+  db: { query(sql: string, params?: unknown[]): Promise<{ rows: unknown[] }> }, personIds: string[],
 ): Promise<Map<string, string>> {
   if (!personIds.length) return new Map();
   const rows = (await db.query(
     `SELECT id, substr(archive_reason, 13) AS survivor FROM persons
-      WHERE id = ANY($1::uuid[]) AND is_archived AND archive_reason LIKE 'MERGED_INTO:%'`, [personIds])).rows;
+      WHERE id = ANY($1::uuid[]) AND is_archived AND archive_reason LIKE 'MERGED_INTO:%'`, [personIds])).rows as { id: string; survivor: string }[];
   return new Map(rows.map((r) => [r.id, r.survivor]));
 }
 

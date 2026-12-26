@@ -112,7 +112,7 @@ export class CalendarAudienceService {
  }
  private async context(tx:any){return (await tx.query("SELECT txid_current_snapshot()::text AS snapshot,clock_timestamp() AS captured_at")).rows[0];}
  /** A record merged into another since it was chosen is the record that stayed, so who was left out stays out. */
- private async followMerges(selection:GenealogyAudienceSelection,tx:any):Promise<GenealogyAudienceSelection>{
+ private async followMerges(selection:GenealogyAudienceSelection,tx:PoolClient):Promise<GenealogyAudienceSelection>{
   const lists=['personIds','includePersonIds','excludePersonIds'] as const,singles=['ancestorPersonId','partnerAPersonId','partnerBPersonId'] as const;
   const chosen=selection as unknown as Record<string,string|string[]|undefined>;
   const stayed=await survivorsOf(tx,[...lists,...singles].flatMap(key=>chosen[key]??[]));
