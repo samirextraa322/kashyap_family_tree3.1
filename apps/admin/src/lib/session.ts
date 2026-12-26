@@ -67,5 +67,6 @@ export async function apiFetch(input: string, init?: RequestInit): Promise<Respo
 
 /** A path inside this portal, or null. Stops `?next=` sending someone to another site. */
 export function safeNext(value: string | null): string | null {
-  return value && /^\/(?![/\\])[^\\]*$/.test(value) && !value.startsWith('/login') ? value : null;
+  // Browsers drop tabs and newlines from an address, so "/<tab>/host" would leave the portal.
+  return value && /^\/(?![/\\])[^\\\u0000-\u001f\u007f]*$/.test(value) && !value.startsWith('/login') ? value : null;
 }
