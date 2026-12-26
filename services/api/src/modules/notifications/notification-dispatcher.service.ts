@@ -1,3 +1,4 @@
+import { FAMILY_NOTICES, isFamilyNotice } from '../../database/repositories/family-notices';
 import { randomUUID } from 'crypto';
 import { Injectable, Logger, Inject, Optional, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { SMS_PROVIDER, ISmsProvider } from '../auth/sms/sms-provider.interface';
@@ -243,7 +244,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
         const chosen: unknown = record.new_value?.recipientIds;
         if (still?.recipient && Array.isArray(chosen) && chosen.includes(still.recipient)) recipientUserIds.push(still.recipient);
       }
-    } else if (isSafetyNotice(action)) {
+    } else if (isSafetyNotice(action) || isFamilyNotice(action)) {
       const chosen: unknown = record.new_value?.recipientIds;
       if (Array.isArray(chosen)) recipientUserIds.push(...(await this.db.query<{ id: string }>(
         'SELECT id FROM user_accounts WHERE id::text = ANY($1::text[]) AND is_active AND NOT is_suspended AND deleted_at IS NULL', [chosen])).rows.map((r) => r.id));
@@ -926,6 +927,10 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
         return FAMILY_ADD_CONFIRMED_MESSAGE;
       case 'FAMILY_ADD_OBJECTED':
         return FAMILY_ADD_NOT_RIGHT_MESSAGE;
+      case 'FAMILY_ADMIN_ADDED':
+      case 'FAMILY_ADMIN_REMOVED':
+      case 'FAMILY_OWNER_CHANGED':
+        return `${FAMILY_NOTICES[action].ne} (${FAMILY_NOTICES[action].en})`;
       case ADDITION_FOR_ADMIN:
         return FAMILY_ADD_FOR_ADMIN_MESSAGE;
       case 'CHANGE_REQUEST_REJECTED':

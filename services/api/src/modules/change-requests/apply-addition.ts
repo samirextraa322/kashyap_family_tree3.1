@@ -309,7 +309,7 @@ export async function finalizeApproval(
     actorRole: string;
     reviewNotes?: string | null;
     transitionNote: string;
-    action: 'CHANGE_REQUEST_APPROVED_AND_MERGED' | 'CHANGE_REQUEST_CONFIRMED_BY_RELATIVE';
+    action: 'CHANGE_REQUEST_APPROVED_AND_MERGED' | 'CHANGE_REQUEST_CONFIRMED_BY_RELATIVE' | 'FOUNDING_ADDITION_APPLIED';
   },
 ): Promise<ChangeRequestRecord> {
   const { gcr, requestType } = input;

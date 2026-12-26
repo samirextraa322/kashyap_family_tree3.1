@@ -10,6 +10,8 @@ import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.
 import { ADDITION_FOR_ADMIN, tellAdditionReviewers } from '../../database/repositories/addition-reviewers';
 import { broughtInSql } from '../../database/repositories/brought-in';
 import { onTrialSql } from '../../database/repositories/qr-trial';
+import { familiesStartEnabled } from '../../platform/config/families-start';
+import { FIRST_FAMILY_ID } from '../../database/repositories/families';
 import { closeAdditionsWaitingFor } from '../../database/repositories/waiting-additions';
 import { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
 import { accountBirthRange, DuplicateService, isMinorProtectedOnCreate, LinkService, minorFromBirthFacts } from '../genealogy';
@@ -24,6 +26,8 @@ import type { ChangeRequestRecord } from './change-requests.service';
  * Nobody changes the tree alone. Everything doubtful stays with an admin, which is always open.
  */
 export const OPEN_ADDITION_LIMIT = 20;
+/** How far a founder gets alone; after that additions wait, as anybody's do. */
+export const FOUNDING_PEOPLE_LIMIT = 200;
 export const CONFIRMATION_DAYS = 30;
 export const NOTICE_LIMIT = 10;
 /** Past this, further additions by one member go to an admin: two friendly accounts cannot fill the tree. */
@@ -142,6 +146,23 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
 
   private tellAdmins(client: PoolClient, requestId: string): Promise<void> {
     return tellAdditionReviewers(client, this.audit, requestId, NOTICES_PER_DAY);
+  }
+
+  /**
+   * The owner of a family of their own in which nobody else has an account yet: there is nobody who could check
+   * an addition, so it counts at once. Once somebody joins, the ordinary rules hold.
+   */
+  async foundingAlone(client: Query, userId: string): Promise<boolean> {
+    if (!familiesStartEnabled()) return false;
+    const found = await client.query(
+      `SELECT 1 FROM family_memberships mine
+        WHERE mine.account_id = $1 AND mine.role = 'OWNER' AND mine.status = 'ACTIVE' AND mine.family_id <> $2
+          AND (SELECT count(*) FROM persons p WHERE p.family_id = mine.family_id) < $3
+          AND NOT EXISTS (SELECT 1 FROM family_memberships other
+                WHERE other.family_id = mine.family_id AND other.account_id <> $1 AND other.status = 'ACTIVE')`,
+      [userId, FIRST_FAMILY_ID, FOUNDING_PEOPLE_LIMIT],
+    );
+    return !!found.rowCount;
   }
 
   /** One member's additions are taken one at a time. */
@@ -842,7 +863,7 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Rules that send an addition to an admin: a second birth parent, ages, spouses, repeats. */
-  private async allowedInTree(client: PoolClient, p: Proposal): Promise<boolean> {
+  async allowedInTree(client: PoolClient, p: Proposal): Promise<boolean> {
     const changes = p.changes;
     const target = (await client.query(
       `SELECT p.gender, p.living_status, p.birth_date_bs, p.birth_year_bs, p.birth_date_ad::text AS birth_date_ad,

@@ -7,6 +7,7 @@ import { chatInlineAttachmentsEnabled } from '../../platform/config/chat-attachm
 import { communityReactionConfig, CommunityReactionType } from '../../platform/config/community-reactions';
 import { qrJoinEnabled } from '../../platform/config/qr-join';
 import { relativeInvitesEnabled } from '../../platform/config/relative-invites';
+import { familiesStartEnabled } from '../../platform/config/families-start';
 import { BS_CALENDAR_DATASET_VERSION } from '@kashyap/localization';
 
 export interface Capabilities {
@@ -24,6 +25,8 @@ export interface Capabilities {
   relativeInvites: boolean;
   /** QR-JOIN: a close relative can show a QR code that lets the person beside them in. */
   qrJoin: boolean;
+  /** FAMILIES: an account can start a family, and families have their own admins. */
+  familiesStart: boolean;
   /** Signing in needs an invite, so the app offers members the "allow by email" page. */
   accessInvitesEnforced: boolean;
   bsConversionApproved: boolean;
@@ -70,6 +73,7 @@ export function capabilities(
     familyCodes: (env.ACCESS_INVITE_HASH_KEY ?? '').trim().length >= 32,
     relativeInvites: relativeInvitesEnabled(env),
     qrJoin: qrJoinEnabled(env),
+    familiesStart: familiesStartEnabled(env),
     accessInvitesEnforced: env.AUTH_ACCESS_INVITES_ENFORCED === 'true',
     bsConversionApproved,
     communityReactionType: communityReactionConfig(env).type,

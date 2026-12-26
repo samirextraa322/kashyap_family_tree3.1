@@ -29,6 +29,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
 import { CapabilitiesModule } from './modules/capabilities/capabilities.module';
 import { AnalyticsExceptionFilter, AnalyticsModule } from './modules/analytics';
 import { RetentionModule } from './modules/retention';
+import { FamiliesModule } from './modules/families/families.module';
 import { PrivacyRequestsModule } from './modules/privacy-requests';
 
 @Module({
@@ -70,6 +71,7 @@ import { PrivacyRequestsModule } from './modules/privacy-requests';
     BranchAdministrationModule,
     GenealogyImportModule,
     CapabilitiesModule,
+    FamiliesModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: AppThrottlerGuard },
