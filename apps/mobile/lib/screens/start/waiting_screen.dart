@@ -157,7 +157,7 @@ class _WaitingScreenState extends State<WaitingScreen> {
             if (links > 0)
               LinkRow(
                   key: const Key('waiting-other-links'),
-                  icon: Icons.family_restroom,
+                  icon: Icons.family_restroom_outlined,
                   title: copy(ne: 'पारिवारिक सम्बन्ध', en: 'Family connections'),
                   subtitle: copy(
                       ne: '${context.bsNumber(links)} वटा अनुरोध पर्खाइमा',
@@ -168,7 +168,7 @@ class _WaitingScreenState extends State<WaitingScreen> {
             if (claims > 0)
               LinkRow(
                   key: const Key('waiting-other-claims'),
-                  icon: Icons.person_search,
+                  icon: Icons.person_search_outlined,
                   title: copy(ne: '"यो म हुँ" अनुरोध', en: '“This is me”'),
                   subtitle: copy(ne: 'पर्खाइमा', en: 'Waiting'),
                   onTap: () => open(MyClaimsScreen(api: widget.api))),
