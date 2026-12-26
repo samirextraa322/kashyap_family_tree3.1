@@ -159,7 +159,7 @@ export default function LoginPage() {
           NB
         </div>
         <h1 id="login-heading" className="text-2xl font-bold tracking-tight text-slate-900">
-          Nepali Bansawali
+          Bansaj
         </h1>
         <p className="mt-1 text-sm text-slate-600">Central Administration Portal</p>
       </div>

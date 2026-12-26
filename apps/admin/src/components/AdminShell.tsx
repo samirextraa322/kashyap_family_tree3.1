@@ -203,7 +203,7 @@ function SidebarContent({
           </div>
           <div className="min-w-0">
             <p className="truncate text-sm font-bold leading-tight text-white">
-              Nepali Bansawali
+              Bansaj
             </p>
             <p className="truncate text-xs text-maroon-200">Admin Portal</p>
           </div>

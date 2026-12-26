@@ -1,8 +1,8 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { Resend } from 'resend';
 
-const OTP_SUBJECT = 'नेपाली वंशावली — Verification code';
-const SENDER_NAME = 'Nepali Bansawali';
+const OTP_SUBJECT = 'वंशज — Verification code';
+const SENDER_NAME = 'Bansaj';
 const SEND_TIMEOUT_MS = 10000;
 
 function otpText(code: string): string {
@@ -10,9 +10,9 @@ function otpText(code: string): string {
     '\n५ मिनेटमा म्याद सकिन्छ। / Expires in five minutes. Never share this code.';
 }
 
-const DELETION_SUBJECT = 'नेपाली वंशावली — Account deleted';
+const DELETION_SUBJECT = 'वंशज — Account deleted';
 const DELETION_TEXT = 'तपाईंको खाता हटाइयो। वंशवृक्षको तथ्याङ्क परिवारको अभिलेखका रूपमा सुरक्षित रहन्छ।' +
-  '\nYour Nepali Bansawali account has been deleted. The family tree record is kept. If this was not you, contact the family administrators.';
+  '\nYour Bansaj account has been deleted. The family tree record is kept. If this was not you, contact the family administrators.';
 
 export abstract class EmailProvider {
   abstract sendCode(email: string, code: string, requestId: string): Promise<void>;

@@ -152,7 +152,7 @@ export default function Dashboard() {
   return (
     <PageContainer className="space-y-8">
       <PageHeader
-        eyebrow="Nepali Bansawali"
+        eyebrow="Bansaj"
         title="Home dashboard"
         description="What is waiting for you, and shortcuts to the family records."
       />

@@ -418,7 +418,7 @@ class BookBuilder {
     var y = 232.0;
     double line(String text, BookStyle style) =>
         _text(x, y, width, text, style, align: BookAlign.center, page: page);
-    y += line(_t('नेपाली वंशावली', 'Nepali Bansawali'), BookStyle.coverKicker) + 10;
+    y += line(_t('वंशज', 'Bansaj'), BookStyle.coverKicker) + 10;
     y += line(_t('वंशावली पुस्तक', 'Family Book'), BookStyle.coverTitle) + 20;
     add(BookShape(BookShapeKind.diamond, bookPageWidth / 2 - 40, y, 80, 14));
     y += 36;
