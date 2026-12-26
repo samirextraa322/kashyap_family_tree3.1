@@ -3,6 +3,8 @@ export { PersonPhotoService } from './person-photo.service';
 export type { MemberPhoto } from './person-photo.service';
 export { PrivacyEngineService } from './privacy/privacy-engine.service';
 export type { ViewerContext } from './privacy/privacy-engine.service';
+export { GenealogyService } from './genealogy.service';
+export { viewerOf } from './viewer-of';
 export { NO_CIRCLES } from './privacy/family-circles';
 export type { FamilyCircle, FamilyCircles } from './privacy/family-circles';
 export { FamilyCirclesService } from './privacy/family-circles.service';

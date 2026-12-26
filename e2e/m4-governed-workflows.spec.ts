@@ -44,7 +44,7 @@ async function memberSession(api: APIRequestContext) {
 }
 
 async function createFictionalPerson(api: APIRequestContext, adminToken: string) {
-  const branches = await checkedJson(await api.get(`${API_BASE}/genealogy/branches`));
+  const branches = await checkedJson(await api.get(`${API_BASE}/genealogy/branches`, { headers: auth(adminToken) }));
   const branch = branches.find((item: any) => item.code === 'KASKI');
   expect(branch).toBeTruthy();
   const label = `Fictional M4 ${randomUUID()}`;

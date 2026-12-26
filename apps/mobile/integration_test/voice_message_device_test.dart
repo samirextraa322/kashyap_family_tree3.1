@@ -30,11 +30,12 @@ void main() {
     await press(tester, find.byKey(const Key('sign-in-submit')));
     await completeFirstProfile(tester, service, 'Fictional speaker');
 
-    final branch = (await api('/genealogy/branches') as List)
+    final reviewer = await reviewerLogin('+9779800000002');
+    final branch = (await api('/genealogy/branches', token: reviewer) as List)
         .cast<Map>()
         .firstWhere((row) => row['code'] == 'KASKI');
     final group = await api('/chat/conversations',
-        token: await reviewerLogin('+9779800000002'),
+        token: reviewer,
         data: {
           'type': 'FAMILY_BRANCH',
           'branchId': branch['id'],

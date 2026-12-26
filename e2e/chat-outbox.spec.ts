@@ -5,7 +5,7 @@ const posts='**/chat/conversations/*/messages';
 async function room(page:Page){
  await login(page,'9800000002');await page.goto('/chat');
  await expect(page.getByRole('heading',{name:'Messages',exact:true})).toBeVisible();
- const branches=await page.request.get(`${API}/genealogy/branches`);expect(branches.ok()).toBeTruthy();
+ const branches=await page.request.get(`${API}/genealogy/branches`,{headers:await headers(page)});expect(branches.ok()).toBeTruthy();
  const branch=(await branches.json()).find((b:any)=>b.code==='KASKI');
  const response=await page.request.post(`${API}/chat/conversations`,{headers:await headers(page),data:{type:'FAMILY_BRANCH',branchId:branch.id,title:`Outbox ${randomUUID()}`}});
  expect(response.ok(),await response.text()).toBeTruthy();const group=await response.json();

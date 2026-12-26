@@ -30,7 +30,7 @@ test('live claim reads enforce ownership and branch authority without private ca
   }
   try {
     await login(page);
-    const branches = await checked(await api.get(`${API}/genealogy/branches`));
+    const branches = await checked(await api.get(`${API}/genealogy/branches`, { headers: await headers(page) }));
     const ownBranch = branches.find((b: any) => b.code === 'KASKI');
     const foreignBranch = branches.find((b: any) => b.code === 'LAMJUNG');
     expect(ownBranch).toBeTruthy(); expect(foreignBranch).toBeTruthy();

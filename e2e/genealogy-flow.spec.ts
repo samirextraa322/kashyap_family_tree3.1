@@ -27,7 +27,7 @@ test.describe('End-to-End Genealogy, Tree & Duplicate Governance Flow (Milestone
     const token = await page.evaluate(() => localStorage.getItem('kashyap_admin_access_token'));
     expect(token).toBeTruthy();
 
-    const branchesRes = await page.request.get(`${API_BASE}/genealogy/branches`);
+    const branchesRes = await page.request.get(`${API_BASE}/genealogy/branches`, { headers: { Authorization: `Bearer ${token}` } });
     expect(branchesRes.ok()).toBeTruthy();
     const branches = await branchesRes.json();
     const branchId = branches[0]?.id || 'b-kaski';
