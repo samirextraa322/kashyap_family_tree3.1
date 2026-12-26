@@ -7,6 +7,7 @@ import { Gender, Role } from '@kashyap/contracts';
 import { highestRole, type AuthenticatedUser } from '../auth';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
 import { DatabaseService } from '../../database/database.service';
+import { familyOfBranchSql } from '../../database/repositories/families';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
 import { UserRepository } from '../../database/repositories/user.repository';
@@ -503,8 +504,8 @@ export class NewcomersService implements OnModuleInit, OnModuleDestroy {
       if (!(await tx.query('SELECT 1 FROM branches WHERE id = $1 FOR SHARE', [branchId])).rowCount) throw new NotFoundException('Branch not found');
 
       const personId = (await tx.query<{ id: string }>(
-        `INSERT INTO persons (gender, living_status, branch_id, birth_date_bs, birth_year_bs, birth_date_ad, created_via, birth_source, is_minor_protected)
-         VALUES ($5, 'LIVING', $1, $2, $3, $4, 'admin_direct', 'self_reported', FALSE) RETURNING id`,
+        `INSERT INTO persons (gender, living_status, branch_id, birth_date_bs, birth_year_bs, birth_date_ad, created_via, birth_source, is_minor_protected, family_id)
+         VALUES ($5, 'LIVING', $1, $2, $3, $4, 'admin_direct', 'self_reported', FALSE, ${familyOfBranchSql('$1')}) RETURNING id`,
         [branchId, asked.birthDateBs ?? null, asked.birthDateBs ? Number(asked.birthDateBs.slice(0, 4)) : null, asked.birthDateAd ?? null,
           asked.gender ?? Gender.UNKNOWN])).rows[0].id;
       for (const [language, full] of [['ne', asked.primaryNameNepali], ['en', asked.primaryNameEnglish]] as const) {

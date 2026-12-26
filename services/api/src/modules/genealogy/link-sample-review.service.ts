@@ -29,6 +29,7 @@ import {
 } from '@kashyap/contracts';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
 import { DatabaseService } from '../../database/database.service';
+import { endMembership } from '../../database/repositories/families';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import { clearAfterSeparation } from '../../database/repositories/separate-account';
 import { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
@@ -797,6 +798,7 @@ export class LinkSampleReviewService {
                AND person_id = $3`,
             [childAccountId, now.toISOString(), childPersonId],
           );
+          await endMembership(tx, childAccountId, childPersonId);
 
           await clearAfterSeparation(tx, {
             accountId: childAccountId, personId: childPersonId, since: linkReq.created_at, personArchived: true,

@@ -104,6 +104,7 @@ export async function seedDevFamily(env: NodeJS.ProcessEnv = process.env): Promi
   const { PersonRepository } = await import('../src/database/repositories/person.repository');
   const { GenealogyLinkRepository } = await import('../src/database/repositories/genealogy-link.repository');
   const { BranchRepository } = await import('../src/database/repositories/branch.repository');
+  const { FIRST_FAMILY_ID, startMembership } = await import('../src/database/repositories/families');
 
   const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error', 'warn'] });
   try {
@@ -121,6 +122,7 @@ export async function seedDevFamily(env: NodeJS.ProcessEnv = process.env): Promi
       moolGhar: null,
       kuldevata: null,
       description: 'Explicitly fictional family created by scripts/seed-dev-family.ts.',
+      familyId: FIRST_FAMILY_ID,
     });
 
     const ids = new Map<string, string>();
@@ -195,6 +197,7 @@ export async function seedDevFamily(env: NodeJS.ProcessEnv = process.env): Promi
            WHERE id = $2`,
           [personId, userId],
         );
+        await startMembership(client, userId, personId);
         await personRepo.updateClaimStatus(personId, true, userId, client);
       });
     }

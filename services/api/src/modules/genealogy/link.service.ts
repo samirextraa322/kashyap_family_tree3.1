@@ -31,6 +31,7 @@ import {
 import { MATCHING_THRESHOLDS, scoreMatch } from '../../common/matching/name-matcher';
 import { allowedFields, uuid } from '../../common/validation/request-fields';
 import { DatabaseService } from '../../database/database.service';
+import { familyOfPersonSql, startMembership } from '../../database/repositories/families';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
 import { personNameKeyColumns } from '../../database/repositories/name-keys';
@@ -1825,12 +1826,12 @@ export class LinkService {
             `INSERT INTO persons (
                branch_id, generation, gender, living_status, birth_date_ad, birth_date_bs, birth_year_bs, birth_source,
                created_via, profile_visibility, is_minor_protected, is_claimed, claimed_user_id,
-               created_by, updated_by, version
+               created_by, updated_by, version, family_id
              ) VALUES ($1, $2, $5, 'LIVING', $3::date, $6, $7, 'self_reported',
                        'self_claim', 'VERIFIED_COMMUNITY', FALSE, TRUE, $4,
-                       $4, $4, 1)
+                       $4, $4, 1, ${familyOfPersonSql('$8')})
              RETURNING id`,
-            [parentPerson.branch_id, generation, childDob.earliest, childAccount.id, typed.gender, typed.birthDateBs, typed.birthYearBs],
+            [parentPerson.branch_id, generation, childDob.earliest, childAccount.id, typed.gender, typed.birthDateBs, typed.birthYearBs, parentPerson.id],
           )
         ).rows[0];
         createdPersonId = insertedPerson.id;
@@ -1878,6 +1879,7 @@ export class LinkService {
           now.toISOString(),
           childAccount.id,
         ]);
+        await startMembership(tx, childAccount.id, createdPersonId);
 
         const existingVerifiedRoleRes = await tx.query<{ id: string }>(
           `SELECT id FROM user_roles
@@ -1904,8 +1906,8 @@ export class LinkService {
       let committedEdgeId: string | null = null;
       if (kind === 'spouse') {
         await tx.query(
-          `INSERT INTO spouse_links (person_id, spouse_id, status, created_by, confidence, provenance, trust)
-           SELECT p, q, 'CURRENT', $3, 'VERIFIED', $4::jsonb, 'mutual_consent'
+          `INSERT INTO spouse_links (person_id, spouse_id, status, created_by, confidence, provenance, trust, family_id)
+           SELECT p, q, 'CURRENT', $3, 'VERIFIED', $4::jsonb, 'mutual_consent', ${familyOfPersonSql('$1')}
              FROM (VALUES ($1::uuid, $2::uuid), ($2::uuid, $1::uuid)) pair(p, q)`,
           [parentPerson.id, childPersonIdForEdge, acceptorId ?? childAccount.id, JSON.stringify({ source: 'LINK_REQUEST', linkRequestId: row.id })],
         );
@@ -1917,8 +1919,8 @@ export class LinkService {
           const edge = (
             await tx.query<{ id: string }>(
               `INSERT INTO parent_links (
-                 parent_id, child_id, parent_type, confidence, trust, source_request_id, created_by
-               ) VALUES ($1, $2, $3, 'VERIFIED', 'mutual_consent', $4, $5)
+                 parent_id, child_id, parent_type, confidence, trust, source_request_id, created_by, family_id
+               ) VALUES ($1, $2, $3, 'VERIFIED', 'mutual_consent', $4, $5, ${familyOfPersonSql('$1')})
                RETURNING id`,
               [parentId, childPersonIdForEdge, row.parent_role, row.id, acceptorId ?? childAccount.id],
             )

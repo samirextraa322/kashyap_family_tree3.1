@@ -11,6 +11,7 @@ import {
 } from '@kashyap/contracts';
 import { allowedFields, textField } from '../../common/validation/request-fields';
 import { DatabaseService } from '../../database/database.service';
+import { familyOfBranchSql, familyOfPersonSql } from '../../database/repositories/families';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import { personNameKeyColumns } from '../../database/repositories/name-keys';
 import { APP_CONFIG, AppConfig } from '../../platform/config/app-config';
@@ -383,14 +384,14 @@ export class GenealogyImportPromotionService {
              birth_date_ad, death_date_ad, birth_date_bs, birth_year_bs, death_date_bs, death_year_bs,
              birth_source, is_minor_protected,
              phone_visibility, address_visibility, dob_visibility, profile_visibility,
-             created_via, created_by, updated_by
+             created_via, created_by, updated_by, family_id
            )
            SELECT
              r.id, r."branchId", r.generation, r.gender, r."livingStatus",
              r."birthDateAd"::date, r."deathDateAd"::date, r."birthDateBs", r."birthYearBs", r."deathDateBs", r."deathYearBs",
              r."birthSource", r."isMinorProtected",
              'PRIVATE', 'PRIVATE', 'PRIVATE', 'VERIFIED_COMMUNITY',
-             'import', r."createdBy", r."createdBy"
+             'import', r."createdBy", r."createdBy", ${familyOfBranchSql('r."branchId"')}
            FROM jsonb_to_recordset($1::jsonb) AS r(
              id uuid, "branchId" uuid, generation int, gender text, "livingStatus" text,
              "birthDateAd" text, "deathDateAd" text, "birthDateBs" text, "birthYearBs" int,
@@ -428,8 +429,8 @@ export class GenealogyImportPromotionService {
       if (parentInput.length > 0) {
         const insertedParents = (
           await tx.query<{ id: string }>(
-            `INSERT INTO parent_links(id, parent_id, child_id, parent_type, confidence, trust, created_by)
-             SELECT r.id, r."parentId", r."childId", r."parentType", 'VERIFIED', 'import', r."createdBy"
+            `INSERT INTO parent_links(id, parent_id, child_id, parent_type, confidence, trust, created_by, family_id)
+             SELECT r.id, r."parentId", r."childId", r."parentType", 'VERIFIED', 'import', r."createdBy", ${familyOfPersonSql('r."parentId"')}
                FROM jsonb_to_recordset($1::jsonb) AS r(
                  id uuid, "parentId" uuid, "childId" uuid, "parentType" text, "createdBy" uuid
                )
@@ -471,8 +472,8 @@ export class GenealogyImportPromotionService {
       if (spouseInput.length > 0) {
         const insertedSpouses = (
           await tx.query<{ id: string }>(
-            `INSERT INTO spouse_links(id, person_id, spouse_id, status, created_by, confidence, provenance, trust)
-             SELECT r.id, r."personId", r."spouseId", 'CURRENT', r."createdBy", 'VERIFIED', r.provenance::jsonb, 'import'
+            `INSERT INTO spouse_links(id, person_id, spouse_id, status, created_by, confidence, provenance, trust, family_id)
+             SELECT r.id, r."personId", r."spouseId", 'CURRENT', r."createdBy", 'VERIFIED', r.provenance::jsonb, 'import', ${familyOfPersonSql('r."personId"')}
                FROM jsonb_to_recordset($1::jsonb) AS r(
                  id uuid, "personId" uuid, "spouseId" uuid, "createdBy" uuid, provenance text
                )

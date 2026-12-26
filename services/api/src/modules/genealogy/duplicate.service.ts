@@ -1,12 +1,13 @@
 import {
   Injectable,
   NotFoundException,
-  BadRequestException,
+  BadRequestException, ConflictException,
   ForbiddenException,
   Logger,
 } from '@nestjs/common';
 import { highestRole } from '../auth';
 import { DatabaseService } from '../../database/database.service';
+import { startMembership } from '../../database/repositories/families';
 import { PersonRepository } from '../../database/repositories/person.repository';
 import { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
 import { DuplicateRepository } from '../../database/repositories/duplicate.repository';
@@ -542,6 +543,14 @@ export class DuplicateService {
         });
       }
 
+      // Each family keeps its own record of somebody who is in both (docs/20, decision 8). Those two are never one.
+      if (survivingRecord.family_id !== mergedRecord.family_id) {
+        throw new ConflictException({
+          errorCode: 'CANNOT_MERGE_DIFFERENT_FAMILIES',
+          message: 'These two records belong to different families, so they cannot be merged. Each family keeps its own record.',
+        });
+      }
+
       // 3. Stale-write / Optimistic concurrency protection
       if (survivingRecord.version !== dto.survivingPersonVersion) {
         throw new BadRequestException({
@@ -631,7 +640,8 @@ export class DuplicateService {
       await this.personRepo.updatePerson(survivingPersonId, resolvedFields, undefined, survivingRecord.version, client);
 
       // Transfer account linkage in user_accounts table
-      await client.query('UPDATE user_accounts SET person_id = $1 WHERE person_id = $2', [survivingPersonId, mergedPersonId]);
+      const moved = await client.query('UPDATE user_accounts SET person_id = $1 WHERE person_id = $2 RETURNING id', [survivingPersonId, mergedPersonId]);
+      for (const account of moved.rows) await startMembership(client, account.id, survivingPersonId);
 
       // 7. Migrate relationships (parents, children, spouses)
       const linkMigration = await this.linkRepo.migrateLinksForMerge(mergedPersonId, survivingPersonId, client);

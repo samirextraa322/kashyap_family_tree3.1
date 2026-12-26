@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { ParentType, SpouseStatus } from '@kashyap/contracts';
 import { PoolClient } from 'pg';
+import { familyOfPersonSql } from './families';
 import { disputedMarriageSql } from './marriages';
 
 export interface ParentLinkRecord {
@@ -106,8 +107,8 @@ export class GenealogyLinkRepository {
       }
 
       await txClient.query(
-        `INSERT INTO parent_links (parent_id, child_id, parent_type)
-         VALUES ($1, $2, $3)
+        `INSERT INTO parent_links (parent_id, child_id, parent_type, family_id)
+         VALUES ($1, $2, $3, ${familyOfPersonSql('$1')})
          ON CONFLICT (parent_id, child_id) DO NOTHING`,
         [parentId, childId, parentType],
       );
@@ -151,8 +152,8 @@ export class GenealogyLinkRepository {
       await this.acquireGraphMutationLock(txClient);
       const provenance = JSON.stringify({ source: 'ADMIN', verifiedBy: verifiedBy ?? null, verifiedAt: new Date().toISOString() });
       await txClient.query(
-        `INSERT INTO spouse_links AS s (person_id, spouse_id, status, marriage_date_bs, confidence, created_by, provenance)
-         SELECT p, q, $3, $4, 'VERIFIED', (SELECT id FROM user_accounts WHERE id::text = $5), $6::jsonb
+        `INSERT INTO spouse_links AS s (person_id, spouse_id, status, marriage_date_bs, confidence, created_by, provenance, family_id)
+         SELECT p, q, $3, $4, 'VERIFIED', (SELECT id FROM user_accounts WHERE id::text = $5), $6::jsonb, ${familyOfPersonSql('$1')}
            FROM (VALUES ($1::uuid, $2::uuid), ($2::uuid, $1::uuid)) pair(p, q)
          ON CONFLICT (person_id, spouse_id) DO UPDATE SET
            status = EXCLUDED.status, marriage_date_bs = COALESCE(EXCLUDED.marriage_date_bs, s.marriage_date_bs),

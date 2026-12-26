@@ -1,3 +1,4 @@
+import { FIRST_FAMILY_ID } from '../src/database/repositories/families';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { AppModule } from '../src/app.module';
@@ -71,6 +72,7 @@ describe('Milestone 2 Security & Authority Hardening Regressions (Real PG & Redi
 
     // Resolve or create branches
     const kaski = await branchRepo.create({
+      familyId: FIRST_FAMILY_ID,
       code: `KASKI_${uniqueId}`,
       nameNepali: 'कास्की शाखा',
       nameEnglish: `Kaski Branch ${uniqueId}`,
@@ -79,6 +81,7 @@ describe('Milestone 2 Security & Authority Hardening Regressions (Real PG & Redi
     kaskiBranchId = kaski.id;
 
     const lamjung = await branchRepo.create({
+      familyId: FIRST_FAMILY_ID,
       code: `LAMJUNG_${uniqueId}`,
       nameNepali: 'लमजुङ शाखा',
       nameEnglish: `Lamjung Branch ${uniqueId}`,
