@@ -4,7 +4,7 @@ import type { QrJoinMeDto, QrJoinRecentDto } from '@kashyap/contracts';
 import { uuid } from '../../common/validation/request-fields';
 import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
-import { broughtInSql } from '../../database/repositories/brought-in';
+import { notIndependentSql } from '../../database/repositories/brought-in';
 import { endSessions } from '../../database/repositories/end-sessions';
 import { applyDueFirstEmails, endFirstEmail, FIRST_EMAIL_REVERSE_DAYS, noWayBackSql } from '../../database/repositories/qr-first-email';
 import { onTrialSql, QR_TRIAL_DAYS } from '../../database/repositories/qr-trial';
@@ -24,12 +24,12 @@ const iso = (value: Date | string) => new Date(value).toISOString();
 const notFound = () => new NotFoundException({ errorCode: 'QR_JOIN_NOT_FOUND', message: 'Not found' });
 
 /**
- * Somebody whose word is their own: not brought in by the inviter or the newcomer, nor the one who brought either
- * in, not still in their own first days, and not blocked. `viewer` is a SQL expression.
+ * Somebody whose word is their own: independent of the inviter and of the newcomer (see notIndependentSql),
+ * not still in their own first days, and not blocked. `viewer` is a SQL expression.
  */
 const mayVouchSql = (viewer: string) => `(q.vouched_at IS NULL AND ${viewer} <> q.inviter_user_id AND ${viewer} <> q.used_by
   AND q.inviter_person_id IS DISTINCT FROM (SELECT person_id FROM user_accounts WHERE id = ${viewer})
-  AND NOT ${onTrialSql(viewer)} AND NOT ${broughtInSql(viewer, 'q.inviter_user_id')} AND NOT ${broughtInSql(viewer, 'q.used_by')}
+  AND NOT ${onTrialSql(viewer)} AND NOT ${notIndependentSql(viewer, 'q.inviter_user_id')} AND NOT ${notIndependentSql(viewer, 'q.used_by')}
   AND NOT EXISTS (SELECT 1 FROM link_requests lr WHERE lr.status = 'committed' AND lr.created_person_id IS NOT NULL
         AND ((lr.parent_account_id = ${viewer} AND lr.child_account_id IN (q.inviter_user_id, q.used_by))
           OR (lr.child_account_id = ${viewer} AND lr.parent_account_id IN (q.inviter_user_id, q.used_by))))
