@@ -2,7 +2,7 @@
 
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { GitBranch, Plus } from 'lucide-react';
+import { ChevronDown, ChevronRight, GitBranch, Plus } from 'lucide-react';
 import {
   BranchAdministrationDto,
   BranchAdministrationHistoryDto,
@@ -59,6 +59,7 @@ export default function BranchesPage() {
   const [history, setHistory] = useState<BranchAdministrationHistoryDto | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [moreOpen, setMoreOpen] = useState(false);
 
   const valid = (token: string, request: number) =>
     tokenRef.current === token && epoch.current === request;
@@ -70,6 +71,7 @@ export default function BranchesPage() {
     setMode(null);
     setForm(empty);
     setHistory(null);
+    setMoreOpen(false);
   }
 
   const loadCatalog = () => {
@@ -115,6 +117,7 @@ export default function BranchesPage() {
         setGenerations(g);
         setHistory(h);
         setMode('BRANCH_EDIT');
+        setMoreOpen(false);
         setForm({
           ...empty,
           ...item,
@@ -148,6 +151,7 @@ export default function BranchesPage() {
         setGeneration(item);
         setHistory(h);
         setMode('GENERATION_EDIT');
+        setMoreOpen(false);
         setForm({
           ...empty,
           ...item,
@@ -169,6 +173,8 @@ export default function BranchesPage() {
     setHistory(null);
     setForm(empty);
     setError('');
+    // Code is required by the server when creating a new branch, so keep More details open then.
+    setMoreOpen(next === 'BRANCH_CREATE');
     if (next === 'BRANCH_CREATE') {
       setBranch(null);
       setGenerations([]);
@@ -239,7 +245,7 @@ export default function BranchesPage() {
         setCatalog({ items: [], nextAfter: null });
         setError(e instanceof Error ? e.message : 'Request failed');
         if (e instanceof SessionRefreshError && e.status === 409) {
-          setError('Record changed; select it again and review.');
+          setError('Someone else updated this record just now. Please select it again and check before saving.');
         }
         try {
           const c = await ApiClient.branchAdministration<BranchAdministrationPageDto>('', token);
@@ -306,7 +312,7 @@ export default function BranchesPage() {
           <Link href="/login?next=/branches" className="font-medium underline">
             Sign in
           </Link>{' '}
-          to manage branches and generations.
+          to see and update branches.
         </Alert>
       </PageContainer>
     );
@@ -314,7 +320,7 @@ export default function BranchesPage() {
   if (!permitted) {
     return (
       <PageContainer width="reading">
-        <Alert variant="warning">Super Admin authority required.</Alert>
+        <Alert variant="warning">Only the main administrator (Super Admin) can change branches.</Alert>
       </PageContainer>
     );
   }
@@ -325,8 +331,8 @@ export default function BranchesPage() {
     <PageContainer>
       <PageHeader
         eyebrow="Family records"
-        title="Branch and generation administration"
-        description="Manage branch details and generation labels."
+        title="Branches and generations"
+        description="Add or update family branches and the names used for each generation."
         actions={
           <Button variant="primary" size="sm" disabled={busy} onClick={() => create('BRANCH_CREATE')}>
             <Plus className="h-4 w-4" aria-hidden="true" />
@@ -336,7 +342,7 @@ export default function BranchesPage() {
       />
 
       <Alert variant="info">
-        To transfer a person between branches or update relationships, use{' '}
+        To move a person to another branch or change their family links, use{' '}
         <Link href="/change-requests" className="font-medium underline">
           Change requests
         </Link>
@@ -355,71 +361,108 @@ export default function BranchesPage() {
       ) : catalog.items.length === 0 ? (
         <EmptyState
           icon={GitBranch}
-          title="No branches configured"
-          description="Create a branch to begin organizing family records and generation labels."
+          title="No branches yet"
+          description="Add your first family branch to organize people and generation names."
         />
       ) : (
-        <div className="space-y-2.5">
-          {catalog.items.map((b) => (
-            <button
-              key={b.id}
-              type="button"
-              disabled={busy}
-              onClick={() => void chooseBranch(b)}
-              className={`flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-3.5 text-left text-sm transition disabled:opacity-50 ${
-                branch?.id === b.id
-                  ? 'border-maroon-500 bg-maroon-50/50'
-                  : 'border-slate-200 bg-white hover:border-maroon-300'
-              }`}
-            >
-              <span>
-                <span lang="ne" className="font-semibold text-slate-900">
-                  {b.nameNepali}
-                </span>{' '}
-                <span className="text-slate-600">({b.nameEnglish})</span>
-              </span>
-              <span className="flex items-center gap-2">
-                <Badge variant="neutral">{b.code}</Badge>
-                <span className="font-mono text-[11px] text-slate-400">v{b.version}</span>
-              </span>
-            </button>
-          ))}
-        </div>
+        <Card className="overflow-hidden">
+          <CardHeader className="py-3">
+            <CardTitle className="text-sm">Family branches ({catalog.items.length})</CardTitle>
+            <p className="mt-0.5 text-xs text-slate-600">Select a branch to edit its details or see its generations.</p>
+          </CardHeader>
+          <ul className="divide-y divide-slate-100">
+            {catalog.items.map((b) => {
+              const selected = branch?.id === b.id;
+              return (
+                <li key={b.id}>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    aria-pressed={selected}
+                    onClick={() => void chooseBranch(b)}
+                    className={`flex min-h-[56px] w-full flex-wrap items-center justify-between gap-3 px-4 py-3.5 text-left text-sm transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-maroon-600 disabled:opacity-50 sm:px-5 ${
+                      selected
+                        ? 'bg-maroon-50/70 ring-1 ring-inset ring-maroon-200'
+                        : 'bg-white hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <p className="break-words">
+                        <span lang="ne" className="font-semibold text-slate-900">
+                          {b.nameNepali}
+                        </span>{' '}
+                        <span className="text-slate-600">({b.nameEnglish})</span>
+                      </p>
+                      {(b.moolGhar || b.kuldevata) && (
+                        <p className="break-words text-xs text-slate-600">
+                          {[
+                            b.moolGhar ? `Ancestral home: ${b.moolGhar}` : null,
+                            b.kuldevata ? `Family deity: ${b.kuldevata}` : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </p>
+                      )}
+                    </div>
+                    <span className="flex shrink-0 items-center gap-2">
+                      <Badge variant="neutral">{b.code}</Badge>
+                      <ChevronRight className="h-4 w-4 text-slate-400" aria-hidden="true" />
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </Card>
       )}
 
       {catalog.nextAfter && (
         <Button disabled={busy} variant="outline" size="sm" onClick={() => void moreBranches()}>
-          More branches
+          Show more branches
         </Button>
       )}
 
       {branch && (
         <Card>
-          <CardHeader className="flex flex-wrap items-center justify-between gap-2">
-            <CardTitle>{branch.code}: Generations</CardTitle>
+          <CardHeader className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <CardTitle className="break-words">
+                <span lang="ne">{branch.nameNepali}</span>{' '}
+                {branch.nameEnglish && (
+                  <span className="font-normal text-slate-600">({branch.nameEnglish})</span>
+                )}
+              </CardTitle>
+              <p className="mt-0.5 text-xs text-slate-600">Generation names for this branch</p>
+            </div>
             <Button size="sm" variant="outline" disabled={busy} onClick={() => create('GENERATION_CREATE')}>
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               Add generation label
             </Button>
           </CardHeader>
           <CardContent>
-            <section aria-label="Branch generations" className="space-y-2">
+            <section aria-label="Generations for this branch" className="space-y-2">
               {generations.map((g) => (
                 <button
                   key={g.generation}
                   type="button"
                   disabled={busy}
                   onClick={() => void chooseGeneration(g)}
-                  className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-left text-sm hover:border-maroon-400 disabled:opacity-50"
+                  className="flex min-h-[48px] w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-left text-sm transition hover:border-maroon-300 hover:bg-maroon-50/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-maroon-600 disabled:opacity-50"
                 >
-                  <span>
-                    <span className="font-semibold">{formatGeneration(g.generation)}:</span>{' '}
-                    <span lang="ne">{g.nameNepali}</span> ({g.nameEnglish})
+                  <span className="min-w-0 break-words">
+                    <span className="font-semibold text-slate-900">
+                      {formatGeneration(g.generation)}:
+                    </span>{' '}
+                    <span lang="ne" className="text-slate-900">
+                      {g.nameNepali}
+                    </span>{' '}
+                    <span className="text-slate-600">({g.nameEnglish})</span>
                   </span>
-                  <span className="font-mono text-[11px] text-slate-400">v{g.version}</span>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
                 </button>
               ))}
               {!generations.length && (
-                <p className="text-sm text-slate-600">No generation labels configured.</p>
+                <p className="text-sm text-slate-600">No generation names added yet.</p>
               )}
             </section>
           </CardContent>
@@ -435,7 +478,7 @@ export default function BranchesPage() {
             : mode === 'GENERATION_CREATE'
             ? 'Add generation label'
             : gen
-            ? 'Edit generation label'
+            ? 'Edit generation name'
             : 'Edit branch details'
         }
         variant="drawer"
@@ -446,19 +489,6 @@ export default function BranchesPage() {
           <div className="space-y-6">
             {error && <Alert variant="error">{error}</Alert>}
             <form onSubmit={save} className="space-y-4">
-              {mode === 'BRANCH_CREATE' && (
-                <Field label="Branch code" htmlFor="branch-code" required>
-                  <Input
-                    id="branch-code"
-                    required
-                    maxLength={50}
-                    pattern="[A-Z0-9][A-Z0-9_-]*"
-                    disabled={busy}
-                    value={form.code}
-                    onChange={(e) => setForm({ ...form, code: e.target.value })}
-                  />
-                </Field>
-              )}
               {mode === 'GENERATION_CREATE' && (
                 <Field label="Generation number" htmlFor="generation-number" required>
                   <Input
@@ -495,42 +525,111 @@ export default function BranchesPage() {
                   onChange={(e) => setForm({ ...form, nameEnglish: e.target.value })}
                 />
               </Field>
-              {!gen && (
-                <>
-                  <Field label="Ancestral home (Mool ghar)" htmlFor="mool-ghar">
-                    <Input
-                      id="mool-ghar"
-                      maxLength={200}
-                      disabled={busy}
-                      value={form.moolGhar}
-                      onChange={(e) => setForm({ ...form, moolGhar: e.target.value })}
-                    />
-                  </Field>
-                  <Field label="Family deity (Kuldevata)" htmlFor="kuldevata">
-                    <Input
-                      id="kuldevata"
-                      maxLength={200}
-                      disabled={busy}
-                      value={form.kuldevata}
-                      onChange={(e) => setForm({ ...form, kuldevata: e.target.value })}
-                    />
-                  </Field>
-                </>
-              )}
-              <Field label="Description" htmlFor="branch-description">
-                <Textarea
-                  id="branch-description"
-                  maxLength={3000}
-                  disabled={busy}
-                  value={form.description}
-                  onChange={(e) => setForm({ ...form, description: e.target.value })}
-                />
-              </Field>
+
+              {/* More details: ancestral home, family deity, description, and branch code */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70">
+                <button
+                  type="button"
+                  aria-expanded={moreOpen}
+                  aria-controls="branch-more-details"
+                  onClick={() => setMoreOpen((open) => !open)}
+                  className="flex min-h-[44px] w-full items-center justify-between gap-2 px-4 py-2.5 text-left text-sm font-semibold text-slate-800 hover:bg-slate-100/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-maroon-600"
+                >
+                  <span>
+                    More details
+                    {mode !== 'BRANCH_CREATE' && (
+                      <span className="ml-1.5 text-xs font-normal text-slate-500">(optional)</span>
+                    )}
+                  </span>
+                  {moreOpen ? (
+                    <ChevronDown className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
+                  ) : (
+                    <ChevronRight className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
+                  )}
+                </button>
+                {moreOpen && (
+                  <div
+                    id="branch-more-details"
+                    className="space-y-4 border-t border-slate-200 bg-white p-4"
+                  >
+                    {mode === 'BRANCH_CREATE' && (
+                      <Field
+                        label="Branch code"
+                        htmlFor="branch-code"
+                        required
+                        hint="Needed to create a branch. Use capital letters, numbers, - or _ (for example: KASKI)."
+                      >
+                        <Input
+                          id="branch-code"
+                          required
+                          maxLength={50}
+                          pattern="[A-Z0-9][A-Z0-9_-]*"
+                          disabled={busy}
+                          value={form.code}
+                          onChange={(e) => setForm({ ...form, code: e.target.value })}
+                        />
+                      </Field>
+                    )}
+                    {mode === 'BRANCH_EDIT' && branch && (
+                      <div className="text-sm">
+                        <p className="font-medium text-slate-700">Branch code</p>
+                        <p className="mt-1">
+                          <Badge variant="neutral">{branch.code}</Badge>
+                        </p>
+                      </div>
+                    )}
+                    {!gen && (
+                      <>
+                        <Field
+                          label="Ancestral home (Mool ghar)"
+                          htmlFor="mool-ghar"
+                          hint="Optional."
+                        >
+                          <Input
+                            id="mool-ghar"
+                            maxLength={200}
+                            disabled={busy}
+                            value={form.moolGhar}
+                            onChange={(e) => setForm({ ...form, moolGhar: e.target.value })}
+                          />
+                        </Field>
+                        <Field
+                          label="Family deity (Kuldevata)"
+                          htmlFor="kuldevata"
+                          hint="Optional."
+                        >
+                          <Input
+                            id="kuldevata"
+                            maxLength={200}
+                            disabled={busy}
+                            value={form.kuldevata}
+                            onChange={(e) => setForm({ ...form, kuldevata: e.target.value })}
+                          />
+                        </Field>
+                      </>
+                    )}
+                    <Field
+                      label="Notes or description"
+                      htmlFor="branch-description"
+                      hint="Optional."
+                    >
+                      <Textarea
+                        id="branch-description"
+                        maxLength={3000}
+                        disabled={busy}
+                        value={form.description}
+                        onChange={(e) => setForm({ ...form, description: e.target.value })}
+                      />
+                    </Field>
+                  </div>
+                )}
+              </div>
+
               <Field
                 label="Change reason"
                 htmlFor="change-reason"
                 required
-                hint="Minimum 10 characters."
+                hint="Write at least 10 characters explaining why you are saving this."
               >
                 <Textarea
                   id="change-reason"
@@ -542,51 +641,60 @@ export default function BranchesPage() {
                   onChange={(e) => setForm({ ...form, reason: e.target.value })}
                 />
               </Field>
-              <div className="flex justify-end gap-2">
+              <div className="flex flex-wrap justify-end gap-2">
                 <Button variant="outline" size="sm" onClick={() => setMode(null)}>
                   Cancel
                 </Button>
-                <Button variant="primary" size="sm" type="submit" disabled={busy || form.reason.trim().length < 10}>
-                  Save metadata
+                <Button
+                  variant="primary"
+                  size="sm"
+                  type="submit"
+                  disabled={busy || form.reason.trim().length < 10}
+                >
+                  Save changes
                 </Button>
               </div>
             </form>
 
             {history && (
               <section
-                aria-label="Branch administration history"
+                aria-label="Past changes"
                 className="space-y-3 border-t border-slate-200 pt-5"
               >
-                <h3 className="text-sm font-semibold text-slate-900">Change history</h3>
-                {history.items.map((r) => (
-                  <div
-                    key={r.version}
-                    className="space-y-1 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs"
-                  >
-                    <p className="font-medium text-slate-900">
-                      <span className="font-mono text-slate-500">v{r.version}</span> ·{' '}
-                      {formatDateTimeNepal(r.changedAt)}
-                    </p>
-                    <p className="text-slate-800">{r.reason}</p>
-                    <p className="text-slate-500">
-                      {r.actorId && !isUuid(r.actorId)
-                        ? r.actorId
-                        : r.actorId
-                        ? 'Administrator'
-                        : 'Existing snapshot'}
-                    </p>
-                    <p className="text-slate-600">
-                      Previous: <span lang="ne">{r.oldValue?.nameNepali || 'None'}</span> /{' '}
-                      {r.oldValue?.nameEnglish || 'None'}
-                    </p>
-                    <p className="text-slate-800">
-                      New: <span lang="ne">{r.newValue.nameNepali}</span> / {r.newValue.nameEnglish}
-                    </p>
-                  </div>
-                ))}
+                <h3 className="text-sm font-semibold text-slate-900">Past changes</h3>
+                {history.items.length === 0 ? (
+                  <p className="text-xs text-slate-600">No changes recorded yet.</p>
+                ) : (
+                  history.items.map((r) => (
+                    <div
+                      key={r.version}
+                      className="space-y-1 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs"
+                    >
+                      <p className="font-medium text-slate-900">
+                        {formatDateTimeNepal(r.changedAt)}
+                      </p>
+                      <p className="break-words text-slate-800">{r.reason}</p>
+                      <p className="text-slate-600">
+                        {r.actorId && !isUuid(r.actorId)
+                          ? r.actorId
+                          : r.actorId
+                          ? 'Administrator'
+                          : 'First entry'}
+                      </p>
+                      <p className="break-words text-slate-600">
+                        Before: <span lang="ne">{r.oldValue?.nameNepali || 'None'}</span> /{' '}
+                        {r.oldValue?.nameEnglish || 'None'}
+                      </p>
+                      <p className="break-words text-slate-800">
+                        After: <span lang="ne">{r.newValue.nameNepali}</span> /{' '}
+                        {r.newValue.nameEnglish}
+                      </p>
+                    </div>
+                  ))
+                )}
                 {history.nextBefore && (
                   <Button size="sm" variant="outline" disabled={busy} onClick={() => void older()}>
-                    Older history
+                    Show older changes
                   </Button>
                 )}
               </section>

@@ -153,8 +153,8 @@ test.describe('Milestone 4: real API/browser governed workflow acceptance', () =
       await page.evaluate(async()=>{localStorage.setItem('kashyap_token_refreshed_at','0');await (window as any).__kashyap_refreshSession();});await staleList;
       const delayed=page.waitForResponse(r=>new URL(r.url()).pathname==='/change-requests'&&r.status()===401);
       const approval = page.waitForResponse(r => r.url().endsWith(`/change-requests/${request.id}/review`) && r.request().method() === 'POST');
-      await page.getByRole('button', { name: /Approve and apply/ }).click();
-      await page.getByRole('button', { name: 'Yes, approve', exact: true }).click();
+      await page.getByRole('button', { name: /Yes, approve/ }).click();
+      await page.locator('[role="dialog"], [role="alertdialog"]').getByRole('button', { name: 'Yes, approve', exact: true }).last().click();
       expect((await approval).ok()).toBeTruthy();
       await expect(page.getByText('Change request approved successfully')).toBeVisible();
       release();await (await delayed).finished();await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));

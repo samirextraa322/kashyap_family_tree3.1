@@ -255,7 +255,7 @@ test.describe('End-to-End Genealogy, Tree & Duplicate Governance Flow (Milestone
     // 2. Navigate to Duplicates
     await page.click('a[href="/duplicates"]');
     await expect(page).toHaveURL(/\/duplicates/);
-    await expect(page.locator('h1:has-text("Duplicate resolution and merge")')).toBeVisible();
+    await expect(page.locator('h1:has-text("Possible duplicate people")')).toBeVisible();
 
     // 3. Select candidate pair in the queue
     const statusSelect = page.locator('select').first();
@@ -273,7 +273,7 @@ test.describe('End-to-End Genealogy, Tree & Duplicate Governance Flow (Milestone
     const justificationInput = page.locator('#merge-justification');
     await justificationInput.fill('प्रमाणित एउटै व्यक्ति - ऐतिहासिक अभिलेख एकीकरण स्वचालन परीक्षण');
 
-    const mergeBtn = page.locator('button:has-text("Merge records")');
+    const mergeBtn = page.locator('button:has-text("Same person")');
     await expect(mergeBtn).toBeVisible();
     await mergeBtn.click();
     await page.getByRole('button', { name: 'Merge for good' }).click();
