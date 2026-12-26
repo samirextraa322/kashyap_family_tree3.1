@@ -8,6 +8,7 @@ import { BS_CALENDAR_YEARS, getCurrentBsDate } from '@kashyap/localization';
 import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import { ADDITION_FOR_ADMIN, tellAdditionReviewers } from '../../database/repositories/addition-reviewers';
+import { broughtInSql } from '../../database/repositories/brought-in';
 import { closeAdditionsWaitingFor } from '../../database/repositories/waiting-additions';
 import { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
 import { accountBirthRange, DuplicateService, isMinorProtectedOnCreate, LinkService, minorFromBirthFacts } from '../genealogy';
@@ -677,6 +678,7 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
    * The other way round is allowed: who brought a newcomer in may confirm that newcomer's additions at once.
    * The newcomer is the account that stands on the record the join made; when that is not so for the requester
    * (the record was merged, say), both ways stay blocked.
+   * An invitation is stricter: the inviter alone vouched for the account, so neither ever confirms for the other.
    */
   private async independent(client: Query, requesterUserId: string, viewerUserId: string): Promise<boolean> {
     const found = await client.query(
@@ -689,6 +691,8 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
           AND lr.updated_at > NOW() - make_interval(days => $3)
           AND lr.created_person_id IS DISTINCT FROM (SELECT person_id FROM user_accounts WHERE id = $1)
           AND NOT EXISTS (SELECT 1 FROM link_samples s WHERE s.link_request_id = lr.id AND s.status = 'kept')
+       UNION ALL
+       SELECT 1 WHERE ${broughtInSql('$1::uuid', '$2::uuid')}
        LIMIT 1`,
       [requesterUserId, viewerUserId, NEW_MEMBER_DAYS],
     );
