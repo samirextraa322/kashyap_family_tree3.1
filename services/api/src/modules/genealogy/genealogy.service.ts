@@ -1,3 +1,4 @@
+import { inFamilySql } from '../../database/repositories/families';
 import { highestRole } from '../auth';
 import { isLivingMinor } from '../../common/privacy/known-minor';
 import { assertLifeDates, isoDay } from './life-dates';
@@ -1241,10 +1242,11 @@ export class GenealogyService {
     };
   }
 
-  async listBranches() {
+  async listBranches(userId: string) {
     if (this.isDatabaseAvailable) {
       const res = await this.db!.query(
-        'SELECT id, name_nepali, name_english, code, mool_ghar, kuldevata FROM branches ORDER BY name_nepali',
+        `SELECT id, name_nepali, name_english, code, mool_ghar, kuldevata FROM branches WHERE ${inFamilySql('$1::uuid', 'family_id')} ORDER BY name_nepali`,
+        [userId],
       );
       return res.rows.map((r) => ({
         id: r.id,

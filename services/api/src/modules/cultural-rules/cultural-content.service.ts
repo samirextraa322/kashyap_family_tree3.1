@@ -1,3 +1,4 @@
+import { familyForWrite, inFamilySql } from '../../database/repositories/families';
 import { Injectable, BadRequestException, ForbiddenException, NotFoundException, ConflictException } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { PoolClient } from 'pg';
@@ -53,6 +54,9 @@ export interface RevisionRow {
 }
 
 /** Published stories as members see them: no account ids, no media ids. */
+/** The app's own prepared articles have no family and are read by all; anything else only by its family. */
+const forReader = (account: string, family = 'd.family_id') => `(${family} IS NULL OR ${inFamilySql(account, family)})`;
+
 const PUBLISHED_SELECT = `SELECT d.id, d.slug, r.revision AS version, r.title_nepali, r.title_english, r.content_nepali,
     r.content_english, r.category, r.keywords, r.provenance, r.told_by, r.published_at,
     (a.id IS NOT NULL) AS has_picture,
@@ -165,7 +169,8 @@ export class CulturalContentService {
     return this.db.transaction(async (c) => {
       await requireWriter(c, u.id);
       // ON CONFLICT avoids exposing database error details for occupied slugs.
-      const d = (await c.query<DocumentRow>('INSERT INTO cultural_documents(slug) VALUES($1) ON CONFLICT(slug) DO NOTHING RETURNING *', [slug])).rows[0];
+      const family = await familyForWrite(c, u.id);
+      const d = (await c.query<DocumentRow>('INSERT INTO cultural_documents(slug,family_id) VALUES($1,$2) ON CONFLICT(slug) DO NOTHING RETURNING *', [slug, family])).rows[0];
       if (!d) throw new ConflictException('Slug already exists');
       if (picture) await this.attachPicture(c, d.id, picture, u.id);
       await this.insert(c, d.id, 1, u.id, values, b.send ? 'REVIEW' : 'DRAFT');
@@ -186,7 +191,7 @@ export class CulturalContentService {
       await c.query("SELECT pg_advisory_xact_lock(hashtext('cultural_weekly_questions'))");
       let articles = 0;
       for (const { slug, sources, ...article } of PREPARED_ARTICLES) {
-        const d = (await c.query<DocumentRow>('INSERT INTO cultural_documents(slug) VALUES($1) ON CONFLICT(slug) DO NOTHING RETURNING *', [slug])).rows[0];
+        const d = (await c.query<DocumentRow>('INSERT INTO cultural_documents(slug,family_id) VALUES($1,NULL) ON CONFLICT(slug) DO NOTHING RETURNING *', [slug])).rows[0];
         if (!d) continue;
         const provenance = sources.map((s) => `${s.name}: ${s.url}`).join('\n');
         await this.insert(c, d.id, 1, u.id, this.content({ ...article, provenance }).values);
@@ -196,8 +201,8 @@ export class CulturalContentService {
       let questions = 0;
       for (const q of PREPARED_QUESTIONS) {
         const added = await c.query<{ id: string }>(
-          `INSERT INTO cultural_weekly_questions(text_nepali,text_english,topic,is_active,sort_order,updated_by)
-           SELECT $1::text,$2::text,$3::text,FALSE,(SELECT coalesce(max(sort_order),0)+1 FROM cultural_weekly_questions),$4::uuid
+          `INSERT INTO cultural_weekly_questions(text_nepali,text_english,topic,is_active,sort_order,updated_by,family_id)
+           SELECT $1::text,$2::text,$3::text,FALSE,(SELECT coalesce(max(sort_order),0)+1 FROM cultural_weekly_questions),$4::uuid,NULL::uuid
             WHERE NOT EXISTS(SELECT 1 FROM cultural_weekly_questions WHERE topic=$3::text) RETURNING id`,
           [q.textNepali, q.textEnglish, q.topic, u.id]);
         if (!added.rowCount) continue;
@@ -443,7 +448,7 @@ export class CulturalContentService {
          AND r.revision=(SELECT max(x.revision) FROM cultural_revisions x WHERE x.document_id=d.id)
        LEFT JOIN cultural_revisions p ON p.document_id=d.id AND p.revision=d.published_revision
        LEFT JOIN branches fb ON fb.id=d.family_branch_id
-       WHERE ($1 OR d.designated_approver_id=$2) AND ${TABS[tab]}
+       WHERE ($1 OR d.designated_approver_id=$2) AND ${forReader('$2::uuid')} AND ${TABS[tab]}
        ORDER BY r.created_at DESC, d.id LIMIT $3 OFFSET $4`,
       [isWriter(u.roles), u.id, PAGE + 1, Number(page) * PAGE],
     )).rows;
@@ -516,25 +521,27 @@ export class CulturalContentService {
   }
 
   /** The list the current app reads. */
-  async published(query?: string) {
+  /** Without a reader: the first family's, as before there were families. */
+  async published(query?: string, reader?: string) {
     const q = query === undefined ? '' : textField(query, 'Search', 120);
     return (await this.db.query(
       `${PUBLISHED_SELECT}
-       WHERE $1='' OR to_tsvector('simple',r.title_nepali||' '||coalesce(r.title_english,'')||' '||r.content_nepali||' '||coalesce(r.content_english,'')||' '||array_to_string(r.keywords,' ')) @@ plainto_tsquery('simple',$1)
+       WHERE ($1='' OR to_tsvector('simple',r.title_nepali||' '||coalesce(r.title_english,'')||' '||r.content_nepali||' '||coalesce(r.content_english,'')||' '||array_to_string(r.keywords,' ')) @@ plainto_tsquery('simple',$1))
+         AND ${forReader('$2::uuid')}
        ORDER BY r.published_at DESC, d.id LIMIT 50`,
-      [q],
+      [q, reader ?? null],
     )).rows;
   }
 
   /** Published stories a page at a time, newest first. */
-  async stories(before?: string) {
+  async stories(before?: string, reader?: string) {
     const cursor = before === undefined ? null : CURSOR.exec(before);
     if (before !== undefined && !cursor) throw new BadRequestException('Invalid story cursor');
     const rows = (await this.db.query<{ id: string; cursor_at: string }>(
-      `SELECT s.*, s.published_at::text AS cursor_at FROM (${PUBLISHED_SELECT}) s
+      `SELECT s.*, s.published_at::text AS cursor_at FROM (${PUBLISHED_SELECT} WHERE ${forReader('$3::uuid')}) s
        WHERE $1::timestamptz IS NULL OR (s.published_at, s.id) < ($1::timestamptz, $2::uuid)
        ORDER BY s.published_at DESC, s.id DESC LIMIT ${PAGE + 1}`,
-      [cursor?.[1] ?? null, cursor?.[2] ?? null],
+      [cursor?.[1] ?? null, cursor?.[2] ?? null, reader ?? null],
     )).rows;
     const page = rows.slice(0, PAGE);
     const last = page[page.length - 1];

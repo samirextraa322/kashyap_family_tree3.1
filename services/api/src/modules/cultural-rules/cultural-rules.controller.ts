@@ -99,7 +99,7 @@ export class CulturalRulesController {
 
   @Get('articles')
   @ApiOperation({ summary: 'List published cultural articles (HG-005)' })
-  async listArticles() {
-    return this.culturalRulesService.listPublishedArticles();
+  async listArticles(@CurrentUser() user: AuthenticatedUser) {
+    return this.culturalRulesService.listPublishedArticles(user.id);
   }
 }

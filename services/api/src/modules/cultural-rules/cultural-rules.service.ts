@@ -1,3 +1,4 @@
+import { inFamilySql } from '../../database/repositories/families';
 import type { PoolClient } from 'pg';
 import { PRIVILEGED_SESSION_MAX_AGE_MS } from '../auth/privileged-session.policy';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
@@ -465,9 +466,10 @@ export class CulturalRulesService {
     };
   }
 
-  async listPublishedArticles() {
+  async listPublishedArticles(userId?: string) {
     const res = await this.db.query(
-      "SELECT * FROM cultural_articles WHERE lifecycle_state = 'PUBLISHED' ORDER BY published_at DESC",
+      `SELECT * FROM cultural_articles WHERE lifecycle_state = 'PUBLISHED' AND ${inFamilySql('$1::uuid', 'family_id')} ORDER BY published_at DESC`,
+      [userId ?? null],
     );
     return res.rows;
   }

@@ -1,3 +1,4 @@
+import { familyForWrite, familyOfPersonSql, inFamilySql } from '../../database/repositories/families';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import type { PoolClient } from 'pg';
@@ -117,9 +118,10 @@ export class OurRootsService {
            JOIN user_accounts a ON a.id = r.author_id
            LEFT JOIN persons ap ON ap.id = a.person_id AND ap.is_archived = FALSE
           WHERE d.family_topic IS NOT NULL
-            AND (d.family_branch_id = $1::uuid OR lower(d.family_gotra) = lower($2))) t
+            AND (d.family_branch_id = $1::uuid OR lower(d.family_gotra) = lower($2))
+            AND d.family_id = ${familyOfPersonSql('$3')}) t
         WHERE t.place <= ${TEXTS_PER_TOPIC} ORDER BY t."writtenAt" DESC, t.id`,
-      [place.branchId, sharedGotra(place)])).rows : [];
+      [place.branchId, sharedGotra(place), place.personId])).rows : [];
     const own = (await c.query<OwnRow>(
       `SELECT d.id, d.family_topic AS topic, d.family_gotra IS NOT NULL AS "byGotra", r.state, r.content_nepali AS text, r.told_by AS "toldBy",
               CASE WHEN r.state = 'DRAFT' THEN (SELECT e.reason FROM cultural_revision_events e
@@ -176,8 +178,8 @@ export class OurRootsService {
       if (!gotra && !place.branchId) throw new ForbiddenException('Your branch is not known yet');
       await this.oneWaiting(c, u.id, topic);
       const d = (await c.query<DocumentRow>(
-        'INSERT INTO cultural_documents(slug,family_topic,family_branch_id,family_gotra) VALUES($1,$2,$3,$4) RETURNING *',
-        [`family-${randomUUID()}`, topic, gotra ? null : place.branchId, gotra])).rows[0];
+        'INSERT INTO cultural_documents(slug,family_topic,family_branch_id,family_gotra,family_id) VALUES($1,$2,$3,$4,$5) RETURNING *',
+        [`family-${randomUUID()}`, topic, gotra ? null : place.branchId, gotra, await familyForWrite(c, u.id, { branchId: gotra ? null : place.branchId })])).rows[0];
       await this.sendForCheck(c, d, 1, u.id, values);
       return { id: d.id };
     });
@@ -240,16 +242,18 @@ export class OurRootsService {
       `SELECT d.family_branch_id AS branch, lower(d.family_gotra) AS gotra, d.family_topic AS topic,
               count(*) FILTER (WHERE d.published_revision IS NOT NULL)::int AS written,
               count(*) FILTER (WHERE EXISTS(SELECT 1 FROM cultural_revisions r WHERE r.document_id = d.id AND r.state = 'REVIEW'))::int AS waiting
-         FROM cultural_documents d WHERE d.family_topic IS NOT NULL GROUP BY 1, 2, 3`)).rows;
+         FROM cultural_documents d WHERE d.family_topic IS NOT NULL AND ${inFamilySql('$1::uuid', 'd.family_id')} GROUP BY 1, 2, 3`, [u.id])).rows;
     const branches = (await this.db.query<{ id: string; name: string; people: number }>(
       `SELECT b.id, b.name_english AS name, count(p.id)::int AS people FROM branches b
-         JOIN persons p ON p.branch_id = b.id AND p.is_archived = FALSE GROUP BY b.id ORDER BY b.name_english, b.id`)).rows;
+         JOIN persons p ON p.branch_id = b.id AND p.is_archived = FALSE WHERE ${inFamilySql('$1::uuid', 'b.family_id')}
+        GROUP BY b.id ORDER BY b.name_english, b.id`, [u.id])).rows;
     const gotras = (await this.db.query<{ name: string; people: number }>(
       `SELECT min(btrim(p.gotra)) AS name, count(*)::int AS people FROM persons p
-        WHERE p.is_archived = FALSE AND ${gotraConfirmedSql('p')} GROUP BY lower(btrim(p.gotra)) ORDER BY 1`)).rows;
+        WHERE p.is_archived = FALSE AND ${gotraConfirmedSql('p')} AND ${inFamilySql('$1::uuid', 'p.family_id')}
+        GROUP BY lower(btrim(p.gotra)) ORDER BY 1`, [u.id])).rows;
     const unknown = (await this.db.query<{ people: number }>(
       `SELECT count(*)::int AS people FROM persons p
-        WHERE p.is_archived = FALSE AND NOT coalesce(${gotraConfirmedSql('p')}, FALSE)`)).rows[0].people;
+        WHERE p.is_archived = FALSE AND NOT coalesce(${gotraConfirmedSql('p')}, FALSE) AND ${inFamilySql('$1::uuid', 'p.family_id')}`, [u.id])).rows[0].people;
     const topicsOf = (match: (row: (typeof counts)[number]) => boolean) => FAMILY_TOPICS.map((topic) => {
       const row = counts.find((x) => x.topic === topic && match(x));
       return { topic, written: row?.written ?? 0, waiting: row?.waiting ?? 0 };

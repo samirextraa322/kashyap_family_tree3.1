@@ -7,7 +7,7 @@ export class MapController {
  constructor(private readonly map:MapService){}
  @Get('households') @UseGuards(JwtAuthGuard)
  async households(@Query() q:any,@CurrentUser() u:AuthenticatedUser){return {success:true,data:await this.map.getHouseholds(q,u)};}
- @Get('clusters') @UseGuards(JwtAuthGuard) async clusters(@Query() q:any){return {success:true,data:await this.map.getDistrictClusters(q)};}
+ @Get('clusters') @UseGuards(JwtAuthGuard) async clusters(@Query() q:any,@CurrentUser() u:AuthenticatedUser){return {success:true,data:await this.map.getDistrictClusters(q,u)};}
  @Get('mine') @UseGuards(JwtAuthGuard) mine(@CurrentUser() u:AuthenticatedUser){return this.map.mine(u);}
  @Put('mine') @UseGuards(JwtAuthGuard) save(@CurrentUser() u:AuthenticatedUser,@Body() b:any){return this.map.save(u,b);}
  @Delete('mine') @UseGuards(JwtAuthGuard) withdraw(@CurrentUser() u:AuthenticatedUser){return this.map.withdraw(u);}

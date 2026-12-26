@@ -23,6 +23,19 @@ ALTER TABLE cultural_documents
   ADD COLUMN family_id UUID NOT NULL DEFAULT '00000000-0000-4000-8000-000000000001' REFERENCES families(id),
   ADD CONSTRAINT cultural_documents_branch_same_family FOREIGN KEY (family_branch_id, family_id) REFERENCES branches(id, family_id);
 
+-- The app's own prepared articles belong to no family and are read by all.
+ALTER TABLE cultural_documents ALTER COLUMN family_id DROP NOT NULL;
+UPDATE cultural_documents SET family_id = NULL WHERE family_topic IS NULL AND slug IN (
+  'learn-what-is-gotra',
+  'learn-what-is-pravar',
+  'learn-vansha-and-kul',
+  'learn-kuldevta-and-kul-puja',
+  'learn-sage-kashyap',
+  'learn-how-a-bansawali-is-kept',
+  'learn-sixteen-sanskars',
+  'learn-dashain',
+  'learn-tihar');
+
 ALTER TABLE cultural_articles
   ADD COLUMN family_id UUID NOT NULL DEFAULT '00000000-0000-4000-8000-000000000001' REFERENCES families(id);
 

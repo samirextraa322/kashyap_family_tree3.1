@@ -1,3 +1,4 @@
+import { inFamilySql } from '../../database/repositories/families';
 import { Controller, Get, Header, Injectable, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Role, type MissingDetailKind, type MissingDetailsDto } from '@kashyap/contracts';
@@ -71,6 +72,7 @@ export class MissingDetailsService {
          WHERE p.is_archived = FALSE
            AND ($1::boolean OR p.branch_id = ANY($2::uuid[]))
            AND ($3::uuid IS NULL OR p.branch_id = $3::uuid)
+           AND ${inFamilySql('$4::uuid', 'p.family_id')}
       )`;
 
     const [{ rows }, countRes, branchRes] = await Promise.all([
@@ -81,7 +83,7 @@ export class MissingDetailsService {
           WHERE TRUE ${filterClause}
           ORDER BY base.branch_name NULLS LAST, base.generation NULLS LAST, base.name, base.id
           LIMIT ${LIST_LIMIT}`,
-        [all, branches, branchFilter],
+        [all, branches, branchFilter, user.id],
       ),
       this.db.query<CountRow>(
         `${baseCte}
@@ -90,13 +92,13 @@ export class MissingDetailsService {
            count(*) FILTER (WHERE base.missing_photo)::int AS missing_photo,
            count(*) FILTER (WHERE base.missing_parents)::int AS missing_parents
            FROM base`,
-        [all, branches, branchFilter],
+        [all, branches, branchFilter, user.id],
       ),
       this.db.query<BranchRow>(
         `SELECT id, name_english AS name FROM branches
-          WHERE ($1::boolean OR id = ANY($2::uuid[]))
+          WHERE ($1::boolean OR id = ANY($2::uuid[])) AND ${inFamilySql('$3::uuid', 'family_id')}
           ORDER BY name_english`,
-        [all, branches],
+        [all, branches, user.id],
       ),
     ]);
 

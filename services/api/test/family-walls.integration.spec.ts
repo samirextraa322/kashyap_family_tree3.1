@@ -11,143 +11,15 @@ import { Reader, twoFamilies, TwoFamilies } from './helpers/two-families';
  * An entry says what was answered: the status, then the status for an id or name that does not exist where that
  * differs ("403/404" tells that the thing exists), then what of family A stood in the answer.
  */
-const KNOWN_READ_LEAKS: Record<string, string> = {
-  // Posts for "everyone": words, comments and pictures.
-  '/community/posts': 'ZalPostEveryone ZalPostPicture an account of family A',
-  '/community/posts/:id': '200/404 403/404 ZalPostEveryone ZalPostPicture an account of family A',
-  '/community/posts/:id/comments': '200/404 403/404 ZalComment ZalPostEveryone an account of family A',
-  '/community/posts/:id/comments/browse': '200/404 403/404 ZalComment ZalPostEveryone an account of family A',
-  '/community/posts/:id/media/:assetId': '200/404 a picture',
-  '/community/posts/:id/reactions': '200/404 403/404',
-  // Events for everyone: what, when, where, by whom, and pictures.
-  '/calendar': 'ZalEventEveryone ZalEventPublic ZalPlace an account of family A',
-  '/calendar/browse': 'ZalEventEveryone ZalEventPublic ZalPlace an account of family A',
-  '/calendar/events': 'ZalEventEveryone ZalEventPublic ZalPlace an account of family A',
-  '/calendar/period': 'ZalEventEveryone ZalEventPublic ZalPlace an account of family A',
-  '/calendar/events/:id': '200/404 ZalEventEveryone ZalEventPublic ZalPlace an account of family A',
-  '/calendar/events/:id/photos': '200/404 ZalAsha ZalEventPicture',
-  '/calendar/events/:id/photos/:photoId': '200/404 a picture',
-  // Notices to all, and to a generation without a branch.
-  '/notifications/broadcasts': 'ZalNoticeAll ZalNoticeGeneration',
-  '/notifications/broadcasts/:id': '200/404 ZalNoticeAll ZalNoticeGeneration',
-  // Every branch with its village and kuldevata.
-  '/genealogy/branches': 'ZalBranch ZalBranchNe ZalShrine ZalVillage',
-  // People who chose "public".
-  '/genealogy/search': 'ZalBranch ZalBranchNe ZalOpen ZalOpenThree ZalOpenTwo',
-  '/genealogy/people/:id': '200/404 ZalBranch ZalBranchNe ZalGotra ZalOpen ZalWork',
-  '/genealogy/people/:id/tree': '200/404 ZalOpen',
-  '/genealogy/people/:id/memorial': '404 in other words',
-  '/life/shraddha/people/:personId': '200/404',
-  '/calendar/invitees': 'ZalOpen ZalOpenThree ZalOpenTwo an account of family A',
-  '/map/households': 'ZalBranch ZalDistrict ZalHome ZalTown',
-  '/map/clusters': 'ZalBranch ZalDistrict',
-  // Articles, stories and the weekly question are one list for the whole app (docs/20 says which stay shared).
-  '/cultural/articles': 'ZalOldArticle',
-  '/cultural/content/published': 'ZalArticle',
-  '/cultural/content/stories': 'ZalArticle',
-  '/cultural/content/questions/this-week': 'ZalQuestion',
-  // Only that something with this id exists.
-  '/change-requests/:id': '403/404',
-  '/claims/:id': '403/404',
-  '/community/posts/:id/comment-reports': '403/404',
-  '/community/posts/:id/moderation-history': '403/404',
-  '/community/posts/:id/reports': '403/404',
-  '/community/posts/:id/revisions': '403/404',
-  '/person-invitations/person/:personId': '403/404',
-};
+const KNOWN_READ_LEAKS: Record<string, string> = {};
 /** For an account that family B has let in and that is not joined to a person yet. */
-const KNOWN_READ_LEAKS_TO_NEWCOMER: Record<string, string> = {
-  // Events for the public.
-  '/calendar': 'ZalEventPublic ZalPlace an account of family A',
-  '/calendar/browse': 'ZalEventPublic ZalPlace an account of family A',
-  '/calendar/events': 'ZalEventPublic ZalPlace an account of family A',
-  '/calendar/events/:id': '200/404 ZalEventPublic ZalPlace an account of family A',
-  '/calendar/events/:id/photos': '200/404',
-  '/calendar/period': 'ZalEventPublic ZalPlace an account of family A',
-  // The groups on the map, without the homes.
-  '/map/households': 'ZalBranch ZalDistrict',
-  // The same as for a member.
-  ...Object.fromEntries([
-    '/change-requests/:id',
-    '/claims/:id',
-    '/cultural/articles',
-    '/cultural/content/published',
-    '/cultural/content/questions/this-week',
-    '/cultural/content/stories',
-    '/genealogy/people/:id',
-    '/genealogy/people/:id/memorial',
-    '/genealogy/people/:id/tree',
-    '/genealogy/search',
-    '/life/shraddha/people/:personId',
-    '/map/clusters',
-    '/person-invitations/person/:personId',
-  ].map((route) => [route, KNOWN_READ_LEAKS[route]])),
-};
+const KNOWN_READ_LEAKS_TO_NEWCOMER: Record<string, string> = {};
 /** Without signing in. */
 const KNOWN_PUBLIC_LEAKS: Record<string, string> = {};
 /** What a request about something of family A does or tells, for the member and the owner of family B alike. */
-const KNOWN_ANSWER_LEAKS: Record<string, string> = {
-  // Whether family A has somebody of this name, or has invited this number.
-  'a memorial for somebody named like one of A': '409/201',
-  'an access invite for a number A has invited': '409/201',
-  // Public people, found by a name.
-  'who is like a public member of A': 'ZalBranch ZalBranchNe ZalOpen',
-  // Acting on what is open to everyone; the host of an event can be written to.
-  'answer ZalEventEveryone': '201/404',
-  'answer ZalEventPublic': '201/404',
-  'block a member of A': '201/404',
-  'comment on ZalPostEveryone': '201/404',
-  'like ZalPostEveryone': '200/404',
-  'report ZalEventEveryone': '201/404',
-  'report ZalEventPublic': '201/404',
-  'report ZalPostEveryone': '201/404',
-  'write to the host of ZalEventEveryone': '201/404 ZalAsha',
-  'write to the host of ZalEventPublic': '201/404 ZalChief',
-  // People who chose "public" can be written to, followed, invited and asked about.
-  'ask to add a child to a public member of A': '201/404 ZalBranch',
-  'chat with a public member of A': '201/404 ZalOpen',
-  'follow a public member of A': '201/404',
-  'invite to an event a public member of A': '201/403 ZalOpen',
-  'jutho for a public member of A': '201/404',
-  'make a group with a public member of A': '201/404',
-  'say who is a public member of A': '400/404',
-  'word for a public member of A': '201/404',
-  // Only that something with this id exists.
-  'answer ZalEventBranch': '403/404',
-  'answer ZalEventFamily': '403/404',
-  'answer ZalEventInvited': '403/404',
-  'comment on ZalPostBranch': '403/404',
-  'follow A’s branch': '403/404',
-  'invite by record a member of A': '403/404',
-  'invite by record a public member of A': '403/404',
-  'invite by record a relative of A': '403/404',
-  'invite the line of a public member of A': '403 in other words',
-  'like ZalPostBranch': '403/404',
-  'report ZalPostBranch': '403/404',
-  'start the group of ZalEventEveryone': '403/404',
-  'start the group of ZalEventPublic': '403/404',
-};
+const KNOWN_ANSWER_LEAKS: Record<string, string> = {};
 /** The same for one of them, or for somebody else in family B. */
-const KNOWN_ANSWER_LEAKS_TO_ONE: Record<string, string> = {
-  'member with A’s gotra: read the family texts': 'ZalTeller ZalTextGotra',
-  'admin: add a newcomer named like one of A': '409/200',
-  'owner: write a new person named like one of A': '400/201',
-  'owner: give a member of A a role in B': '201/500',
-  'newcomer: ask to be joined as a spouse of a public member of A': '201/404',
-  'newcomer: claim to be a public member of A': '409/404',
-  'owner: edit a member of A': '403/404 ZalBranch',
-  'owner: edit a public member of A': '403/404 ZalBranch',
-  'owner: edit a relative of A': '403/404 ZalBranch',
-  'owner: take as parent a member of A': '403/404 ZalBranch',
-  'owner: take as parent a public member of A': '403/404 ZalBranch',
-  'owner: take as parent a relative of A': '403/404 ZalBranch',
-  'owner: take as spouse a member of A': '403/404 ZalBranch',
-  'owner: take as spouse a public member of A': '403/404 ZalBranch',
-  'owner: take as spouse a relative of A': '403/404 ZalBranch',
-  'owner: compare with a member of A': '403/404',
-  'owner: compare with a public member of A': '403/404',
-  'owner: compare with a relative of A': '403/404',
-};
+const KNOWN_ANSWER_LEAKS_TO_ONE: Record<string, string> = {};
 
 const UNKNOWN = '00000000-0000-4000-8000-0000000000ff';
 type Answer = { status: number; body: Record<string, unknown>; text?: string; headers: Record<string, string> };
@@ -318,6 +190,8 @@ describe('Two families that are not connected', () => {
       await ask(name, who, 'an access invite for a number A has invited', to('post', '/auth/access-invites', (destination) => ({ channel: 'sms', destination })), A.invited.destination, phone);
     };
     await everybody('member', B.member, 'Wuffjam Klizot', '+9779841999102');
+    // What the member invited is pending in family B itself; the owner starts from the same place as the member.
+    await t.db.query("DELETE FROM access_invites WHERE family_id=$1 AND status='issued'", [B.family]);
     await everybody('owner', B.owner, 'Xqorvun Ybblet', '+9779841999103');
 
     for (const [label, person] of [['a relative of A', A.father], ['a member of A', A.asha.personId], ['a public member of A', A.open.personId]]) {

@@ -288,7 +288,7 @@ export class GenealogyController {
   async listBranches(@CurrentUser() user: AuthenticatedUser) {
     // An account that only signed in has no page that needs another family's branch names or home places.
     const inFamily = !!user.personId || user.roles.some((r) => r !== Role.GUEST && r !== Role.REGISTERED_USER);
-    return inFamily ? this.genealogyService.listBranches() : [];
+    return inFamily ? this.genealogyService.listBranches(user.id) : [];
   }
 
   @Post('duplicates/evaluate')

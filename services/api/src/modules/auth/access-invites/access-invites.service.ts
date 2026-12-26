@@ -1,3 +1,4 @@
+import { familyForWrite } from '../../../database/repositories/families';
 import {
   BadRequestException,
   ConflictException,
@@ -169,14 +170,14 @@ export class AccessInvitesService {
           `INSERT INTO access_invites (
              destination_hash, destination_hint, channel,
              issuer_kind, issuer_account_id, issuer_person_id,
-             status, expires_at
+             status, expires_at, family_id
            ) VALUES (
              $1, $2, $3,
              'member', $4, $5,
-             'issued', CURRENT_TIMESTAMP + ($6::int * INTERVAL '1 day')
+             'issued', CURRENT_TIMESTAMP + ($6::int * INTERVAL '1 day'), $7
            )
            RETURNING id, channel, destination_hint, issuer_account_id, status, expires_at, created_at, used_at, revoked_at`,
-          [hash, hint, channel, actor.id, issuerPersonId, ACCESS_INVITE_TTL_DAYS],
+          [hash, hint, channel, actor.id, issuerPersonId, ACCESS_INVITE_TTL_DAYS, await familyForWrite(tx, actor.id)],
         );
         const row = inserted.rows[0];
 

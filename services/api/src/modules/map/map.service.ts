@@ -1,3 +1,4 @@
+import { inFamilySql } from '../../database/repositories/families';
 import { Injectable, Optional, BadRequestException, ForbiddenException, NotFoundException, ConflictException } from '@nestjs/common';
 import { Role } from '@kashyap/contracts';
 import { DatabaseService } from '../../database/database.service';
@@ -22,11 +23,12 @@ function admin(user:AuthenticatedUser,branch:string){return user.roleAssignments
 @Injectable()
 export class MapService {
  constructor(private readonly db:DatabaseService,private readonly audit:AuditOutboxRepository,private readonly privacy:PrivacyEngineService,@Optional() private readonly circles?:FamilyCirclesService){}
- private async rows(){
+ /** Homes of the families the member belongs to; a visitor's are the first family's. */
+ private async rows(userId?:string){
   return (await this.db.query(`SELECT h.*,p.birth_year_bs,p.birth_date_bs,p.birth_date_ad::text AS birth_date_ad,p.living_status,p.is_minor_protected,p.profile_visibility,p.is_archived,p.claimed_user_id,p.branch_id AS person_branch_id,
    EXISTS(SELECT 1 FROM profile_claims c WHERE c.target_person_id=h.person_id AND c.status='DISPUTED') AS disputed
    FROM household_locations h JOIN persons p ON p.id=h.person_id JOIN user_accounts u ON u.id=h.owner_user_id
-   WHERE h.status='APPROVED' AND h.map_consent AND h.approx_latitude IS NOT NULL AND u.is_active AND NOT u.is_suspended AND u.deleted_at IS NULL AND u.person_id=h.person_id ORDER BY h.id LIMIT 5000`)).rows;
+   WHERE h.status='APPROVED' AND h.map_consent AND h.approx_latitude IS NOT NULL AND u.is_active AND NOT u.is_suspended AND u.deleted_at IS NULL AND u.person_id=h.person_id AND ${inFamilySql('$1::uuid','p.family_id')} ORDER BY h.id LIMIT 5000`,[userId??null])).rows;
  }
  private eligible(row:any){return !row.protected_location&&!row.disputed&&!row.is_archived&&row.living_status==='LIVING'&&!this.privacy.isMinorOrUncertainAge(row);}
  /** The household's own choice, and the person must have a page this member may open. */
@@ -43,17 +45,17 @@ export class MapService {
   }
  }
  async getHouseholds(query:any={},user?:AuthenticatedUser){
-  const match=bounds(query);if(!verified(user))return this.getDistrictClusters(query);
+  const match=bounds(query);if(!verified(user))return this.getDistrictClusters(query,user);
   const base:ViewerContext={userId:user!.id,personId:user!.personId,roles:user!.roles,roleAssignments:user!.roleAssignments,branchIds:user!.branchIds,isVerifiedMember:true};
   const viewer=this.circles?await this.circles.withCircles(base):base;
-  return (await this.rows()).filter(r=>this.eligible(r)&&this.visible(r,user!,viewer)).map(r=>({
+  return (await this.rows(user!.id)).filter(r=>this.eligible(r)&&this.visible(r,user!,viewer)).map(r=>({
    id:r.id,title:r.title,district:r.district,municipality:r.municipality,branchId:r.branch_id,
    approxLatitude:Number(r.approx_latitude),approxLongitude:Number(r.approx_longitude),precision:'LOCALITY',
   })).filter(match).slice(0,500);
  }
- async getDistrictClusters(query:any={}){
+ async getDistrictClusters(query:any={},user?:AuthenticatedUser){
   const match=bounds(query),groups=new Map<string,any>();
-  for(const row of await this.rows()){
+  for(const row of await this.rows(user?.id)){
    if(!this.eligible(row)||row.visibility!=='PUBLIC_AGGREGATE'||row.profile_visibility!=='PUBLIC')continue;
    // Fixed coarse cells, not a centroid of private addresses; filters apply only after aggregation.
    const lat=Math.round(Number(row.approx_latitude)*2)/2,lng=Math.round(Number(row.approx_longitude)*2)/2;
@@ -96,7 +98,7 @@ export class MapService {
   });
  }
  async queue(user:AuthenticatedUser){
-  member(user);const rows=(await this.db.query("SELECT h.* FROM household_locations h WHERE status='PENDING' ORDER BY updated_at LIMIT 500")).rows;
+  member(user);const rows=(await this.db.query(`SELECT h.* FROM household_locations h WHERE status='PENDING' AND ${inFamilySql('$1::uuid','(SELECT family_id FROM persons WHERE id=h.person_id)')} ORDER BY updated_at LIMIT 500`,[user.id])).rows;
   return rows.filter(r=>admin(user,r.branch_id)).map(r=>({...r,canReview:r.owner_user_id!==user.id}));
  }
  async review(id:string,user:AuthenticatedUser,body:any){

@@ -26,8 +26,8 @@ export class CulturalContentController {
     private readonly questions: CulturalQuestionsService,
   ) {}
 
-  @Get('published') @Header('Cache-Control', PRIVATE) published(@Query('q') q?: string) { return this.service.published(q); }
-  @Get('stories') @Header('Cache-Control', PRIVATE) stories(@Query('before') before?: string) { return this.service.stories(before); }
+  @Get('published') @Header('Cache-Control', PRIVATE) published(@CurrentUser() u: AuthenticatedUser, @Query('q') q?: string) { return this.service.published(q, u.id); }
+  @Get('stories') @Header('Cache-Control', PRIVATE) stories(@CurrentUser() u: AuthenticatedUser, @Query('before') before?: string) { return this.service.stories(before, u.id); }
   @Get('published/:id/picture') async publishedPicture(@Param('id') id: string, @Query('variant') variant: string, @Res() res: Response) {
     send(res, await this.pictures.publishedPicture(id, variant));
   }
@@ -54,7 +54,7 @@ export class CulturalContentController {
     send(res, await this.pictures.draftPicture(id, u, variant));
   }
 
-  @Get('questions/this-week') @Header('Cache-Control', PRIVATE) thisWeek(@Query('skip') skip?: string) { return this.questions.thisWeek(new Date(), skip); }
+  @Get('questions/this-week') @Header('Cache-Control', PRIVATE) thisWeek(@CurrentUser() u: AuthenticatedUser, @Query('skip') skip?: string) { return this.questions.thisWeek(new Date(), skip, u.id); }
   @Get('questions') @Header('Cache-Control', PRIVATE) allQuestions(@CurrentUser() u: AuthenticatedUser) { return this.questions.list(u); }
   @Post('questions') addQuestion(@CurrentUser() u: AuthenticatedUser, @Body() b: Fields) { return this.questions.add(u, b); }
   @Post('questions/:id') editQuestion(@Param('id') id: string, @CurrentUser() u: AuthenticatedUser, @Body() b: Fields) { return this.questions.edit(id, u, b); }

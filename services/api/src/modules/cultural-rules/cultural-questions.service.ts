@@ -1,3 +1,4 @@
+import { familyForWrite, inFamilySql } from '../../database/repositories/families';
 import { Injectable, BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { PoolClient } from 'pg';
 import { DatabaseService } from '../../database/database.service';
@@ -24,6 +25,8 @@ export interface Question {
   /** Where answers to it appear on "Our roots"; null for an ordinary question. */
   topic: FamilyTopic | null;
 }
+/** A question with no family came with the app and is everybody's. */
+const forReader = (account: string) => `(family_id IS NULL OR ${inFamilySql(account, 'family_id')})`;
 const COLUMNS = 'id, text_nepali AS "textNepali", text_english AS "textEnglish", is_active AS "isActive", topic';
 
 @Injectable()
@@ -34,8 +37,8 @@ export class CulturalQuestionsService {
    * The same question for everyone all week, moving through the questions that are on, in order. A reader
    * names the ones already answered in `skip` and gets the next one after this week's; none when all are done.
    */
-  async thisWeek(now = new Date(), skip?: unknown) {
-    const on = (await this.db.query<Question>(`SELECT ${COLUMNS} FROM cultural_weekly_questions WHERE is_active ORDER BY sort_order, id`)).rows;
+  async thisWeek(now = new Date(), skip?: unknown, userId?: string) {
+    const on = (await this.db.query<Question>(`SELECT ${COLUMNS} FROM cultural_weekly_questions WHERE is_active AND ${forReader('$1::uuid')} ORDER BY sort_order, id`, [userId ?? null])).rows;
     if (!on.length) return { question: null };
     const done = new Set(typeof skip === 'string' ? skip.split(',', 200) : []);
     const week = nepalWeek(now);
@@ -47,8 +50,8 @@ export class CulturalQuestionsService {
 
   async list(u: AuthenticatedUser) {
     if (!isAdmin(u.roles)) throw new ForbiddenException('Only an admin can change the weekly questions');
-    const items = (await this.db.query<Question>(`SELECT ${COLUMNS} FROM cultural_weekly_questions ORDER BY sort_order, id`)).rows;
-    return { items, currentId: (await this.thisWeek()).question?.id ?? null };
+    const items = (await this.db.query<Question>(`SELECT ${COLUMNS} FROM cultural_weekly_questions WHERE ${forReader('$1::uuid')} ORDER BY sort_order, id`, [u.id])).rows;
+    return { items, currentId: (await this.thisWeek(new Date(), undefined, u.id)).question?.id ?? null };
   }
 
   /** One admin change at a time, so order numbers stay sensible. */
@@ -78,9 +81,9 @@ export class CulturalQuestionsService {
     const { textNepali, textEnglish, topic } = this.text(b);
     return this.change(u, async (c) => {
       const row = (await c.query<Question>(
-        `INSERT INTO cultural_weekly_questions(text_nepali,text_english,sort_order,updated_by,topic)
-         VALUES($1,$2,(SELECT coalesce(max(sort_order),0)+1 FROM cultural_weekly_questions),$3,$4) RETURNING ${COLUMNS}`,
-        [textNepali, textEnglish, u.id, topic],
+        `INSERT INTO cultural_weekly_questions(text_nepali,text_english,sort_order,updated_by,topic,family_id)
+         VALUES($1,$2,(SELECT coalesce(max(sort_order),0)+1 FROM cultural_weekly_questions),$3,$4,$5) RETURNING ${COLUMNS}`,
+        [textNepali, textEnglish, u.id, topic, await familyForWrite(c, u.id)],
       )).rows[0];
       await this.record(c, u, 'CULTURAL_QUESTION_ADDED', row.id, { textNepali, textEnglish, topic });
       return row;
@@ -95,9 +98,10 @@ export class CulturalQuestionsService {
     return this.change(u, async (c) => {
       const row = (await c.query<Question>(
         `UPDATE cultural_weekly_questions SET text_nepali=$2,text_english=$3,is_active=$4,updated_by=$5,updated_at=NOW(),
-           topic=CASE WHEN $6 THEN $7 ELSE topic END
+           topic=CASE WHEN $6 THEN $7 ELSE topic END,
+           family_id=COALESCE(family_id,$8)
          WHERE id=$1 RETURNING ${COLUMNS}`,
-        [id, textNepali, textEnglish, b.isActive, u.id, b.topic !== undefined, topic],
+        [id, textNepali, textEnglish, b.isActive, u.id, b.topic !== undefined, topic, await familyForWrite(c, u.id)],
       )).rows[0];
       if (!row) throw new NotFoundException('Question not found');
       await this.record(c, u, 'CULTURAL_QUESTION_CHANGED', id, { textNepali, textEnglish, isActive: b.isActive, topic: row.topic });
@@ -110,7 +114,7 @@ export class CulturalQuestionsService {
     uuid(id);
     if (b.direction !== 'up' && b.direction !== 'down') throw new BadRequestException('Move up or down');
     return this.change(u, async (c) => {
-      const ids = (await c.query<{ id: string }>('SELECT id FROM cultural_weekly_questions ORDER BY sort_order, id FOR UPDATE')).rows.map((r) => r.id);
+      const ids = (await c.query<{ id: string }>(`SELECT id FROM cultural_weekly_questions WHERE ${forReader('$1::uuid')} ORDER BY sort_order, id FOR UPDATE`, [u.id])).rows.map((r) => r.id);
       const from = ids.indexOf(id);
       if (from < 0) throw new NotFoundException('Question not found');
       const to = from + (b.direction === 'up' ? -1 : 1);

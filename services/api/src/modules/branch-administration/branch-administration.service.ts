@@ -1,3 +1,4 @@
+import { inFamilySql } from '../../database/repositories/families';
 import { requireCurrentSuperAdmin } from '../../common/authority/super-admin';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { PoolClient } from 'pg';
@@ -59,7 +60,7 @@ export class BranchAdministrationService {
   return this.db.transaction(async tx => {
    await this.authorize(userId,tx); allowedFields(query,['after']);
    const after = query.after === undefined ? null : uuid(query.after,'branch cursor');
-   const rows = (await tx.query('SELECT * FROM branches WHERE ($1::uuid IS NULL OR id>$1) ORDER BY id LIMIT 51',[after])).rows;
+   const rows = (await tx.query(`SELECT * FROM branches WHERE ($1::uuid IS NULL OR id>$1) AND ${inFamilySql('$2::uuid','family_id')} ORDER BY id LIMIT 51`,[after,userId])).rows;
    for (const row of rows.slice(0,50)) await this.readAudit(tx,userId,row.id,'BRANCH_CATALOGUE_READ',{version:row.metadata_version});
    return {items:rows.slice(0,50).map(r=>this.branchDto(r)),nextAfter:rows.length>50?rows[49].id:null};
   });
