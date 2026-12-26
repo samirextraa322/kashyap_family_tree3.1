@@ -59,7 +59,7 @@ describe('Accounts that are not independent of each other (PostgreSQL)', () => {
   };
   const addChild = (who: Member) => cr.submitRequest(who.userId, {
     type: ChangeRequestType.ADD_CHILD, targetPersonId: who.personId, reason: 'Fictional family record',
-    proposedChanges: { primaryNameEnglish: `${randomBytes(6).toString('hex').replace(/[0-9]/g, 'k')} Test`, gender: 'MALE', birthYearBs: 2072 },
+    proposedChanges: { primaryNameEnglish: `${Array.from(randomBytes(12), (b) => String.fromCharCode(97 + (b % 26))).join('')} Test`, gender: 'MALE', birthYearBs: 2072 },
   });
   const notFound = { status: 404, response: { errorCode: 'CHANGE_REQUEST_NOT_FOUND' } };
   const cannotConfirm = async (viewer: Member, request: { id: string }) => {
