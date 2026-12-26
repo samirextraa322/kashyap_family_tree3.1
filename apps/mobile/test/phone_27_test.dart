@@ -547,8 +547,10 @@ void main() {
         });
     await tester.pumpWidget(MaterialApp(home: LinkRequestsScreen(api: api)));
     await tester.pumpAndSettle();
-    expect(find.textContaining('This request is not needed'), findsOneWidget);
-    expect(find.text('Withdraw'), findsOneWidget);
+    // One line for the two; neither is open, and there is nothing to withdraw.
+    expect(find.textContaining('is already connected with you'),
+        findsOneWidget);
+    expect(find.text('Withdraw'), findsNothing);
   });
 
   testWidgets('10. an organizer is not offered to report their own event',

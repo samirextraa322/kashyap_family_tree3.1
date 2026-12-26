@@ -320,7 +320,7 @@ class TreePerson extends StatelessWidget {
   final Key tapKey;
   final VoidCallback onTap;
 
-  static const face = 48.0, nameSize = 17.0, smallNameSize = 15.0;
+  static const face = 48.0, nameSize = 17.0;
   static const _side = 10.0;
 
   TreePerson asStacked() => TreePerson(
@@ -353,12 +353,7 @@ class TreePerson extends StatelessWidget {
     final colors = context.colors;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final stacked = this.stacked || needsStack(context);
-    var nameStyle = _nameStyle(context);
-    // A long name is a little smaller and may take a third line; the card
-    // grows with it and the layout measures it, so no two cards meet.
-    if (_needsThirdLine(context, nameStyle, stacked)) {
-      nameStyle = nameStyle.copyWith(fontSize: smallNameSize);
-    }
+    final nameStyle = _nameStyle(context);
     final align = stacked ? TextAlign.center : TextAlign.start;
     final words = Column(
       mainAxisSize: MainAxisSize.min,
@@ -367,7 +362,11 @@ class TreePerson extends StatelessWidget {
       children: [
         Text(name,
             textAlign: align,
-            maxLines: 3,
+            // The card grows with a long name and the layout measures it, so
+            // no two cards meet. With very large words two lines stay, or a
+            // family would no longer fit on the screen it opens on.
+            maxLines:
+                MediaQuery.textScalerOf(context).scale(10) > 13 ? 2 : 4,
             overflow: TextOverflow.ellipsis,
             style: nameStyle),
         for (final line in lines)
@@ -424,21 +423,6 @@ class TreePerson extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  bool _needsThirdLine(BuildContext context, TextStyle style, bool stacked) {
-    final painter = TextPainter(
-        textDirection: TextDirection.ltr,
-        textScaler: MediaQuery.textScalerOf(context),
-        maxLines: 2,
-        text: TextSpan(
-            style: DefaultTextStyle.of(context).style.merge(style),
-            text: name))
-      ..layout(
-          maxWidth: treeCardWidth - 2 * _side - (stacked ? 0 : face + _side));
-    final long = painter.didExceedMaxLines;
-    painter.dispose();
-    return long;
   }
 
   /// Large words, or one very long name, go under the face instead of being

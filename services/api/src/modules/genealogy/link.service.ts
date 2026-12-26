@@ -1232,7 +1232,6 @@ export class LinkService {
 
   /** Apps from before spouse, brother and sister requests do not ask for them and are not sent them. */
   async listMine(actor: AuthenticatedUser, allRelations = false): Promise<LinkRequestListResponseDto> {
-    await this.closeAlreadyConnected(actor.id);
     const res = await this.db.query<LinkRequestRow>(
       `SELECT lr.*,
               cp.claimed_user_id AS linked_child_account_id,
@@ -1259,7 +1258,7 @@ export class LinkService {
                                            ORDER BY pn.language, pn.is_primary DESC, pn.created_at, pn.id) n) ORDER BY c.id)
                   FROM parent_links pl JOIN persons c ON c.id = pl.parent_id AND c.is_archived = FALSE
                  WHERE pl.child_id = lr.parent_person_id AND pl.confidence = 'VERIFIED') END AS common_parent_names,
-              lr.status = 'withdrawn' AND ${ALREADY_CONNECTED} AS already_connected
+              lr.status IN ('proposed', 'half_accepted', 'needs_review', 'withdrawn') AND ${ALREADY_CONNECTED} AS already_connected
        FROM link_requests lr
        LEFT JOIN persons pp ON pp.id = lr.parent_person_id AND pp.is_archived = FALSE AND pp.privacy_redacted_at IS NULL
          AND (lr.parent_accepted_at IS NOT NULL OR pp.profile_visibility IN ('PUBLIC', 'VERIFIED_COMMUNITY'))
@@ -1273,6 +1272,12 @@ export class LinkService {
        LIMIT 100`,
       [actor.id, allRelations && relativeInvitesEnabled()],
     );
+    // Nearly always there is nothing to close, and then this is one query and no write.
+    const leftOver = res.rows.filter((row) => row.already_connected && ['proposed', 'half_accepted', 'needs_review'].includes(row.status));
+    if (leftOver.length) {
+      await this.closeAlreadyConnected(actor.id);
+      for (const row of leftOver) row.status = 'withdrawn';
+    }
     const incoming: LinkRequestDto[] = [];
     const outgoing: LinkRequestDto[] = [];
     for (const row of res.rows) {

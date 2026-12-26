@@ -56,10 +56,9 @@ function settledAs(row: Row): Said | null {
     if (!row.link_status) return OVER;
     if (row.link_status === 'withdrawn') return row.link_left_over ? OVER : TAKEN_BACK;
     if (row.link_status === 'expired') return OVER;
-    if (row.link_status === 'proposed' || row.link_status === 'half_accepted') {
-      if (row.link_yes_said) return ANSWERED;
-      return row.link_over ? OVER : null;
-    }
+    // The reader's own yes: their notice keeps its words; it was not somebody else who answered.
+    if (row.link_yes_said) return null;
+    if (row.link_status === 'proposed' || row.link_status === 'half_accepted') return row.link_over ? OVER : null;
     return ANSWERED;
   }
   if (!row.invite_status) return OVER;
