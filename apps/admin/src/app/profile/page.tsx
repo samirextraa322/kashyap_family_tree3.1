@@ -6,6 +6,7 @@ import { User } from 'lucide-react';
 import { ProfilePhoto } from '../../components/ProfilePhoto';
 import { useAuth } from '../../context/auth-context';
 import { ApiClient } from '../../lib/api-client';
+import { latestToken } from '../../lib/session';
 import { formatEnumLabel, isUuid } from '../../lib/format';
 import {
   Alert,
@@ -88,9 +89,7 @@ export default function ProfileAdminPage() {
   }
 
   async function saveProfile() {
-    const activeToken =
-      accessToken ||
-      (typeof window !== 'undefined' ? localStorage.getItem('kashyap_admin_access_token') : null);
+    const activeToken = latestToken() || accessToken;
     if (!activeToken) return;
     setSaving(true);
     setMessage(null);
@@ -117,9 +116,7 @@ export default function ProfileAdminPage() {
   }
 
   async function savePrivacy() {
-    const activeToken =
-      accessToken ||
-      (typeof window !== 'undefined' ? localStorage.getItem('kashyap_admin_access_token') : null);
+    const activeToken = latestToken() || accessToken;
     if (!activeToken) return;
     setSaving(true);
     setMessage(null);
@@ -137,9 +134,7 @@ export default function ProfileAdminPage() {
   }
 
   async function savePreferences() {
-    const activeToken =
-      accessToken ||
-      (typeof window !== 'undefined' ? localStorage.getItem('kashyap_admin_access_token') : null);
+    const activeToken = latestToken() || accessToken;
     if (!activeToken) return;
     setSaving(true);
     setMessage(null);

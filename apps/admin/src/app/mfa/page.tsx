@@ -13,7 +13,7 @@ function destination() {
 }
 
 export default function VerificationPage() {
-  const { accessToken, isLoading } = useAuth();
+  const { accessToken, isLoading, reconnecting } = useAuth();
   const router = useRouter();
   const epoch = useRef(0);
   const tokenRef = useRef(accessToken);
@@ -42,7 +42,7 @@ export default function VerificationPage() {
     setCodes([]);
     setCode('');
     setError('');
-    if (isLoading) return;
+    if (isLoading || reconnecting) return;
     if (!accessToken) {
       router.replace(destination() === '/' ? '/login' : `/login?next=${encodeURIComponent(destination())}`);
       return;
@@ -78,7 +78,7 @@ export default function VerificationPage() {
       epoch.current++;
       controller.abort();
     };
-  }, [accessToken, isLoading, router]);
+  }, [accessToken, isLoading, reconnecting, router]);
 
   async function submit(operation: string) {
     if (!accessToken || busy) return;

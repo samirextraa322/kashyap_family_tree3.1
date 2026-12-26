@@ -5,7 +5,7 @@ import { MessageSquare, Plus, RefreshCw, ShieldAlert } from 'lucide-react';
 import { useAuth } from '../../context/auth-context';
 import { PrivateGroupCreator, GroupManager } from './group-controls';
 import { chatManagement, chatReceipts, chatOutboxLabels } from '../../lib/chat-labels';
-import { BrowserChatOutbox, QueuedChatMessage } from '../../lib/chat-outbox';
+import { BrowserChatOutbox, QueuedChatMessage, readQueuedChatMessages, subscribeChatOutbox } from '../../lib/chat-outbox';
 import { ChatReports } from './report-controls';
 import { ApiClient } from '../../lib/api-client';
 import { formatEnumLabel } from '../../lib/format';
@@ -61,7 +61,7 @@ type ChatTab = 'conversations' | 'reports';
 
 export default function ChatPage() {
   const ask = useAsk();
-  const { accessToken, user, isLoading } = useAuth();
+  const { accessToken, user, isLoading, reconnecting } = useAuth();
   const [activeTab, setActiveTab] = useState<ChatTab>('conversations');
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selected, setSelected] = useState<Conversation | null>(null);
@@ -136,6 +136,27 @@ export default function ChatPage() {
   }, [user?.id]);
 
   useEffect(() => {
+    if (!reconnecting || accessToken || !user || isLoading) return;
+    let stopped = false;
+    const reload = () => {
+      void readQueuedChatMessages(user.id, API)
+        .then((rows) => {
+          if (!stopped) setPending(rows);
+        })
+        .catch(() => {
+          if (!stopped) setError(chatOutboxLabels.storage);
+        });
+    };
+    const unsubscribe = subscribeChatOutbox(reload);
+    reload();
+    return () => {
+      stopped = true;
+      unsubscribe();
+      setPending([]);
+    };
+  }, [reconnecting, accessToken, user?.id, isLoading]);
+
+  useEffect(() => {
     if (!user || !accessToken || isLoading) return;
     let stopped = false;
     let queue: BrowserChatOutbox;
@@ -143,7 +164,7 @@ export default function ChatPage() {
       queue = new BrowserChatOutbox({
         owner: user.id,
         api: API,
-        getToken: () => localStorage.getItem('kashyap_admin_access_token'),
+        getToken: () => latestToken(),
         refresh: () => renewSession(),
       });
       outbox.current = queue;
@@ -413,6 +434,42 @@ export default function ChatPage() {
       <PageContainer aria-label="Loading messages">
         <Skeleton className="h-9 w-48" />
         <Skeleton className="h-[540px] w-full rounded-xl" />
+      </PageContainer>
+    );
+  }
+  if (reconnecting && user && !accessToken) {
+    return (
+      <PageContainer>
+        <PageHeader
+          eyebrow="Community"
+          title="Messages"
+          description="Direct messages, family branch groups, private groups, and message reports."
+        />
+        {error && <Alert variant="error">{error}</Alert>}
+        {pending.length > 0 && (
+          <Card>
+            <CardContent className="p-4">
+              <section aria-label="Queued messages" className="space-y-2">
+                <h2 className="text-xs font-semibold uppercase tracking-wide text-amber-900">
+                  {chatOutboxLabels.title}
+                </h2>
+                {pending.map((row) => (
+                  <div
+                    key={row.id}
+                    data-queued-id={row.id}
+                    className="space-y-1.5 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs"
+                  >
+                    <p className="break-words text-slate-900">{row.content}</p>
+                    <p className="text-amber-900">
+                      {row.state === 'failed' ? chatOutboxLabels.failed : chatOutboxLabels.queued}
+                    </p>
+                  </div>
+                ))}
+              </section>
+            </CardContent>
+          </Card>
+        )}
+        <Skeleton className="h-[320px] w-full rounded-xl" />
       </PageContainer>
     );
   }

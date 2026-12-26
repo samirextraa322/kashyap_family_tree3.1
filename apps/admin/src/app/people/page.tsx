@@ -117,7 +117,7 @@ export default function PeoplePage() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fetchPersons = useCallback(async () => {
-    if (sessionLoading) return;
+    if (sessionLoading || !token) return;
     const seq = ++listSeqRef.current;
     const isCurrent = () => mountedRef.current && listSeqRef.current === seq;
     setLoading(true);

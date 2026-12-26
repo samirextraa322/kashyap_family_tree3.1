@@ -332,7 +332,7 @@ function SidebarContent({
 function AdminShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || '/';
   const router = useRouter();
-  const { user, accessToken, isLoading } = useAuth();
+  const { user, accessToken, isLoading, reconnecting } = useAuth();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -341,7 +341,7 @@ function AdminShellInner({ children }: { children: React.ReactNode }) {
   const publicPages = ['/login', '/delete-account', '/privacy', '/rules'];
   const isPublicPage = publicPages.includes(pathname);
   const isAuthPage = isPublicPage || pathname === '/mfa';
-  const needsSignIn = !isAuthPage && !isLoading && (!user || !accessToken);
+  const needsSignIn = !isAuthPage && !isLoading && !reconnecting && (!user || !accessToken);
 
   useEffect(() => {
     if (!needsSignIn) return;
@@ -486,6 +486,14 @@ function AdminShellInner({ children }: { children: React.ReactNode }) {
           menuButtonRef={menuButtonRef}
           menuOpen={drawerOpen}
         />
+        {reconnecting && (
+          <div
+            role="status"
+            className="border-b border-[#EDE3CF] bg-[#F8F1E1] px-4 py-2 text-sm text-[#574D44] sm:px-6 lg:px-10"
+          >
+            Cannot reach the server. Trying again…
+          </div>
+        )}
         <main
           id="main-content"
           tabIndex={-1}

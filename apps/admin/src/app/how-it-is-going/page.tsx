@@ -8,11 +8,11 @@ import { PageContainer, PageHeader, Skeleton } from '../../components/ui';
 
 export default function HowItIsGoingPage() {
   const router = useRouter();
-  const { user, accessToken, isLoading } = useAuth();
+  const { user, accessToken, isLoading, reconnecting } = useAuth();
 
   useEffect(() => {
-    if (!isLoading && (!user || !accessToken)) router.replace('/login');
-  }, [isLoading, user, accessToken, router]);
+    if (!isLoading && !reconnecting && (!user || !accessToken)) router.replace('/login');
+  }, [isLoading, reconnecting, user, accessToken, router]);
 
   if (isLoading || !user || !accessToken) {
     return (

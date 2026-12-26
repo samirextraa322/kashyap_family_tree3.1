@@ -97,7 +97,7 @@ function getDisplayIdentity(user: {
 
 export function AdminHeader({ onOpenMenu, menuButtonRef, menuOpen }: AdminHeaderProps) {
   const pathname = usePathname() || '/';
-  const { user, logout } = useAuth();
+  const { user, logout, isLoading } = useAuth();
   const [menuOpened, setMenuOpened] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -296,7 +296,7 @@ export function AdminHeader({ onOpenMenu, menuButtonRef, menuOpen }: AdminHeader
               </div>
             )}
           </>
-        ) : (
+        ) : isLoading ? null : (
           <Link
             href="/login"
             className="inline-flex min-h-[44px] items-center justify-center rounded-full bg-[#A8182D] px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#8A1224] sm:min-h-[36px]"
