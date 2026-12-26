@@ -38,6 +38,8 @@ describe('Memberships follow every join and every undone join', () => {
     const userId = await t.f.account(null, Role.REGISTERED_USER);
     await t.db.query('INSERT INTO user_roles(user_id,role,branch_id) VALUES($1,$2,$3)', [userId, Role.BRANCH_VERIFIER, t.B.branch]);
     verifier = { userId, personId: '', token: await t.f.token(userId) };
+    // These journeys have the main admin answer for family B, who since the family walls must belong to it to see it.
+    await t.db.query('INSERT INTO family_memberships(account_id,family_id) VALUES($1,$2)', [t.A.chief.userId, t.B.family]);
   }, 180000);
   afterAll(async () => { await t?.close(); });
 
@@ -152,7 +154,8 @@ describe('Memberships follow every join and every undone join', () => {
       expect([res.status, res.body.errorCode, res.body.message]).toEqual([409, 'CANNOT_MERGE_DIFFERENT_FAMILIES',
         'These two records belong to different families, so they cannot be merged. Each family keeps its own record.']);
     }
-    expect((await t.call(t.B.owner, 'post', '/genealogy/duplicates/merge', body)).status).toBe(403);
+    // The record of family A does not exist for them.
+    expect((await t.call(t.B.owner, 'post', '/genealogy/duplicates/merge', body)).status).toBe(404);
     expect((await t.db.query('SELECT 1 FROM persons WHERE id=ANY($1) AND is_archived', [[t.A.father, t.B.people.Bemuncle]])).rows).toEqual([]);
   });
 
@@ -177,6 +180,7 @@ describe('Memberships follow every join and every undone join', () => {
   it('the main admin roles of today show in the first family only', async () => {
     const users = t.f.moduleRef.get(UserRepository);
     const roleIn = async (who: Reader) => (await memberships(who)).map((m) => [m.family, m.role]);
+    await t.db.query('DELETE FROM family_memberships WHERE account_id=$1 AND family_id=$2', [t.A.chief.userId, t.B.family]);
     expect(await roleIn(t.A.chief)).toEqual([[FIRST_FAMILY_ID, 'OWNER']]);
     await users.assignRole(t.A.bina.userId, Role.CENTRAL_ADMIN, null);
     expect(await roleIn(t.A.bina)).toEqual([[FIRST_FAMILY_ID, 'ADMIN']]);

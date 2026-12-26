@@ -209,10 +209,11 @@ describe('Calendar create and RSVP SQL query counts (real PostgreSQL)', () => {
       ),
     );
 
-    // Includes the one read of the organizer's family circles (setting, links, choices).
-    expect(explicitCreate.report.total).toBeLessThanOrEqual(19);
-    expect(defaultCreate.report.total).toBeLessThanOrEqual(32);
-    expect(sameDayCreate.report.total).toBeLessThanOrEqual(23);
+    // Includes the one read of the organizer's family circles (setting, links, choices), and two for families: which
+    // family the event is written for, and that nobody invited is outside it.
+    expect(explicitCreate.report.total).toBeLessThanOrEqual(21);
+    expect(defaultCreate.report.total).toBeLessThanOrEqual(34);
+    expect(sameDayCreate.report.total).toBeLessThanOrEqual(25);
     expect(reply.report.total).toBeLessThanOrEqual(12);
 
     // Verify no invitation, reminder, or audit record was dropped by batching.

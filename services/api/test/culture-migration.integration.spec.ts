@@ -2,9 +2,6 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
 import { createDisposableDatabase, DisposableDatabase } from './helpers/disposable-db';
-import { DatabaseService } from '../src/database/database.service';
-import { AuditOutboxRepository } from '../src/database/repositories/audit-outbox.repository';
-import { CulturalContentService } from '../src/modules/cultural-rules/cultural-content.service';
 
 /** Migration 119 over data made by the old three-person flow. Made-up text only. */
 describe('Migration 119 culture stories and questions', () => {
@@ -35,7 +32,10 @@ describe('Migration 119 culture stories and questions', () => {
     const [a, b, c] = [await person(), await person(), await person()];
     const old = await published(a, b, c);
     await expect(published(a, null, b)).rejects.toThrow(/check/);
-    const serve = () => new CulturalContentService(iso.client as unknown as DatabaseService, {} as AuditOutboxRepository).published();
+    // What is served, asked of the tables: the server's own query needs the families that came long after this schema.
+    const serve = async () => (await iso.client.query<{ id: string }>(
+      `SELECT d.id FROM cultural_documents d JOIN cultural_revisions r ON r.document_id=d.id AND r.revision=d.published_revision
+        WHERE r.state='PUBLISHED'`)).rows;
 
     await up();
     expect((await serve()).map((s: { id: string }) => s.id)).toContain(old);

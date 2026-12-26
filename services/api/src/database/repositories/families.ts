@@ -36,7 +36,7 @@ export function accountFamiliesSql(account: string): string {
     let_in AS (
       SELECT door.family_id FROM (
           SELECT ai.family_id FROM access_invites ai WHERE ai.used_by = ${account} AND ai.status = 'used'
-          UNION SELECT cp.family_id FROM family_code_uses cu JOIN persons cp ON cp.id = cu.issuer_person_id WHERE cu.account_id = ${account} AND cu.ended_at IS NULL
+          UNION SELECT code_issuer.family_id FROM family_code_uses cu JOIN persons code_issuer ON code_issuer.id = cu.issuer_person_id WHERE cu.account_id = ${account} AND cu.ended_at IS NULL
           UNION SELECT rp.family_id FROM relative_invitations ri JOIN persons rp ON rp.id = ri.target_person_id WHERE ri.opened_by = ${account}
         ) door
        WHERE NOT EXISTS (SELECT 1 FROM own_families)
