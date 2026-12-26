@@ -90,6 +90,7 @@ describe('E2-2 BS conversion gate (AC-BS-SWITCH-1)', () => {
         bsConversionApproved: false,
         publicHelpEmail: null,
         relativeInvites: false,
+        qrJoin: false,
         shraddhaReminders: false,
         minAppVersion: '1.0.0',
         calendarDatasetVersion: BS_CALENDAR_DATASET_VERSION,

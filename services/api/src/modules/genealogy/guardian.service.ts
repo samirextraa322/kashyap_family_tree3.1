@@ -77,7 +77,7 @@ export class GuardianService {
       const acct = (await client.query<{ person_id: string | null; usable: boolean }>(
         `SELECT u.person_id,
                 (u.is_active AND NOT u.is_suspended AND u.deleted_at IS NULL
-                 AND (u.is_phone_verified OR EXISTS(SELECT 1 FROM account_email_identities e WHERE e.user_id=u.id AND e.verified_at IS NOT NULL))) AS usable
+                 AND (u.is_phone_verified OR u.created_by_qr_at IS NOT NULL OR EXISTS(SELECT 1 FROM account_email_identities e WHERE e.user_id=u.id AND e.verified_at IS NOT NULL))) AS usable
            FROM user_accounts u WHERE u.id=$1`, [actor.id])).rows[0];
       const guardianPersonId = acct?.person_id ?? null;
       const edge = guardianPersonId ? (await client.query<{ id: string }>(`SELECT id FROM parent_links WHERE ${PARENT_EDGE}`, [guardianPersonId, minorId])).rows[0] : undefined;

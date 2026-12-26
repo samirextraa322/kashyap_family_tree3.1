@@ -10,6 +10,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { createHmac, randomInt, randomUUID } from 'crypto';
+import type { PoolClient } from 'pg';
 import { AnalyticsEventName } from '@kashyap/contracts';
 import { AnalyticsService } from '../../analytics';
 import { APP_CONFIG, AppConfig } from '../../../platform/config/app-config';
@@ -81,9 +82,19 @@ export class EmailAuthService {
   }
 
   private async freshOwner(owner: AuthenticatedUser): Promise<void> {
-    if (!(await this.isFreshOwner(owner))) {
+    if (!(await this.isFreshOwner(owner)) && !(await this.hasNoWayBack(owner.id))) {
       throw new ForbiddenException('Sign in again before linking an email');
     }
+  }
+
+  /**
+   * QR-JOIN: an account made by a QR code, with no email or phone yet. It has nothing to sign in again with,
+   * so its first email may be added from any live session. Never true once it has one.
+   */
+  private async hasNoWayBack(accountId: string, tx?: PoolClient): Promise<boolean> {
+    const sql = `SELECT 1 FROM user_accounts u WHERE u.id = $1 AND u.created_by_qr_at IS NOT NULL AND u.phone_number IS NULL
+      AND NOT EXISTS (SELECT 1 FROM account_email_identities e WHERE e.user_id = u.id)`;
+    return ((tx ? await tx.query(sql, [accountId]) : await this.db.query(sql, [accountId])).rows.length) > 0;
   }
 
   async request(emailInput: string, ip: string, owner?: AuthenticatedUser) {
@@ -234,11 +245,14 @@ export class EmailAuthService {
           const lockedSession = await tx.query('SELECT * FROM user_sessions WHERE id=$1 FOR UPDATE', [owner.sessionId]);
           const current = lockedSession.rows[0];
           if (!current || current.user_id !== owner.id || current.revoked_at ||
-              new Date(current.expires_at).getTime() <= Date.now() || !current.authenticated_at ||
-              Date.now() - new Date(current.authenticated_at).getTime() > 300000) {
+              new Date(current.expires_at).getTime() <= Date.now()) {
             throw new ForbiddenException('Sign in again before linking an email');
           }
           await tx.query('SELECT id FROM user_accounts WHERE id=$1 FOR UPDATE', [owner.id]);
+          const fresh = !!current.authenticated_at && Date.now() - new Date(current.authenticated_at).getTime() <= 300000;
+          if (!fresh && !(await this.hasNoWayBack(owner.id, tx))) {
+            throw new ForbiddenException('Sign in again before linking an email');
+          }
           const account = await this.users.findById(owner.id, tx);
           if (!account || !account.is_active || account.is_suspended) throw new ForbiddenException('Account unavailable');
           const linked = await tx.query('SELECT email FROM account_email_identities WHERE user_id=$1', [owner.id]);

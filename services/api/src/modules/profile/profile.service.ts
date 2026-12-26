@@ -762,16 +762,19 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  async requestAccountDeletionChallenge(userId: string): Promise<{ challengeId: string; expiresAt: string; cooldownSeconds: number; otp?: string }> {
-    const userRes = await this.db.query('SELECT phone_number FROM user_accounts WHERE id = $1', [userId]);
+  async requestAccountDeletionChallenge(userId: string): Promise<{ challengeId: string; expiresAt: string; cooldownSeconds: number; otp?: string; confirmCode?: string }> {
+    const userRes = await this.db.query('SELECT phone_number, created_by_qr_at FROM user_accounts WHERE id = $1', [userId]);
     const user = userRes.rows[0];
     if (!user) throw new NotFoundException('User account not found');
 
     let email: string | null = null;
+    // QR-JOIN: an account with no email or phone has nowhere to send a code, and must still be able to leave.
+    let confirmOnly = false;
     if (!user.phone_number) {
       const identity = await this.db.query('SELECT email FROM account_email_identities WHERE user_id=$1', [userId]);
       email = identity.rows[0]?.email || null;
-      if (!email || !this.emailProvider) throw new ServiceUnavailableException('Email reauthentication unavailable');
+      confirmOnly = !email && !!user.created_by_qr_at;
+      if (!confirmOnly && (!email || !this.emailProvider)) throw new ServiceUnavailableException('Email reauthentication unavailable');
     }
 
     const recentRes = await this.db.query(
@@ -807,7 +810,7 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
         await this.db.query('UPDATE auth_challenges SET consumed_at=NOW() WHERE challenge_id=$1', [challengeId]);
         throw new ServiceUnavailableException('Email reauthentication unavailable');
       }
-    } else if (this.smsProvider) {
+    } else if (!confirmOnly && this.smsProvider) {
       try {
         await this.smsProvider.sendOtp(user.phone_number, otpCode);
       } catch (e: any) {
@@ -822,6 +825,10 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
       expiresAt: expiresAtDate.toISOString(),
       cooldownSeconds: 60,
     };
+
+    // Nothing to check against but the signed-in phone itself: the app sends this back once the member has
+    // ticked "yes". The 30 days in which signing in cancels still apply.
+    if (confirmOnly) resObj.confirmCode = otpCode;
 
     if (process.env.NODE_ENV === 'test') {
       resObj.otp = otpCode;

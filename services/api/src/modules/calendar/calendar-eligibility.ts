@@ -62,7 +62,7 @@ export function calendarNoticeEligibility(nr = 'nr', o = 'o', e = 'e', u = 'u'):
         AND declined.rsvp_status='DECLINED' AND declined.revoked_at IS NULL)))`;
 }
 export function verifiedCalendarIdentity(alias = 'u'): string {
-  return `(${alias}.is_phone_verified OR EXISTS(SELECT 1 FROM account_email_identities email_identity
+  return `(${alias}.is_phone_verified OR ${alias}.created_by_qr_at IS NOT NULL OR EXISTS(SELECT 1 FROM account_email_identities email_identity
     WHERE email_identity.user_id=${alias}.id AND email_identity.verified_at IS NOT NULL))`;
 }
 

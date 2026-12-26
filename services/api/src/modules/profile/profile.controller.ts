@@ -170,7 +170,7 @@ export class ProfileController {
   @UseGuards(JwtAuthGuard)
   async requestDeleteChallenge(
     @CurrentUser() user: AuthenticatedUser,
-  ): Promise<{ challengeId: string; expiresAt: string; cooldownSeconds: number; otp?: string }> {
+  ): Promise<{ challengeId: string; expiresAt: string; cooldownSeconds: number; otp?: string; confirmCode?: string }> {
     return this.profileService.requestAccountDeletionChallenge(user.id);
   }
 

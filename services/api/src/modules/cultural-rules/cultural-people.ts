@@ -23,7 +23,7 @@ export interface Standing {
 export async function standings(client: PoolClient, ids: string[]): Promise<Map<string, Standing>> {
   const unique = [...new Set(ids)].sort();
   const accounts = await client.query<{ id: string; ready: boolean }>(
-    `SELECT u.id, (u.is_active AND NOT u.is_suspended AND u.deleted_at IS NULL AND (u.is_phone_verified OR EXISTS(
+    `SELECT u.id, (u.is_active AND NOT u.is_suspended AND u.deleted_at IS NULL AND (u.is_phone_verified OR u.created_by_qr_at IS NOT NULL OR EXISTS(
         SELECT 1 FROM account_email_identities e WHERE e.user_id = u.id AND e.verified_at IS NOT NULL))) AS ready
      FROM user_accounts u WHERE u.id = ANY($1::uuid[]) ORDER BY u.id FOR SHARE OF u`,
     [unique],

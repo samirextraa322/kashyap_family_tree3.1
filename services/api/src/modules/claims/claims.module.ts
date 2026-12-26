@@ -9,11 +9,13 @@ import { PersonInvitationsController } from './person-invitations.controller';
 import { ProfileModule } from '../profile/profile.module';
 import { AdminRelativeInvitationsController, RelativeInvitationsController } from './relative-invitations.controller';
 import { RelativeInvitationsService } from './relative-invitations.service';
+import { QrJoinController, QrJoinMemberController } from './qr-join.controller';
+import { QrJoinService } from './qr-join.service';
 
 @Module({
   imports: [GenealogyModule, ProfileModule],
-  controllers: [ClaimsController, MemberDisputesController, PersonInvitationsController, RelativeInvitationsController, AdminRelativeInvitationsController],
-  providers: [ClaimsService, MemberDisputesService, PersonInvitationsService, RelativeInvitationsService],
+  controllers: [ClaimsController, MemberDisputesController, PersonInvitationsController, RelativeInvitationsController, AdminRelativeInvitationsController, QrJoinController, QrJoinMemberController],
+  providers: [ClaimsService, MemberDisputesService, PersonInvitationsService, RelativeInvitationsService, QrJoinService],
   exports: [ClaimsService],
 })
 export class ClaimsModule {}

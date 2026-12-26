@@ -268,12 +268,7 @@ export class RelativeInvitationsService {
       if (!this.mayBeInvited(person)) throw conflict('RELATIVE_INVITE_NOT_POSSIBLE', 'This person cannot be invited now. Ask an administrator.');
       assertAccountCanJoin(user);
       await assertNoOpenClaim(tx, person.id, user.id);
-      await joinAccountToPerson(tx, this.users, user.id, person, actor.id);
-      // An approved claim, so the existing report and dispute path can question and undo this join.
-      const claimId = (await tx.query<{ id: string }>(
-        `INSERT INTO profile_claims (target_person_id, claimant_user_id, status, via, relationship_description, statement_of_truth, reviewed_at)
-         VALUES ($1, $2, 'APPROVED', 'invitation', 'Invited and confirmed by a close relative', TRUE, CURRENT_TIMESTAMP) RETURNING id`,
-        [person.id, user.id])).rows[0].id;
+      const claimId = await this.joinInvited(tx, user.id, person, actor.id, 'Invited and confirmed by a close relative');
       await tx.query("UPDATE relative_invitations SET status = 'JOINED', decided_by = $2, decided_at = CURRENT_TIMESTAMP, claim_id = $3 WHERE id = $1", [id, actor.id, claimId]);
       await this.audit.recordAuditIntent({ action: 'RELATIVE_INVITE_CONFIRMED', entityType: 'RELATIVE_INVITATION', entityId: id, actorId: actor.id,
         newValue: { personId: person.id, accountId: user.id, claimId, role: Role.VERIFIED_MEMBER, branchId: person.branch_id } }, tx);
@@ -286,6 +281,18 @@ export class RelativeInvitationsService {
       this.analytics?.record(AnalyticsEventName.LINK_COMPLETED, outcome.joined.accountId, { path: 'invitation', days_since_profile: outcome.joined.days });
     }
     return { status: outcome.status };
+  }
+
+  /**
+   * The join a close relative's invitation makes, by link or by QR code. The caller holds both rows and has
+   * made every check. An approved claim, so the existing report and dispute path can question and undo it.
+   */
+  async joinInvited(tx: PoolClient, accountId: string, person: JoiningPerson, inviterId: string, how: string): Promise<string> {
+    await joinAccountToPerson(tx, this.users, accountId, person, inviterId);
+    return (await tx.query<{ id: string }>(
+      `INSERT INTO profile_claims (target_person_id, claimant_user_id, status, via, relationship_description, statement_of_truth, reviewed_at)
+       VALUES ($1, $2, 'APPROVED', 'invitation', $3, TRUE, CURRENT_TIMESTAMP) RETURNING id`,
+      [person.id, accountId, how])).rows[0].id;
   }
 
   /** Every relative invitation, newest first, for a super administrator. */
@@ -369,7 +376,7 @@ export class RelativeInvitationsService {
   }
 
   /** The one rule for "may invite this person", used when sending, when the link is opened and again at the yes. */
-  private async assertMayInvite(tx: PoolClient, inviterId: string, personId: string): Promise<{ inviterPersonId: string; relation: CloseRelation }> {
+  async assertMayInvite(tx: PoolClient, inviterId: string, personId: string): Promise<{ inviterPersonId: string; relation: CloseRelation }> {
     const inviterPersonId = await this.inviterPerson(tx, inviterId);
     const relation = await closeRelationTo(tx, inviterPersonId, personId);
     if (!relation || !(await this.links.visiblePeople(tx, inviterId, [personId])).has(personId)) throw notYourRelative();
@@ -377,12 +384,12 @@ export class RelativeInvitationsService {
   }
 
   /** Living, not joined, and not a child by the record. A record without a birth date does not block. */
-  private mayBeInvited(person: JoiningPerson): boolean {
+  mayBeInvited(person: JoiningPerson): boolean {
     return !person.is_archived && person.living_status === 'LIVING' && !!person.branch_id && !person.is_claimed && !person.claimed_user_id &&
       !isProtectedOrUnder({ ...person, birth_date_ad: person.birth_date_ad_text }, this.config.minAge.years);
   }
 
-  private async hasOpenClaim(tx: PoolClient, personId: string): Promise<boolean> {
+  async hasOpenClaim(tx: PoolClient, personId: string): Promise<boolean> {
     return assertNoOpenClaim(tx, personId).then(() => false, (error: unknown) => {
       if (error instanceof ConflictException) return true;
       throw error;
@@ -416,7 +423,7 @@ export class RelativeInvitationsService {
 
   private async verified(tx: PoolClient, accountId: string): Promise<boolean> {
     return (await tx.query(`SELECT 1 FROM user_accounts u WHERE u.id = $1 AND (u.is_phone_verified
-      OR EXISTS (SELECT 1 FROM account_email_identities e WHERE e.user_id = u.id AND e.verified_at IS NOT NULL))`, [accountId])).rows.length > 0;
+      OR u.created_by_qr_at IS NOT NULL OR EXISTS (SELECT 1 FROM account_email_identities e WHERE e.user_id = u.id AND e.verified_at IS NOT NULL))`, [accountId])).rows.length > 0;
   }
 
   /** Somebody else's invitation is answered like one that does not exist. */
@@ -435,7 +442,7 @@ export class RelativeInvitationsService {
     return new Map(rows.map((row) => [row.id, row] as const));
   }
 
-  private async names(runner: Pick<DatabaseService, 'query'> | PoolClient, personId: string): Promise<PersonNamesDto> {
+  async names(runner: Pick<DatabaseService, 'query'> | PoolClient, personId: string): Promise<PersonNamesDto> {
     const row = (await (runner as PoolClient).query<{ ne: string | null; en: string | null }>(
       `SELECT ${nameSql('$1', 'ne')} AS ne, ${nameSql('$1', 'en')} AS en`, [personId])).rows[0];
     return { nameNe: row?.ne ?? null, nameEn: row?.en ?? null };

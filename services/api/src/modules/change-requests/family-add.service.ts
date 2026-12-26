@@ -627,7 +627,7 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
          FROM user_accounts u
          JOIN persons p ON p.id = u.person_id AND p.claimed_user_id = u.id
         WHERE u.id = $1 AND u.is_active = TRUE AND u.is_suspended = FALSE AND u.deleted_at IS NULL
-          AND (u.is_phone_verified OR EXISTS (SELECT 1 FROM account_email_identities e
+          AND (u.is_phone_verified OR u.created_by_qr_at IS NOT NULL OR EXISTS (SELECT 1 FROM account_email_identities e
                                            WHERE e.user_id = u.id AND e.verified_at IS NOT NULL))
           AND p.is_claimed = TRUE AND p.is_archived = FALSE AND p.living_status <> 'DECEASED'
         ${lock ? 'FOR SHARE OF u, p' : ''}`,
