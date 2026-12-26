@@ -1,6 +1,7 @@
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../app.module';
 import { DatabaseService } from './database.service';
+import { FIRST_FAMILY_ID } from './repositories/families';
 import { GenealogyLinkRepository } from './repositories/genealogy-link.repository';
 import { Logger } from '@nestjs/common';
 import { Gender, LivingStatus, ParentType, SpouseStatus } from '@kashyap/contracts';
@@ -65,14 +66,14 @@ async function seedDevelopmentDatabase() {
 
     for (const b of branches) {
       await db.query(
-        `INSERT INTO branches (id, name_nepali, name_english, code, mool_ghar, kuldevata)
-         VALUES ($1, $2, $3, $4, $5, $6)
+        `INSERT INTO branches (id, name_nepali, name_english, code, mool_ghar, kuldevata, family_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
          ON CONFLICT (code) DO UPDATE SET
            name_nepali = EXCLUDED.name_nepali,
            name_english = EXCLUDED.name_english,
            mool_ghar = EXCLUDED.mool_ghar,
            kuldevata = EXCLUDED.kuldevata`,
-        [b.id, b.name_nepali, b.name_english, b.code, b.mool_ghar, b.kuldevata],
+        [b.id, b.name_nepali, b.name_english, b.code, b.mool_ghar, b.kuldevata, FIRST_FAMILY_ID],
       );
     }
     logger.log(`Seeded ${branches.length} branches.`);
@@ -220,8 +221,8 @@ async function seedDevelopmentDatabase() {
     for (const p of fictionalPersons) {
       await db.query(
         `INSERT INTO persons (
-           id, generation, gender, living_status, branch_id, birth_year_bs, death_year_bs, gotra, kuldevata, mool_ghar
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+           id, generation, gender, living_status, branch_id, birth_year_bs, death_year_bs, gotra, kuldevata, mool_ghar, family_id
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
          ON CONFLICT (id) DO UPDATE SET
            generation = EXCLUDED.generation,
            gender = EXCLUDED.gender,
@@ -229,7 +230,7 @@ async function seedDevelopmentDatabase() {
            branch_id = EXCLUDED.branch_id,
            birth_year_bs = EXCLUDED.birth_year_bs,
            death_year_bs = EXCLUDED.death_year_bs`,
-        [p.id, p.generation, p.gender, p.living_status, p.branch_id, p.birth_year_bs || null, p.death_year_bs || null, p.gotra, p.kuldevata, p.mool_ghar],
+        [p.id, p.generation, p.gender, p.living_status, p.branch_id, p.birth_year_bs || null, p.death_year_bs || null, p.gotra, p.kuldevata, p.mool_ghar, FIRST_FAMILY_ID],
       );
 
       await db.query(`DELETE FROM person_names WHERE person_id = $1`, [p.id]);

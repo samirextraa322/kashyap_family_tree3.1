@@ -1,6 +1,7 @@
 import { normalizeSearchQuery, literalSearchPattern } from '../../modules/genealogy/search-normalization';
 import { Injectable, Logger } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
+import { familyOfBranchSql, FIRST_FAMILY_ID } from './families';
 import { Gender, LivingStatus, PrivacyVisibility, PersonSearchQueryDto, PersonSearchResponseDto, PersonSearchItemDto } from '@kashyap/contracts';
 import { PoolClient } from 'pg';
 import { appendPersonVisibilityConditions } from './person-visibility';
@@ -10,6 +11,8 @@ import { personNameKeyColumns } from './name-keys';
 export interface PersonRecord {
   id: string;
   branch_id?: string;
+  /** On a new person only where there is no branch to take it from. */
+  family_id?: string;
   generation: number;
   gender: Gender;
   living_status: LivingStatus;
@@ -137,10 +140,10 @@ export class PersonRepository {
           generation, gender, living_status, branch_id, birth_year_bs, birth_date_bs, birth_date_ad, birth_place,
           death_year_bs, death_date_bs, death_date_ad, death_place, gotra, kuldevata, mool_ghar, current_address,
           occupation, education, biography, phone_visibility, address_visibility, dob_visibility, profile_visibility, is_minor_protected,
-          is_claimed, claimed_user_id, is_archived, archive_reason, version
+          is_claimed, claimed_user_id, is_archived, archive_reason, version, family_id
         ) VALUES (
           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24,
-          $25, $26, $27, $28, 1
+          $25, $26, $27, $28, 1, COALESCE($29::uuid, ${familyOfBranchSql('$4')}, '${FIRST_FAMILY_ID}'::uuid)
         ) RETURNING *`,
         [
           data.generation || 1,
@@ -171,6 +174,7 @@ export class PersonRepository {
           data.claimed_user_id || null,
           data.is_archived ?? false,
           data.archive_reason || null,
+          data.family_id || null,
         ],
       );
 

@@ -86,7 +86,7 @@ export class AuditService {
   await add('changes',superAdmin,reviewer,`FROM genealogy_change_requests c LEFT JOIN persons p ON p.id=c.target_person_id
     WHERE c.status IN('PENDING','RESUBMITTED','ESCALATED') AND ($1 OR p.branch_id=ANY($2::uuid[]))`);
   await add('duplicates',central,reviewer,`FROM duplicate_candidates d JOIN persons a ON a.id=d.person_a_id JOIN persons b ON b.id=d.person_b_id
-    WHERE d.status IN('DETECTED','UNDER_REVIEW') AND ($1 OR a.branch_id=ANY($2::uuid[]) OR b.branch_id=ANY($2::uuid[]))`);
+    WHERE d.status IN('DETECTED','UNDER_REVIEW') AND ($1 OR (a.branch_id=ANY($2::uuid[]) AND b.branch_id=ANY($2::uuid[])))`);
   await add('marriages',central,reviewer,`${WAITING_MARRIAGES_SQL} AND NOT ${disputedMarriageSql('m.a_id','m.b_id')}`);
   await add('disputes',superAdmin,[],`FROM profile_claims WHERE status='DISPUTED' AND ($1 OR id=ANY($2::uuid[]))`);
   await add('posts',moderatorAll,moderator,`FROM community_posts p WHERE p.deleted_at IS NULL AND ($1 OR p.branch_id=ANY($2::uuid[]))

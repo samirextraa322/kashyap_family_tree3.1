@@ -37,6 +37,7 @@ import { BranchRepository } from '../../database/repositories/branch.repository'
 import { AuditRepository } from '../../database/repositories/audit.repository';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import { DatabaseService } from '../../database/database.service';
+import { familyOfBranchSql, FIRST_FAMILY_ID, startMembership } from '../../database/repositories/families';
 import { ISmsProvider, SMS_PROVIDER } from './sms/sms-provider.interface';
 import { normalizeNepaliPhone } from '../../common/utils/phone.util';
 import {
@@ -1274,8 +1275,8 @@ export class AuthService {
       const kaski = await db.query("SELECT id FROM branches WHERE code = 'KASKI' OR code LIKE 'KSK%' LIMIT 1");
       const branchId = kaski.rows[0]?.id;
       const pRes = await db.query(
-        `INSERT INTO persons (gender, living_status, generation, branch_id, current_address, is_claimed, claimed_user_id)
-         VALUES ('MALE', 'LIVING', 4, $1, 'पोखरा, कास्की', TRUE, $2)
+        `INSERT INTO persons (gender, living_status, generation, branch_id, current_address, is_claimed, claimed_user_id, family_id)
+         VALUES ('MALE', 'LIVING', 4, $1, 'पोखरा, कास्की', TRUE, $2, COALESCE(${familyOfBranchSql('$1')}, '${FIRST_FAMILY_ID}'::uuid))
          RETURNING id`,
         [branchId, user.id],
       );
@@ -1285,7 +1286,10 @@ export class AuthService {
          VALUES ($1, 'ne', 'रामेश्वर', 'अधिकारी', 'रामेश्वर अधिकारी', TRUE)`,
         [personId],
       );
-      await db.query('UPDATE user_accounts SET person_id = $1 WHERE id = $2', [personId, user.id]);
+      await db.transaction(async (tx: PoolClient) => {
+        await tx.query('UPDATE user_accounts SET person_id = $1 WHERE id = $2', [personId, user.id]);
+        await startMembership(tx, user.id, personId);
+      });
     }
   }
 }

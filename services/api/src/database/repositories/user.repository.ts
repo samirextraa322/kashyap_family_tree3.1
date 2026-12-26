@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg';
 import { Injectable, Logger } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { Role } from '@kashyap/contracts';
+import { followMainAdminRole } from './families';
 
 export interface UserAccountRecord {
   id: string;
@@ -133,6 +134,7 @@ export class UserRepository {
     const res = client
       ? await client.query(query, insertParams)
       : await this.db.query<UserRoleRecord>(query, insertParams);
+    await followMainAdminRole(client ?? this.db, userId, role);
     return res.rows[0];
   }
 
@@ -149,6 +151,7 @@ export class UserRepository {
     const res = client
       ? await client.query(query, [userId, role, branchId])
       : await this.db.query(query, [userId, role, branchId]);
+    await followMainAdminRole(client ?? this.db, userId, role);
     return (res.rowCount ?? 0) > 0;
   }
 

@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { ParentType, SpouseStatus } from '@kashyap/contracts';
 import { PoolClient } from 'pg';
+import { familyOfPersonSql } from './families';
 import { disputedMarriageSql } from './marriages';
 
 export interface ParentLinkRecord {
@@ -106,8 +107,8 @@ export class GenealogyLinkRepository {
       }
 
       await txClient.query(
-        `INSERT INTO parent_links (parent_id, child_id, parent_type)
-         VALUES ($1, $2, $3)
+        `INSERT INTO parent_links (parent_id, child_id, parent_type, family_id)
+         VALUES ($1, $2, $3, ${familyOfPersonSql('$1')})
          ON CONFLICT (parent_id, child_id) DO NOTHING`,
         [parentId, childId, parentType],
       );
@@ -151,8 +152,8 @@ export class GenealogyLinkRepository {
       await this.acquireGraphMutationLock(txClient);
       const provenance = JSON.stringify({ source: 'ADMIN', verifiedBy: verifiedBy ?? null, verifiedAt: new Date().toISOString() });
       await txClient.query(
-        `INSERT INTO spouse_links AS s (person_id, spouse_id, status, marriage_date_bs, confidence, created_by, provenance)
-         SELECT p, q, $3, $4, 'VERIFIED', (SELECT id FROM user_accounts WHERE id::text = $5), $6::jsonb
+        `INSERT INTO spouse_links AS s (person_id, spouse_id, status, marriage_date_bs, confidence, created_by, provenance, family_id)
+         SELECT p, q, $3, $4, 'VERIFIED', (SELECT id FROM user_accounts WHERE id::text = $5), $6::jsonb, ${familyOfPersonSql('$1')}
            FROM (VALUES ($1::uuid, $2::uuid), ($2::uuid, $1::uuid)) pair(p, q)
          ON CONFLICT (person_id, spouse_id) DO UPDATE SET
            status = EXCLUDED.status, marriage_date_bs = COALESCE(EXCLUDED.marriage_date_bs, s.marriage_date_bs),
@@ -242,105 +243,58 @@ export class GenealogyLinkRepository {
     let parentsMigrated = 0;
     let childrenMigrated = 0;
     let spousesMigrated = 0;
+    const survivor = (id: string) => (id === mergedPersonId ? survivingPersonId : id);
 
-    // 1. Migrate parent links where merged person was child (parent -> mergedPersonId)
-    const parentsOfMerged = await client.query<ParentLinkRecord>(
-      'SELECT * FROM parent_links WHERE child_id = $1',
-      [mergedPersonId],
-    );
-
-    for (const pl of parentsOfMerged.rows) {
-      if (pl.parent_id === survivingPersonId) {
-        // Self parent link prohibited, remove
-        await client.query('DELETE FROM parent_links WHERE id = $1', [pl.id]);
+    // 1 and 2. Parent links, whichever end the merged person is on.
+    const parents = await client.query<ParentLinkRecord>(
+      'SELECT * FROM parent_links WHERE child_id = $1 OR parent_id = $1 ORDER BY id', [mergedPersonId]);
+    for (const link of parents.rows) {
+      const [parent, child] = [survivor(link.parent_id), survivor(link.child_id)];
+      const kept = parent === child ? undefined : (await client.query<{ id: string }>(
+        'SELECT id FROM parent_links WHERE parent_id = $1 AND child_id = $2', [parent, child])).rows[0];
+      if (parent === child || kept) {
+        if (kept) {
+          // The survivor's link stays, with what only the other one knew.
+          await client.query(
+            `UPDATE parent_links k SET notes = COALESCE(k.notes, d.notes),
+                    confidence = CASE WHEN k.confidence = 'UNVERIFIED' AND d.confidence = 'VERIFIED' THEN d.confidence ELSE k.confidence END
+               FROM parent_links d WHERE k.id = $1 AND d.id = $2`, [kept.id, link.id]);
+          await client.query('UPDATE person_guardians SET basis_parent_link_id = $1 WHERE basis_parent_link_id = $2', [kept.id, link.id]);
+          await client.query('UPDATE link_requests SET committed_edge_id = $1 WHERE committed_edge_id = $2', [kept.id, link.id]);
+        }
+        await client.query('DELETE FROM parent_links WHERE id = $1', [link.id]);
         continue;
       }
-
-      // Check if surviving already has this parent
-      const existing = await client.query(
-        'SELECT id FROM parent_links WHERE parent_id = $1 AND child_id = $2',
-        [pl.parent_id, survivingPersonId],
-      );
-
-      if (existing.rows.length > 0) {
-        await client.query('DELETE FROM parent_links WHERE id = $1', [pl.id]);
-      } else {
-        await client.query(
-          'UPDATE parent_links SET child_id = $1 WHERE id = $2',
-          [survivingPersonId, pl.id],
-        );
-        parentsMigrated++;
-      }
+      await client.query('UPDATE parent_links SET parent_id = $1, child_id = $2 WHERE id = $3', [parent, child, link.id]);
+      if (link.child_id === mergedPersonId) parentsMigrated++;
+      else childrenMigrated++;
     }
 
-    // 2. Migrate parent links where merged person was parent (mergedPersonId -> child)
-    const childrenOfMerged = await client.query<ParentLinkRecord>(
-      'SELECT * FROM parent_links WHERE parent_id = $1',
-      [mergedPersonId],
-    );
-
-    for (const cl of childrenOfMerged.rows) {
-      if (cl.child_id === survivingPersonId) {
-        // Self child link prohibited, remove
-        await client.query('DELETE FROM parent_links WHERE id = $1', [cl.id]);
+    // 3. Marriages. A row may be written in one direction or in both, so each row is carried over on its own.
+    const marriages = await client.query<SpouseLinkRecord>(
+      'SELECT * FROM spouse_links WHERE person_id = $1 OR spouse_id = $1 ORDER BY id', [mergedPersonId]);
+    const spouses = new Set<string>();
+    for (const link of marriages.rows) {
+      const [person, spouse] = [survivor(link.person_id), survivor(link.spouse_id)];
+      const kept = person === spouse ? undefined : (await client.query<{ id: string }>(
+        'SELECT id FROM spouse_links WHERE person_id = $1 AND spouse_id = $2', [person, spouse])).rows[0];
+      if (person === spouse || kept) {
+        if (kept) {
+          await client.query(
+            `UPDATE spouse_links k SET notes = COALESCE(k.notes, d.notes),
+                    marriage_date_bs = CASE WHEN k.marriage_date_bs IS NULL AND k.marriage_date_ad IS NULL THEN d.marriage_date_bs ELSE k.marriage_date_bs END,
+                    marriage_date_ad = CASE WHEN k.marriage_date_bs IS NULL AND k.marriage_date_ad IS NULL THEN d.marriage_date_ad ELSE k.marriage_date_ad END,
+                    confidence = CASE WHEN k.confidence = 'UNVERIFIED' AND d.confidence = 'VERIFIED' AND k.status IS NOT DISTINCT FROM d.status
+                                       AND NOT ${disputedMarriageSql('k.person_id', 'k.spouse_id')} THEN d.confidence ELSE k.confidence END
+               FROM spouse_links d WHERE k.id = $1 AND d.id = $2`, [kept.id, link.id]);
+        }
+        await client.query('DELETE FROM spouse_links WHERE id = $1', [link.id]);
         continue;
       }
-
-      const existing = await client.query(
-        'SELECT id FROM parent_links WHERE parent_id = $1 AND child_id = $2',
-        [survivingPersonId, cl.child_id],
-      );
-
-      if (existing.rows.length > 0) {
-        await client.query('DELETE FROM parent_links WHERE id = $1', [cl.id]);
-      } else {
-        await client.query(
-          'UPDATE parent_links SET parent_id = $1 WHERE id = $2',
-          [survivingPersonId, cl.id],
-        );
-        childrenMigrated++;
-      }
+      await client.query('UPDATE spouse_links SET person_id = $1, spouse_id = $2 WHERE id = $3', [person, spouse, link.id]);
+      spouses.add(person === survivingPersonId ? spouse : person);
     }
-
-    // 3. Migrate spouse links
-    const spousesOfMerged = await client.query<SpouseLinkRecord>(
-      'SELECT * FROM spouse_links WHERE person_id = $1',
-      [mergedPersonId],
-    );
-
-    // Remove direct link between merged and surviving if they were linked as spouses
-    await client.query(
-      'DELETE FROM spouse_links WHERE (person_id = $1 AND spouse_id = $2) OR (person_id = $2 AND spouse_id = $1)',
-      [mergedPersonId, survivingPersonId],
-    );
-
-    for (const sl of spousesOfMerged.rows) {
-      if (sl.spouse_id === survivingPersonId) continue;
-
-      const existing = await client.query(
-        'SELECT id FROM spouse_links WHERE person_id = $1 AND spouse_id = $2',
-        [survivingPersonId, sl.spouse_id],
-      );
-
-      if (existing.rows.length > 0) {
-        await client.query('DELETE FROM spouse_links WHERE id = $1', [sl.id]);
-      } else {
-        await client.query(
-          'UPDATE spouse_links SET person_id = $1 WHERE id = $2',
-          [survivingPersonId, sl.id],
-        );
-        // Also update reciprocal link
-        await client.query(
-          'UPDATE spouse_links SET spouse_id = $1 WHERE person_id = $2 AND spouse_id = $3',
-          [survivingPersonId, sl.spouse_id, mergedPersonId],
-        );
-        spousesMigrated++;
-      }
-    }
-
-    // Clean up any remaining dangling links for merged person
-    await client.query('DELETE FROM parent_links WHERE parent_id = $1 OR child_id = $1', [mergedPersonId]);
-    await client.query('DELETE FROM spouse_links WHERE person_id = $1 OR spouse_id = $1', [mergedPersonId]);
+    spousesMigrated = spouses.size;
 
     return { parentsMigrated, childrenMigrated, spousesMigrated };
   }

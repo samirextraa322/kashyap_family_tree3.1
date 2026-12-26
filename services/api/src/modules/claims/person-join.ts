@@ -3,6 +3,7 @@ import { ConflictException, ServiceUnavailableException } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { Role } from '@kashyap/contracts';
 import type { DatabaseService } from '../../database/database.service';
+import { endMembership, startMembership } from '../../database/repositories/families';
 import type { UserRepository } from '../../database/repositories/user.repository';
 import { readPersonalProfile } from '../profile';
 
@@ -90,6 +91,7 @@ export function assertAccountCanJoin(user: JoiningAccount): void {
 export async function joinAccountToPerson(tx: PoolClient, users: UserRepository, userId: string, person: { id: string; branch_id: string | null }, grantedBy: string): Promise<void> {
   await tx.query('UPDATE user_accounts SET person_id=$1,updated_at=NOW() WHERE id=$2', [person.id, userId]);
   await tx.query('UPDATE persons SET claimed_user_id=$1,is_claimed=true,version=version+1,updated_at=NOW() WHERE id=$2', [userId, person.id]);
+  await startMembership(tx, userId, person.id);
   await users.assignRole(userId, Role.VERIFIED_MEMBER, person.branch_id, grantedBy, tx);
 }
 
@@ -123,6 +125,7 @@ export async function undoApprovedJoin(
     'UPDATE user_accounts SET person_id = NULL, updated_at = NOW() WHERE id = $1 AND person_id = $2',
     [claim.claimant_user_id, claim.target_person_id],
   );
+  await endMembership(client, claim.claimant_user_id, claim.target_person_id);
 
   // ONLY clear person claimed_user_id if currently claimed by this specific claimant
   await client.query(

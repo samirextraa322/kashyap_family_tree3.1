@@ -9,6 +9,7 @@ export interface BranchRecord {
   mool_ghar: string | null;
   kuldevata: string | null;
   description: string | null;
+  family_id: string;
   created_at: Date;
   updated_at: Date;
 }
@@ -53,10 +54,11 @@ export class BranchRepository {
     moolGhar?: string | null;
     kuldevata?: string | null;
     description?: string | null;
+    familyId: string;
   }): Promise<BranchRecord> {
     const query = `
-      INSERT INTO branches (name_nepali, name_english, code, mool_ghar, kuldevata, description)
-      VALUES ($1, $2, $3, $4, $5, $6)
+      INSERT INTO branches (name_nepali, name_english, code, mool_ghar, kuldevata, description, family_id)
+      VALUES ($1, $2, $3, $4, $5, $6, $7)
       ON CONFLICT (code) DO UPDATE
       SET name_nepali = EXCLUDED.name_nepali,
           name_english = EXCLUDED.name_english,
@@ -70,6 +72,7 @@ export class BranchRepository {
       data.moolGhar || null,
       data.kuldevata || null,
       data.description || null,
+      data.familyId,
     ]);
     return res.rows[0];
   }

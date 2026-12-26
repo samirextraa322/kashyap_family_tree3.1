@@ -29,6 +29,8 @@ import {
 } from '@kashyap/contracts';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
 import { DatabaseService } from '../../database/database.service';
+import { survivorsOf } from '../../database/repositories/person-merge';
+import { endMembership } from '../../database/repositories/families';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import { clearAfterSeparation } from '../../database/repositories/separate-account';
 import { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
@@ -733,6 +735,16 @@ export class LinkSampleReviewService {
       for (const pid of personIdsToLock) {
         await tx.query('SELECT id FROM persons WHERE id = $1 FOR UPDATE', [pid]);
       }
+      // After a merge the link and the account are on the other record. Undoing it here would change nothing and
+      // still say that it was undone.
+      if ((await survivorsOf(tx, personIdsToLock)).size) {
+        throw new ConflictException({
+          statusCode: 409,
+          code: 'LINK_PERSON_MERGED',
+          errorCode: 'LINK_PERSON_MERGED',
+          message: 'One of these records has since been merged into another. Correct the family link on the record that stayed.',
+        });
+      }
 
       const childAccountId = linkReq.child_account_id ?? linkReq.linked_child_account_id ?? null;
       if (isNewcomerCommit && childAccountId) {
@@ -797,6 +809,7 @@ export class LinkSampleReviewService {
                AND person_id = $3`,
             [childAccountId, now.toISOString(), childPersonId],
           );
+          await endMembership(tx, childAccountId, childPersonId);
 
           await clearAfterSeparation(tx, {
             accountId: childAccountId, personId: childPersonId, since: linkReq.created_at, personArchived: true,

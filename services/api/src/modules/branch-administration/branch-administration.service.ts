@@ -3,6 +3,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { PoolClient } from 'pg';
 import { BranchAdministrationDto, BranchAdministrationHistoryDto, BranchAdministrationPageDto, BranchGenerationDto } from '@kashyap/contracts';
 import { DatabaseService } from '../../database/database.service';
+import { familyOfAccountSql } from '../../database/repositories/families';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
 
@@ -69,8 +70,8 @@ export class BranchAdministrationService {
    const code = textField(body.code,'Branch code',50);
    if (!/^[A-Z0-9][A-Z0-9_-]{0,49}$/.test(code)) throw new BadRequestException('Branch code must use uppercase letters, digits, underscores or hyphens');
    const [ne,en,description]=this.values(body), reason=textField(body.reason,'Change reason',1000,10);
-   const row=(await tx.query(`INSERT INTO branches(code,name_nepali,name_english,description,mool_ghar,kuldevata)
-    VALUES($1,$2,$3,$4,$5,$6) RETURNING *`,[code,ne,en,description,this.nullableText(body.moolGhar,'Mool ghar',200),this.nullableText(body.kuldevata,'Kuldevata',200)])).rows[0];
+   const row=(await tx.query(`INSERT INTO branches(code,name_nepali,name_english,description,mool_ghar,kuldevata,family_id)
+    VALUES($1,$2,$3,$4,$5,$6,${familyOfAccountSql('$7')}) RETURNING *`,[code,ne,en,description,this.nullableText(body.moolGhar,'Mool ghar',200),this.nullableText(body.kuldevata,'Kuldevata',200),userId])).rows[0];
    const dto=this.branchDto(row); await this.revision(tx,row.id,0,userId,null,dto,reason);
    await this.audit.recordAuditIntent({action:'BRANCH_CREATED',entityType:'BRANCH',entityId:row.id,actorId:userId,newValue:{...dto,reason}},tx);
    return dto;

@@ -25,6 +25,7 @@ import {
 import { highestRole } from '../auth';
 import { AuthenticatedUser } from '../auth/decorators/current-user.decorator';
 import { DatabaseService } from '../../database/database.service';
+import { familyOfBranchOrAccountSql } from '../../database/repositories/families';
 import { PersonRepository } from '../../database/repositories/person.repository';
 import { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
 import { DuplicateService } from '../genealogy/duplicate.service';
@@ -332,13 +333,13 @@ export class ChangeRequestsService {
     }
   }
 
-  private async createMemorialPerson(client: PoolClient, payload: ReturnType<typeof validateMemorialPayload>): Promise<string> {
+  private async createMemorialPerson(client: PoolClient, payload: ReturnType<typeof validateMemorialPayload>, requesterId: string): Promise<string> {
     await this.assertNoLikelyDuplicate(client, payload);
     const np = payload.newPerson!;
     const created = await client.query(
-      `INSERT INTO persons (gender, living_status, branch_id, generation, version)
-       VALUES ($1, 'DECEASED', $2, $3, 1) RETURNING id`,
-      [np.gender || Gender.UNKNOWN, np.branchId, np.generation || 1],
+      `INSERT INTO persons (gender, living_status, branch_id, generation, version, family_id)
+       VALUES ($1, 'DECEASED', $2, $3, 1, ${familyOfBranchOrAccountSql('$2', '$4')}) RETURNING id`,
+      [np.gender || Gender.UNKNOWN, np.branchId, np.generation || 1, requesterId],
     );
     const personId: string = created.rows[0].id;
     for (const [language, fullName] of [['ne', np.primaryNameNepali], ['en', np.primaryNameEnglish]] as const) {
@@ -785,13 +786,14 @@ export class ChangeRequestsService {
           });
         }
         const newPersonRes = await client.query(
-          `INSERT INTO persons (gender, living_status, branch_id, generation, version)
-           VALUES ($1, $2, $3, $4, 1) RETURNING *`,
+          `INSERT INTO persons (gender, living_status, branch_id, generation, version, family_id)
+           VALUES ($1, $2, $3, $4, 1, ${familyOfBranchOrAccountSql('$3', '$5')}) RETURNING *`,
           [
             changes.gender || Gender.UNKNOWN,
             changes.livingStatus || 'LIVING',
             changes.branchId || null,
             changes.generation || 1,
+            gcr.requester_user_id,
           ],
         );
         const newPerson = newPersonRes.rows[0];
@@ -895,7 +897,7 @@ export class ChangeRequestsService {
               message: `Branch mismatch: You do not possess administrative authority for branch ${destBranch}`,
             });
           }
-          memorialPersonId = await this.createMemorialPerson(client, payload);
+          memorialPersonId = await this.createMemorialPerson(client, payload, gcr.requester_user_id);
         }
         const memorialPerson = await assertPersonCanTakeMemorial(client, memorialPersonId);
         assertMemorialDatesAgainstPerson(payload, memorialPerson);

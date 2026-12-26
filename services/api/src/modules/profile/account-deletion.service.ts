@@ -109,6 +109,7 @@ export class AccountDeletionService implements OnModuleInit, OnModuleDestroy {
       await client.query('DELETE FROM notification_preferences WHERE user_id = $1', [userId]);
       await client.query('DELETE FROM chat_blocks WHERE blocker_id = $1', [userId]);
       await client.query('DELETE FROM user_roles WHERE user_id = $1', [userId]);
+      await client.query('DELETE FROM family_memberships WHERE account_id = $1', [userId]);
       // Deleting the identity row lets the address (or phone) register again as a new account.
       await client.query('DELETE FROM account_email_identities WHERE user_id = $1', [userId]);
       await client.query(

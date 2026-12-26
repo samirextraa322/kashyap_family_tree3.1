@@ -10,6 +10,7 @@ import { BranchRepository } from '../src/database/repositories/branch.repository
 import { PersonRepository } from '../src/database/repositories/person.repository';
 import { AuditRepository } from '../src/database/repositories/audit.repository';
 import { AuditOutboxRepository } from '../src/database/repositories/audit-outbox.repository';
+import { FIRST_FAMILY_ID } from '../src/database/repositories/families';
 import { DatabaseService } from '../src/database/database.service';
 import { Role, ErrorCode, Gender, LivingStatus, AuditAction } from '@kashyap/contracts';
 import { getJwtSecret, JWT_ISSUER, JWT_AUDIENCE, JWT_ALGORITHM } from '../src/modules/auth/auth.constants';
@@ -83,6 +84,7 @@ describe('Milestone 2 Acceptance Hardening & Security Regressions', () => {
 
     // Setup two test branches
     const bA = await branchRepo.create({
+      familyId: FIRST_FAMILY_ID,
       code: `BRA_${testRunId}`,
       nameNepali: 'शाखा क',
       nameEnglish: `Branch A ${testRunId}`,
@@ -91,6 +93,7 @@ describe('Milestone 2 Acceptance Hardening & Security Regressions', () => {
     branchAId = bA.id;
 
     const bB = await branchRepo.create({
+      familyId: FIRST_FAMILY_ID,
       code: `BRB_${testRunId}`,
       nameNepali: 'शाखा ख',
       nameEnglish: `Branch B ${testRunId}`,

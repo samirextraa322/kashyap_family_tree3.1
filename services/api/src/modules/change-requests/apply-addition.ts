@@ -3,6 +3,7 @@ import type { PoolClient } from 'pg';
 import { ErrorCode, Gender, Role } from '@kashyap/contracts';
 import type { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
 import type { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
+import { familyOfPersonSql } from '../../database/repositories/families';
 import { isMinorProtectedOnCreate } from '../genealogy';
 import type { ChangeRequestRecord } from './change-requests.service';
 
@@ -48,22 +49,22 @@ const ADMIN_ORIGIN: AdditionOrigin = { createdVia: 'admin_direct', birthSource: 
 
 const yearOf = (date?: string): number | null => (date ? Number(String(date).slice(0, 4)) : null);
 
-/** Keeps each date in the calendar it was typed in; nothing is converted. */
+/** In the branch and the family of `relative`. Keeps each date in the calendar it was typed in; nothing is converted. */
 function insertRelative(
   client: PoolClient,
   changes: AdditionChanges,
-  branchId: string | null,
+  relative: { id: string; branch_id: string | null },
   generation: number | null,
   origin: AdditionOrigin,
 ) {
   return client.query(
     `INSERT INTO persons (gender, living_status, branch_id, generation, version,
-       birth_date_bs, birth_year_bs, birth_date_ad, death_date_bs, death_year_bs, created_via, birth_source, is_minor_protected)
-     VALUES ($1, $2, $3, $4, 1, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING *`,
+       birth_date_bs, birth_year_bs, birth_date_ad, death_date_bs, death_year_bs, created_via, birth_source, is_minor_protected, family_id)
+     VALUES ($1, $2, $3, $4, 1, $5, $6, $7, $8, $9, $10, $11, $12, ${familyOfPersonSql('$13')}) RETURNING *`,
     [
       changes.gender || Gender.UNKNOWN,
       changes.livingStatus || 'LIVING',
-      branchId,
+      relative.branch_id,
       generation,
       changes.birthDateBs || null,
       changes.birthYearBs || yearOf(changes.birthDateBs),
@@ -73,6 +74,7 @@ function insertRelative(
       origin.createdVia,
       origin.birthSource,
       origin.minorProtected,
+      relative.id,
     ],
   );
 }
@@ -112,7 +114,7 @@ export async function applyAddition(
           }),
       };
       // Create child person
-      const newChildRes = await insertRelative(client, changes, targetPerson.branch_id, targetPerson.generation === null ? null : targetPerson.generation + 1, childOrigin);
+      const newChildRes = await insertRelative(client, changes, targetPerson, targetPerson.generation === null ? null : targetPerson.generation + 1, childOrigin);
       const newChild = newChildRes.rows[0];
       childId = newChild.id;
 
@@ -167,8 +169,8 @@ export async function applyAddition(
 
     // Insert parent_links
     await client.query(
-      `INSERT INTO parent_links (parent_id, child_id, parent_type, confidence, created_by, trust)
-       VALUES ($1, $2, 'BIOLOGICAL', 'VERIFIED', $3, $4)
+      `INSERT INTO parent_links (parent_id, child_id, parent_type, confidence, created_by, trust, family_id)
+       VALUES ($1, $2, 'BIOLOGICAL', 'VERIFIED', $3, $4, ${familyOfPersonSql('$1')})
        ON CONFLICT (parent_id, child_id) DO NOTHING`,
       [targetPerson.id, childId, reviewer.id, origin.trust],
     );
@@ -179,7 +181,7 @@ export async function applyAddition(
     let parentId = changes.parentPersonId || changes.parentId;
     if (!parentId) {
       // Create parent person
-      const newParentRes = await insertRelative(client, changes, targetPerson.branch_id, targetPerson.generation === null ? null : Math.max(1, targetPerson.generation - 1), origin);
+      const newParentRes = await insertRelative(client, changes, targetPerson, targetPerson.generation === null ? null : Math.max(1, targetPerson.generation - 1), origin);
       const newParent = newParentRes.rows[0];
       parentId = newParent.id;
 
@@ -232,8 +234,8 @@ export async function applyAddition(
     }
 
     await client.query(
-      `INSERT INTO parent_links (parent_id, child_id, parent_type, confidence, created_by, trust)
-       VALUES ($1, $2, 'BIOLOGICAL', 'VERIFIED', $3, $4)
+      `INSERT INTO parent_links (parent_id, child_id, parent_type, confidence, created_by, trust, family_id)
+       VALUES ($1, $2, 'BIOLOGICAL', 'VERIFIED', $3, $4, ${familyOfPersonSql('$1')})
        ON CONFLICT (parent_id, child_id) DO NOTHING`,
       [parentId, targetPerson.id, reviewer.id, origin.trust],
     );
@@ -243,7 +245,7 @@ export async function applyAddition(
   } else if (requestType === 'ADD_SPOUSE' || requestType === 'ADD_SPOUSE_LINK') {
     let spouseId = changes.spousePersonId || changes.spouseId;
     if (!spouseId) {
-      const newSpouseRes = await insertRelative(client, changes, targetPerson.branch_id, targetPerson.generation, origin);
+      const newSpouseRes = await insertRelative(client, changes, targetPerson, targetPerson.generation, origin);
       const newSpouse = newSpouseRes.rows[0];
       spouseId = newSpouse.id;
 
@@ -298,8 +300,8 @@ export async function applyAddition(
     };
 
     await client.query(
-      `INSERT INTO spouse_links (person_id, spouse_id, status, created_by, confidence, provenance, trust)
-       VALUES ($1, $2, 'CURRENT', $3, 'VERIFIED', $4, $5)
+      `INSERT INTO spouse_links (person_id, spouse_id, status, created_by, confidence, provenance, trust, family_id)
+       VALUES ($1, $2, 'CURRENT', $3, 'VERIFIED', $4, $5, ${familyOfPersonSql('$1')})
        ON CONFLICT (person_id, spouse_id) DO UPDATE SET confidence = 'VERIFIED', provenance = EXCLUDED.provenance`,
       [targetPerson.id, spouseId, reviewer.id, JSON.stringify(spouseProvenance), origin.trust],
     );

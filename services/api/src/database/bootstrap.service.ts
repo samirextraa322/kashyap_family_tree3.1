@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import { DatabaseService } from './database.service';
 import { UserRepository } from './repositories/user.repository';
 import { BranchRepository } from './repositories/branch.repository';
+import { familyOfBranchSql, FIRST_FAMILY_ID, startMembership } from './repositories/families';
 import { MigrationService } from './migration.service';
 import { Role } from '@kashyap/contracts';
 
@@ -127,10 +128,12 @@ export class BootstrapService implements OnModuleInit {
 
     for (const b of branches) {
       const existing = await this.branchRepo.findByCode(b.code);
-      if (existing) {
+      if (existing && existing.family_id !== FIRST_FAMILY_ID) {
+        this.logger.warn(`Reference branch skipped: the code ${b.code} is used by another family`);
+      } else if (existing) {
         seededBranches[b.code] = existing.id;
       } else {
-        const created = await this.branchRepo.create(b);
+        const created = await this.branchRepo.create({ ...b, familyId: FIRST_FAMILY_ID });
         seededBranches[b.code] = created.id;
         this.logger.log(`Seeded reference branch: ${b.nameEnglish} (${b.code})`);
       }
@@ -159,8 +162,8 @@ export class BootstrapService implements OnModuleInit {
 
     if (!superAdmin.person_id && branchId) {
       const pRes = await this.dbClient.query(
-        `INSERT INTO persons (gender, living_status, generation, branch_id, current_address, is_claimed, claimed_user_id)
-         VALUES ('MALE', 'LIVING', 4, $1, 'पोखरा, कास्की', TRUE, $2)
+        `INSERT INTO persons (gender, living_status, generation, branch_id, current_address, is_claimed, claimed_user_id, family_id)
+         VALUES ('MALE', 'LIVING', 4, $1, 'पोखरा, कास्की', TRUE, $2, ${familyOfBranchSql('$1')})
          RETURNING id`,
         [branchId, superAdmin.id],
       );
@@ -170,7 +173,10 @@ export class BootstrapService implements OnModuleInit {
          VALUES ($1, 'ne', 'रामेश्वर', 'अधिकारी', 'रामेश्वर अधिकारी', TRUE)`,
         [personId],
       );
-      await this.dbClient.query('UPDATE user_accounts SET person_id = $1 WHERE id = $2', [personId, superAdmin.id]);
+      await this.dbClient.transaction(async (tx) => {
+        await tx.query('UPDATE user_accounts SET person_id = $1 WHERE id = $2', [personId, superAdmin.id]);
+        await startMembership(tx, superAdmin.id, personId);
+      });
     }
 
     // 2. Branch Admin Account
