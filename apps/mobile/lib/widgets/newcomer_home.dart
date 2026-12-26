@@ -118,7 +118,10 @@ class _NewcomerHomeState extends State<NewcomerHome> {
         });
       }
     } catch (_) {
-      // The rest of the page does not depend on it.
+      // No answer: show the ways to join instead of an empty space.
+      if (mounted && widget.api.pushSessionGeneration == session) {
+        setState(() => _items ??= const []);
+      }
     }
   }
 

@@ -85,6 +85,12 @@ class FamilyDateItem {
 
   bool get isBirthday => kind == FamilyDateKind.birthday;
 
+  /// True when the signed-in account created this event.
+  bool isOwnEvent(String? viewerAccountId) =>
+      !isBirthday &&
+      viewerAccountId != null &&
+      rawEvent?['createdByUserId'] == viewerAccountId;
+
   /// An event with a clock time whose end, or start when no end is known, has
   /// gone by.
   bool hasPassed(DateTime now) {

@@ -5,12 +5,14 @@ import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
 import '../services/friendly_time.dart';
 import '../services/calendar_time.dart';
+import '../services/family_dates.dart' show rsvpStatusLabel;
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/content_report_dialog.dart';
 import '../widgets/event_party_size.dart';
 import '../widgets/event_photos_section.dart';
 import '../widgets/look/app_icon.dart';
+import '../widgets/look/look_parts.dart';
 import '../widgets/messages_icon_button.dart';
 import '../widgets/stale_notice.dart';
 import '../services/event_rsvp_outbox.dart';
@@ -1027,6 +1029,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
   }
 
   Widget _details(BuildContext context, Map<String, dynamic> event) {
+    final copy = context.launchText;
     final theme = Theme.of(context);
     final cancelled = event['lifecycleState'] == 'CANCELLED';
     final scope = event['audienceScope'];
@@ -1104,6 +1107,21 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
             ),
           ),
         ],
+      ] else if (!cancelled &&
+          scope != 'PRIVATE' &&
+          widget.api.chatAccountId != null &&
+          event['createdByUserId'] == widget.api.chatAccountId) ...[
+        const SizedBox(height: 14),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: SoftPill(
+            const {'GOING', 'MAYBE', 'DECLINED'}.contains(event['myRsvp'])
+                ? rsvpStatusLabel(context, event['myRsvp'] as String?)
+                : copy(ne: 'तपाईंको कार्यक्रम', en: 'Your event'),
+            background: context.colors.field,
+            foreground: context.colors.muted,
+          ),
+        ),
       ],
       if (!cancelled && !over && proxyTargets.isNotEmpty) ...[
         const SizedBox(height: 12),

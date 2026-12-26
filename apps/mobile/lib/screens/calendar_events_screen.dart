@@ -1516,6 +1516,10 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                             event: event,
                             blocked: _blockedEdits.contains(event['id']),
                             // Nobody is asked to reply to their own event.
+                            isOwnEvent: widget.apiService.chatAccountId !=
+                                    null &&
+                                event['createdByUserId'] ==
+                                    widget.apiService.chatAccountId,
                             showReplies: widget.apiService.authToken != null &&
                                 (widget.apiService.chatAccountId == null ||
                                     event['createdByUserId'] !=

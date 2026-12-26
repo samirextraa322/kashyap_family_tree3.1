@@ -975,9 +975,24 @@ class _SignInScreenState extends State<SignInScreen>
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && !_busy) back?.call();
       },
-      // The photo starts with a pale sky: dark letters on it in light mode.
+      // The photo starts with a pale sky: dark status bar icons over it in
+      // both light and dark themes.
       child: AnnotatedRegion<SystemUiOverlayStyle>(
-      value: pageBars(context),
+      value: photoHeight > 0
+          ? pageBars(context).copyWith(
+              statusBarColor: Colors.transparent,
+              statusBarIconBrightness: Brightness.dark,
+              statusBarBrightness: Brightness.light,
+              systemNavigationBarColor:
+                  Theme.of(context).brightness == Brightness.dark
+                      ? context.colors.background
+                      : null,
+              systemNavigationBarIconBrightness:
+                  Theme.of(context).brightness == Brightness.dark
+                      ? Brightness.light
+                      : Brightness.dark,
+            )
+          : pageBars(context),
       child: Scaffold(
       resizeToAvoidBottomInset: true,
       appBar: showWelcomeChrome

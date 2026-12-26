@@ -92,7 +92,7 @@ class SocialMembershipCard extends StatelessWidget {
           ne: 'तपाईंको अनुरोध समीक्षामा छ',
           en: 'Your family link is under review'),
       SocialAccess.unlinked => context.launchText(
-          ne: 'आफ्नो परिवारसँग जोडिनुहोस्', en: 'Link your family record'),
+          ne: 'आफ्नो परिवारमा जोडिनुहोस्', en: 'Join your family'),
       _ => context.launchText(
           ne: 'सदस्यता प्रमाणीकरण आवश्यक छ', en: 'Verification required'),
     };
@@ -104,8 +104,8 @@ class SocialMembershipCard extends StatelessWidget {
           ne: 'समीक्षकले तपाईंको अनुरोध हेर्दै हुनुहुन्छ। कुनै विवरण मागिएको छ कि भनेर स्थिति हेर्नुहोस्।',
           en: 'A reviewer is checking your request. Check its status for any requested details.'),
       SocialAccess.unlinked => context.launchText(
-          ne: 'वंशावलीमा आफ्नो परिवार खोज्नुहोस् वा सदस्यता जोड्ने निमन्त्रणा प्रयोग गर्नुहोस्।',
-          en: 'Find your family in the lineage or use an invitation to link your record.'),
+          ne: 'आफ्नो परिवार खोज्नुहोस्, वा आफन्तले पठाउनुभएको निमन्त्रणा प्रयोग गर्नुहोस्।',
+          en: 'Find your family, or use an invitation from a relative.'),
       _ => context.launchText(
           ne: 'यो सुविधा प्रमाणित सदस्यका लागि हो। आफ्नो अनुरोधको स्थिति हेर्नुहोस्।',
           en: 'A reviewer must verify your membership to use this feature. Check your request status for updates.'),
@@ -201,8 +201,8 @@ class SocialMembershipCard extends StatelessWidget {
               TextButton(
                 onPressed: onRefresh,
                 child: Text(context.launchText(
-                  ne: 'पहुँच फेरि जाँच्नुहोस्',
-                  en: 'Check access again',
+                  ne: 'फेरि हेर्नुहोस्',
+                  en: 'Check again',
                 )),
               ),
             ],
