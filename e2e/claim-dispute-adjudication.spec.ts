@@ -41,7 +41,16 @@ test('Super Admin inspects and adjudicates disputes while non-adjudicators canno
       targetPersonId: person.id, relationshipDescription: 'Fictional independently reviewed identity', statementOfTruth: true,
     } }));
     await checked(await api.post(`${API}/claims/${claim.id}/tier1-review`, { headers: verifierHeaders, data: { decision: 'VOUCHED', notes: 'Independent fictional first-tier review' } }));
-    await checked(await api.post(`${API}/claims/${claim.id}/tier2-review`, { headers: await headers(page), data: { decision: 'APPROVED', notes: 'Separate fictional final reviewer' } }));
+    // Whoever approves the claim does not decide a dispute about it, so a second Super Admin approves.
+    const secondPhone = `985${randomInt(1000000, 9999999)}`;
+    const secondChallenge = await checked(await api.post(`${API}/auth/otp/request`, { data: { phoneNumber: secondPhone } }));
+    const secondCode = (await checked(await api.get(`${API}/auth/test-otp`, { params: { phoneNumber: secondPhone } }))).otp;
+    const second = await checked(await api.post(`${API}/auth/native/verify`, {
+      headers: { Origin: '', Cookie: '' }, data: { otpSessionId: secondChallenge.otpSessionId, code: secondCode,
+        deviceInfo: { deviceId: randomUUID(), platform: 'android', appVersion: 'fictional-second-admin' } },
+    }));
+    await checked(await page.request.post(`${API}/auth/roles/assign`, { headers: await headers(page), data: { userId: second.user.id, role: 'SUPER_ADMIN' } }));
+    await checked(await api.post(`${API}/claims/${claim.id}/tier2-review`, { headers: { Authorization: `Bearer ${second.accessToken}` }, data: { decision: 'APPROVED', notes: 'Separate fictional final reviewer' } }));
     expect((await checked(await api.get(`${API}/profile/me`, { headers: memberHeaders }))).personId).toBe(person.id);
 
     for (const decision of ['DISMISSED', 'RESOLVED'] as const) {

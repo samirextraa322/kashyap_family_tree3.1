@@ -90,7 +90,7 @@ class KinshipRelationsBodyDto {
 const SHARED_PERSON_FIELDS = ['names', 'gender', 'livingStatus', 'branchId', 'generation', 'birthYearBs', 'birthDateBs', 'birthDateAd',
   'birthPlace', 'deathYearBs', 'deathDateBs', 'deathDateAd', 'deathPlace', 'gotra', 'kuldevata', 'moolGhar', 'currentAddress',
   'occupation', 'education', 'biography', 'phoneVisibility', 'addressVisibility', 'dobVisibility', 'isMinorProtected', 'justificationReason'];
-const CREATE_PERSON_FIELDS = [...SHARED_PERSON_FIELDS, 'parentPersonIds', 'spousePersonIds', 'allowDuplicateOverride'];
+const CREATE_PERSON_FIELDS = [...SHARED_PERSON_FIELDS, 'parentPersonIds', 'spousePersonIds', 'profileVisibility', 'allowDuplicateOverride'];
 const UPDATE_PERSON_FIELDS = [...SHARED_PERSON_FIELDS, 'showInFamilyLine', 'profileVisibility', 'privacyVisibility', 'version'];
 
 @ApiTags('Genealogy')

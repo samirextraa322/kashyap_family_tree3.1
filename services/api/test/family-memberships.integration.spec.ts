@@ -52,7 +52,9 @@ describe('Memberships follow every join and every undone join', () => {
     expect(await place(who)).toBe(target.id);
     expect(await memberships(who)).toEqual(joined(target.id));
     const dispute = await ok(t.B.second, 'post', `/claims/${claim.id}/dispute`, { reason: 'Fictional: somebody else' });
-    await ok(t.A.chief, 'post', `/claims/disputes/${dispute.id}/resolve`, { decision: 'RESOLVED', notes: 'Fictional: wrong person' });
+    // Whoever approved the claim does not decide its dispute.
+    const other = await t.f.account(null, Role.SUPER_ADMIN);
+    await ok({ userId: other, personId: '', token: await t.f.token(other) }, 'post', `/claims/disputes/${dispute.id}/resolve`, { decision: 'RESOLVED', notes: 'Fictional: wrong person' });
     expect(await place(who)).toBeNull();
     expect(await memberships(who)).toEqual(left());
   });
