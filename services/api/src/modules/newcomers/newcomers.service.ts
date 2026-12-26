@@ -566,7 +566,9 @@ export class NewcomersService implements OnModuleInit, OnModuleDestroy {
       // Undoing: not the admin's own join or close family's, nor one they confirmed as a relative; no open dispute.
       const reviewer = await this.reviewer(tx, actor.id);
       const context = { kind: 'CLAIM' as const, target_person_id: personId, branch_id: record.branch_id };
-      const invitedByActor = claim && (await tx.query('SELECT 1 FROM relative_invitations WHERE claim_id = $1 AND inviter_user_id = $2', [claim.id, actor.id])).rowCount;
+      const invitedByActor = claim && (await tx.query(
+        `SELECT 1 FROM relative_invitations WHERE claim_id = $1 AND inviter_user_id = $2
+         UNION ALL SELECT 1 FROM qr_join_codes WHERE claim_id = $1 AND inviter_user_id = $2`, [claim.id, actor.id])).rowCount;
       if (invitedByActor || !(await canReviewEvidenceContext(tx, { ...context, requester_user_id: oldId }, reviewer))
         || !(await canReviewEvidenceContext(tx, { ...context, requester_user_id: newId }, reviewer))) {
         throw new ForbiddenException('Another main admin, who is not close family, must answer');

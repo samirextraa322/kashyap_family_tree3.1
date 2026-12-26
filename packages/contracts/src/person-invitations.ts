@@ -74,15 +74,17 @@ export interface AdminRelativeInvitationDto {
   decidedAt: string | null;
   undoneAt: string | null;
   canUndo: boolean;
-  /** After an undo: whom that account brought in, and whose additions it confirmed, while it was joined. */
+  /** After an undo: whom that account brought in, whose additions it confirmed, and access invites it gave out, while it was joined. */
   later: AdminLaterThroughDto[];
+  /** True when `later` was cut off at the display limit. */
+  laterTruncated?: boolean;
 }
 export interface AdminLaterThroughDto {
-  /** JOIN: brought in by that account. ADDITION: somebody was added to this person because the account said yes. */
-  kind: 'JOIN' | 'ADDITION';
+  /** JOIN: brought in by that account. ADDITION: somebody was added to this person because the account said yes. ACCESS_INVITE: an access invite it gave out. */
+  kind: 'JOIN' | 'ADDITION' | 'ACCESS_INVITE';
   person: (PersonNamesDto & { id: string }) | null;
   at: string;
-  /** False once that join was undone too. */
+  /** False once that join was undone, or once that invite was revoked, expired or its account closed. */
   standing: boolean;
 }
 export interface AdminRelativeInvitationPageDto { items: AdminRelativeInvitationDto[]; nextCursor: string | null; }

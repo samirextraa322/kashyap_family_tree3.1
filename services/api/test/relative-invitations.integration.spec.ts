@@ -432,7 +432,10 @@ describe('INVITE-LINK: a relative invites, a link asks, only the inviter lets in
     for (const [method, path] of [['GET', ''], ['POST', ''], ['POST', '/open'], ['POST', '/answer'], ['GET', '/progress'], ['POST', '/withdraw'], ['POST', `/${issued.id}/confirm`], ['POST', `/${issued.id}/cancel`]]) {
       expect((await call(method, `/relative-invitations${path}`, f.hari.token, method === 'POST' ? { isThem: true } : undefined)).status).toBe(404);
     }
-    expect((await call('GET', '/admin/relative-invitations', (await account({ role: Role.SUPER_ADMIN })).token)).status).toBe(404);
+    // Admin list stays reachable while the switch is off, so existing joins can still be inspected and undone.
+    const adminToken = (await account({ role: Role.SUPER_ADMIN })).token;
+    expect((await call('GET', '/admin/relative-invitations', adminToken)).status).toBe(200);
+    expect((await call('GET', '/admin/relative-invitations', f.hari.token)).status).toBe(403);
     expect(await statusOf(issued.id)).toBe('WAITING');
     spies.forEach(spy => spy.mockRestore());
     expect(logged.join('\n')).not.toContain(token);
