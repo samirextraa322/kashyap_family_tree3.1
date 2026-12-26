@@ -347,7 +347,9 @@ export class PrivacyEngineService {
         id: s.id,
         spousePersonId: s.spousePersonId,
         status: s.status,
-        marriageDateBs: isMinor || (!isAdmin && !isVerified) ? undefined : s.marriageDateBs,
+        // A marriage date is about both people: it stays out if either of them is a protected minor.
+        marriageDateBs: isMinor || (s.person && isLivingMinor({ living_status: s.person.livingStatus, is_minor_protected: s.person.isMinorProtected, birth_year_bs: s.person.birthYearBs })) ||
+          (!isAdmin && !isVerified) ? undefined : s.marriageDateBs,
         person: this.filterPersonSummary(s.person, viewer),
       })),
       children: (detail.children || []).map((c) => ({
@@ -384,6 +386,7 @@ export class PrivacyEngineService {
         filtered.occupation = undefined;
         filtered.education = undefined;
         filtered.avatarUrl = undefined;
+        filtered.biography = undefined;
         // Show only birth year, redact exact dates
         if (filtered.birthDateBs) filtered.birthDateBs = filtered.birthYearBs ? `${filtered.birthYearBs} B.S.` : undefined;
         if (filtered.birthDateAd) filtered.birthDateAd = undefined;

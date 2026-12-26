@@ -1,5 +1,5 @@
 import { highestRole } from '../auth';
-import { isLivingMinor } from '../../common/privacy/known-minor';
+import { isLivingMinor, MinorFacts } from '../../common/privacy/known-minor';
 import { assertLifeDates, isoDay } from './life-dates';
 import {
   Injectable,
@@ -56,6 +56,14 @@ export interface ActorContext {
 /** Every node of a tree, for one batch photo lookup. */
 function treeNodes(root: TreeNodeDto): TreeNodeDto[] {
   return [root, ...[...root.spouses, ...root.children, ...(root.ancestors || [])].flatMap(treeNodes)];
+}
+
+/** Which fields an edit named. Values only where they say nothing about the person; the rest is just marked as changed. */
+const AUDIT_VALUES = ['branchId', 'generation', 'gender', 'livingStatus', 'phoneVisibility', 'addressVisibility', 'dobVisibility',
+  'profileVisibility', 'privacyVisibility', 'isMinorProtected', 'showInFamilyLine'];
+function changedForAudit(dto: object): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(dto).filter(([, value]) => value !== undefined)
+    .map(([key, value]) => [key, AUDIT_VALUES.includes(key) ? value : 'changed']));
 }
 
 @Injectable()
@@ -857,8 +865,8 @@ export class GenealogyService {
               action: 'GENEALOGY_UPDATE_PERSON',
               entityType: 'person',
               entityId: id,
-              oldValue: { version: existing.version, ...existing },
-              newValue: { version: updated.version, justificationReason: dto.justificationReason, ...dto },
+              oldValue: { version: existing.version, branchId: existing.branch_id, generation: existing.generation, gender: existing.gender, livingStatus: existing.living_status },
+              newValue: { ...changedForAudit(dto), version: updated.version, justificationReason: dto.justificationReason },
             },
             client,
           );
@@ -1386,7 +1394,10 @@ export class GenealogyService {
         'SELECT person_id, spouse_id, status, marriage_date_bs FROM spouse_links WHERE person_id = ANY($1) AND spouse_id = ANY($1)',
         [sanitizedPersonIds],
       );
-      spouseLinks = sLinksRes.rows;
+      // A marriage date stays out of the export if either person is a living minor.
+      const minors = new Set((personsRes.rows as Array<MinorFacts & { id: string }>).filter((r) => isLivingMinor(r)).map((r) => r.id));
+      spouseLinks = (sLinksRes.rows as Array<{ person_id: string; spouse_id: string }>)
+        .map((s) => (minors.has(s.person_id) || minors.has(s.spouse_id) ? { ...s, marriage_date_bs: null } : s));
     }
 
     if (this.auditOutboxRepo) {
