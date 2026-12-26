@@ -704,6 +704,51 @@ class GenealogyApiService {
     }
   }
 
+  /// Whether this server lets a signed-out phone join by a relative's code.
+  /// Off, unreachable and unknown all answer no.
+  Future<bool> qrSignInOffered() async {
+    try {
+      final response = await _send('GET', Uri.parse('$baseUrl/qr-join'), authenticated: false);
+      return response.statusCode == 200 && (json.decode(response.body) as Map)['on'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// What a scanned code is for. The secret goes in the body only.
+  Future<Object?> openQrCode(String token) async {
+    final signedIn = authToken != null;
+    final response = await _send('POST', Uri.parse('$baseUrl/qr-join/${signedIn ? 'member/open' : 'open'}'),
+      body: json.encode({'token': token}), authenticated: signedIn);
+    return _decodeJson(response);
+  }
+
+  /// "Yes, this is me." Signed out, this signs the phone in; signed in, it joins that account.
+  Future<void> acceptQrCode(String token, {bool ofAge = false, String? platform}) async {
+    if (authToken != null) {
+      await requestJson('/qr-join/member/accept', method: 'POST', data: {'token': token, if (ofAge) 'ofAge': true});
+      await lastSeen.clear();
+      joinedByCode.value++;
+      return;
+    }
+    final generation = _advanceSessionGeneration();
+    final response = await _send('POST', Uri.parse('$baseUrl/qr-join/accept'), authenticated: false, body: json.encode({
+      'token': token,
+      if (ofAge) 'ofAge': true,
+      'deviceInfo': {
+        'deviceId': 'mobile-${DateTime.now().microsecondsSinceEpoch}',
+        'platform': platform ?? 'android',
+        'appVersion': '1.0.0',
+      },
+    }));
+    if (generation != _sessionGeneration) { throw StateError('Session changed during sign-in'); }
+    final data = _decodeJson(response);
+    await _acceptSession(data as Map<String, dynamic>, replacement: true);
+  }
+
+  /// Goes up when this signed-in account was given its place by a code.
+  final ValueNotifier<int> joinedByCode = ValueNotifier<int>(0);
+
   Future<String> signInWithPassword(String email, String password, {String? platform}) async {
     final generation = _advanceSessionGeneration();
     final uri = Uri.parse('$baseUrl/auth/email/password/login');

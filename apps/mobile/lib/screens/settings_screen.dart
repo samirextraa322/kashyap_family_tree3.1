@@ -17,6 +17,7 @@ import 'policy_acknowledgements_screen.dart';
 import 'profile_privacy_screen.dart';
 import 'sign_in_screen.dart';
 import '../widgets/look/look_parts.dart';
+import '../services/qr_join.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen(
@@ -41,13 +42,26 @@ class SettingsScreen extends StatelessWidget {
     final failure = copy(
         ne: 'यो फोनमा साइन आउट भयो, तर हाम्रो सर्भरसम्म पुग्न सकिएन।',
         en: 'You are signed out here, but we could not reach our server.');
+    // Somebody who joined by a code and has no email cannot come back.
+    var noWayBack = false;
+    try {
+      noWayBack = await api.needsEmail().timeout(const Duration(seconds: 4));
+    } catch (_) {
+      // Unreachable: the usual question is asked.
+    }
+    if (!context.mounted) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
+        scrollable: true,
         title: Text(copy(ne: 'साइन आउट गर्ने?', en: 'Log out?')),
-        content: Text(copy(
-            ne: 'फेरि प्रयोग गर्न साइन इन गर्नुपर्नेछ।',
-            en: 'You will need to sign in again to use the app.')),
+        content: Text(noWayBack
+            ? copy(
+                ne: 'तपाईंको खातामा इमेल छैन। साइन आउट गरेपछि यो खातामा फर्कन सकिँदैन। पहिले इमेल जोड्नुहोस्।',
+                en: 'Your account has no email. If you log out you cannot get back into it. Add an email first.')
+            : copy(
+                ne: 'फेरि प्रयोग गर्न साइन इन गर्नुपर्नेछ।',
+                en: 'You will need to sign in again to use the app.')),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(dialog, false),
@@ -157,20 +171,7 @@ class SettingsScreen extends StatelessWidget {
           ]),
           RowsCard(title: copy(ne: 'खाता', en: 'Account'), children: [
             if (api.chatAccountId != null) ...[
-              LinkRow(
-                glyph: AppGlyph.mail,
-                title: copy(ne: 'इमेल जोड्नुहोस्', en: 'Link email'),
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute<void>(
-                    builder: (screenContext) => SignInScreen(
-                      apiService: api,
-                      linkEmail: true,
-                      onSignedIn: () => Navigator.pop(screenContext),
-                    ),
-                  ),
-                ),
-              ),
+              _EmailRow(api: api),
               LinkRow(
                 icon: Icons.password_outlined,
                 title: copy(ne: 'पासवर्ड', en: 'Password'),
@@ -209,6 +210,63 @@ class SettingsScreen extends StatelessWidget {
 
 /// "Extra sign-in check" means nothing to most members: it is offered to
 /// admins, and to anyone who already set it up.
+/// "Link email", said more plainly to somebody who joined by a code and has no
+/// other way back in.
+class _EmailRow extends StatefulWidget {
+  const _EmailRow({required this.api});
+  final GenealogyApiService api;
+
+  @override
+  State<_EmailRow> createState() => _EmailRowState();
+}
+
+class _EmailRowState extends State<_EmailRow> {
+  bool _needed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ask();
+  }
+
+  Future<void> _ask() async {
+    var needed = false;
+    try {
+      needed = await widget.api.needsEmail();
+    } catch (_) {
+      // The plain row still works.
+    }
+    if (mounted) setState(() => _needed = needed);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    return LinkRow(
+      key: const Key('settings-email'),
+      glyph: AppGlyph.mail,
+      title: _needed
+          ? copy(
+              ne: 'फेरि भित्र आउन इमेल जोड्नुहोस्',
+              en: 'Add an email so you can always get back in')
+          : copy(ne: 'इमेल जोड्नुहोस्', en: 'Link email'),
+      onTap: () async {
+        await Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+            builder: (screenContext) => SignInScreen(
+              apiService: widget.api,
+              linkEmail: true,
+              onSignedIn: () => Navigator.pop(screenContext),
+            ),
+          ),
+        );
+        if (mounted && _needed) await _ask();
+      },
+    );
+  }
+}
+
 class _ExtraCheckRow extends StatefulWidget {
   const _ExtraCheckRow({super.key, required this.api});
 

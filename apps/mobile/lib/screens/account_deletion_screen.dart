@@ -20,6 +20,9 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
   late final GenealogyApiService _api;
   late final int _generation;
   String? _challenge, _errorKey, _helpEmail;
+
+  /// Sent back as it came for an account with nowhere to send a code to.
+  String? _confirmCode;
   bool _busy = false, _confirmed = false, _expired = false, _completed = false;
   bool get _current => mounted && !_expired && identical(widget.api, _api) &&
     _api.authToken != null && _api.pushSessionGeneration == _generation;
@@ -50,7 +53,7 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
   void dispose() { _api.sessionChanges.removeListener(_changed); _code.dispose(); super.dispose(); }
   Future<void> _request() async {
     if (!_current || _busy) return;
-    setState(() { _busy = true; _errorKey = null; _challenge = null; _confirmed = false; _code.clear(); });
+    setState(() { _busy = true; _errorKey = null; _challenge = null; _confirmCode = null; _confirmed = false; _code.clear(); });
     try {
       final result = await _api.requestJson('/me/delete-challenge', method: 'POST', data: {});
       if (!_current) return;
@@ -59,15 +62,19 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
           !DateTime.parse(result['expiresAt'] as String).isAfter(DateTime.now())) {
         throw const FormatException('Unconfirmed challenge');
       }
-      setState(() => _challenge = result['challengeId'] as String);
+      setState(() {
+        _challenge = result['challengeId'] as String;
+        _confirmCode = result['confirmCode'] is String ? result['confirmCode'] as String : null;
+      });
     } catch (_) { if (_current) setState(() => _errorKey = 'unconfirmed'); }
     finally { if (_current) setState(() => _busy = false); }
   }
   Future<void> _delete() async {
-    if (!_current || _busy || !_confirmed || _challenge == null || !RegExp(r'^\d{6}$').hasMatch(_code.text)) return;
+    final code = _confirmCode ?? _code.text;
+    if (!_current || _busy || !_confirmed || _challenge == null || !RegExp(r'^\d{6}$').hasMatch(code)) return;
     setState(() { _busy = true; _errorKey = null; });
     try {
-      await _api.deleteOwnAccount(challengeId: _challenge!, otp: _code.text);
+      await _api.deleteOwnAccount(challengeId: _challenge!, otp: code);
       if (!mounted || !identical(widget.api, _api) || _api.authToken != null ||
           _api.pushSessionGeneration != _generation + 1) { return; }
       _code.clear();
@@ -147,15 +154,21 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
           ElevatedButton(key: const Key('deletion-request'), onPressed: _busy ? null : _request, child: Text(labels['request']!)),
           if (_challenge != null) ...[
             const SizedBox(height: 12),
-            TextField(key: const Key('deletion-code'), controller: _code, enabled: !_busy,
-              keyboardType: TextInputType.number, obscureText: true, enableSuggestions: false, autocorrect: false,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)],
-              decoration: InputDecoration(labelText: labels['code']), onChanged: (_) => setState(() {})),
+            if (_confirmCode == null)
+              TextField(key: const Key('deletion-code'), controller: _code, enabled: !_busy,
+                keyboardType: TextInputType.number, obscureText: true, enableSuggestions: false, autocorrect: false,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)],
+                decoration: InputDecoration(labelText: labels['code']), onChanged: (_) => setState(() {}))
+            else
+              Text(context.launchText(
+                  ne: 'तपाईंको खातामा इमेल छैन, त्यसैले कोड चाहिँदैन। हटाउने अनुरोधपछि यो खातामा फर्कन सकिँदैन। रद्द गर्न सक्ने हुन पहिले सेटिङमा इमेल जोड्नुहोस्।',
+                  en: 'Your account has no email, so no code is needed. After asking you cannot get back into this account. To be able to cancel, add an email in Settings first.'),
+                key: const Key('deletion-no-code'), style: theme.textTheme.bodyLarge),
             const SizedBox(height: 8),
             CheckboxListTile(key: const Key('deletion-confirm'), contentPadding: EdgeInsets.zero, value: _confirmed, title: Text(labels['confirm']!),
               onChanged: _busy ? null : (value) { if (_current && !_busy) setState(() => _confirmed = value == true); }),
             const SizedBox(height: 8),
-            ElevatedButton(key: const Key('deletion-submit'), onPressed: _busy || !_confirmed || _code.text.length != 6 ? null : _delete,
+            ElevatedButton(key: const Key('deletion-submit'), onPressed: _busy || !_confirmed || (_confirmCode == null && _code.text.length != 6) ? null : _delete,
               child: Text(labels['delete']!)),
           ],
         ],

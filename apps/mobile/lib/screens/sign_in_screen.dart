@@ -10,6 +10,7 @@ import '../localization/account_deletion_labels.dart';
 import '../localization/launch_copy.dart';
 import '../widgets/language_menu.dart';
 import 'help_screen.dart';
+import 'start/qr_scan_screen.dart';
 
 enum _SignInStep { password, codeRequest, codeVerify, choosePassword }
 
@@ -96,6 +97,25 @@ class _SignInScreenState extends State<SignInScreen>
     _step = _usePasswordMode ? _SignInStep.password : _SignInStep.codeRequest;
     WidgetsBinding.instance.addObserver(this);
     _restore();
+    _askQr();
+  }
+
+  /// Whether the server lets a phone join by a relative's code.
+  bool _qrOffered = false;
+
+  Future<void> _askQr() async {
+    if (widget.linkEmail) return;
+    final on = await widget.apiService.qrSignInOffered();
+    if (on && mounted) setState(() => _qrOffered = true);
+  }
+
+  void _openQrScan() {
+    final signedIn = widget.onSignedIn;
+    Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+            builder: (_) => QrScanScreen(
+                api: widget.apiService, onJoined: () => signedIn())));
   }
 
   /// Closing the app to read the email comes back to the same step.
@@ -1181,6 +1201,21 @@ class _SignInScreenState extends State<SignInScreen>
                             ),
                           ),
                         if (showWelcomeChrome) ...[
+                          if (_qrOffered) ...[
+                            const SizedBox(height: 12),
+                            OutlinedButton.icon(
+                              key: const Key('sign-in-scan-qr'),
+                              style: OutlinedButton.styleFrom(
+                                  minimumSize: const Size.fromHeight(56)),
+                              onPressed: _busy ? null : _openQrScan,
+                              icon: const Icon(Icons.qr_code_scanner),
+                              label: Text(
+                                  copy(
+                                      ne: 'परिवारको कोड स्क्यान गर्नुहोस्',
+                                      en: 'Scan a family member’s code'),
+                                  textAlign: TextAlign.center),
+                            ),
+                          ],
                           const SizedBox(height: 8),
                           _buildInlineLanguageRow(context),
                           TextButton(

@@ -58,6 +58,7 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
     _session = widget.api.pushSessionGeneration;
     widget.api.sessionChanges.addListener(_changed);
     widget.api.joinInvitation.addListener(_offerInvitation);
+    widget.api.joinedByCode.addListener(_joinedByCode);
     _load();
   }
 
@@ -100,6 +101,16 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
 
   /// Changes when Home must ask the server again.
   int _homeEpoch = 0;
+
+  /// The account has its place now: Home is built again.
+  void _joinedByCode() {
+    if (!_current) return;
+    setState(() {
+      _showFamilyStep = false;
+      _canFindFamily = false;
+      _homeEpoch++;
+    });
+  }
 
   void _changed() {
     if (mounted && !_current) {
@@ -165,6 +176,7 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
   void dispose() {
     widget.api.sessionChanges.removeListener(_changed);
     widget.api.joinInvitation.removeListener(_offerInvitation);
+    widget.api.joinedByCode.removeListener(_joinedByCode);
     super.dispose();
   }
 

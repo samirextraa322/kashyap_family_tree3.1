@@ -19,6 +19,11 @@ dependencies:
   intl: ^0.20.0
   firebase_core: ^4.15.0
   firebase_messaging: ^16.7.0
+  # QR-JOIN: offline, no Google sign-in. camera is the Flutter team's CameraX plugin;
+  # qr draws the code and zxing2 reads it. Pinned on purpose.
+  camera: 0.12.2
+  qr: 4.0.1
+  zxing2: 0.2.4
 
 dev_dependencies:
   crypto: ^3.0.6

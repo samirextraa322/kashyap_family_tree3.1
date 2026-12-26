@@ -2,12 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../localization/launch_copy.dart';
+import '../screens/qr_show_screen.dart';
 import '../screens/access_invite_screen.dart' show inviteShareChannel;
 import '../services/friendly_error.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
+import '../services/qr_join.dart';
 import '../services/relative_invitations.dart';
 import '../theme/app_theme.dart';
+import 'heritage.dart';
 
 /// Writes and sends the invitation for one relative. True once a link was made.
 Future<bool> showInviteRelative(
@@ -54,12 +57,39 @@ class _InviteSheetState extends State<_InviteSheet> {
   /// Made on the first Share or Copy, so looking at the sheet makes nothing.
   String? _link;
 
+  /// With QR codes on, the sheet first asks which way; without, it is the
+  /// link alone, as before.
+  bool _qr = false, _linkChosen = false;
+
   bool get _current => mounted && widget.api.pushSessionGeneration == _session;
 
   @override
   void initState() {
     super.initState();
     _session = widget.api.pushSessionGeneration;
+    _askQr();
+  }
+
+  Future<void> _askQr() async {
+    try {
+      final qr = await widget.api.qrJoinShowable();
+      if (qr && _current) setState(() => _qr = true);
+    } catch (_) {
+      // The link still works.
+    }
+  }
+
+  Future<void> _showQr() async {
+    final joined = await Navigator.of(context, rootNavigator: true)
+        .push<bool>(MaterialPageRoute<bool>(
+            builder: (_) => QrShowScreen(
+                api: widget.api,
+                personId: widget.personId,
+                name: widget.name)));
+    if (joined == null || !_current) return;
+    // Back from "Done" or "undo": the page behind reads the person again.
+    widget.onMade();
+    if (joined && mounted) Navigator.pop(context);
   }
 
   @override
@@ -145,11 +175,137 @@ class _InviteSheetState extends State<_InviteSheet> {
     }
   }
 
+  Widget _choice(
+          {required String key,
+          required IconData icon,
+          required String title,
+          String? badge,
+          required String body,
+          required VoidCallback onTap}) =>
+      Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Material(
+              color: context.colors.stone,
+              borderRadius: BorderRadius.circular(24),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                  key: Key(key),
+                  onTap: onTap,
+                  child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Row(children: [
+                        Icon(icon, size: 30, color: context.colors.accent),
+                        const SizedBox(width: 14),
+                        Expanded(
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                              Text(title,
+                                  style:
+                                      Theme.of(context).textTheme.titleMedium),
+                              if (badge != null)
+                                Container(
+                                    margin:
+                                        const EdgeInsets.symmetric(vertical: 4),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 2),
+                                    decoration: BoxDecoration(
+                                        color: context.colors.softPeach,
+                                        borderRadius:
+                                            BorderRadius.circular(999)),
+                                    child: Text(badge,
+                                        style: TextStyle(
+                                            color: context.colors.accent,
+                                            fontWeight: FontWeight.w600))),
+                              Text(body,
+                                  style:
+                                      Theme.of(context).textTheme.bodyMedium),
+                            ])),
+                        const Icon(Icons.chevron_right),
+                      ])))));
+
+  List<Widget> _ways(BuildContext context) {
+    final copy = context.launchText;
+    final theme = Theme.of(context).textTheme;
+    final name = widget.name;
+    return [
+      Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+              color: context.colors.stone,
+              borderRadius: BorderRadius.circular(24)),
+          child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(children: [
+                  HeritageAvatar(name: name, size: 56),
+                  const SizedBox(width: 14),
+                  Expanded(child: Text(name, style: theme.titleLarge)),
+                ]),
+                const SizedBox(height: 10),
+                Text(
+                    copy(
+                        ne: '$name वृक्षमा आफ्नै ठाउँमा जोडिनुहुनेछ।',
+                        en: '$name will join in their own place on the tree.'),
+                    style: theme.bodyMedium),
+              ])),
+      const SizedBox(height: 16),
+      Text(copy(ne: 'निम्तो दिने तरिका छान्नुहोस्', en: 'Choose how to invite'),
+          style: theme.titleMedium),
+      const SizedBox(height: 10),
+      _choice(
+          key: 'invite-qr',
+          icon: Icons.qr_code_2,
+          title: copy(ne: 'QR कोड देखाउनुहोस्', en: 'Show a QR code'),
+          badge: copy(ne: 'सँगै बसेको बेला', en: 'Sitting together'),
+          body: copy(
+              ne: 'इमेल वा पासवर्ड चाहिँदैन। $nameले तपाईंको फोनको कोड स्क्यान गर्नुहुन्छ।',
+              en: 'No email or password needed. $name scans your phone to join.'),
+          onTap: _showQr),
+      _choice(
+          key: 'invite-link-only',
+          icon: Icons.link,
+          title: copy(ne: 'लिङ्क मात्र पठाउनुहोस्', en: 'Share a link only'),
+          body: copy(
+              ne: 'कुनै पनि च्याट एपमा पठाउनुहोस्। $nameले खोलेपछि तपाईंले पक्का गर्नुहुन्छ।',
+              en: 'Send it in any chat app. You confirm after $name opens it.'),
+          onTap: () => setState(() => _linkChosen = true)),
+      Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Icon(Icons.verified_user_outlined, size: 20),
+            const SizedBox(width: 10),
+            Expanded(
+                child: Text(
+                    copy(
+                        ne: 'QR कोड एक पटक, ५ मिनेटसम्म चल्छ। को जोडियो देखिन्छ र १० मिनेटसम्म हटाउन मिल्छ।',
+                        en: 'A QR code works once, for 5 minutes. You will see who joined and can undo it for 10 minutes.'),
+                    style: theme.bodyMedium)),
+          ])),
+      const SizedBox(height: 12),
+      OutlinedButton(
+          key: const Key('invite-later'),
+          style:
+              OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+          onPressed: () => Navigator.pop(context),
+          child: Text(copy(ne: 'पछि गर्छु', en: 'Maybe later'))),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final copy = context.launchText;
     final theme = Theme.of(context).textTheme;
     final name = widget.name;
+    if (_qr && !_linkChosen && _current) {
+      return Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: SingleChildScrollView(
+              child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: _ways(context))));
+    }
     return Padding(
       padding: EdgeInsets.fromLTRB(
           20, 0, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
