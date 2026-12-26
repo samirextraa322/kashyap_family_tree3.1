@@ -91,12 +91,14 @@ String buildEventShareText(
   final location = event['location'];
   final link = normalizedInviteDownloadUrl(downloadUrl);
   // Others read this message, so "your time" would be wrong: it says "my".
-  final mine = phoneTimeText(event['startsAt'],
-      nepali: context.usesNepali, allDay: event['isAllDay'] == true);
+  final mine = yourTimeLine(event['startsAt'],
+      nepali: context.usesNepali,
+      allDay: event['isAllDay'] == true,
+      mine: true);
   return [
     if (title is String) title,
     eventDateText(context, event),
-    if (mine != null) '${copy(ne: 'मेरो समय', en: 'My time')}: $mine',
+    if (mine != null) mine,
     if (location is String && location.trim().isNotEmpty)
       '${copy(ne: 'स्थान', en: 'Venue')}: ${location.trim()}',
     copy(

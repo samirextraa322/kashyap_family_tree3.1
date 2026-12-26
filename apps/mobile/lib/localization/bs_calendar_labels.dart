@@ -3,6 +3,37 @@ import 'package:flutter/widgets.dart';
 import '../services/bs_calendar.dart';
 import 'launch_copy.dart';
 
+/// A BS month's name, for words built without a page.
+String bsMonthNameIn(int month, {required bool nepali}) => (nepali
+    ? const [
+        'वैशाख',
+        'जेठ',
+        'असार',
+        'साउन',
+        'भदौ',
+        'असोज',
+        'कार्तिक',
+        'मंसिर',
+        'पुस',
+        'माघ',
+        'फागुन',
+        'चैत'
+      ]
+    : const [
+        'Baisakh',
+        'Jestha',
+        'Asar',
+        'Shrawan',
+        'Bhadra',
+        'Asoj',
+        'Kartik',
+        'Mangsir',
+        'Poush',
+        'Magh',
+        'Falgun',
+        'Chaitra'
+      ])[month - 1];
+
 extension BsCalendarLabels on BuildContext {
   String bsNumber(int number) {
     final text = number.toString();
@@ -12,35 +43,7 @@ extension BsCalendarLabels on BuildContext {
         : text;
   }
 
-  String bsMonthName(int month) => (usesNepali
-      ? const [
-          'वैशाख',
-          'जेठ',
-          'असार',
-          'साउन',
-          'भदौ',
-          'असोज',
-          'कार्तिक',
-          'मंसिर',
-          'पुस',
-          'माघ',
-          'फागुन',
-          'चैत'
-        ]
-      : const [
-          'Baisakh',
-          'Jestha',
-          'Asar',
-          'Shrawan',
-          'Bhadra',
-          'Asoj',
-          'Kartik',
-          'Mangsir',
-          'Poush',
-          'Magh',
-          'Falgun',
-          'Chaitra'
-        ])[month - 1];
+  String bsMonthName(int month) => bsMonthNameIn(month, nepali: usesNepali);
 
   List<String> get bsWeekdays => usesNepali
       ? const ['आ', 'सो', 'मं', 'बु', 'बि', 'शु', 'श']
