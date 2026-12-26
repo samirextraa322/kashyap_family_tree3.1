@@ -11,7 +11,7 @@ import { PersonPicker } from './PersonPicker';
 export type RelativeKind = 'parent' | 'spouse' | 'child';
 
 const blank = {
-  firstNe: '', lastNe: 'अधिकारी', firstEn: '', lastEn: 'Adhikari', gender: '' as Gender | '',
+  firstNe: '', lastNe: '', firstEn: '', lastEn: '', gender: '' as Gender | '',
   livingStatus: LivingStatus.LIVING, generation: '', reason: '', addAnyway: false,
 };
 
@@ -47,7 +47,7 @@ export function RelativeDialog({ kind, person, token, onClose, onDone }: {
   async function save() {
     setError('');
     if (adding && !createdId) {
-      if (!form.firstNe.trim() || !form.lastNe.trim()) return setError('Enter the name in Nepali.');
+      if (!form.firstNe.trim()) return setError('Enter the name in Nepali.');
       if (!form.gender) return setError('Choose a gender.');
       if (!person.branchId) return setError('This record has no branch yet, so a new relative cannot be added from here.');
       if (!(Number(form.generation) >= 1)) return setError('Enter the generation number.');
@@ -133,7 +133,7 @@ export function RelativeDialog({ kind, person, token, onClose, onDone }: {
             <Field label="First name in Nepali" htmlFor="relative-first-ne" required>
               <Input id="relative-first-ne" lang="ne" value={form.firstNe} onChange={(e) => set({ firstNe: e.target.value })} />
             </Field>
-            <Field label="Last name in Nepali" htmlFor="relative-last-ne" required>
+            <Field label="Last name in Nepali" htmlFor="relative-last-ne">
               <Input id="relative-last-ne" lang="ne" value={form.lastNe} onChange={(e) => set({ lastNe: e.target.value })} />
             </Field>
             <Field label="First name in English" htmlFor="relative-first-en">

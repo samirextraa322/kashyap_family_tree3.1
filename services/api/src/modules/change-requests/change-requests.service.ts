@@ -799,7 +799,7 @@ export class ChangeRequestsService {
         if (changes.primaryNameNepali) {
           const parts = changes.primaryNameNepali.trim().split(/\s+/);
           const firstName = parts[0] || 'अज्ञात';
-          const lastName = parts.length > 1 ? parts.slice(1).join(' ') : 'अधिकारी';
+          const lastName = parts.slice(1).join(' ');
           await client.query(
             `INSERT INTO person_names (person_id, language, first_name, last_name, full_name, is_primary)
              VALUES ($1, 'ne', $2, $3, $4, TRUE)`,
@@ -809,7 +809,7 @@ export class ChangeRequestsService {
         if (changes.primaryNameEnglish) {
           const parts = changes.primaryNameEnglish.trim().split(/\s+/);
           const firstName = parts[0] || 'Unknown';
-          const lastName = parts.length > 1 ? parts.slice(1).join(' ') : 'Adhikari';
+          const lastName = parts.slice(1).join(' ');
           await client.query(
             `INSERT INTO person_names (person_id, language, first_name, last_name, full_name, is_primary)
              VALUES ($1, 'en', $2, $3, $4, TRUE)`,
@@ -820,7 +820,7 @@ export class ChangeRequestsService {
         if (changes.primaryNameNepali) {
           const parts = changes.primaryNameNepali.trim().split(/\s+/);
           const firstName = parts[0] || 'अज्ञात';
-          const lastName = parts.length > 1 ? parts.slice(1).join(' ') : 'अधिकारी';
+          const lastName = parts.slice(1).join(' ');
           await client.query(
             `INSERT INTO person_names (person_id, language, first_name, last_name, full_name, is_primary)
              VALUES ($1, 'ne', $2, $3, $4, TRUE)
@@ -832,7 +832,7 @@ export class ChangeRequestsService {
         if (changes.primaryNameEnglish) {
           const parts = changes.primaryNameEnglish.trim().split(/\s+/);
           const firstName = parts[0] || 'Unknown';
-          const lastName = parts.length > 1 ? parts.slice(1).join(' ') : 'Adhikari';
+          const lastName = parts.slice(1).join(' ');
           await client.query(
             `INSERT INTO person_names (person_id, language, first_name, last_name, full_name, is_primary)
              VALUES ($1, 'en', $2, $3, $4, TRUE)
