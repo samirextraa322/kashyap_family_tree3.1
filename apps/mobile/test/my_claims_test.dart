@@ -379,7 +379,7 @@ void main() {
     await tester.tap(destination.hitTestable());
     await tester.pumpAndSettle();
     expect(find.byType(MyClaimsScreen),findsOneWidget);
-    expect(paths,['/genealogy/search','/chat/conversations','/notifications','/profile/me','/capabilities','/life/birthdays/upcoming','/calendar/events','/genealogy/link-requests','/chat/newly-joined','/profile/me','/claims/mine']);
+    expect(paths,['/genealogy/search','/chat/conversations','/notifications','/profile/me','/capabilities','/life/birthdays/upcoming','/calendar/events','/change-requests/to-confirm','/genealogy/link-requests','/chat/newly-joined','/profile/me','/claims/mine']);
   });
 
   testWidgets('the Profile of a visitor has no owned-claim discovery destination', (tester) async {
