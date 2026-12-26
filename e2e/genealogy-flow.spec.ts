@@ -375,7 +375,7 @@ test.describe('End-to-End Genealogy, Tree & Duplicate Governance Flow (Milestone
       csvChunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
     }
     const csvContent = Buffer.concat(csvChunks).toString('utf8');
-    expect(csvContent).toContain('id,primaryNameNepali,primaryNameEnglish');
+    expect(csvContent).toContain('"Record ID","Name (Nepali)","Name (English)"');
     
     // Assert seeded protected person's ID is present in CSV
     expect(csvContent).toContain(seededPerson.id);
