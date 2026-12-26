@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
 import '../services/friendly_error.dart';
 import '../services/friendly_time.dart';
@@ -9,6 +10,7 @@ import '../services/sign_in_draft.dart';
 import '../localization/account_deletion_labels.dart';
 import '../localization/launch_copy.dart';
 import '../widgets/language_menu.dart';
+import '../widgets/look/page_header.dart' show pageBars;
 import 'help_screen.dart';
 
 enum _SignInStep { password, codeRequest, codeVerify, choosePassword }
@@ -210,6 +212,11 @@ class _SignInScreenState extends State<SignInScreen>
   }
 
   void _finishSignIn() {
+    if (_email && !widget.linkEmail) {
+      unawaited(widget.apiService
+          .rememberSignInEmail(_destination.text.trim())
+          .catchError((Object _) {}));
+    }
     _password.clear();
     _newPassword.clear();
     _code.clear();
@@ -921,6 +928,9 @@ class _SignInScreenState extends State<SignInScreen>
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && !_busy) back?.call();
       },
+      // The photo starts with a pale sky: dark letters on it in light mode.
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+      value: pageBars(context),
       child: Scaffold(
       resizeToAvoidBottomInset: true,
       appBar: showWelcomeChrome
@@ -1209,6 +1219,6 @@ class _SignInScreenState extends State<SignInScreen>
           ),
         ],
       ),
-    ));
+    )));
   }
 }

@@ -34,6 +34,7 @@ class LinkRequest {
     required this.parentRole,
     required this.status,
     required this.viewerAccepted,
+    this.alreadyConnected = false,
   });
 
   factory LinkRequest.parse(Object? raw) {
@@ -85,6 +86,7 @@ class LinkRequest {
       status: raw['status'] as String,
       viewerAccepted:
           raw[side == 'parent' ? 'parentAcceptedAt' : 'childAcceptedAt'] != null,
+      alreadyConnected: raw['alreadyConnected'] == true,
     );
   }
 
@@ -110,6 +112,9 @@ class LinkRequest {
   final String parentRole;
   final String status;
   final bool viewerAccepted;
+
+  /// Closed by the server: the tree already has the two as family.
+  final bool alreadyConnected;
 
   String? get otherPersonId =>
       viewerSide == 'parent' ? childPersonId : parentPersonId;
@@ -445,7 +450,8 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
   /// Someone recorded already as my parent, child or spouse: a second request
   /// is left over, whatever it asks for.
   bool _alreadyFamily(LinkRequest request) =>
-      request.open && _confirmed.contains(request.otherPersonId);
+      request.alreadyConnected ||
+      (request.open && _confirmed.contains(request.otherPersonId));
 
   String _relationship(LinkRequest request) {
     final copy = context.launchText;
@@ -952,8 +958,8 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               if (already)
                 Text(copy(
-                    ne: '${_name(request) ?? 'उहाँ'} पहिल्यै तपाईंको परिवारमा जोडिनुभएको छ। यो अनुरोध चाहिँदैन।',
-                    en: '${_name(request) ?? 'This person'} is already connected with you. This request is not needed.'))
+                    ne: '${_name(request) ?? 'उहाँ'} पहिल्यै तपाईंको परिवारमा जोडिनुभएको छ। तपाईंले केही गर्नुपर्दैन।',
+                    en: '${_name(request) ?? 'This person'} is already connected with you. You do not need to do anything.'))
               else
                 Text(_relationship(request)),
               // Advice for whoever is about to confirm, not for a finished one.
@@ -981,7 +987,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
                     key: Key('link-withdraw-${request.id}'),
                     onPressed: _busy ? null : () => _act(request, 'withdraw'),
                     child: Text(copy(ne: 'फिर्ता लिनुहोस्', en: 'Withdraw'))),
-              if (request.actionable)
+              if (request.actionable && !already)
                 Wrap(spacing: 8, children: [
                   if (canConfirm)
                     FilledButton(
