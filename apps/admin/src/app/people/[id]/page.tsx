@@ -53,6 +53,7 @@ export default function PersonProfilePage() {
   const id = params.id as string;
   const { accessToken, user, isLoading: sessionLoading } = useAuth();
   const token = accessToken;
+  const hasToken = Boolean(accessToken);
   // A background session refresh replaces the token. Read the newest one when needed, but do not reload:
   // that would throw away what the reviewer has open.
   const tokenRef = useRef(token);
@@ -113,7 +114,7 @@ export default function PersonProfilePage() {
   }, []);
 
   const fetchPerson = useCallback(async () => {
-    if (!id || sessionLoading) return;
+    if (!id || sessionLoading || !tokenRef.current) return;
     const seq = ++personSeqRef.current;
     const isCurrent = () => mountedRef.current && personSeqRef.current === seq;
     setLoading(true);
@@ -148,7 +149,7 @@ export default function PersonProfilePage() {
     } finally {
       if (isCurrent()) setLoading(false);
     }
-  }, [id, user?.id, sessionLoading]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [id, user?.id, sessionLoading, hasToken]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     void fetchPerson();

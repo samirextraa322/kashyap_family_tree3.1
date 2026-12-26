@@ -726,5 +726,23 @@ void main() {
         expect(find.byKey(const Key('memorial-review-notice')), findsOneWidget);
       });
     }
+
+    testWidgets('Nepali memorial page omits shraddha wording under add-day button',
+        (tester) async {
+      final api = _makeApi((request) async {
+        if (request.url.path == '/capabilities') return jsonResponse({});
+        return jsonResponse(_memorialJson());
+      });
+
+      await tester.pumpWidget(_wrap(
+        MemorialPage(api: api, personId: _personId, name: _longNameNe),
+        locale: 'ne',
+      ));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('memorial-add-day')), findsOneWidget);
+      expect(find.text('सम्झनाको मिति परिवारले नै छान्छ।'), findsOneWidget);
+      expect(find.textContaining('श्राद्ध'), findsNothing);
+    });
   });
 }

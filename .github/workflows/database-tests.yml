@@ -86,6 +86,8 @@ jobs:
       - run: pnpm run build:packages
       - run: pnpm --filter @kashyap/api run build
       - run: pnpm --filter @kashyap/admin run build
+        env:
+          NEXT_PUBLIC_E2E_HOOKS: 'true' # the browser tests renew the session through a window hook; never set on a real site
       - run: pnpm exec playwright install --with-deps chromium
       - name: Run Playwright End-to-End Browser Tests
         run: pnpm run test:e2e

@@ -1,5 +1,6 @@
 import { test, expect, Page } from '@playwright/test';
 import { toCsv } from '../apps/admin/src/lib/csv';
+import { safeNext } from '../apps/admin/src/lib/session';
 
 // Mocked API: the dashboard list, the menu limits, and the two-person removal rule in words.
 async function signIn(page: Page, role: string) {
@@ -19,6 +20,17 @@ test('exported cells are quoted and cannot run as formulas', () => {
   expect(csv.startsWith('﻿')).toBe(true);
   expect(csv).toContain('"काल्पनिक ""A""","\'=1+1"');
   expect(csv).toContain('"\'-2","\'@x"');
+});
+
+test('a cell that starts with spaces and then a formula is defused', () => {
+  expect(toCsv([['  =1+1']])).toContain('"\'  =1+1"');
+});
+
+test('the address to return to cannot lead off the portal', () => {
+  for (const value of ['/\t/elsewhere.example.test', '/\n/elsewhere.example.test', '//elsewhere.example.test']) {
+    expect(safeNext(value)).toBeNull();
+  }
+  expect(safeNext('/people?page=2')).toBe('/people?page=2');
 });
 
 test('the dashboard lists what is waiting and the menu offers only what the role may open', async ({ page }) => {

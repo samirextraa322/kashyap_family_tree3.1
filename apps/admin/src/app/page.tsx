@@ -202,7 +202,7 @@ const SUMMARY_TONES: Record<'blush' | 'stone' | 'amber', { card: string; count: 
 
 export default function Dashboard() {
   const router = useRouter();
-  const { user, accessToken, isLoading } = useAuth();
+  const { user, accessToken, isLoading, reconnecting } = useAuth();
   const { setCounts } = useDashboardCounts();
   const [data, setData] = useState<AttentionDto | null>(null);
   const [persons, setPersons] = useState<number | null>(null);
@@ -211,8 +211,8 @@ export default function Dashboard() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!isLoading && (!user || !accessToken)) router.replace('/login');
-  }, [isLoading, user, accessToken, router]);
+    if (!isLoading && !reconnecting && (!user || !accessToken)) router.replace('/login');
+  }, [isLoading, reconnecting, user, accessToken, router]);
 
   const loadDashboard = useCallback(async () => {
     if (!accessToken) return;
@@ -270,7 +270,7 @@ export default function Dashboard() {
   const roles = user?.roles ?? [];
   const canOpenBranches = mayOpen('/branches', roles);
 
-  if (isLoading) {
+  if (isLoading || (reconnecting && !accessToken)) {
     return (
       <PageContainer aria-label="Loading dashboard">
         <Skeleton className="h-9 w-64" />

@@ -20,6 +20,7 @@ import 'photo_disk_cache.dart';
 import 'join_invitation.dart';
 import 'sign_in_draft.dart';
 import 'qr_join.dart';
+import 'temp_sweep.dart';
 
 class ApiRequestException implements Exception {
   const ApiRequestException(this.statusCode, this.message,
@@ -295,7 +296,7 @@ class GenealogyApiService {
     final intent = accepted(await _send('POST', Uri.parse('$conversation/attachment-intents'), boundAccountId: owner,
       body: json.encode({'mimeType': voiceMimeType, 'byteSize': bytes.length, 'durationSeconds': int.parse(attachment['durationSeconds']!)})));
     final id = intent['intentId'], target = intent['upload'] is Map ? intent['upload']['url'] : null;
-    if (id is! String || target is! String || !target.startsWith('/')) { throw const FormatException('Invalid upload response'); }
+    if (id is! String || target is! String || !target.startsWith('/') || target.startsWith('//') || target.contains(r'\')) { throw const FormatException('Invalid upload response'); }
     accepted(await _send('PUT', Uri.parse(baseUrl).resolve(target), boundAccountId: owner,
       bytes: bytes, headers: {'Content-Type': voiceMimeType}));
     final sent = accepted(await _send('POST', Uri.parse('$conversation/attachments'), boundAccountId: owner,
@@ -431,9 +432,10 @@ class GenealogyApiService {
     final wiped = lastSeen.clear();
     final wipedPhotos = photoDiskCache.clear();
     final wipedRsvps = eventRsvpOutbox.clear();
+    final swept = sweepTemporaryCopies();
     try {
       await _serializeSessionStorage(() => _sessionStore.clear());
-      await Future.wait([wiped, wipedPhotos, wipedRsvps]);
+      await Future.wait([wiped, wipedPhotos, wipedRsvps, swept]);
       await draft;
     }
     finally {

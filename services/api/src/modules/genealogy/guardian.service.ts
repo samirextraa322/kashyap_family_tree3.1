@@ -5,7 +5,7 @@ import { Role } from '@kashyap/contracts';
 import { DatabaseService } from '../../database/database.service';
 import { PersonRepository } from '../../database/repositories/person.repository';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
-import { minorVisibilityLocked } from '../profile';
+import { loadAccountBirthDate, minorVisibilityLocked } from '../profile';
 import { isoDay } from './life-dates';
 import { GuardianRefusal, guardianEligibility, guardianEndReason, widenedVisibilityFields } from './guardian-rules';
 import type { ActorContext } from './genealogy.service';
@@ -21,7 +21,7 @@ export interface ManagedPersonUpdate {
 }
 
 const REFUSAL_STATUS: Record<GuardianRefusal, number> = {
-  GUARDIAN_ACCOUNT_INACTIVE: 403, NOT_VERIFIED_PARENT: 403, GUARDIAN_NOT_ADULT: 403,
+  GUARDIAN_ACCOUNT_INACTIVE: 403, NOT_VERIFIED_PARENT: 403, GUARDIAN_NOT_ADULT: 403, GUARDIAN_AGE_UNKNOWN: 403,
   MINOR_AGE_UNKNOWN: 409, PERSON_NOT_UNDER_16: 409, MINOR_ALREADY_CLAIMED: 409,
 };
 
@@ -64,8 +64,13 @@ export class GuardianService {
     const acct = await client.query<{ person_id: string | null }>('SELECT person_id FROM user_accounts WHERE id=$1', [row.guardian_account_id]);
     const guardianPerson = acct.rows[0]?.person_id ?? null;
     const edge = guardianPerson ? await client.query(`SELECT 1 FROM parent_links WHERE ${PARENT_EDGE}`, [guardianPerson, row.minor_person_id]) : { rows: [] };
-    const dob = await client.query<{ d: string | null }>('SELECT birth_date_ad::text AS d FROM persons WHERE id=$1', [row.minor_person_id]);
-    const reason = guardianEndReason({ edgeStillVerified: edge.rows.length > 0, minorBirthDateAd: isoDay(dob.rows[0]?.d ?? null) });
+    // Locked, so a claim or an archive cannot slip in between this check and a guardian's write.
+    const minor = (await client.query<{ d: string | null; claimed: boolean; is_archived: boolean }>(
+      `SELECT p.birth_date_ad::text AS d, p.is_archived,
+              (p.is_claimed OR p.claimed_user_id IS NOT NULL OR EXISTS(SELECT 1 FROM user_accounts u WHERE u.person_id = p.id)) AS claimed
+         FROM persons p WHERE p.id=$1 FOR UPDATE`, [row.minor_person_id])).rows[0];
+    const reason = guardianEndReason({ edgeStillVerified: edge.rows.length > 0, minorBirthDateAd: isoDay(minor?.d ?? null),
+      minorClaimed: minor?.claimed, minorArchived: minor?.is_archived });
     if (reason) await this.endRow(client, row, reason, actor);
     return reason;
   }
@@ -83,12 +88,14 @@ export class GuardianService {
       await assertNotOnTrial(client, actor.id);
       const guardianPersonId = acct?.person_id ?? null;
       const edge = guardianPersonId ? (await client.query<{ id: string }>(`SELECT id FROM parent_links WHERE ${PARENT_EDGE}`, [guardianPersonId, minorId])).rows[0] : undefined;
-      const guardianDob = guardianPersonId ? (await client.query<{ d: string | null }>('SELECT birth_date_ad::text AS d FROM persons WHERE id=$1', [guardianPersonId])).rows[0]?.d ?? null : null;
+      // The record's date, else the BS date or the date the member gave, as every other age rule reads it.
+      const guardianDob = (await loadAccountBirthDate(client, actor.id)).birthDate;
+      const guardianMarked = guardianPersonId ? (await client.query<{ is_minor_protected: boolean }>('SELECT is_minor_protected FROM persons WHERE id=$1', [guardianPersonId])).rows[0]?.is_minor_protected : false;
       const claimedByAccount = person.is_claimed || person.claimed_user_id !== null
         || (await client.query('SELECT 1 FROM user_accounts WHERE person_id=$1', [minorId])).rows.length > 0;
       const refusal = guardianEligibility({
         minorBirthDateAd: isoDay(person.birth_date_ad), minorClaimedByAccount: claimedByAccount, hasVerifiedParentEdge: !!edge,
-        guardianBirthDateAd: isoDay(guardianDob), guardianAccountUsable: !!acct?.usable,
+        guardianBirthDateAd: isoDay(guardianDob), guardianMarkedMinor: !!guardianMarked, guardianAccountUsable: !!acct?.usable,
       });
       if (refusal) return { refusal } as const;
       const existing = (await client.query<Row>(`SELECT * FROM person_guardians WHERE minor_person_id=$1 AND guardian_account_id=$2 AND status='active'`, [minorId, actor.id])).rows[0];
@@ -101,7 +108,10 @@ export class GuardianService {
     });
     if ('refusal' in outcome) {
       const r = outcome.refusal;
-      const body = { errorCode: r, message: 'You cannot become a guardian of this Person' };
+      const body = r === 'GUARDIAN_AGE_UNKNOWN'
+        ? { errorCode: r, message: 'Add your own date of birth first, or ask a family admin to record it. A guardian must be 18 or older.',
+            messageNepali: 'पहिले आफ्नो जन्ममिति राख्नुहोस्, वा परिवारका एडमिनलाई राखिदिन भन्नुहोस्। अभिभावक १८ वर्ष पूरा भएको हुनुपर्छ।' }
+        : { errorCode: r, message: 'You cannot become a guardian of this Person' };
       throw REFUSAL_STATUS[r] === 403 ? new ForbiddenException(body) : new ConflictException(body);
     }
     return toDto(outcome.row);

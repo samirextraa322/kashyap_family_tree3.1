@@ -16,6 +16,7 @@ import {
   isSupportedBsYear,
   BsDate,
 } from '@kashyap/localization';
+import { mayAdminister } from '../../../common/authority/may-administer';
 import { isLivingMinor, type MinorFacts } from '../../../common/privacy/known-minor';
 import type { FamilyCircle, FamilyCircles } from './family-circles';
 
@@ -117,34 +118,7 @@ export class PrivacyEngineService {
    */
   public isAuthorizedAdmin(viewer?: ViewerContext, personBranchId?: string): boolean {
     if (!viewer || !viewer.roles || viewer.roles.length === 0) return false;
-    if (viewer.roles.includes(Role.SUPER_ADMIN) || viewer.roles.includes(Role.CENTRAL_ADMIN)) {
-      return true;
-    }
-
-    // Authoritative roleAssignments check
-    if (viewer.roleAssignments !== undefined) {
-      if (
-        viewer.roleAssignments.some(
-          (a) => a.role === Role.SUPER_ADMIN || a.role === Role.CENTRAL_ADMIN,
-        )
-      ) {
-        return true;
-      }
-      if (!personBranchId) return false;
-      return viewer.roleAssignments.some(
-        (a) =>
-          (a.role === Role.BRANCH_ADMIN || a.role === Role.BRANCH_VERIFIER) &&
-          a.branchId === personBranchId,
-      );
-    }
-
-    if (viewer.roles.includes(Role.BRANCH_ADMIN) || viewer.roles.includes(Role.BRANCH_VERIFIER)) {
-      if (!personBranchId) return false;
-      if (viewer.branchId && viewer.branchId === personBranchId) return true;
-      if (viewer.branchIds && viewer.branchIds.includes(personBranchId)) return true;
-      return false;
-    }
-    return false;
+    return mayAdminister(viewer, personBranchId);
   }
 
   /**
@@ -373,7 +347,9 @@ export class PrivacyEngineService {
         id: s.id,
         spousePersonId: s.spousePersonId,
         status: s.status,
-        marriageDateBs: isMinor || (!isAdmin && !isVerified) ? undefined : s.marriageDateBs,
+        // A marriage date is about both people: it stays out if either of them is a protected minor.
+        marriageDateBs: isMinor || (s.person && isLivingMinor({ living_status: s.person.livingStatus, is_minor_protected: s.person.isMinorProtected, birth_year_bs: s.person.birthYearBs })) ||
+          (!isAdmin && !isVerified) ? undefined : s.marriageDateBs,
         person: this.filterPersonSummary(s.person, viewer),
       })),
       children: (detail.children || []).map((c) => ({
@@ -410,6 +386,7 @@ export class PrivacyEngineService {
         filtered.occupation = undefined;
         filtered.education = undefined;
         filtered.avatarUrl = undefined;
+        filtered.biography = undefined;
         // Show only birth year, redact exact dates
         if (filtered.birthDateBs) filtered.birthDateBs = filtered.birthYearBs ? `${filtered.birthYearBs} B.S.` : undefined;
         if (filtered.birthDateAd) filtered.birthDateAd = undefined;

@@ -72,9 +72,14 @@ test('account changes clear private calendar drafts without a page reload',async
  const code=await page.request.get(`${API}/auth/test-otp`,{params:{phoneNumber:`+977${phone}`}});expect(code.ok()).toBeTruthy();const {otp}=await code.json();
  const verified=await page.request.post(`${API}/auth/otp/verify`,{data:{otpSessionId:otpSession.otpSessionId,code:otp,deviceInfo:{deviceId:'calendar-switch-fixture',platform:'web',appVersion:'1.0.0'}}});expect(verified.ok()).toBeTruthy();const session=await verified.json();
  await page.evaluate(session=>{
-  const changes=[['kashyap_admin_user',JSON.stringify(session.user)],['kashyap_admin_access_token',session.accessToken]];
-  localStorage.setItem('kashyap_chat_outbox_generation',crypto.randomUUID());
-  for(const [key,newValue] of changes){const oldValue=localStorage.getItem(key);localStorage.setItem(key,newValue);window.dispatchEvent(new StorageEvent('storage',{key,oldValue,newValue,storageArea:localStorage}));}
+  const generation=crypto.randomUUID();
+  const key='kashyap_admin_user',oldValue=localStorage.getItem(key),newValue=JSON.stringify(session.user);
+  localStorage.setItem('kashyap_chat_outbox_generation',generation);
+  localStorage.setItem(key,newValue);
+  window.dispatchEvent(new StorageEvent('storage',{key,oldValue,newValue,storageArea:localStorage}));
+  const channel=new BroadcastChannel('kashyap_auth_channel');
+  channel.postMessage({type:'TOKEN_REFRESHED',accessToken:session.accessToken,user:session.user,generation,refreshedAt:Date.now()});
+  channel.close();
  },session);
  await expect(dialog).toHaveCount(0);await expect(create).toBeEnabled();await create.click();await expect(dialog.getByPlaceholder('e.g. Kul Puja BS 2083')).toHaveValue('');
  release();await (await lateResponse).finished();await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));

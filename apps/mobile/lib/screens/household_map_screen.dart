@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import '../services/friendly_error.dart';
+import '../services/friendly_time.dart';
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/look/app_icon.dart';
+import '../widgets/look/look_parts.dart';
 import '../widgets/pull_to_refresh.dart';
 import '../widgets/look/quiet_loading.dart';
 
@@ -48,9 +50,86 @@ class _HouseholdMapState extends State<HouseholdMapScreen> {
       _ => copy(ne: 'अवस्था उपलब्ध छैन', en: 'Status unavailable'),
     };
   }
+  String? _clean(Object? value) {
+    final text = value?.toString().trim() ?? '';
+    return text.isEmpty ? null : text;
+  }
+
+  bool _samePlace(String a, String b) =>
+      a.toLowerCase() == b.toLowerCase();
+
+  String _householdUnit(BuildContext context, num count) {
+    final nepali = context.usesNepali;
+    final digits = localDigits(
+      count == count.roundToDouble() ? '${count.toInt()}' : '$count',
+      nepali: nepali,
+    );
+    if (nepali) return '$digits घरपरिवार';
+    return count == 1 ? '$digits household' : '$digits households';
+  }
+
+  List<MapEntry<String, List<Map<String, dynamic>>>> _groupedPoints(
+      BuildContext context) {
+    final fallback = context.launchText(
+      ne: 'जिल्ला उल्लेख छैन',
+      en: 'District unavailable',
+    );
+    final groups = <String, List<Map<String, dynamic>>>{};
+    for (final raw in _points) {
+      if (raw is! Map) continue;
+      final point = Map<String, dynamic>.from(raw);
+      final district = _clean(point['district']) ?? fallback;
+      (groups[district] ??= []).add(point);
+    }
+    return groups.entries.toList()
+      ..sort((a, b) => a.key.toLowerCase().compareTo(b.key.toLowerCase()));
+  }
+
+  Widget _areaRow(
+    BuildContext context,
+    String district,
+    Map<String, dynamic> point,
+  ) {
+    final copy = context.launchText;
+    final title = _clean(point['title']);
+    final municipality = _clean(point['municipality']);
+    final count =
+        point['totalHouseholds'] is num ? point['totalHouseholds'] as num : null;
+    final String primary;
+    final List<String> details;
+    if (title != null && !_samePlace(title, district)) {
+      primary = title;
+      details = [
+        if (municipality != null &&
+            !_samePlace(municipality, title) &&
+            !_samePlace(municipality, district))
+          municipality,
+        if (count != null) _householdUnit(context, count),
+      ];
+    } else if (municipality != null && !_samePlace(municipality, district)) {
+      primary = municipality;
+      details = [
+        if (count != null) _householdUnit(context, count),
+      ];
+    } else if (count != null) {
+      primary = _householdUnit(context, count);
+      details = [copy(ne: 'अनुमानित स्थान', en: 'Approximate area')];
+    } else {
+      primary = title ?? municipality ?? district;
+      details = [copy(ne: 'अनुमानित स्थान', en: 'Approximate area')];
+    }
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      leading: AppIcon(AppGlyph.pin, color: context.colors.accent),
+      title: Text(primary),
+      subtitle: details.isEmpty ? null : Text(details.join(' · ')),
+    );
+  }
+
   @override
   Widget build(BuildContext context){
     final copy = context.launchText;
+    final groups = _groupedPoints(context);
     return Scaffold(appBar:AppBar(
       leading: Navigator.maybeOf(context)?.canPop() == true
           ? IconButton(
@@ -69,33 +148,41 @@ class _HouseholdMapState extends State<HouseholdMapScreen> {
       const SizedBox(height: 4),
       Align(alignment: AlignmentDirectional.centerStart, child: TextButton(onPressed:_load,child:Text(copy(ne:'देखाउनुहोस्',en:'Show areas')))),
       const SizedBox(height: 8),
-      if(_points.isNotEmpty)ClipRRect(borderRadius:BorderRadius.circular(18),child:SizedBox(height:240,child:InteractiveViewer(minScale:1,maxScale:4,child:CustomPaint(painter:_LocalityPainter(_points,context.colors),child:const SizedBox.expand())))),
-      if(_points.isEmpty)Padding(padding:const EdgeInsets.all(16),child:Text(copy(ne:'अहिलेसम्म कुनै ठाउँ साझा गरिएको छैन।',en:'No areas shared with you yet.'))),
-      const SizedBox(height: 8),
-      ..._points.map((p)=>ListTile(contentPadding:EdgeInsets.zero,leading:AppIcon(AppGlyph.pin,color:context.colors.accent),title:Text((p['title']??p['district']).toString()),subtitle:Text('${p['municipality']??''} · ${p['district']} · ${p['totalHouseholds']??copy(ne:'अनुमानित स्थान',en:'Approximate area')}'))),
+      if(groups.isEmpty)Padding(padding:const EdgeInsets.all(16),child:Text(copy(ne:'अहिलेसम्म कुनै ठाउँ साझा गरिएको छैन।',en:'No areas shared with you yet.'))),
+      for (final group in groups) ...[
+        Padding(
+          padding: const EdgeInsets.only(top: 12, bottom: 6),
+          child: Text(
+            [
+              group.key,
+              if (group.value.length > 1 &&
+                  group.value.every((p) => p['totalHouseholds'] is num))
+                _householdUnit(
+                  context,
+                  group.value.fold<num>(
+                    0,
+                    (sum, p) => sum + (p['totalHouseholds'] as num),
+                  ),
+                ),
+            ].join(' · '),
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+        ),
+        SoftCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final point in group.value)
+                _areaRow(context, group.key, point),
+            ],
+          ),
+        ),
+      ],
       const SizedBox(height: 12),
       if(widget.apiService.authToken!=null)FilledButton(onPressed:_edit,child:Text(copy(ne:'आफ्नो ठाउँ राख्नुहोस्',en:'Choose my area'))),
       if(_mine!=null)...[const SizedBox(height:12),Text('${copy(ne:'समीक्षा स्थिति',en:'Review status')}: ${_statusText(context,_mine!['status'])}'),if(_mine!['review_reason']!=null)Text(_mine!['review_reason'] as String),if(_mine!['map_consent']==true)TextButton(onPressed:_withdraw,child:Text(copy(ne:'मेरो ठाउँ हटाउनुहोस्',en:'Remove my area')))],
     ])));
   }
-}
-class _LocalityPainter extends CustomPainter {
-  final List points;
-  final AppColors colors;
-  _LocalityPainter(this.points,this.colors);
-  @override
-  void paint(Canvas canvas,Size size){
-    final grid=Paint()..color=colors.outline..strokeWidth=1;
-    canvas.drawRect(Offset.zero&size,Paint()..color=colors.stone);
-    for(double x=0;x<size.width;x+=40){canvas.drawLine(Offset(x,0),Offset(x,size.height),grid);}
-    for(double y=0;y<size.height;y+=40){canvas.drawLine(Offset(0,y),Offset(size.width,y),grid);}
-    final lats=points.map((p)=>(p['approxLatitude'] as num).toDouble()).toList()..sort();
-    final lngs=points.map((p)=>(p['approxLongitude'] as num).toDouble()).toList()..sort();
-    final minLat=lats.first-.2,maxLat=lats.last+.2,minLng=lngs.first-.2,maxLng=lngs.last+.2;
-    for(final p in points){final at=Offset(20+((p['approxLongitude'] as num)-minLng)/(maxLng-minLng)*(size.width-40),size.height-20-((p['approxLatitude'] as num)-minLat)/(maxLat-minLat)*(size.height-40));canvas.drawCircle(at,9,Paint()..color=AppTheme.sindoor);canvas.drawCircle(at,3,Paint()..color=Colors.white);}
-  }
-  @override
-  bool shouldRepaint(covariant _LocalityPainter old)=>old.points!=points||old.colors!=colors;
 }
 class _HouseholdEditor extends StatefulWidget {
   final GenealogyApiService api;final Map<String,dynamic>? record;

@@ -1,3 +1,4 @@
+import { allowedFields } from '../../common/validation/request-fields';
 import {
   Controller,
   Get,
@@ -84,6 +85,13 @@ class KinshipRelationsBodyDto {
   @MaxLength(64, { each: true })
   personIds!: string[];
 }
+
+// The bodies below are TypeScript interfaces, so the global ValidationPipe cannot refuse unknown keys.
+const SHARED_PERSON_FIELDS = ['names', 'gender', 'livingStatus', 'branchId', 'generation', 'birthYearBs', 'birthDateBs', 'birthDateAd',
+  'birthPlace', 'deathYearBs', 'deathDateBs', 'deathDateAd', 'deathPlace', 'gotra', 'kuldevata', 'moolGhar', 'currentAddress',
+  'occupation', 'education', 'biography', 'phoneVisibility', 'addressVisibility', 'dobVisibility', 'isMinorProtected', 'justificationReason'];
+const CREATE_PERSON_FIELDS = [...SHARED_PERSON_FIELDS, 'parentPersonIds', 'spousePersonIds', 'allowDuplicateOverride'];
+const UPDATE_PERSON_FIELDS = [...SHARED_PERSON_FIELDS, 'showInFamilyLine', 'profileVisibility', 'privacyVisibility', 'version'];
 
 @ApiTags('Genealogy')
 @Controller('genealogy')
@@ -366,6 +374,7 @@ export class GenealogyController {
     @Body() dto: CreatePersonDto | AdminCreatePersonDto,
     @Req() req: any,
   ): Promise<PersonDetailDto> {
+    allowedFields(dto, CREATE_PERSON_FIELDS);
     const actor = this.extractActor(user, req);
     const created = await this.genealogyService.createPerson(dto, actor);
     // Background candidate scan for created person
@@ -384,6 +393,7 @@ export class GenealogyController {
     @CurrentUser() user: AuthenticatedUser,
     @Req() req: any,
   ): Promise<PersonDetailDto> {
+    allowedFields(dto, UPDATE_PERSON_FIELDS);
     return this.genealogyService.updatePerson(id, dto, this.extractActor(user, req));
   }
 
@@ -413,6 +423,7 @@ export class GenealogyController {
     @CurrentUser() user: AuthenticatedUser,
     @Req() req: any,
   ): Promise<{ success: true }> {
+    allowedFields(body, ['parentId', 'parentType']);
     await this.genealogyService.addParentLink(
       body.parentId,
       childId,
@@ -448,6 +459,7 @@ export class GenealogyController {
     @CurrentUser() user: AuthenticatedUser,
     @Req() req: any,
   ): Promise<{ success: true }> {
+    allowedFields(body, ['spouseId', 'status', 'marriageDateBs']);
     await this.genealogyService.addSpouseLink(
       personId,
       body.spouseId,

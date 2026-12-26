@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import '../localization/birth_date_words.dart';
 import '../localization/launch_copy.dart';
@@ -16,6 +17,7 @@ import '../widgets/own_profile_avatar.dart';
 import '../widgets/stale_notice.dart';
 import 'profile_privacy_screen.dart';
 import 'access_invite_screen.dart';
+import 'family_book_screen.dart';
 import 'my_claims_screen.dart';
 import 'person_invitation_screen.dart';
 import 'my_family_screen.dart';
@@ -375,7 +377,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
   }
 
   /// Under the big buttons: the roots, by their village, and help.
-  Widget _rows(BuildContext context) {
+  Widget _rows(BuildContext context, String? personId) {
     final copy = context.launchText;
     return RowsCard(children: [
       LinkRow(
@@ -390,6 +392,16 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
         title: copy(ne: 'हाम्रो वंश', en: 'Our roots'),
         onTap: () => _open(OurRootsScreen(api: widget.api)),
       ),
+      if (personId != null && defaultTargetPlatform == TargetPlatform.android)
+        LinkRow(
+          key: const ValueKey('profile-family-book'),
+          icon: Icons.auto_stories_outlined,
+          title: copy(ne: 'वंशावली पुस्तक', en: 'Family book'),
+          onTap: () => _open(FamilyBookScreen(
+            apiService: widget.api,
+            focusId: personId,
+          )),
+        ),
       LinkRow(
         key: const ValueKey('profile-help'),
         icon: Icons.help_outline,
@@ -604,7 +616,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                               ),
                             ] else
                               const SizedBox(height: 24),
-                            _rows(context),
+                            _rows(context, personId),
                             if (personId != null)
                               Padding(
                                 padding: const EdgeInsets.only(bottom: 24),

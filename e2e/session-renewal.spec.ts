@@ -26,7 +26,6 @@ async function signedIn(page: Page, refresh: (call: number) => { status: number;
     );
   });
   await page.addInitScript((u) => {
-    localStorage.setItem('kashyap_admin_access_token', 'expired-token');
     localStorage.setItem('kashyap_admin_user', JSON.stringify(u));
   }, user);
   return seen;
@@ -54,4 +53,124 @@ test('a session that cannot be renewed goes to sign-in and remembers the page', 
   await expect(page).toHaveURL(/\/login\?expired=1&next=%2Fpeople$/);
   await expect(page.getByText('Please sign in again.', { exact: false })).toBeVisible();
   expect(seen.refreshes).toBeGreaterThanOrEqual(2);
+});
+
+test('a 503 on refresh keeps the admin on the page, shows a notice, and recovers without reload', async ({ page }) => {
+  let down = true;
+  let unauthSearches = 0;
+  let refreshes = 0;
+  await page.route('**/*', (route) =>
+    ['fetch', 'xhr'].includes(route.request().resourceType()) && !route.request().url().includes('_rsc')
+      ? route.fulfill(json([]))
+      : route.fallback(),
+  );
+  await page.route('**/auth/refresh', (route) => {
+    refreshes++;
+    return down
+      ? route.fulfill(json({ message: 'Service Unavailable' }, 503))
+      : route.fulfill(json({ accessToken: 'recovered-token', user }));
+  });
+  await page.route('**/auth/mfa/status', (route) => route.fulfill(json({ required: false, verified: true })));
+  await page.route('**/genealogy/search**', (route) => {
+    const auth = route.request().headers().authorization ?? '';
+    if (!auth) unauthSearches++;
+    return route.fulfill(
+      auth === 'Bearer recovered-token'
+        ? json({
+            items: [
+              {
+                id: '00000000-0000-4000-8000-000000000101',
+                primaryNameNepali: 'राम कश्यप',
+                primaryNameEnglish: 'Ram Kashyap',
+                gender: 'MALE',
+                livingStatus: 'LIVING',
+                generation: 1,
+                branchId: '00000000-0000-4000-8000-000000000201',
+              },
+            ],
+            total: 1,
+            page: 1,
+            limit: 15,
+          })
+        : json({ message: 'Unauthorized' }, 401),
+    );
+  });
+  await page.addInitScript((u) => {
+    localStorage.setItem('kashyap_admin_user', JSON.stringify(u));
+  }, user);
+
+  await page.goto('/people');
+  const notice = page.getByRole('status').filter({ hasText: 'Cannot reach the server. Trying again…' });
+  await expect(notice).toBeVisible();
+  await expect(page).toHaveURL(/\/people$/);
+  expect(unauthSearches).toBe(0);
+
+  await page.reload();
+  await expect(notice).toBeVisible();
+  await expect(page).toHaveURL(/\/people$/);
+  expect(unauthSearches).toBe(0);
+
+  down = false;
+  await expect(page.getByText('Ram Kashyap').first()).toBeVisible({ timeout: 15000 });
+  await expect(notice).toHaveCount(0);
+  await expect(page).toHaveURL(/\/people$/);
+  expect(refreshes).toBeGreaterThanOrEqual(3);
+  expect(unauthSearches).toBe(0);
+});
+
+test('a reconnecting tab recovers immediately when another tab broadcasts a refreshed token', async ({ page }) => {
+  await page.route('**/*', (route) =>
+    ['fetch', 'xhr'].includes(route.request().resourceType()) && !route.request().url().includes('_rsc')
+      ? route.fulfill(json([]))
+      : route.fallback(),
+  );
+  await page.route('**/auth/refresh', (route) => route.fulfill(json({ message: 'Service Unavailable' }, 503)));
+  await page.route('**/auth/mfa/status', (route) => route.fulfill(json({ required: false, verified: true })));
+  await page.route('**/genealogy/search**', (route) =>
+    route.fulfill(
+      route.request().headers().authorization === 'Bearer peer-token'
+        ? json({
+            items: [
+              {
+                id: '00000000-0000-4000-8000-000000000102',
+                primaryNameNepali: 'सीता कश्यप',
+                primaryNameEnglish: 'Sita Kashyap',
+                gender: 'FEMALE',
+                livingStatus: 'LIVING',
+                generation: 2,
+                branchId: '00000000-0000-4000-8000-000000000201',
+              },
+            ],
+            total: 1,
+            page: 1,
+            limit: 15,
+          })
+        : json({ message: 'Unauthorized' }, 401),
+    ),
+  );
+  await page.addInitScript((u) => {
+    localStorage.setItem('kashyap_admin_user', JSON.stringify(u));
+    localStorage.setItem('kashyap_chat_outbox_generation', 'gen-test');
+  }, user);
+
+  await page.goto('/people');
+  const notice = page.getByRole('status').filter({ hasText: 'Cannot reach the server. Trying again…' });
+  await expect(notice).toBeVisible();
+  await expect(page).toHaveURL(/\/people$/);
+
+  await page.evaluate((u) => {
+    const channel = new BroadcastChannel('kashyap_auth_channel');
+    channel.postMessage({
+      type: 'TOKEN_REFRESHED',
+      accessToken: 'peer-token',
+      user: u,
+      refreshedAt: Date.now(),
+      generation: 'gen-test',
+    });
+    channel.close();
+  }, user);
+
+  await expect(page.getByText('Sita Kashyap').first()).toBeVisible({ timeout: 5000 });
+  await expect(notice).toHaveCount(0);
+  await expect(page).toHaveURL(/\/people$/);
 });

@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../localization/bs_calendar_labels.dart';
 import '../../localization/launch_copy.dart';
+import '../../services/bs_calendar.dart';
+import '../../services/calendar_time.dart';
 import '../../services/friendly_time.dart';
 import '../../services/genealogy_api_service.dart';
 import '../calendar_session_guard.dart';
@@ -70,6 +73,26 @@ class _CalendarEventHistoryScreenState extends State<CalendarEventHistoryScreen>
     };
   }
 
+  String _whenText(BuildContext context, Map<String, dynamic> row) {
+    final nepali = context.usesNepali;
+    final raw = row['createdAt'] as String;
+    final parsed = DateTime.tryParse(raw);
+    final day = parsed == null
+        ? null
+        : (parsed.isUtc ? nepalWallClock(parsed) : parsed);
+    final bs = day == null
+        ? null
+        : BsDay.fromAd(DateTime.utc(day.year, day.month, day.day));
+    final when = friendlyDateTime(raw, nepali: nepali);
+    final parts = [
+      if (bs != null) context.bsDate(bs),
+      when,
+      if (row['actorKind'] == 'SYSTEM')
+        context.launchText(ne: 'प्रणाली', en: 'System'),
+    ];
+    return parts.join(' · ');
+  }
+
   @override
   Widget build(BuildContext context) {
     final nepali = context.usesNepali;
@@ -121,9 +144,13 @@ class _CalendarEventHistoryScreenState extends State<CalendarEventHistoryScreen>
                       '${copy(ne: 'क्रम', en: 'Update')} ${localDigits('${row['version']}', nepali: nepali)} · ${_action(context, row['action'])}'),
                   subtitle: row['createdAt'] is String
                       ? Text(
-                          friendlyDateTime(row['createdAt'], nepali: nepali),
+                          _whenText(context, row),
                           style: Theme.of(context).textTheme.bodySmall)
-                      : null,
+                      : (row['actorKind'] == 'SYSTEM'
+                          ? Text(
+                              copy(ne: 'प्रणाली', en: 'System'),
+                              style: Theme.of(context).textTheme.bodySmall)
+                          : null),
                 ),
             ]),
     );

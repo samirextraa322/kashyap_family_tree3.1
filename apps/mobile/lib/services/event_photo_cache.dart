@@ -6,9 +6,9 @@ import 'package:http/http.dart' as http;
 
 import 'genealogy_api_service.dart';
 
-/// Event photo bytes (thumbnail and display), held in memory only for the
-/// signed-in account: never written to disk or logged, and dropped on
-/// sign-out or account change.
+/// Event photo bytes (thumbnail and display) for the signed-in account. This
+/// cache holds them in memory; small thumbnails are also kept by
+/// [PhotoDiskCache]. Never logged, and dropped on sign-out or account change.
 class EventPhotoCache {
   EventPhotoCache._(this._api, this._kind, this._fetch) {
     _api.sessionChanges.addListener(_clear);

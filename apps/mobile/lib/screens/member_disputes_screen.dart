@@ -4,6 +4,7 @@ import '../services/genealogy_api_service.dart';
 import '../localization/claim_labels.dart';
 import '../localization/launch_copy.dart';
 import '../theme/app_theme.dart';
+import '../widgets/localized_counter.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
 import '../widgets/look/quiet_loading.dart';
@@ -199,7 +200,7 @@ class _MemberDisputesScreenState extends State<MemberDisputesScreen> {
         const SizedBox(height:8),
         Text(copy(ne:'हामीलाई भन्नुहोस्। परिवारको अर्को जिम्मेवार व्यक्तिले जाँच गर्नुहुन्छ। निर्णय नभएसम्म केही बदलिँदैन।',en:'Tell us. Another trusted person will check it. Nothing changes until they decide.')),
         gap,
-        TextField(key:const ValueKey('dispute-reason'),controller:_reason,enabled:_editable,maxLength:4000,maxLines:3,decoration:InputDecoration(labelText:labels['reason'])),
+        TextField(key:const ValueKey('dispute-reason'),controller:_reason,enabled:_editable,maxLength:4000,buildCounter:localizedCounter,maxLines:3,decoration:InputDecoration(labelText:labels['reason'])),
         gap,
         Text(copy(ne:'फोटो पठाउने (ऐच्छिक)',en:'Add a photo (optional)'),style:Theme.of(context).textTheme.titleMedium),
         const SizedBox(height:8),

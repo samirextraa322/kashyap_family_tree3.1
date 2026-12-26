@@ -255,6 +255,17 @@ describe('AUTH-1 PasswordAuthService (unit)', () => {
     ).rejects.toMatchObject({ status: 429, retryAfterSeconds: 300 });
   }, 30000);
 
+  it('counts password changes apart from sign-in attempts, so strangers cannot block them', async () => {
+    const h = createHarness({ fresh: false });
+    h.db.query.mockResolvedValueOnce({ rows: [] });
+    await h.service.login({ email: 'member@example.org', password: 'wrong-password-1' }, '127.0.0.1', 'agent').catch(() => undefined);
+    h.db.query.mockResolvedValueOnce({ rows: [{ email: 'member@example.org', password_hash: validHash }] });
+    await h.service.setPassword(makeOwner(), { password: 'new-garden-path', currentPassword: 'wrong-password-1' }, '127.0.0.1').catch(() => undefined);
+    const keys = h.redis.eval.mock.calls.map((call) => call[2]);
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).not.toBe(keys[0]);
+  }, 30000);
+
   it('sets password in a transaction for fresh session and revokes other families when changing', async () => {
     const h = createHarness({ fresh: true });
     const queries: Array<{ sql: string; params?: unknown[] }> = [];

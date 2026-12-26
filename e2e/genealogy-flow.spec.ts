@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { currentToken, trackTokens } from './helpers/auth';
 
 const API_BASE = process.env.API_BASE || 'http://127.0.0.1:3000';
 
@@ -6,6 +7,7 @@ test.describe('End-to-End Genealogy, Tree & Duplicate Governance Flow (Milestone
   const adminPhone = '9800000001';
 
   async function loginAsAdmin(page: any): Promise<{ token: string; branchId: string }> {
+    trackTokens(page);
     await page.goto('/login');
     await page.request.post(`${API_BASE}/auth/test-clear-cooldown`, {
       data: { phoneNumber: adminPhone },
@@ -24,7 +26,7 @@ test.describe('End-to-End Genealogy, Tree & Duplicate Governance Flow (Milestone
     await expect(page.locator('text=Home dashboard')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Account menu' })).toContainText('Super Admin');
 
-    const token = await page.evaluate(() => localStorage.getItem('kashyap_admin_access_token'));
+    const token = await currentToken(page);
     expect(token).toBeTruthy();
 
     const branchesRes = await page.request.get(`${API_BASE}/genealogy/branches`, { headers: { Authorization: `Bearer ${token}` } });
