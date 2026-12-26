@@ -196,7 +196,7 @@ describe('Two families that are not connected', () => {
   const queries = (route: string): string => ({
     '/admin/lookup': `type=PERSON&id=${t.A.father}`,
     '/calendar/invitees': 'q=Zal',
-    '/calendar/period': `source=AD&view=MONTH&date=${new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10)}`,
+    '/calendar/period': `source=AD&view=MONTH&date=${new Date(Date.now() + 5 * 86_400_000 + 20_700_000 /* the day in Nepal */).toISOString().slice(0, 10)}`,
     '/calendar/recurrences/:id/preview': 'year=2027',
     '/chat/conversations/:id/messages/search': 'q=Zal',
     '/cultural/marriage/eligibility': 'gotra1=ZalGotra&gotra2=ZalGotra',

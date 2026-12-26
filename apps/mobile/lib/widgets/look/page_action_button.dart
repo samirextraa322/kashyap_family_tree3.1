@@ -68,7 +68,9 @@ class PageActionButtonState extends State<PageActionButton> {
       final by = notification.scrollDelta ?? 0;
       if (by > 0) {
         hidden = true;
-      } else if (by < 0) {
+      } else if (by < 0 && notification.metrics.extentAfter > 0) {
+        // Settling back at the very end is the list's own move, not a finger
+        // going up.
         hidden = false;
       }
     }
@@ -80,7 +82,7 @@ class PageActionButtonState extends State<PageActionButton> {
   void settle() {
     final scroll = widget.scroll;
     if (!scroll.hasClients ||
-        scroll.positions.last.maxScrollExtent < pageButtonRoom * 2) {
+        scroll.positions.last.maxScrollExtent <= 0) {
       show();
     }
   }
