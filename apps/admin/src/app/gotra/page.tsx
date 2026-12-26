@@ -31,7 +31,12 @@ export default function GotraToCheckPage() {
     if (!accessToken || !allowed) return;
     setLoadError('');
     try {
-      setList(await ApiClient.json<GotraToCheckDto>('/admin/gotra-check', accessToken));
+      const data = await ApiClient.json<GotraToCheckDto>('/admin/gotra-check', accessToken);
+      if (!data || !Array.isArray(data.items)) {
+        setLoadError('The server sent an unexpected answer. Please try again.');
+        return;
+      }
+      setList(data);
     } catch (error) {
       setLoadError(plainError(error));
     }

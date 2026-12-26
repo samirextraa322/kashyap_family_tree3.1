@@ -210,7 +210,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                     widget.selectedPerson)),
       ),
       LinkRow(
-        icon: Icons.temple_hindu_outlined,
+        icon: Icons.menu_book_outlined,
         title: copy(ne: 'हाम्रो वंश', en: 'Our roots'),
         onTap: () => _open(OurRootsScreen(api: widget.api)),
       ),

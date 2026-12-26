@@ -137,6 +137,7 @@ export function AuditDeliveryPanel() {
       });
       if (!response.ok) throw new Error('Audit delivery status is unavailable.');
       const result: DeliveryStatus = await response.json();
+      if (!result?.backlog || !result.worker) throw new Error('The server sent an unexpected answer. Please try again in a moment.');
       if (!controller.signal.aborted) setData(result);
     } catch (failure) {
       if (!controller.signal.aborted) {
@@ -204,7 +205,7 @@ export function AuditDeliveryPanel() {
                   ))}
                 </dl>
 
-                <div className="space-y-1 text-sm text-slate-700">
+                <div className="space-y-1 break-words text-sm text-slate-700">
                   <p>
                     This API process: {data.worker.lifecycle} ({formatEnumLabel(data.worker.lifecycle)})
                     {data.worker.inFlight ? ' · processing' : ''}. Last completed cycle:{' '}
@@ -279,7 +280,7 @@ export function AuditDeliveryPanel() {
                   )}
 
                   {notification ? (
-                    <div className="space-y-1 text-sm text-slate-700">
+                    <div className="space-y-1 break-words text-sm text-slate-700">
                       <p>
                         Notification worker, this API process: {notification.lifecycle}
                         {notification.inFlight ? ' · processing' : ''}. Last completed notification

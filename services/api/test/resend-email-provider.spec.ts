@@ -35,9 +35,9 @@ describe('ResendEmailProvider (E5-1)', () => {
     expect(p.send).toHaveBeenCalledTimes(1);
     const [payload, options] = p.send.mock.calls[0];
     expect(payload).toMatchObject({
-      from: 'Nepali Bansawali <otp@example.org>',
+      from: 'Bansaj <otp@example.org>',
       to: ['delivered@resend.dev'],
-      subject: 'नेपाली वंशावली — Verification code',
+      subject: 'वंशज — Verification code',
     });
     expect(payload.text).toContain('482913');
     expect(payload.text).toContain('Expires in five minutes');

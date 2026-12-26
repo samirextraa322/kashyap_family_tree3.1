@@ -177,7 +177,10 @@ void main() {
     await _pump(tester, server.api());
     await tester.tap(find.byKey(const Key('shraddha-correct')));
     await tester.pumpAndSettle();
-    expect(find.text('Ask your pandit, then enter the day.'), findsOneWidget);
+    expect(
+        find.text(
+            'Enter the day your family chooses. If you use a calendar or guide, check with them first.'),
+        findsOneWidget);
     await tester.enterText(
         find.byKey(const Key('shraddha-place')), 'Another made-up place');
     await tester.ensureVisible(find.byKey(const Key('shraddha-save')));

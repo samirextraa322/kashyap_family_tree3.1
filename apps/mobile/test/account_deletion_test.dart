@@ -66,6 +66,7 @@ void main() {
     final response=Completer<http.Response>();var posts=0;
     final api=GenealogyApiService(client:MockClient((r) async {
       if(r.url.path.endsWith('capabilities')) return jsonResponse({'publicHelpEmail':null});
+      if(r.url.path=='/qr-join/me') return jsonResponse({'needsEmail':false});
       if(r.url.path.endsWith('delete-challenge')) return jsonResponse(challenge());posts++;return response.future;
     }))..setAuthToken('old');addTearDown(api.dispose);
     var confirmedEvents=0;api.onAccountDeleted=()=>confirmedEvents++;

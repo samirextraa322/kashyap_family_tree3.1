@@ -137,7 +137,7 @@ void main() {
             child: EventShareCard(
               title: 'Fictional Gathering',
               dateLine: 'Sat, 2 Jan 2027 · 10:00 AM',
-              brandName: 'Nepali Bansawali',
+              brandName: 'Bansaj',
             ),
           ),
         ),
@@ -148,7 +148,7 @@ void main() {
     expect(find.byKey(const ValueKey('event-card-date-row')), findsOneWidget);
     expect(find.byKey(const ValueKey('event-card-venue-row')), findsNothing);
     expect(find.byKey(const ValueKey('event-card-link')), findsNothing);
-    expect(find.text('Nepali Bansawali'), findsOneWidget);
+    expect(find.text('Bansaj'), findsOneWidget);
     expect(tester.getSize(find.byType(EventShareCard)), const Size(360, 450));
   });
 
@@ -164,7 +164,7 @@ void main() {
               dateLine: 'Sat, 2 Jan 2027',
               timeLine: '10:00 AM',
               venue: 'Fictional Community Hall, Bhaktapur',
-              brandName: 'Nepali Bansawali',
+              brandName: 'Bansaj',
               link: 'https://example.test/app',
             ),
           ),
@@ -194,7 +194,7 @@ void main() {
         final longVenue = isNe
             ? 'काल्पनिक अधिकारी परिवारको पुरानो घर, दरबार स्क्वायर, भक्तपुर नगरपालिका वडा नं. ३'
             : 'Fictional Adhikari Old Family House, Durbar Square Area, Bhaktapur Municipality Ward 3';
-        final brand = isNe ? 'नेपाली वंशावली' : 'Nepali Bansawali';
+        final brand = isNe ? 'वंशज' : 'Bansaj';
 
         await tester.pumpWidget(
           _app(
@@ -247,7 +247,7 @@ void main() {
         expect(find.byKey(const ValueKey('event-card-share-text-only')),
             findsOneWidget);
         expect(
-          find.text(isNe ? 'नेपाली वंशावली' : 'Nepali Bansawali'),
+          find.text(isNe ? 'वंशज' : 'Bansaj'),
           findsOneWidget,
         );
         expect(find.textContaining('Private note'), findsNothing);
@@ -272,7 +272,7 @@ void main() {
                 title: 'Fictional Gathering',
                 dateLine: 'Sat, 2 Jan 2027 · 10:00 AM',
                 venue: 'Fictional hall',
-                brandName: 'Nepali Bansawali',
+                brandName: 'Bansaj',
               ),
             ),
           ),

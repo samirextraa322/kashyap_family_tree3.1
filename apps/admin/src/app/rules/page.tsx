@@ -9,7 +9,7 @@ import {
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'Community rules draft · Nepali Bansawali',
+  title: 'Community rules draft · Bansaj',
   robots: { index: false, follow: false },
 };
 
@@ -24,7 +24,7 @@ export default function RulesPage() {
     >
       <section id="english" lang="en" className="space-y-5 text-sm leading-6 text-slate-800">
         <p>
-          Nepali Bansawali is a shared space for family members. Please treat every relative with respect and care.
+          Bansaj is a shared space for family members. Please treat every relative with respect and care.
         </p>
 
         <h2 className="text-base font-semibold text-slate-900">What is not allowed</h2>
@@ -71,7 +71,7 @@ export default function RulesPage() {
 
       <section id="nepali" lang="ne" className="space-y-5 text-sm leading-7 text-slate-800">
         <p>
-          नेपाली वंशावली परिवारका सदस्यहरूको साझा ठाउँ हो। कृपया सबै आफन्तसँग सम्मानपूर्वक व्यवहार गर्नुहोस्।
+          वंशज एप परिवारका सदस्यहरूको साझा ठाउँ हो। कृपया सबै आफन्तसँग सम्मानपूर्वक व्यवहार गर्नुहोस्।
         </p>
 
         <h2 className="text-base font-semibold text-slate-900">के गर्न पाइँदैन</h2>

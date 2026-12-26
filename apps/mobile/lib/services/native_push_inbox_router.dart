@@ -41,6 +41,8 @@ const _pushTexts = <(String, String, PushKind)>[
       'Someone is still waiting for you to confirm your invitation.', PushKind.linkRequest),
   ('एक आफन्तले अझै तपाईंको जवाफ पर्खिरहनुभएको छ।',
       'A relative is still waiting for your answer.', PushKind.linkRequest),
+  ('परिवारको एउटा खाताबारे हेर्नुपर्ने कुरा छ',
+      'Please look at something about a family member’s account', PushKind.linkRequest),
   ('तपाईंको थप पुष्टि भयो',
       'Your addition was confirmed', PushKind.requestConfirmed),
   ('नयाँ सूचना',

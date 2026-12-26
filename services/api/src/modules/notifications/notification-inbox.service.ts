@@ -16,6 +16,7 @@ import { claimDisputeNotice, notificationCategoryEnabled } from './notification-
 
 import { communityNoticeEligibility, POST_ANSWERED_ACTION, POST_COMMENTED_ACTION, postAnswers } from '../community/community-notice-eligibility';
 import { eligibleDirectConversationIds } from '../chat/direct-chat-safety';
+import { isSafetyNotice, SAFETY_NOTICES } from '../../database/repositories/safety-notices';
 import { ADDITION_FOR_ADMIN, CLAIM_FOR_ADMIN } from '../../database/repositories/addition-reviewers';
 
 type Category = 'WORKFLOW' | 'CHAT' | 'EVENT' | 'BROADCAST' | 'BIRTHDAY' | 'REMEMBRANCE';
@@ -209,6 +210,9 @@ export class NotificationInboxService {
         : action === 'CALENDAR_EVENT_RSVP_REMINDER' ? 'कार्यक्रमको जवाफ दिनुहोस्। (Please reply to a family event)'
         : action === 'CALENDAR_EVENT_PHOTOS_ADDED' ? 'कार्यक्रममा नयाँ फोटो थपिए। (New event photos were added)'
         : 'कार्यक्रम अपडेट उपलब्ध छ। (An event update is available)',
+    };
+    if (isSafetyNotice(action)) return {
+      category: 'WORKFLOW', destination: '/link-requests', message: `${SAFETY_NOTICES[action].ne} (${SAFETY_NOTICES[action].en})`,
     };
     if (action === CLAIM_FOR_ADMIN) return {
       category: 'WORKFLOW', destination: '/change-requests',
@@ -544,7 +548,7 @@ export class NotificationInboxService {
     }
     // Taken back or answered meanwhile: the notice list says so, where the other page would be empty.
     if (row.outbox_id && ASKING_ACTIONS.includes(action) && await askingIsSettled(this.db, row.outbox_id, userId)) return { kind: 'inbox' };
-    if (action.startsWith('LINK_REQUEST_') || action === 'FAMILY_ADD_TO_CONFIRM' || RELATIVE_INVITE_MESSAGES[action]) {
+    if (action.startsWith('LINK_REQUEST_') || action === 'FAMILY_ADD_TO_CONFIRM' || RELATIVE_INVITE_MESSAGES[action] || isSafetyNotice(action)) {
       return { kind: 'familyConnections' };
     }
     if (action === 'CHANGE_REQUEST_CONFIRMED_BY_RELATIVE') return { kind: 'myRequests' };

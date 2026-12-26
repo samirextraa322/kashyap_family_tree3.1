@@ -1,3 +1,5 @@
+import { applyDueFirstEmails, noWayBackSql } from '../../database/repositories/qr-first-email';
+import { tellAccountKeepers } from '../../database/repositories/safety-notices';
 import { livingMinorSql } from '../../common/privacy/known-minor';
 import { EmailProvider } from '../auth/email/email-provider';
 import { allowedFields, uuid } from '../../common/validation/request-fields';
@@ -762,16 +764,35 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  async requestAccountDeletionChallenge(userId: string): Promise<{ challengeId: string; expiresAt: string; cooldownSeconds: number; otp?: string }> {
-    const userRes = await this.db.query('SELECT phone_number FROM user_accounts WHERE id = $1', [userId]);
+  /** "Keep my account": only an account that stayed signed in after asking can still say so here. */
+  async keepAccount(userId: string): Promise<{ kept: true }> {
+    return this.db.transaction(async (client) => {
+      const row = (await client.query('SELECT deletion_effective_at FROM user_accounts WHERE id = $1 AND deleted_at IS NULL FOR UPDATE', [userId])).rows[0];
+      if (!row) throw new NotFoundException('User not found');
+      if (!row.deletion_effective_at) return { kept: true as const };
+      if (new Date(row.deletion_effective_at).getTime() <= Date.now()) throw new ConflictException('The time to keep this account is over');
+      await client.query('UPDATE user_accounts SET deletion_requested_at=NULL, deletion_effective_at=NULL, updated_at=NOW() WHERE id=$1', [userId]);
+      await this.auditOutboxRepo.recordAuditIntent({
+        action: 'ACCOUNT_DELETION_CANCELLED', entityType: 'user_accounts', entityId: userId, actorId: userId, newValue: { cancelledBy: 'keep' },
+      }, client);
+      return { kept: true as const };
+    });
+  }
+
+  async requestAccountDeletionChallenge(userId: string): Promise<{ challengeId: string; expiresAt: string; cooldownSeconds: number; otp?: string; confirmCode?: string }> {
+    await applyDueFirstEmails(this.db, this.auditOutboxRepo, { userId });
+    const userRes = await this.db.query('SELECT phone_number, created_by_qr_at FROM user_accounts WHERE id = $1', [userId]);
     const user = userRes.rows[0];
     if (!user) throw new NotFoundException('User account not found');
 
     let email: string | null = null;
+    // QR-JOIN: an account with no email or phone has nowhere to send a code, and must still be able to leave.
+    let confirmOnly = false;
     if (!user.phone_number) {
       const identity = await this.db.query('SELECT email FROM account_email_identities WHERE user_id=$1', [userId]);
       email = identity.rows[0]?.email || null;
-      if (!email || !this.emailProvider) throw new ServiceUnavailableException('Email reauthentication unavailable');
+      confirmOnly = !email && !!user.created_by_qr_at;
+      if (!confirmOnly && (!email || !this.emailProvider)) throw new ServiceUnavailableException('Email reauthentication unavailable');
     }
 
     const recentRes = await this.db.query(
@@ -807,7 +828,7 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
         await this.db.query('UPDATE auth_challenges SET consumed_at=NOW() WHERE challenge_id=$1', [challengeId]);
         throw new ServiceUnavailableException('Email reauthentication unavailable');
       }
-    } else if (this.smsProvider) {
+    } else if (!confirmOnly && this.smsProvider) {
       try {
         await this.smsProvider.sendOtp(user.phone_number, otpCode);
       } catch (e: any) {
@@ -822,6 +843,10 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
       expiresAt: expiresAtDate.toISOString(),
       cooldownSeconds: 60,
     };
+
+    // Nothing to check against but the signed-in phone itself: the app sends this back once the member has
+    // ticked "yes". The 30 days in which signing in cancels still apply.
+    if (confirmOnly) resObj.confirmCode = otpCode;
 
     if (process.env.NODE_ENV === 'test') {
       resObj.otp = otpCode;
@@ -898,14 +923,25 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
           actorRole: 'MEMBER', newValue: { graceDays: ACCOUNT_DELETION_GRACE_DAYS, effectiveAt: effectiveAt.toISOString() },
         }, client);
       }
-      // Sign the member out everywhere and stop pushes during the grace period. Signing in again cancels.
-      await client.query('DELETE FROM user_sessions WHERE user_id = $1', [userId]);
-      await client.query('DELETE FROM push_token_registrations WHERE user_id = $1', [userId]);
+      // QR-JOIN: no email and no phone, so this account could never sign in again to cancel. Its phone stays
+      // signed in for the 30 days, can keep the account, and the family is told, in case the phone was taken.
+      const staySignedIn = (await client.query(`SELECT 1 WHERE ${noWayBackSql('$1::uuid')}`, [userId])).rows.length > 0;
+      if (staySignedIn && !user.deletion_effective_at) {
+        await tellAccountKeepers(client, this.auditOutboxRepo, userId, { action: 'FAMILY_SAFETY_DELETION', entityType: 'user_accounts', entityId: userId });
+      }
+      // Sign everybody else out everywhere and stop pushes during the grace period. Signing in again cancels.
+      if (!staySignedIn) {
+        await client.query('DELETE FROM user_sessions WHERE user_id = $1', [userId]);
+        await client.query('DELETE FROM push_token_registrations WHERE user_id = $1', [userId]);
+      }
 
       return {
         success: true,
         scheduled: true,
-        message: 'तपाईंको खाता हटाउने अनुरोध दर्ता भयो। ३० दिनभित्र फेरि साइन इन गरेमा रद्द हुन्छ। वंशवृक्ष तथ्याङ्क सुरक्षित रहन्छ। (Deletion scheduled; signing in within 30 days cancels it. Genealogy is preserved.)',
+        ...(staySignedIn ? { staySignedIn: true } : {}),
+        message: staySignedIn
+          ? 'तपाईंको खाता ३० दिनपछि हट्छ। त्यसअघि यही फोनबाट रोक्न सकिन्छ। (Your account will be deleted after 30 days. Until then you can keep it from this phone.)'
+          : 'तपाईंको खाता हटाउने अनुरोध दर्ता भयो। ३० दिनभित्र फेरि साइन इन गरेमा रद्द हुन्छ। वंशवृक्ष तथ्याङ्क सुरक्षित रहन्छ। (Deletion scheduled; signing in within 30 days cancels it. Genealogy is preserved.)',
         genealogyPreserved: true,
         deletedAt: requestedAt.toISOString(),
         deletionEffectiveAt: effectiveAt.toISOString(),

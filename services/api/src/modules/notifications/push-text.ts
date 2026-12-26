@@ -23,6 +23,8 @@ const TEXT: ReadonlyArray<readonly [prefix: string, body: string]> = [
   ['RELATIVE_INVITE_DECLINED', 'तपाईंको निम्तोबारे जानकारी आएको छ। / There is news about your invitation.'],
   ['RELATIVE_INVITE_REMINDER', 'निम्तो खोल्ने व्यक्तिले अझै तपाईंको जवाफ पर्खिरहनुभएको छ। / Someone is still waiting for you to confirm your invitation.'],
   ['LINK_REQUEST_REMINDER', 'एक आफन्तले अझै तपाईंको जवाफ पर्खिरहनुभएको छ। / A relative is still waiting for your answer.'],
+  // Says to look, not what happened: the phone may be in somebody else's hand.
+  ['FAMILY_SAFETY_', 'परिवारको एउटा खाताबारे हेर्नुपर्ने कुरा छ / Please look at something about a family member’s account'],
   ['COMMUNITY_POST_COMMENTED', 'तपाईंको पोस्टमा नयाँ टिप्पणी / New comment on your post'],
   ['LINK_REQUEST_', 'पारिवारिक सम्बन्धको अनुरोध / Family connection update'],
   ['NOTIFICATION_BROADCAST_CREATED', 'नयाँ सूचना / New notice'],
@@ -33,5 +35,5 @@ export function pushText(eventType: string | null | undefined, language?: string
   const both = TEXT.find(([prefix]) => prefix.endsWith('_') ? eventType?.startsWith(prefix) : eventType === prefix)?.[1] ?? DEFAULT_TEXT;
   // Every entry is "Nepali / English".
   const [nepali, english] = both.split(' / ');
-  return { title: 'Nepali Bansawali', body: language === 'ne' ? nepali : language === 'en' ? english : both };
+  return { title: 'Bansaj', body: language === 'ne' ? nepali : language === 'en' ? english : both };
 }

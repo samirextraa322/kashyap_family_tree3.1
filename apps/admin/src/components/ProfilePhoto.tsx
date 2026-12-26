@@ -259,7 +259,7 @@ export function ProfilePhoto({
             <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
               <canvas ref={canvas} aria-label="Photo crop preview" className="rounded border bg-white" />
               <p className="text-xs text-slate-600">Select crop area in percent</p>
-              <div className="flex flex-wrap gap-3">
+              <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap">
                 {(['left', 'top', 'width', 'height'] as const).map((field) => (
                   <Field
                     key={field}
@@ -293,7 +293,7 @@ export function ProfilePhoto({
                           return next;
                         });
                       }}
-                      className="w-20"
+                      className="w-full sm:w-20"
                     />
                   </Field>
                 ))}

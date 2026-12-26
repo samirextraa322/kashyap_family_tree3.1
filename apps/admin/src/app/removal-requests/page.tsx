@@ -60,6 +60,10 @@ export default function RemovalRequestsPage() {
     setLoadError('');
     try {
       const data = await ApiClient.json<{ items: RemovalRequest[] }>('/admin/removal-requests', accessToken);
+      if (!data || !Array.isArray(data.items)) {
+        setLoadError('The server sent an unexpected answer. Please try again.');
+        return;
+      }
       // Open requests first; the server already orders by the date they are due.
       setItems([...data.items].sort((a, b) => Number(open(b)) - Number(open(a))));
     } catch (error) {
@@ -186,7 +190,7 @@ export default function RemovalRequestsPage() {
                   </div>
                   {request.personId && (
                     <p>
-                      <Link className="underline" href={`/people/${request.personId}`}>
+                      <Link className="inline-flex min-h-[44px] items-center underline sm:min-h-0" href={`/people/${request.personId}`}>
                         Open the family record that was chosen
                       </Link>
                     </p>

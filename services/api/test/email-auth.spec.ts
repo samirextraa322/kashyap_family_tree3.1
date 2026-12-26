@@ -13,7 +13,7 @@ describe('Email identity and delivery boundaries', () => {
       const redis = {isReady: () => true, eval: jest.fn().mockResolvedValue(1)};
       const provider = {sendCode: jest.fn()};
       const audit = {recordAuditIntent: jest.fn()};
-      const db = {transaction: jest.fn()};
+      const db = {query: jest.fn(async () => ({ rows: [] })), transaction: jest.fn()};
       const auth = new EmailAuthService(redis as any, db as any, {} as any,
         {} as any, audit as any, {} as any, provider as any);
       const denied = await auth.request('uninvited@example.org', 'test');
@@ -39,7 +39,7 @@ describe('Email identity and delivery boundaries', () => {
     try {
       const redis = { isReady: () => true, eval: jest.fn().mockResolvedValue(1) };
       const provider = { sendCode: jest.fn() };
-      const auth = new EmailAuthService(redis as any, {} as any, {} as any, {} as any,
+      const auth = new EmailAuthService(redis as any, { query: jest.fn(async () => ({ rows: [] })) } as any, {} as any, {} as any,
         { recordAuditIntent: jest.fn() } as any, {} as any, provider as any);
       await auth.request('new-friend@example.org', 'test');
       expect(provider.sendCode).not.toHaveBeenCalled();
@@ -72,7 +72,7 @@ describe('Email identity and delivery boundaries', () => {
       });
       const auth = new EmailAuthService(
         redis as any,
-        {} as any,
+        { query: jest.fn(async () => ({ rows: [] })) } as any,
         {} as any,
         {} as any,
         audit as any,
@@ -107,7 +107,7 @@ describe('Email identity and delivery boundaries', () => {
       const audit = { recordAuditIntent: jest.fn().mockResolvedValue({}) };
       const invites = { destinationAllowed: jest.fn(async (_c: string, email: string) => email === 'invited@example.org') };
       const cfg = loadAppConfig({ NODE_ENV: 'test', AUTH_ACCESS_INVITES_ENFORCED: 'true', ACCESS_INVITE_HASH_KEY: 'y'.repeat(32) });
-      const auth = new EmailAuthService(redis as any, {} as any, {} as any, {} as any, audit as any, {} as any, provider as any, cfg, invites as any);
+      const auth = new EmailAuthService(redis as any, { query: jest.fn(async () => ({ rows: [] })) } as any, {} as any, {} as any, audit as any, {} as any, provider as any, cfg, invites as any);
       const settle = <T>(p: Promise<T>) => Promise.race([p.then(() => 'returned'), new Promise(r => setTimeout(() => r('hung'), 200))]);
       expect(await settle(auth.request('invited@example.org', 'test'))).toBe('returned');
       expect(await settle(auth.request('stranger@example.org', 'test'))).toBe('returned');
@@ -128,7 +128,7 @@ describe('Email identity and delivery boundaries', () => {
       const audit = { recordAuditIntent: jest.fn().mockResolvedValue({}) };
       const invites = { destinationAllowed: jest.fn().mockResolvedValue(true) };
       const cfg = loadAppConfig({ NODE_ENV: 'test', AUTH_ACCESS_INVITES_ENFORCED: 'true', ACCESS_INVITE_HASH_KEY: 'y'.repeat(32) });
-      const auth = new EmailAuthService(redis as any, {} as any, {} as any, {} as any, audit as any, {} as any, provider as any, cfg, invites as any);
+      const auth = new EmailAuthService(redis as any, { query: jest.fn(async () => ({ rows: [] })) } as any, {} as any, {} as any, audit as any, {} as any, provider as any, cfg, invites as any);
       const res = await auth.request('invited@example.org', 'test');
       expect(res).toMatchObject({ expiresInSeconds: 300, cooldownSeconds: 60 });
       await new Promise(r => setImmediate(r));

@@ -21,16 +21,17 @@ export async function relativeJoinedTexts(db: DatabaseService, noticeIds: string
           OR EXISTS (SELECT 1 FROM spouse_links s WHERE s.confidence = 'VERIFIED' AND s.status = 'CURRENT'
                AND ((s.person_id = me.person_id AND s.spouse_id = p.id) OR (s.spouse_id = me.person_id AND s.person_id = p.id))))`;
   const rows = (await db.query<{ id: string; person_id: string; invited: boolean; reader_person_id: string; inviter_id: string | null; near: boolean; person_ne: string | null; person_en: string | null; inviter_ne: string | null; inviter_en: string | null }>(
-    `SELECT n.id, p.id AS person_id, r.id IS NOT NULL AS invited, me.person_id AS reader_person_id,
-            COALESCE(r.inviter_person_id, lr.parent_person_id) AS inviter_id, ${parentChildOrSpouse} AS near,
+    `SELECT n.id, p.id AS person_id, (r.id IS NOT NULL OR q.id IS NOT NULL) AS invited, me.person_id AS reader_person_id,
+            COALESCE(r.inviter_person_id, q.inviter_person_id, lr.parent_person_id) AS inviter_id, ${parentChildOrSpouse} AS near,
             ${name('p.id', 'ne', 'en')} AS person_ne, ${name('p.id', 'en', 'ne')} AS person_en,
-            ${name('COALESCE(r.inviter_person_id, lr.parent_person_id)', 'ne', 'en')} AS inviter_ne,
-            ${name('COALESCE(r.inviter_person_id, lr.parent_person_id)', 'en', 'ne')} AS inviter_en
+            ${name('COALESCE(r.inviter_person_id, q.inviter_person_id, lr.parent_person_id)', 'ne', 'en')} AS inviter_ne,
+            ${name('COALESCE(r.inviter_person_id, q.inviter_person_id, lr.parent_person_id)', 'en', 'ne')} AS inviter_en
        FROM notification_inbox n JOIN audit_outbox o ON o.id = n.outbox_id
        LEFT JOIN relative_invitations r ON o.entity_type = 'RELATIVE_INVITATION' AND r.id::text = o.entity_id AND r.status = 'JOINED'
+       LEFT JOIN qr_join_codes q ON o.entity_type = 'QR_JOIN_CODE' AND q.id::text = o.entity_id AND q.status = 'USED'
        LEFT JOIN link_requests lr ON o.entity_type = 'LINK_REQUEST' AND lr.id::text = o.entity_id AND lr.status = 'committed'
        JOIN user_accounts me ON me.id = n.recipient_user_id
-       JOIN persons p ON p.id = COALESCE(r.target_person_id, lr.created_person_id) AND p.is_archived = FALSE
+       JOIN persons p ON p.id = COALESCE(r.target_person_id, q.target_person_id, lr.created_person_id) AND p.is_archived = FALSE
       WHERE n.id = ANY($1::uuid[]) AND n.recipient_user_id = $2 AND n.action = 'RELATIVE_JOINED'
         AND (${parentChildOrSpouse}
           OR EXISTS (SELECT 1 FROM parent_links mine JOIN parent_links theirs ON theirs.parent_id = mine.parent_id AND theirs.confidence = 'VERIFIED'

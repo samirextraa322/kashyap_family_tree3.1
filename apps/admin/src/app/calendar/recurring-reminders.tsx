@@ -153,7 +153,7 @@ export function RecurringReminders({ events }: { events: CalendarEventDetailDto[
           </Badge>
           <span className="font-mono text-xs text-slate-500">v{r.version}</span>
         </div>
-        <p className="text-xs text-slate-600">Evidence: {r.source_ref}</p>
+        <p className="break-words text-xs text-slate-600">Evidence: {r.source_ref}</p>
         <p className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
           <span>
             Source event:{' '}
@@ -317,7 +317,7 @@ export function RecurringReminders({ events }: { events: CalendarEventDetailDto[
                   />
                 </Field>
               </div>
-              <label className="flex items-center gap-2 text-sm text-slate-700">
+              <label className="flex min-h-[44px] items-center gap-2 text-sm text-slate-700 sm:min-h-0">
                 <input
                   type="checkbox"
                   required

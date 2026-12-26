@@ -36,7 +36,12 @@ export default function MarriagesPage() {
     if (!accessToken || !allowed) return;
     setLoadError('');
     try {
-      setList(await ApiClient.json<WaitingMarriagesDto>('/admin/marriages/waiting', accessToken));
+      const data = await ApiClient.json<WaitingMarriagesDto>('/admin/marriages/waiting', accessToken);
+      if (!data || !Array.isArray(data.items)) {
+        setLoadError('The server sent an unexpected answer. Please try again.');
+        return;
+      }
+      setList(data);
     } catch (error) {
       setLoadError(plainError(error));
     }

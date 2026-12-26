@@ -7,7 +7,7 @@ export interface TabItem<T extends string = string> {
   id: T;
   label: string;
   count?: number | null;
-  icon?: React.ComponentType<{ className?: string }>;
+  icon?: React.ComponentType<{ className?: string; strokeWidth?: number | string }>;
   disabled?: boolean;
 }
 
@@ -58,7 +58,7 @@ export function Tabs<T extends string = string>({
       role="tablist"
       aria-label={ariaLabel}
       className={cn(
-        'flex w-full gap-1 overflow-x-auto border-b border-slate-200 pb-px',
+        'flex w-full gap-2 overflow-x-auto border-b border-[#EDE3CF] pb-px',
         className,
       )}
     >
@@ -81,21 +81,21 @@ export function Tabs<T extends string = string>({
             onClick={() => onChange(item.id)}
             onKeyDown={(event) => handleKeyDown(event, index)}
             className={cn(
-              'inline-flex min-h-[44px] shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3.5 py-2 text-sm font-medium transition-colors motion-reduce:transition-none sm:min-h-[40px]',
-              'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-maroon-600',
+              'inline-flex min-h-[44px] shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3.5 py-2.5 text-sm font-semibold transition-colors motion-reduce:transition-none sm:min-h-[40px]',
+              'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#A8182D]',
               active
-                ? 'border-maroon-700 text-maroon-800'
-                : 'border-transparent text-slate-600 hover:border-slate-300 hover:text-slate-900',
+                ? 'border-[#C5A25D] text-[#1F1A17]'
+                : 'border-transparent text-[#574D44] hover:border-[#E2D5BC] hover:text-[#1F1A17]',
               item.disabled && 'cursor-not-allowed opacity-50',
             )}
           >
-            {Icon && <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />}
+            {Icon && <Icon className="h-4 w-4 shrink-0" strokeWidth={1.65} aria-hidden="true" />}
             <span>{item.label}</span>
             {typeof item.count === 'number' && (
               <span
                 className={cn(
                   'rounded-full px-2 py-0.5 text-xs font-semibold',
-                  active ? 'bg-maroon-100 text-maroon-800' : 'bg-slate-100 text-slate-700',
+                  active ? 'bg-[#F9ECED] text-[#8A1224]' : 'bg-[#F3F0EB] text-[#574D44]',
                 )}
               >
                 {item.count}

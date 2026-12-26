@@ -9,7 +9,7 @@ import {
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'Privacy policy draft · Nepali Bansawali',
+  title: 'Privacy policy draft · Bansaj',
   robots: { index: false, follow: false },
 };
 
@@ -24,7 +24,7 @@ export default function PrivacyPage() {
     >
       <section id="english" lang="en" className="space-y-5 text-sm leading-6 text-slate-800">
         <p>
-          Nepali Bansawali is a private family-tree, events, and messaging app. We do not show adverts, do not sell personal data, and disable Firebase automatic analytics collection.
+          Bansaj is a private family-tree, events, and messaging app. We do not show adverts, do not sell personal data, and disable Firebase automatic analytics collection.
         </p>
 
         <h2 className="text-base font-semibold text-slate-900">What information the app stores</h2>
@@ -86,7 +86,7 @@ export default function PrivacyPage() {
 
       <section id="nepali" lang="ne" className="space-y-5 text-sm leading-7 text-slate-800">
         <p>
-          नेपाली वंशावली एउटा निजी पारिवारिक वंशवृक्ष, कार्यक्रम र सन्देश एप हो। हामी विज्ञापन देखाउँदैनौं, व्यक्तिगत विवरण बेच्दैनौं, र स्वतः चल्ने विज्ञापन ट्र्याकर राख्दैनौं।
+          वंशज एप एउटा निजी पारिवारिक वंशवृक्ष, कार्यक्रम र सन्देशको ठाउँ हो। हामी विज्ञापन देखाउँदैनौं, व्यक्तिगत विवरण बेच्दैनौं, र स्वतः चल्ने विज्ञापन ट्र्याकर राख्दैनौं।
         </p>
 
         <h2 className="text-base font-semibold text-slate-900">एपले के विवरण राख्छ</h2>

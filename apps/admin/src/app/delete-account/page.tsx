@@ -8,7 +8,7 @@ import {
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'Delete your account · Nepali Bansawali',
+  title: 'Delete your account · Bansaj',
   robots: { index: false, follow: false },
 };
 
@@ -24,7 +24,7 @@ export default function DeleteAccountPage() {
       <section id="english" lang="en" className="space-y-5 text-sm leading-6 text-slate-800">
         <h2 className="text-lg font-semibold text-slate-900">How to delete inside the app</h2>
         <ol className="list-decimal space-y-1.5 pl-5">
-          <li>Open Nepali Bansawali and sign in.</li>
+          <li>Open Bansaj and sign in.</li>
           <li>Go to your Profile and open <strong>Settings</strong>.</li>
           <li>Tap <strong>Delete my account</strong>.</li>
           <li>Tap <strong>Send me a code</strong>, enter the 6-digit code sent to you, tick the confirmation box, and tap <strong>Request account deletion</strong>.</li>
@@ -65,7 +65,7 @@ export default function DeleteAccountPage() {
       <section id="nepali" lang="ne" className="space-y-5 text-sm leading-7 text-slate-800">
         <h2 className="text-lg font-semibold text-slate-900">एपभित्रबाट खाता कसरी हटाउने</h2>
         <ol className="list-decimal space-y-1.5 pl-5">
-          <li>नेपाली वंशावली एप खोलेर साइन इन गर्नुहोस्।</li>
+          <li>वंशज एप खोलेर साइन इन गर्नुहोस्।</li>
           <li>आफ्नो प्रोफाइलमा गएर <strong>सेटिङ</strong> खोल्नुहोस्।</li>
           <li><strong>मेरो खाता हटाउनुहोस्</strong> मा थिच्नुहोस्।</li>
           <li><strong>कोड पठाउनुहोस्</strong> मा थिच्नुहोस्, आएको ६ अङ्कको कोड हाल्नुहोस्, पुष्टि बाकसमा चिह्न लगाउनुहोस् र <strong>खाता हटाउन अनुरोध गर्नुहोस्</strong> मा थिच्नुहोस्।</li>

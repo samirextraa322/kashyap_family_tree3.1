@@ -50,7 +50,7 @@ test('one sending stands together, and all of it can be approved', async ({ page
   expect(sent.filter((body) => !body.dryRun)).toHaveLength(1);
   // Each can still be opened by itself.
   await page.getByRole('button', { name: /Fictional Mother/ }).click();
-  await expect(page.getByRole('button', { name: 'Approve and apply' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Yes, approve' })).toBeVisible();
 });
 
 test('no approve all when one of them is not this admin’s to approve', async ({ page }) => {

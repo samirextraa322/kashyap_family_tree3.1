@@ -313,7 +313,7 @@ class _MyFamilyScreenState extends State<MyFamilyScreen> {
                 children: _relatives(context, personId)),
           ),
         link(
-          Icon(Icons.temple_hindu_outlined, color: context.colors.text),
+          Icon(Icons.menu_book_outlined, color: context.colors.text),
           copy(ne: 'हाम्रो वंश', en: 'Our roots'),
           () => OurRootsScreen(api: api),
         ),

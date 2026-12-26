@@ -104,7 +104,8 @@ class _PrivateChatGroupDialogState extends State<PrivateChatGroupDialog> {
                     decoration: InputDecoration(
                       labelText: copy(ne: 'समूहको नाम', en: 'Group name'),
                       hintText: copy(
-                          ne: 'जस्तै: दसैंको तयारी', en: 'Like: Dashain plans'),
+                          ne: 'जस्तै: पारिवारिक भेटघाट',
+                          en: 'Like: Family gathering'),
                     ),
                   ),
                   const SizedBox(height: 16),

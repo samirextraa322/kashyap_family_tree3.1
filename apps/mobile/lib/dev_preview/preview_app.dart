@@ -132,7 +132,7 @@ class _DevelopmentPreviewAppState extends State<DevelopmentPreviewApp> {
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
       debugShowCheckedModeBanner: false,
-      title: 'Nepali Bansawali — Offline Preview',
+      title: 'Bansaj — Offline Preview',
       builder: (context, child) => Column(children: [
         Material(
             color: context.colors.surface,

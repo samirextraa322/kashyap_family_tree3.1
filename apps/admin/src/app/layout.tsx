@@ -5,8 +5,8 @@ import { AdminShell } from '../components/AdminShell';
 import { ConfirmProvider } from '../components/confirm';
 
 export const metadata: Metadata = {
-  title: 'Nepali Bansawali Administration Portal',
-  description: 'Governance, verification, and genealogy administration portal',
+  title: 'Bansaj Administration Portal',
+  description: 'Calm family governance, verification, and genealogy administration portal',
 };
 
 export default function RootLayout({
@@ -16,7 +16,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body className="min-h-screen bg-slate-50 text-slate-900 antialiased">
+      <body className="min-h-screen bg-[#FAF8F5] text-[#1F1A17] antialiased">
         <a className="skip-to-content" href="#main-content">
           Skip to main content
         </a>

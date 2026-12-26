@@ -8,6 +8,7 @@ import { useAuth } from '../../context/auth-context';
 import { ApiClient, ApiError } from '../../lib/api-client';
 import { formatDateOnly } from '../../lib/format';
 import { mayOpen } from '../../lib/nav-roles';
+import { Monogram } from '../../components/Monogram';
 import { Alert, Badge, Card, EmptyState, ErrorState, PageContainer, PageHeader, Skeleton } from '../../components/ui';
 
 const INVITE_STATUS_LABEL: Record<string, { label: string; variant: 'info' | 'warning' | 'neutral' }> = {
@@ -32,7 +33,12 @@ export default function NotJoinedPage() {
     if (!accessToken || !allowed) return;
     setLoadError('');
     try {
-      setList(await ApiClient.json<NotJoinedDto>('/admin/not-joined', accessToken));
+      const data = await ApiClient.json<NotJoinedDto>('/admin/not-joined', accessToken);
+      if (!data || !Array.isArray(data.items)) {
+        setLoadError('The server sent an unexpected answer. Please try again.');
+        return;
+      }
+      setList(data);
     } catch (error) {
       setLoadError(error instanceof ApiError && error.status < 500 ? error.message : 'That did not work. Please try again.');
     }
@@ -72,7 +78,7 @@ export default function NotJoinedPage() {
             {list.total} not joined yet
             {invitedCount > 0 ? ` · ${invitedCount} already invited` : ''}
           </p>
-          <Card className="divide-y divide-slate-100">
+          <Card className="divide-y divide-[#F0E8D9] overflow-hidden">
             {list.items.map((person) => {
               const invited = (person.inviteCount ?? 0) > 0 && Boolean(person.lastInvitedAt);
               const statusInfo = person.lastInvitedStatus
@@ -81,38 +87,41 @@ export default function NotJoinedPage() {
               return (
                 <div
                   key={person.id}
-                  className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm hover:bg-slate-50"
+                  className="flex flex-wrap items-center justify-between gap-3 p-5 text-sm transition-colors hover:bg-[#FAF8F5]"
                 >
-                  <div className="min-w-0 space-y-1">
-                    <Link
-                      href={`/people/${person.id}`}
-                      className="block break-words font-semibold text-slate-900 hover:text-maroon-800 hover:underline"
-                    >
-                      {person.name || 'Name not recorded'}
-                    </Link>
-                    <p className="text-xs text-slate-500">
-                      {[
-                        person.branchName,
-                        person.generation !== null ? `Generation ${person.generation}` : 'Generation not known',
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </p>
-                    {invited ? (
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
-                        {statusInfo && <Badge variant={statusInfo.variant}>{statusInfo.label}</Badge>}
-                        <span>
-                          Last invited {formatDateOnly(person.lastInvitedAt)}
-                          {(person.inviteCount ?? 0) > 1 ? ` (${person.inviteCount} times)` : ''}
-                        </span>
-                      </div>
-                    ) : (
-                      <p className="text-xs text-slate-500">Not invited yet</p>
-                    )}
+                  <div className="flex min-w-0 items-center gap-3.5">
+                    <Monogram name={person.name || '?'} seed={person.id} size="md" />
+                    <div className="min-w-0 space-y-1">
+                      <Link
+                        href={`/people/${person.id}`}
+                        className="block break-words font-semibold text-[#1F1A17] hover:text-[#A8182D] hover:underline"
+                      >
+                        {person.name || 'Name not recorded'}
+                      </Link>
+                      <p className="text-xs text-[#6B5F54]">
+                        {[
+                          person.branchName,
+                          person.generation !== null ? `Generation ${person.generation}` : 'Generation not known',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                      {invited ? (
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-[#574D44]">
+                          {statusInfo && <Badge variant={statusInfo.variant}>{statusInfo.label}</Badge>}
+                          <span>
+                            Last invited {formatDateOnly(person.lastInvitedAt)}
+                            {(person.inviteCount ?? 0) > 1 ? ` (${person.inviteCount} times)` : ''}
+                          </span>
+                        </div>
+                      ) : (
+                        <p className="text-xs text-[#6B5F54]">Not invited yet</p>
+                      )}
+                    </div>
                   </div>
                   <Link
                     href={`/people/${person.id}?tab=invitation`}
-                    className="inline-flex min-h-[36px] shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:border-maroon-400 hover:bg-maroon-50/40 hover:text-maroon-900"
+                    className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-full bg-[#F3F0EB] px-4 py-2 text-xs font-semibold text-[#1F1A17] transition-colors hover:bg-[#F9ECED] hover:text-[#8A1224] sm:min-h-[36px]"
                   >
                     {invited ? 'Send again' : 'Invite'}
                   </Link>

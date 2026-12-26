@@ -1,6 +1,7 @@
 import { ThrottlerStorage } from '@nestjs/throttler';
 import { additionReviewers } from '../src/database/repositories/addition-reviewers';
 import { FIRST_FAMILY_ID } from '../src/database/repositories/families';
+import { hiddenIds } from '../src/modules/auth';
 import { twoFamilies, TwoFamilies } from './helpers/two-families';
 
 /** One person in two families: what they write goes to one of them, and nobody crosses over through them. */
@@ -58,5 +59,13 @@ describe('Writing as a member of two families', () => {
       VALUES($1,'ADD_ME','PENDING',0,1,$2,'Fictional',0) RETURNING id`, [newcomer.userId, JSON.stringify({ relativePersonId: t.B.people.Bemmember })])).rows[0].id;
     const asked = await t.db.transaction((tx) => additionReviewers(tx, request));
     expect(asked).not.toContain(t.A.chief.userId);
+  });
+
+  it('hides a QR code of one family from the other, and shows it to its own', async () => {
+    const code = (await t.db.query(`INSERT INTO qr_join_codes(target_person_id,inviter_user_id,inviter_person_id,inviter_session_id,token_hash,expires_at)
+      VALUES($1,$2,$3,gen_random_uuid(),repeat('a',64),NOW()+INTERVAL '5 minutes') RETURNING id`, [t.A.open.personId, t.A.chief.userId, t.A.open.personId])).rows[0].id;
+    expect(await hiddenIds(t.db, t.B.member.userId, [code])).toEqual([code]);
+    expect(await hiddenIds(t.db, null, [code])).toEqual([code]);
+    expect(await hiddenIds(t.db, t.A.chief.userId, [code])).toEqual([]);
   });
 });

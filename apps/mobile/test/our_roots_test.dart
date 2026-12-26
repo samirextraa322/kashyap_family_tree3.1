@@ -54,7 +54,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.widget<Text>(find.byKey(const Key('roots-gotra'))).data,
-        'Not known yet');
+        'Not added');
     expect(find.byKey(const Key('roots-ask-gotra')), findsOneWidget);
     expect(find.byKey(const Key('roots-generation')), findsNothing);
     // The five empty topics are one short block, under Learn.
@@ -78,7 +78,7 @@ void main() {
     expect(find.text('Example gotra'), findsOneWidget);
     expect(find.byKey(const Key('roots-ask-gotra')), findsNothing);
     expect(
-        find.text('Our oldest known forefather is Hari Adhikari. '
+        find.text('Our oldest known ancestor is Hari Adhikari. '
             'Counting Hari Adhikari as the first, you are generation 4.'),
         findsOneWidget);
     expect(find.text('In the tree you can see 46 people from 5 generations.'),
@@ -238,7 +238,7 @@ void main() {
     final api = _api(tester, RootsScene.empty);
     await tester.pumpWidget(_app(OurRootsScreen(api: api)));
     await tester.pumpAndSettle();
-    expect(find.text('Write your gotra'), findsOneWidget);
+    expect(find.text('Add gotra (if used)'), findsOneWidget);
     await tester.tap(find.byKey(const Key('roots-ask-gotra')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('gotra-name')), 'Example gotra');

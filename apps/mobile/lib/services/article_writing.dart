@@ -9,7 +9,7 @@ import 'genealogy_api_service.dart';
 /// The kinds of article, with the server's codes.
 const articleCategories = <(String, String, String)>[
   ('STORY', 'कथा', 'Story'),
-  ('HERITAGE', 'गोत्र, वंश र कुल', 'Gotra, vansha and kul'),
+  ('HERITAGE', 'पुर्ख्यौली र परिवारको इतिहास', 'Roots, heritage and lineage'),
   ('FESTIVAL', 'चाडपर्व', 'Festival'),
   ('CEREMONY', 'संस्कार', 'Ceremony'),
   ('VILLAGE_HISTORY', 'गाउँ र परिवारको इतिहास', 'Village and family history'),

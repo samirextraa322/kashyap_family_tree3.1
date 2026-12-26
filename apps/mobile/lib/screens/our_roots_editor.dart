@@ -11,12 +11,13 @@ import '../widgets/look/look_parts.dart';
 String rootsTopicTitle(BuildContext context, RootsTopic topic) {
   final copy = context.launchText;
   return switch (topic) {
-    RootsTopic.kuldevta => copy(ne: 'कुलदेवता', en: 'Kuldevta'),
+    RootsTopic.kuldevta => copy(ne: 'कुलदेवता (चलेको भए)', en: 'Kuldevta (if used)'),
     RootsTopic.village => copy(ne: 'पुर्ख्यौली थलो', en: 'Original village'),
-    RootsTopic.pravar => copy(ne: 'प्रवर', en: 'Pravar'),
-    RootsTopic.customs => copy(ne: 'हाम्रो घरको चलन', en: 'Our family customs'),
-    RootsTopic.surname =>
-      copy(ne: 'हाम्रो थरको कथा', en: 'The story of our surname'),
+    RootsTopic.pravar => copy(ne: 'प्रवर (चलेको भए)', en: 'Pravar (if used)'),
+    RootsTopic.customs => copy(ne: 'परिवारको चलन', en: 'Family customs'),
+    RootsTopic.surname => copy(
+        ne: 'थर वा पारिवारिक नामको कथा',
+        en: 'Story of your surname or family name'),
   };
 }
 
@@ -24,20 +25,20 @@ String rootsTopicQuestion(BuildContext context, RootsTopic topic) {
   final copy = context.launchText;
   return switch (topic) {
     RootsTopic.kuldevta => copy(
-        ne: 'हाम्रो कुलदेवता को हुनुहुन्छ? पूजा कहाँ र कसरी हुन्छ?',
-        en: 'Who is our kuldevta? Where and how is the worship done?'),
+        ne: 'तपाईंको परिवारमा कुलदेवता मानिन्छन् भने को हुनुहुन्छ? कसरी सम्झने वा मनाउने गरिन्छ?',
+        en: 'If your family honours a kuldevta, who is it, and how is it remembered or observed?'),
     RootsTopic.village => copy(
-        ne: 'हाम्रा पुर्खा कहाँ बस्थे? त्यहाँबाट कहिले र किन सरे?',
-        en: 'Where did our ancestors live? When and why did they move?'),
+        ne: 'तपाईंको परिवारका पुर्खा कहाँ बस्थे? त्यहाँबाट कहिले र किन सरे?',
+        en: 'Where did your family’s ancestors live? When and why did they move?'),
     RootsTopic.pravar => copy(
-        ne: 'हाम्रो घरमा प्रवर कसरी भनिन्छ?',
-        en: 'How is the pravar said in our home?'),
+        ne: 'तपाईंको परिवारमा प्रवरको चलन छ भने कसरी भनिन्छ?',
+        en: 'If your family uses a pravar, how is it said in your home?'),
     RootsTopic.customs => copy(
-        ne: 'हाम्रो घरमा मात्र हुने कुन चलन छ?',
-        en: 'What do we do in our home that others may not?'),
+        ne: 'तपाईंको घरमा मनाइने खास चलन वा परम्परा के छन्?',
+        en: 'What special customs or traditions does your family observe?'),
     RootsTopic.surname => copy(
-        ne: 'हाम्रो थर कसरी रह्यो भनेर के सुन्नुभएको छ?',
-        en: 'What have you heard about how we got our surname?'),
+        ne: 'तपाईंको परिवारको थर वा नाम कसरी रह्यो भनेर के सुन्नुभएको छ?',
+        en: 'What have you heard about how your surname or family name began?'),
   };
 }
 
@@ -334,13 +335,16 @@ class _GotraRequestSheetState extends State<GotraRequestSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(copy(ne: 'तपाईंको गोत्र के हो?', en: 'What is your gotra?'),
+            Text(
+                copy(
+                    ne: 'तपाईंको गोत्र (परिवारमा चलेको भए)',
+                    en: 'Your gotra (if your family uses one)'),
                 style: theme.headlineSmall),
             const SizedBox(height: 8),
             Text(
                 copy(
-                    ne: 'थाहा नभए घरका पाकालाई सोध्नुहोस्। थर हेरेर अनुमान नगर्नुहोस्।',
-                    en: 'If you do not know, ask the elders at home. Please do not guess from the surname.'),
+                    ne: 'सबै परिवारमा गोत्र हुँदैन। तपाईंको परिवारमा छ र थाहा नभए घरका पाकालाई सोध्नुहोस्; थर हेरेर अनुमान नगर्नुहोस्।',
+                    en: 'Not every family uses a gotra. If yours does and you are unsure, ask your elders at home. Please do not guess from the surname.'),
                 style: theme.bodyMedium),
             const SizedBox(height: 16),
             TextField(
@@ -348,8 +352,11 @@ class _GotraRequestSheetState extends State<GotraRequestSheet> {
               controller: _gotra,
               enabled: !_sending,
               maxLength: 100,
-              decoration:
-                  InputDecoration(labelText: copy(ne: 'गोत्र', en: 'Gotra')),
+              decoration: InputDecoration(
+                  labelText: copy(ne: 'गोत्र (ऐच्छिक)', en: 'Gotra (optional)'),
+                  helperText: copy(
+                      ne: 'परिवारमा चलेको भए मात्र लेख्नुहोस्।',
+                      en: 'Only if your family uses it.')),
             ),
             TextField(
               key: const Key('gotra-told-by'),

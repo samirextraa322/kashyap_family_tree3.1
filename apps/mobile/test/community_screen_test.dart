@@ -44,7 +44,7 @@ void main() {
     expect(find.text('Moderation'), findsNothing);
 
     verified = true;
-    await tester.tap(find.text('Check access again'));
+    await tester.tap(find.text('Check again'));
     await tester.pumpAndSettle();
     expect(find.textContaining('No posts yet'), findsOneWidget);
     expect(find.byTooltip('Write'), findsOneWidget);

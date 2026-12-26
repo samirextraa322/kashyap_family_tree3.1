@@ -138,7 +138,7 @@ class _TreePictureSheetState extends State<_TreePictureSheet> {
                 padding: EdgeInsets.fromLTRB(20, 4, 20, 14 * scale),
                 child: Text(
                     context.launchText(
-                        ne: 'नेपाली वंशावली', en: 'Nepali Bansawali'),
+                        ne: 'वंशज', en: 'Bansaj'),
                     style: TextStyle(
                         fontSize: 13 * scale,
                         fontWeight: FontWeight.w600,

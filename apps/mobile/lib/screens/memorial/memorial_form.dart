@@ -183,7 +183,7 @@ class _MemorialFormState extends State<MemorialForm> {
       startWithYear: true,
       title: isBirth
           ? copy(ne: 'जन्म मिति छान्नुहोस्', en: 'Choose birth date')
-          : copy(ne: 'स्वर्गारोहण मिति छान्नुहोस्', en: 'Choose death date'),
+          : copy(ne: 'निधन मिति छान्नुहोस्', en: 'Choose death date'),
     );
     if (!mounted || !_current || picked == null) {
       return;
@@ -233,7 +233,7 @@ class _MemorialFormState extends State<MemorialForm> {
     }
     if (death.isNotEmpty && !valid(death)) {
       return copy(
-        ne: 'स्वर्गारोहण मिति $calendarNe मा मिल्दैन। साल, महिना र दिन फेरि हेर्नुहोस्।',
+        ne: 'निधन मिति $calendarNe मा मिल्दैन। साल, महिना र दिन फेरि हेर्नुहोस्।',
         en: 'Death date must be $calendarEn: year, month and day.',
       );
     }
@@ -246,13 +246,13 @@ class _MemorialFormState extends State<MemorialForm> {
     }
     if (!_inBs && death.isNotEmpty && death.compareTo(today) > 0) {
       return copy(
-        ne: 'स्वर्गारोहण मिति भविष्यको हुन सक्दैन।',
+        ne: 'निधन मिति भविष्यको हुन सक्दैन।',
         en: 'The death date cannot be in the future.',
       );
     }
     if (birth.isNotEmpty && death.isNotEmpty && death.compareTo(birth) < 0) {
       return copy(
-        ne: 'स्वर्गारोहण मिति जन्म मितिभन्दा अघिको हुन सक्दैन।',
+        ne: 'निधन मिति जन्म मितिभन्दा अघिको हुन सक्दैन।',
         en: 'The death date cannot be before the birth date.',
       );
     }
@@ -771,8 +771,8 @@ class _DatesStep extends StatelessWidget {
           inputFormatters: dateTyping,
           decoration: InputDecoration(
             labelText: inBs
-                ? copy(ne: 'स्वर्गारोहण मिति (वि.सं.)', en: 'Death date (BS)')
-                : copy(ne: 'स्वर्गारोहण मिति (ई.सं.)', en: 'Death date (AD)'),
+                ? copy(ne: 'निधन मिति (वि.सं.)', en: 'Death date (BS)')
+                : copy(ne: 'निधन मिति (ई.सं.)', en: 'Death date (AD)'),
             hintText: dateTypingHint(context, bs: inBs),
             helper: TypedDateWords(deathDate, bs: inBs),
             suffixIcon: IconButton(
@@ -821,8 +821,8 @@ class _TithiStep extends StatelessWidget {
         const SizedBox(height: 8),
         Text(
           copy(
-            ne: 'पुण्यतिथि परिवारलाई थाहा भए अनुसार नै लेख्नुहोस्। परिवार समीक्षकले पुष्टि नगरेसम्म यसलाई अपुष्ट रूपमा देखाइनेछ।',
-            en: 'Write the Tithi exactly as your family knows it. It will be shown as not yet verified until a family reviewer confirms it.',
+            ne: 'तपाईंको परिवारमा तिथि मानिन्छ भने थाहा भए अनुसार नै लेख्नुहोस्। परिवार समीक्षकले पुष्टि नगरेसम्म यसलाई अपुष्ट रूपमा देखाइनेछ।',
+            en: 'If your family observes a Tithi, write it exactly as your family knows it. It will be shown as not yet verified until a family reviewer confirms it.',
           ),
           style: Theme.of(context).textTheme.bodySmall,
         ),
@@ -1002,8 +1002,8 @@ class _ReviewStep extends StatelessWidget {
         if (deathDate.isNotEmpty)
           _ReviewItem(
             label: inBs
-                ? copy(ne: 'स्वर्गारोहण मिति (वि.सं.)', en: 'Death date (BS)')
-                : copy(ne: 'स्वर्गारोहण मिति (ई.सं.)', en: 'Death date (AD)'),
+                ? copy(ne: 'निधन मिति (वि.सं.)', en: 'Death date (BS)')
+                : copy(ne: 'निधन मिति (ई.सं.)', en: 'Death date (AD)'),
             value: deathDate,
           ),
         if (tithiText.isNotEmpty) ...[

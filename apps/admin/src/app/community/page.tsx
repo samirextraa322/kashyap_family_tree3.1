@@ -367,7 +367,7 @@ export default function CommunityPage() {
                   <article aria-label={p.title} className="space-y-3">
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <h2 className="text-lg font-semibold text-slate-900">{p.title}</h2>
+                        <h2 className="break-words text-lg font-semibold text-slate-900">{p.title}</h2>
                         <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
                           {author && (
                             <span className="font-medium text-slate-700">{author}</span>
@@ -713,7 +713,7 @@ export default function CommunityPage() {
                           {comments.map((c) => (
                             <li
                               key={c.id}
-                              className="space-y-1.5 whitespace-pre-wrap border-b border-slate-100 pb-2 text-sm"
+                              className="space-y-1.5 whitespace-pre-wrap break-words border-b border-slate-100 pb-2 text-sm"
                             >
                               {c.parentCommentId && (
                                 <p className="text-xs text-slate-500">

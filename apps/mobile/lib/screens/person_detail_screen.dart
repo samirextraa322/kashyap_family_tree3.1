@@ -360,7 +360,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
         ),
       if (deathDateText != null)
         _infoRow(
-          copy(ne: 'स्वर्गारोहण मिति', en: 'Died'),
+          copy(ne: 'निधन मिति', en: 'Died'),
           deathDateText,
         ),
       if (_hasText(p.birthPlace))

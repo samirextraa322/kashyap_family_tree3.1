@@ -150,7 +150,7 @@ export function GenealogyAudience({
           <div className="space-y-1">
             {roots.map((p) => (
               <button
-                className="block w-full rounded border border-slate-200 px-3 py-1.5 text-left text-xs hover:bg-slate-50"
+                className="block min-h-[44px] w-full break-words rounded border border-slate-200 px-3 py-2 text-left text-sm hover:bg-slate-50 sm:min-h-0 sm:py-1.5 sm:text-xs"
                 type="button"
                 key={p.id}
                 aria-pressed={root?.id === p.id}

@@ -274,8 +274,8 @@ export default function HouseholdMapPage() {
             <ul aria-label="Permitted household localities" className="grid gap-3 md:grid-cols-2">
               {points.map((p, i) => (
                 <Card key={p.id || i}>
-                  <CardContent className="py-3 text-sm">
-                    <strong className="text-slate-900">{p.title || p.district}</strong>
+                  <CardContent className="break-words py-3 text-sm">
+                    <strong className="break-words text-slate-900">{p.title || p.district}</strong>
                     <p className="text-xs text-slate-600">
                       {p.municipality} · {p.district} ·{' '}
                       {p.precision === 'LOCALITY'
@@ -397,7 +397,7 @@ export default function HouseholdMapPage() {
                   Coordinates are rounded to 0.1° before saving. A linked adult profile and
                   independent administrator review are required. Profile privacy remains in effect.
                 </p>
-                <label className="flex items-start gap-2 text-sm text-slate-700">
+                <label className="flex min-h-[44px] items-start gap-2 py-1 text-sm text-slate-700 sm:min-h-0 sm:py-0">
                   <input
                     type="checkbox"
                     checked={form.mapConsent}
@@ -406,7 +406,7 @@ export default function HouseholdMapPage() {
                   />
                   <span>I consent to showing my generalized locality to the selected audience.</span>
                 </label>
-                <label className="flex items-start gap-2 text-sm text-slate-700">
+                <label className="flex min-h-[44px] items-start gap-2 py-1 text-sm text-slate-700 sm:min-h-0 sm:py-0">
                   <input
                     type="checkbox"
                     checked={form.protectedLocation}
@@ -480,7 +480,7 @@ export default function HouseholdMapPage() {
                           });
                         }}
                       >
-                        <Field label="Review reason" htmlFor={`loc-reason-${row.id}`} required>
+                        <Field label="Review reason" htmlFor={`loc-reason-${row.id}`} required className="w-full sm:w-auto">
                           <Input
                             id={`loc-reason-${row.id}`}
                             name="reason"
@@ -488,7 +488,7 @@ export default function HouseholdMapPage() {
                             maxLength={1000}
                           />
                         </Field>
-                        <Field label="Decision" htmlFor={`loc-decision-${row.id}`}>
+                        <Field label="Decision" htmlFor={`loc-decision-${row.id}`} className="w-full sm:w-auto">
                           <Select
                             id={`loc-decision-${row.id}`}
                             name="decision"

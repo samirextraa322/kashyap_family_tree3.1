@@ -118,6 +118,9 @@ services:
       # INVITE-LINK: links that invite one close relative. The owner switches it on.
       - key: RELATIVE_INVITES_ENABLED
         value: "false"
+      # QR-JOIN: a relative shows a code, the person beside them is in. Issues sign-ins; needs the line above on too.
+      - key: QR_JOIN_ENABLED
+        value: "false"
       - key: JOIN_LINK_HOST
         value: kashyap-staging-admin.vercel.app
       - key: IMPORT_PROMOTION_ENABLED

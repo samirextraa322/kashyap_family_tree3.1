@@ -189,15 +189,17 @@ class _ShraddhaDayFormState extends State<_ShraddhaDayForm> {
             Semantics(
               header: true,
               child: Text(
-                copy(ne: 'यो वर्षको श्राद्धको दिन', en: 'This year’s shraddha day'),
+                copy(
+                    ne: 'यो वर्षको सम्झनाको दिन',
+                    en: 'This year’s remembrance day'),
                 style: text.titleLarge,
               ),
             ),
             const SizedBox(height: 6),
             Text(
               copy(
-                  ne: 'पण्डितलाई सोधेर दिन लेख्नुहोस्।',
-                  en: 'Ask your pandit, then enter the day.'),
+                  ne: 'परिवारले तय गरेको दिन लेख्नुहोस्। आवश्यक भए आफ्नो पण्डित वा धार्मिक अगुवालाई सोध्नुहोस्।',
+                  en: 'Enter the day your family chooses. If you use a calendar or guide, check with them first.'),
               style: text.bodyMedium?.copyWith(color: context.colors.muted),
             ),
             const SizedBox(height: 18),

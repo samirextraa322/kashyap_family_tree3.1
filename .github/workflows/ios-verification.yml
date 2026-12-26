@@ -41,7 +41,7 @@ jobs:
           from pathlib import Path
           import plistlib
           info = plistlib.loads(Path('apps/mobile/ios/Runner/Info.plist').read_bytes())
-          assert info['CFBundleDisplayName'] == 'नेपाली वंशावली'
+          assert info['CFBundleDisplayName'] == 'वंशज'
           ats = info.get('NSAppTransportSecurity', {})
           assert not any(ats.get(key) for key in ['NSAllowsArbitraryLoads', 'NSAllowsArbitraryLoadsInWebContent', 'NSAllowsArbitraryLoadsForMedia'])
           PYIOS

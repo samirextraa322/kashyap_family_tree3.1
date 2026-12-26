@@ -170,8 +170,8 @@ export default function DevicesPage() {
                 aria-label={`${device.platform} ${device.label || ''}`}
                 className="flex flex-wrap items-start justify-between gap-3"
               >
-                <div className="space-y-1 text-sm">
-                  <h2 className="font-semibold text-slate-900">
+                <div className="min-w-0 space-y-1 text-sm">
+                  <h2 className="break-words font-semibold text-slate-900">
                     {device.platform} — {device.label || 'Device'}
                   </h2>
                   <p className="text-xs text-slate-600">

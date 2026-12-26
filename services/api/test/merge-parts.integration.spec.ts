@@ -211,12 +211,17 @@ describe('A merge takes everything along', () => {
       VALUES($1,$2,$3,'SIBLING',repeat('d',64),NOW()+INTERVAL '1 day') RETURNING id`, [goes, relative.userId, relative.personId]);
     const sent = await id(`INSERT INTO relative_invitations(target_person_id,inviter_user_id,inviter_person_id,relation,token_hash,expires_at)
       VALUES($1,$2,$3,'SIBLING',repeat('e',64),NOW()+INTERVAL '1 day') RETURNING id`, [relative.personId, owner.userId, goes]);
+    const qr = (target: string, by: { userId: string; personId: string }, token: string) => id(`INSERT INTO qr_join_codes(target_person_id,inviter_user_id,inviter_person_id,inviter_session_id,token_hash,expires_at)
+      VALUES($1,$2,$3,gen_random_uuid(),repeat($4,64),NOW()+INTERVAL '5 minutes') RETURNING id`, [target, by.userId, by.personId, token]);
+    const shown = await qr(goes, relative, 'a'), showing = await qr(relative.personId, { userId: owner.userId, personId: goes }, 'b');
     const code = await id(`INSERT INTO family_codes(code_hash,issuer_account_id,issuer_person_id) VALUES(repeat('f',64),$1,$2) RETURNING id`, [owner.userId, goes]);
     await q(`INSERT INTO notification_follows(user_id,target_type,target_key,person_id) VALUES($1,'PERSON',$2::uuid::text,$2)`, [follower, goes]);
     await merged(stays, goes);
     expect(await one('SELECT target_person_id AS t, revoked_at IS NOT NULL AS stopped FROM person_link_invitations WHERE id=$1', [link])).toEqual({ t: stays, stopped: true });
     expect(await one('SELECT target_person_id AS t, status FROM relative_invitations WHERE id=$1', [joining])).toEqual({ t: stays, status: 'CANCELLED' });
     expect(await one('SELECT inviter_person_id AS p, status FROM relative_invitations WHERE id=$1', [sent])).toEqual({ p: stays, status: 'OPEN' });
+    expect(await one('SELECT target_person_id AS t, status FROM qr_join_codes WHERE id=$1', [shown])).toEqual({ t: stays, status: 'CANCELLED' });
+    expect(await one('SELECT inviter_person_id AS p, status FROM qr_join_codes WHERE id=$1', [showing])).toEqual({ p: stays, status: 'OPEN' });
     expect((await one('SELECT issuer_person_id AS p FROM family_codes WHERE id=$1', [code])).p).toBe(stays);
     expect(await q('SELECT person_id, target_key FROM notification_follows WHERE user_id=$1', [follower])).toEqual([{ person_id: stays, target_key: stays }]);
   });

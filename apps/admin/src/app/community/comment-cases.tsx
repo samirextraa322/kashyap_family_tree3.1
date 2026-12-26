@@ -84,7 +84,7 @@ export function CommentCases({ token, postId }: { token: string; postId: string 
 
   return (
     <details className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
-      <summary className="cursor-pointer font-medium text-slate-900">Comment report cases</summary>
+      <summary className="flex min-h-[44px] cursor-pointer items-center font-medium text-slate-900 sm:min-h-0">Comment report cases</summary>
       <div className="mt-3 space-y-3">
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void load()}>
           Load latest comment cases
@@ -95,7 +95,7 @@ export function CommentCases({ token, postId }: { token: string; postId: string 
             <ul className="space-y-2">
               {page.items.map((c) => (
                 <li key={c.sequence} className="space-y-1.5 rounded-lg border border-slate-200 bg-white p-3">
-                  <p>{c.content}</p>
+                  <p className="break-words">{c.content}</p>
                   <p className="text-xs text-slate-600">
                     {formatEnumLabel(c.category)} · {c.reason}
                   </p>

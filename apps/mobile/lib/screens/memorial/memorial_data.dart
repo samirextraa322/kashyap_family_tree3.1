@@ -44,8 +44,8 @@ enum TithiSource {
           en: 'Written document',
         ),
       TithiSource.priestRecord => context.launchText(
-          ne: 'पुरोहितको टिपोट',
-          en: "Priest's record",
+          ne: 'पुरोहित वा जानकारको टिपोट',
+          en: 'Priest or guide’s record',
         ),
       TithiSource.other => context.launchText(
           ne: 'अन्य',
@@ -230,12 +230,12 @@ String memorialErrorMessage(BuildContext context, Object error) {
         );
       case 'DEATH_DATE_IN_FUTURE':
         return copy(
-          ne: 'स्वर्गारोहण मिति भविष्यको हुन सक्दैन।',
+          ne: 'निधन मिति भविष्यको हुन सक्दैन।',
           en: 'The death date cannot be in the future.',
         );
       case 'DEATH_BEFORE_BIRTH':
         return copy(
-          ne: 'स्वर्गारोहण मिति जन्म मितिभन्दा अघिको हुन सक्दैन।',
+          ne: 'निधन मिति जन्म मितिभन्दा अघिको हुन सक्दैन।',
           en: 'The death date cannot be before the birth date.',
         );
       case 'MEMORIAL_INVALID_TITHI':

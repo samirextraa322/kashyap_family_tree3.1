@@ -193,6 +193,8 @@ void main() {
       sessionStore: MemorySessionStore(),
       chatOutboxStore: MemoryChatOutboxStore(),
       client: MockClient((request) async {
+        // The first page also asks whether joining by QR code is on.
+        if (request.url.path == '/qr-join') return http.Response('', 404);
         calls.add('${request.method} ${request.url.path}');
         if (request.url.path == '/auth/email/request') {
           return http.Response(jsonEncode({'otpSessionId': 'otp-1'}), 200);
@@ -282,6 +284,8 @@ void main() {
       sessionStore: MemorySessionStore(),
       chatOutboxStore: MemoryChatOutboxStore(),
       client: MockClient((request) async {
+        // The first page also asks whether joining by QR code is on.
+        if (request.url.path == '/qr-join') return http.Response('', 404);
         calls.add('${request.method} ${request.url.path}');
         if (request.url.path == '/auth/email/request') {
           return http.Response(jsonEncode({'otpSessionId': 'otp-forgot'}), 200);

@@ -39,7 +39,7 @@ void main() {
           child: const EventShareCard(
               title: 'Fictional Gathering',
               dateLine: 'Sat, 2 Jan 2027',
-              brandName: 'Nepali Bansawali'),
+              brandName: 'Bansaj'),
         ),
       ),
     ));

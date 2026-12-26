@@ -15,6 +15,8 @@ import '../widgets/look/quiet_loading.dart';
 import '../widgets/connected_sheet.dart';
 import '../widgets/own_profile_avatar.dart';
 import '../widgets/person_avatar.dart';
+import '../widgets/qr_joins_card.dart';
+import 'qr_show_screen.dart' show trialWords;
 
 /// Asks for spouse, brother and sister requests too; the server sends them only
 /// to an app that knows them.
@@ -140,6 +142,7 @@ String linkRequestFailure(BuildContext context, Object error) {
     'MINOR_NOT_ALLOWED' => copy(
         ne: 'यो काम १८ वर्षदेखि मात्र गर्न सकिन्छ।',
         en: 'This is available from age 18.'),
+    'QR_TRIAL' => trialWords(context),
     'DOB_REQUIRED' => copy(
         ne: 'दुवै जनाको जन्म मिति चाहिन्छ। आफ्नो प्रोफाइल जाँच्नुहोस्।',
         en: 'A date of birth is needed for both people. Check your profile.'),
@@ -230,8 +233,8 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
   List<LinkRequest> _outgoing = [];
   List<Map<String, dynamic>> _toConfirm = [];
 
-  /// Additions the member took the tick away from. All start ticked.
-  final Set<String> _unticked = {};
+  /// Additions the member ticked to confirm. Nobody starts ticked.
+  final Set<String> _ticked = {};
 
   /// What came of the last yes to several people, one line for each.
   List<(String, String)> _outcomes = [];
@@ -272,7 +275,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
         _incoming = [];
         _outgoing = [];
         _toConfirm = [];
-        _unticked.clear();
+        _ticked.clear();
         _outcomes = [];
         _names = {};
         _confirmed = const {};
@@ -362,6 +365,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
         _incoming = incoming;
         _outgoing = outgoing;
         _toConfirm = toConfirm;
+        _ticked.retainAll({for (final row in toConfirm) row['id'] as String});
         _names = names;
         _confirmed = confirmed;
         _loading = false;
@@ -753,7 +757,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
     final number = localDigits('${items.length}', nepali: context.usesNepali);
     final chosen = [
       for (final item in items)
-        if (!_unticked.contains(item['id'])) item,
+        if (_ticked.contains(item['id'])) item,
     ];
     final count = localDigits('${chosen.length}', nepali: context.usesNepali);
     return Card(
@@ -771,8 +775,8 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
             const SizedBox(height: 4),
             Text(
                 copy(
-                    ne: 'जसलाई चिन्नुहुन्छ, उहाँलाई मात्र छान्नुहोस्।',
-                    en: 'Keep the tick only for people you know are right.'),
+                    ne: 'जसलाई चिन्नुहुन्छ, उहाँलाई छान्नुहोस्।',
+                    en: 'Tick only the people you know are right.'),
                 style: theme.bodyMedium),
             for (final item in items) ...[
               const Divider(height: 20),
@@ -780,12 +784,12 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
                 key: Key('add-tick-${item['id']}'),
                 contentPadding: EdgeInsets.zero,
                 controlAffinity: ListTileControlAffinity.leading,
-                value: !_unticked.contains(item['id']),
+                value: _ticked.contains(item['id']),
                 onChanged: _busy
                     ? null
                     : (on) => setState(() => on == true
-                        ? _unticked.remove(item['id'])
-                        : _unticked.add(item['id'] as String)),
+                        ? _ticked.add(item['id'] as String)
+                        : _ticked.remove(item['id'])),
                 title: Text(_pick(item['personName']) ?? '',
                     style: theme.titleMedium),
                 subtitle: Text('${_place(item)}\n${_proposalFacts(item)}'),
@@ -804,11 +808,21 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
               onPressed:
                   _busy || chosen.isEmpty ? null : () => _confirmSeveral(chosen),
               child: Text(
-                  chosen.length == items.length
+                  chosen.isEmpty
                       ? copy(
-                          ne: 'सबै $count जना सही छन्',
-                          en: 'All $count are right')
-                      : copy(ne: '$count जना सही छन्', en: '$count right'),
+                          ne: 'पहिले छान्नुहोस्',
+                          en: 'Choose people first')
+                      : chosen.length == items.length
+                          ? copy(
+                              ne: 'सबै $count जना सही छन्',
+                              en: 'All $count are right')
+                          : copy(
+                              ne: chosen.length == 1
+                                  ? '$count जना सही हुनुहुन्छ'
+                                  : '$count जना सही छन्',
+                              en: chosen.length == 1
+                                  ? '1 is right'
+                                  : '$count right'),
                   textAlign: TextAlign.center),
             ),
           ],
@@ -1045,6 +1059,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
                     padding: pageInsets(context, const EdgeInsets.fromLTRB(24, 12, 24, 24)),
                     children: [
               if (_loaded && _personId != null) JoinReplies(api: widget.api),
+              if (_loaded && _personId != null) QrJoinsCard(api: widget.api),
               if (_loaded && _personId == null)
                 Padding(
                     padding: const EdgeInsets.only(bottom: 12),

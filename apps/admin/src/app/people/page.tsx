@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { Download, Plus, Search, Users, X } from 'lucide-react';
 import { useAuth } from '../../context/auth-context';
@@ -84,19 +84,42 @@ export default function PeoplePage() {
 
   const [exporting, setExporting] = useState(false);
 
+  // Guards against late search or duplicate-check responses overwriting newer results.
+  const mountedRef = useRef(true);
+  const listSeqRef = useRef(0);
+  const evalSeqRef = useRef(0);
+
   useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      listSeqRef.current += 1;
+      evalSeqRef.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
     ApiClient.listBranches()
       .then((b) => {
+        if (!active) return;
         setBranches(b);
         if (b.length > 0 && !addForm.branchId) {
           setAddForm((prev) => ({ ...prev, branchId: b[0].id }));
         }
       })
-      .catch((err) => console.error('Failed to load branches', err));
+      .catch((err) => {
+        if (active) console.error('Failed to load branches', err);
+      });
+    return () => {
+      active = false;
+    };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fetchPersons = useCallback(async () => {
     if (sessionLoading) return;
+    const seq = ++listSeqRef.current;
+    const isCurrent = () => mountedRef.current && listSeqRef.current === seq;
     setLoading(true);
     setError(null);
     try {
@@ -112,27 +135,42 @@ export default function PeoplePage() {
         },
         token || undefined,
       );
+      if (!isCurrent()) return;
+      if (!res || !Array.isArray(res.items)) {
+        setItems([]);
+        setTotal(0);
+        setError('The server sent an unexpected answer. Please try again.');
+        return;
+      }
       setItems(res.items);
-      setTotal(res.total);
+      setTotal(typeof res.total === 'number' ? res.total : res.items.length);
     } catch (err: unknown) {
+      if (!isCurrent()) return;
       setError(err instanceof Error ? err.message : 'Unable to load people directory');
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   }, [query, branchId, generation, livingStatus, gender, page, limit, token, sessionLoading]);
 
   useEffect(() => {
     void fetchPersons();
+    return () => {
+      listSeqRef.current += 1;
+    };
   }, [fetchPersons]);
 
   useEffect(() => {
+    evalSeqRef.current += 1;
     if (!showAddModal || (!addForm.firstNameNepali && !addForm.firstNameEnglish)) {
       setDuplicateWarnings([]);
+      setEvaluatingDuplicates(false);
       return;
     }
 
+    let active = true;
+    const seq = evalSeqRef.current;
     const timer = setTimeout(async () => {
-      if (!token) return;
+      if (!token || !active) return;
       setEvaluatingDuplicates(true);
       try {
         const matches = await ApiClient.evaluateDuplicates(
@@ -163,15 +201,22 @@ export default function PeoplePage() {
           },
           token,
         );
+        if (!active || !mountedRef.current || evalSeqRef.current !== seq) return;
         setDuplicateWarnings(matches);
       } catch {
         // Silently ignore evaluation errors
       } finally {
-        setEvaluatingDuplicates(false);
+        if (active && mountedRef.current && evalSeqRef.current === seq) {
+          setEvaluatingDuplicates(false);
+        }
       }
     }, 400);
 
-    return () => clearTimeout(timer);
+    return () => {
+      active = false;
+      evalSeqRef.current += 1;
+      clearTimeout(timer);
+    };
   }, [
     showAddModal,
     addForm.firstNameNepali,
@@ -495,16 +540,16 @@ export default function PeoplePage() {
                   type="button"
                   onClick={filter.onRemove}
                   aria-label={`Remove filter ${filter.label}`}
-                  className="inline-flex min-h-[32px] items-center gap-1 rounded-full bg-maroon-50 px-2.5 py-1 text-xs font-medium text-maroon-800 ring-1 ring-inset ring-maroon-200 hover:bg-maroon-100"
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-full bg-maroon-50 px-3 py-1 text-xs font-medium text-maroon-800 ring-1 ring-inset ring-maroon-200 hover:bg-maroon-100 sm:min-h-[32px] sm:px-2.5"
                 >
-                  <span>{filter.label}</span>
-                  <X className="h-3 w-3" aria-hidden="true" />
+                  <span className="break-words">{filter.label}</span>
+                  <X className="h-3 w-3 shrink-0" aria-hidden="true" />
                 </button>
               ))}
               <button
                 type="button"
                 onClick={clearFilters}
-                className="ml-1 text-xs font-semibold text-slate-600 underline hover:text-slate-900"
+                className="ml-1 inline-flex min-h-[44px] items-center text-xs font-semibold text-slate-600 underline hover:text-slate-900 sm:min-h-0"
               >
                 Clear filters
               </button>
@@ -559,12 +604,12 @@ export default function PeoplePage() {
                       <Link
                         href={`/people/${person.id}`}
                         lang="ne"
-                        className="block text-base font-semibold text-maroon-800 hover:underline"
+                        className="block break-words text-base font-semibold text-maroon-800 hover:underline"
                       >
                         {person.primaryNameNepali}
                       </Link>
                       {person.primaryNameEnglish && (
-                        <p className="text-xs text-slate-600">{person.primaryNameEnglish}</p>
+                        <p className="break-words text-xs text-slate-600">{person.primaryNameEnglish}</p>
                       )}
                     </div>
                     <Badge
@@ -723,9 +768,9 @@ export default function PeoplePage() {
               {duplicateWarnings.map((m, idx) => (
                 <div
                   key={idx}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-amber-200 bg-white p-2.5 text-xs"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-white p-2.5 text-xs"
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 break-words">
                     <span lang="ne" className="font-bold text-slate-800">
                       {m.person?.primaryNameNepali}
                     </span>{' '}
@@ -743,7 +788,7 @@ export default function PeoplePage() {
                 </div>
               ))}
             </div>
-            <label className="mt-2 flex cursor-pointer items-center gap-2 border-t border-amber-200 pt-2 text-xs font-semibold text-amber-950">
+            <label className="mt-2 flex min-h-[44px] cursor-pointer items-center gap-2 border-t border-amber-200 pt-2 text-xs font-semibold text-amber-950 sm:min-h-0">
               <input
                 type="checkbox"
                 checked={addForm.allowDuplicateOverride}

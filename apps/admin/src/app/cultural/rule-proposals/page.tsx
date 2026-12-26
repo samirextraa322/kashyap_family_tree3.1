@@ -490,14 +490,14 @@ export default function RuleProposalsPage() {
                   <article className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h2 className="font-semibold text-slate-900">
+                        <h2 className="break-words font-semibold text-slate-900">
                           <span lang="ne">{proposal.nepaliTerm}</span> · {proposal.englishTerm}
                         </h2>
                         <Badge variant={proposal.status === 'APPROVED' ? 'success' : 'neutral'}>
                           {formatEnumLabel(proposal.status)}
                         </Badge>
                       </div>
-                      <p className="text-xs text-slate-600">
+                      <p className="break-all text-xs text-slate-600">
                         {formatEnumLabel(proposal.ruleType)} · {proposal.pathCode} ·{' '}
                         {formatDateTimeNepal(proposal.createdAt)}
                       </p>

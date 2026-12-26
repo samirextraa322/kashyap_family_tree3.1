@@ -387,8 +387,8 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
                         alignLabelWithHint: true,
                         floatingLabelBehavior: FloatingLabelBehavior.always,
                         hintText: copy(
-                            ne: 'जस्तै: हरि अधिकारी मेरो बुबा हुनुहुन्छ।',
-                            en: 'Like: Hari Adhikari is my father.'),
+                            ne: 'जस्तै: माया गुरुङ मेरी आमा हुनुहुन्छ।',
+                            en: 'Like: Maya Gurung is my mother.'),
                       )),
                   CheckboxListTile(
                       contentPadding: EdgeInsets.zero,

@@ -49,7 +49,7 @@ void main() {
       await tester.pumpAndSettle(const Duration(milliseconds: 100),
         EnginePhase.sendSemanticsUpdate, const Duration(seconds: 30));
       expect(find.byType(SignInScreen), findsOneWidget);
-      expect(find.text('Nepali Bansawali'), findsOneWidget);
+      expect(find.text('Bansaj'), findsOneWidget);
       expect(find.text('Lineage & Community'), findsOneWidget);
       expect(find.byKey(const Key('sign-in-phone')), findsOneWidget);
       expect(requests, 0);

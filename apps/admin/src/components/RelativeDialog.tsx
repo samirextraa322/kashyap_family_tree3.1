@@ -194,7 +194,7 @@ export function RelativeDialog({ kind, person, token, onClose, onDone }: {
             <Field label="Why are you adding this person?" htmlFor="relative-reason" required>
               <Textarea id="relative-reason" rows={2} value={form.reason} onChange={(e) => set({ reason: e.target.value })} />
             </Field>
-            <label className="flex items-start gap-2 text-sm text-slate-700">
+            <label className="flex min-h-[44px] items-start gap-2 py-1 text-sm text-slate-700 sm:min-h-0 sm:py-0">
               <input type="checkbox" className="mt-1" checked={form.addAnyway}
                 onChange={(e) => set({ addAnyway: e.target.checked })} />
               <span>Add even if someone with a similar name is already recorded</span>

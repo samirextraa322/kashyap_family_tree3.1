@@ -100,12 +100,27 @@ export default function PersonProfilePage() {
   const [archiveReason, setArchiveReason] = useState('');
   const [archiving, setArchiving] = useState(false);
 
+  // Guards against late responses when navigating between people or leaving the page.
+  const mountedRef = useRef(true);
+  const personSeqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      personSeqRef.current += 1;
+    };
+  }, []);
+
   const fetchPerson = useCallback(async () => {
     if (!id || sessionLoading) return;
+    const seq = ++personSeqRef.current;
+    const isCurrent = () => mountedRef.current && personSeqRef.current === seq;
     setLoading(true);
     setError(null);
     try {
       const data = await ApiClient.getPerson(id, tokenRef.current || undefined);
+      if (!isCurrent()) return;
       setPerson(data);
 
       const neName = data.names.find((n) => n.language === 'ne');
@@ -128,14 +143,18 @@ export default function PersonProfilePage() {
       loadedNames.current = namesKey(form);
       setEditForm(form);
     } catch (err: unknown) {
+      if (!isCurrent()) return;
       setError(err instanceof Error ? err.message : 'Unable to load person details');
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   }, [id, user?.id, sessionLoading]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     void fetchPerson();
+    return () => {
+      personSeqRef.current += 1;
+    };
   }, [fetchPerson]);
 
   const handleSaveEdit = async (e: React.FormEvent) => {
@@ -281,7 +300,7 @@ export default function PersonProfilePage() {
           message={error || 'Person not found.'}
           onRetry={() => void fetchPerson()}
         />
-        <Link href="/people" className="inline-block text-sm font-semibold text-maroon-700 hover:underline">
+        <Link href="/people" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-maroon-700 hover:underline sm:min-h-0">
           Back to people directory
         </Link>
       </PageContainer>
@@ -329,11 +348,11 @@ export default function PersonProfilePage() {
       <div className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-5 sm:flex-row sm:items-start">
         <div className="min-w-0 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 lang="ne" className="text-2xl font-bold text-slate-900 sm:text-3xl">
+            <h1 lang="ne" className="break-words text-2xl font-bold text-slate-900 sm:text-3xl">
               {person.primaryNameNepali}
             </h1>
             {person.primaryNameEnglish && (
-              <span className="text-lg text-slate-600">{person.primaryNameEnglish}</span>
+              <span className="break-words text-lg text-slate-600">{person.primaryNameEnglish}</span>
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -445,7 +464,7 @@ export default function PersonProfilePage() {
           </Card>
 
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
+            <CardHeader className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle>Family summary</CardTitle>
               <Button variant="outline" size="sm" onClick={() => setActiveTab('family')}>
                 Manage family links
@@ -479,7 +498,7 @@ export default function PersonProfilePage() {
           className="grid grid-cols-1 gap-6 lg:grid-cols-3"
         >
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between gap-2">
+            <CardHeader className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle>Parents ({person.parents.length})</CardTitle>
               <Button variant="outline" size="sm" onClick={() => setAddingRelative('parent')}>
                 Add parent
@@ -502,7 +521,7 @@ export default function PersonProfilePage() {
                         <Link
                           href={`/people/${p.personId}`}
                           lang="ne"
-                          className="block truncate font-semibold text-maroon-800 hover:underline"
+                          className="block break-words font-semibold text-maroon-800 hover:underline"
                         >
                           {p.person?.primaryNameNepali || 'Linked person'}
                         </Link>
@@ -514,7 +533,7 @@ export default function PersonProfilePage() {
                       <button
                         type="button"
                         onClick={() => void handleRemoveLink('parent', p.personId)}
-                        className="shrink-0 rounded px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50"
+                        className="inline-flex min-h-[44px] shrink-0 items-center rounded px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-50 sm:min-h-0"
                       >
                         Remove
                       </button>
@@ -526,7 +545,7 @@ export default function PersonProfilePage() {
           </Card>
 
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between gap-2">
+            <CardHeader className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle>Spouses ({person.spouses.length})</CardTitle>
               <Button variant="outline" size="sm" onClick={() => setAddingRelative('spouse')}>
                 Add spouse
@@ -549,7 +568,7 @@ export default function PersonProfilePage() {
                         <Link
                           href={`/people/${s.spousePersonId}`}
                           lang="ne"
-                          className="block truncate font-semibold text-maroon-800 hover:underline"
+                          className="block break-words font-semibold text-maroon-800 hover:underline"
                         >
                           {s.person?.primaryNameNepali || 'Linked spouse'}
                         </Link>
@@ -560,7 +579,7 @@ export default function PersonProfilePage() {
                       <button
                         type="button"
                         onClick={() => void handleRemoveLink('spouse', s.spousePersonId)}
-                        className="shrink-0 rounded px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50"
+                        className="inline-flex min-h-[44px] shrink-0 items-center rounded px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-50 sm:min-h-0"
                       >
                         Remove
                       </button>
@@ -572,7 +591,7 @@ export default function PersonProfilePage() {
           </Card>
 
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between gap-2">
+            <CardHeader className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle>Children ({person.children.length})</CardTitle>
               <Button variant="outline" size="sm" onClick={() => setAddingRelative('child')}>
                 Add child
@@ -595,7 +614,7 @@ export default function PersonProfilePage() {
                         <Link
                           href={`/people/${c.personId}`}
                           lang="ne"
-                          className="block truncate font-semibold text-maroon-800 hover:underline"
+                          className="block break-words font-semibold text-maroon-800 hover:underline"
                         >
                           {c.person?.primaryNameNepali || 'Linked child'}
                         </Link>
@@ -606,7 +625,7 @@ export default function PersonProfilePage() {
                       </div>
                       <Link
                         href={`/people/${c.personId}`}
-                        className="shrink-0 text-xs font-semibold text-maroon-700 hover:underline"
+                        className="inline-flex min-h-[44px] shrink-0 items-center text-xs font-semibold text-maroon-700 hover:underline sm:min-h-0"
                       >
                         Details
                       </Link>
@@ -663,7 +682,7 @@ export default function PersonProfilePage() {
               <div className="border-t border-slate-100 pt-4">
                 <Link
                   href={`/audit`}
-                  className="text-sm font-medium text-maroon-700 hover:underline"
+                  className="inline-flex min-h-[44px] items-center text-sm font-medium text-maroon-700 hover:underline sm:min-h-0"
                 >
                   Open full audit history
                 </Link>

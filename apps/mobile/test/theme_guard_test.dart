@@ -27,6 +27,8 @@ const _allowed = <String, (int, String)>{
   'widgets/voice_message.dart': (5, 'red play and record buttons'),
   // White on a photograph or on the black photo viewer.
   'screens/event_photo_viewer.dart': (14, 'black photo viewer'),
+  'widgets/qr_camera.dart': (1, 'black until the camera shows its picture'),
+  'widgets/qr_picture.dart': (1, 'a code needs white paper to be read'),
   'screens/community/community_photo.dart': (4, 'black photo viewer'),
   'widgets/profile_photo_editor.dart': (3, 'crop guides over a photo'),
   // Drawings that are the same in both modes, or forced light.

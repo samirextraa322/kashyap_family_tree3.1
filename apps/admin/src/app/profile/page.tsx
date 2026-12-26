@@ -207,14 +207,14 @@ export default function ProfileAdminPage() {
           <div className="min-w-0 space-y-1.5">
             <h2
               lang={profile?.person?.primaryNameNepali ? 'ne' : undefined}
-              className="text-lg font-bold text-slate-900"
+              className="break-words text-lg font-bold text-slate-900"
             >
               {displayName}
             </h2>
             {profile?.person?.primaryNameNepali && profile?.person?.primaryNameEnglish && (
-              <p className="text-sm text-slate-600">{profile.person.primaryNameEnglish}</p>
+              <p className="break-words text-sm text-slate-600">{profile.person.primaryNameEnglish}</p>
             )}
-            <p className="text-xs font-medium text-slate-700">
+            <p className="break-words text-xs font-medium text-slate-700">
               {roleSummary}
               {(profile?.phoneNumber || user?.phoneNumber) && (
                 <>
@@ -230,7 +230,7 @@ export default function ProfileAdminPage() {
                   : 'Not linked to a family record yet'}
               </Badge>
               {!verifiedMember && (
-                <Link href="/claims" className="text-xs font-medium text-maroon-700 hover:underline">
+                <Link href="/claims" className="inline-flex min-h-[44px] items-center text-xs font-medium text-maroon-700 hover:underline sm:min-h-0">
                   View claims
                 </Link>
               )}
@@ -374,7 +374,7 @@ export default function ProfileAdminPage() {
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2 text-xs">
-            <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+            <label className="flex min-h-[44px] cursor-pointer items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
               <input
                 type="checkbox"
                 checked={preferences.pushEnabled}
@@ -387,7 +387,7 @@ export default function ProfileAdminPage() {
               </div>
             </label>
 
-            <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+            <label className="flex min-h-[44px] cursor-pointer items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
               <input
                 type="checkbox"
                 checked={preferences.smsEnabled}
@@ -400,7 +400,7 @@ export default function ProfileAdminPage() {
               </div>
             </label>
 
-            <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+            <label className="flex min-h-[44px] cursor-pointer items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
               <input
                 type="checkbox"
                 checked={preferences.juthoAlertsEnabled}
@@ -417,7 +417,7 @@ export default function ProfileAdminPage() {
               </div>
             </label>
 
-            <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+            <label className="flex min-h-[44px] cursor-pointer items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
               <input
                 type="checkbox"
                 checked={preferences.familyEventsEnabled}

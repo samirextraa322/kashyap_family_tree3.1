@@ -16,7 +16,7 @@ package=re.search(r"^package: name='([^']+)' versionCode='([^']+)' versionName='
 minimum=re.search(r"^sdkVersion:'(\d+)'",badging,re.M)
 label=re.search(r"^application-label:'([^']+)'",badging,re.M)
 cert=verified_certificate_digests(signature)
-assert package and package[1]=='com.example.kashyap_mobile' and label and label[1]=='Nepali Bansawali'
+assert package and package[1]=='com.example.kashyap_mobile' and label and label[1]=='Bansaj'
 assert minimum, 'Missing minimum SDK in aapt badging: '+badging
 assert len(cert)==1, 'Expected one certificate digest: '+signature
 assert 'application-debuggable' in badging, 'Expected debuggable emulator APK: '+badging

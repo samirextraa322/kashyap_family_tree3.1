@@ -157,7 +157,7 @@ class _AuthenticatorScreenState extends State<AuthenticatorScreen> {
           ElevatedButton(onPressed: _busy || !valid ? null : () => _submit(requestedOperation: 'replace/start'), child: Text(copy(ne: 'प्रमाणीकरणकर्ता बदल्नुहोस्', en: 'Replace authenticator'))),
         ] else if (_status != null) ...[
           if (setup && _secret == null) Text(copy(ne: 'तपाईंको खातामा अतिरिक्त सुरक्षा बन्द छ।', en: 'Extra security is off for your account.')),
-          Text(setup ? copy(ne: 'नेपाली वंशावलीका लागि समय-आधारित प्रमाणीकरणकर्ता सेटअप गर्नुहोस्।', en: 'Set up a time-based authenticator for Nepali Bansawali.') : copy(ne: 'जारी राख्न आफ्नो प्रमाणीकरणकर्ता कोड प्रविष्ट गर्नुहोस्।', en: 'Enter your authenticator code to continue.')),
+          Text(setup ? copy(ne: 'वंशज एपका लागि समय-आधारित प्रमाणीकरणकर्ता सेटअप गर्नुहोस्।', en: 'Set up a time-based authenticator for Bansaj.') : copy(ne: 'जारी राख्न आफ्नो प्रमाणीकरणकर्ता कोड प्रविष्ट गर्नुहोस्।', en: 'Enter your authenticator code to continue.')),
           if (_secret != null) ...[
             Text(copy(ne: 'यो सेटअप कुञ्जी आफ्नो प्रमाणीकरणकर्तामा प्रविष्ट गर्नुहोस्। सेटअप १० मिनेटपछि समाप्त हुन्छ।', en: 'Enter this setup key in your authenticator. Setup expires after 10 minutes.')),
             Text(_secret!),

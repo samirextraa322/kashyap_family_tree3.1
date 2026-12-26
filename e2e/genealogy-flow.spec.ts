@@ -22,7 +22,7 @@ test.describe('End-to-End Genealogy, Tree & Duplicate Governance Flow (Milestone
 
     await expect(page).toHaveURL(/\/$/);
     await expect(page.locator('text=Home dashboard')).toBeVisible();
-    await expect(page.locator('text=Super Admin')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Account menu' })).toContainText('Super Admin');
 
     const token = await page.evaluate(() => localStorage.getItem('kashyap_admin_access_token'));
     expect(token).toBeTruthy();
@@ -255,7 +255,7 @@ test.describe('End-to-End Genealogy, Tree & Duplicate Governance Flow (Milestone
     // 2. Navigate to Duplicates
     await page.click('a[href="/duplicates"]');
     await expect(page).toHaveURL(/\/duplicates/);
-    await expect(page.locator('h1:has-text("Duplicate resolution and merge")')).toBeVisible();
+    await expect(page.locator('h1:has-text("Possible duplicate people")')).toBeVisible();
 
     // 3. Select candidate pair in the queue
     const statusSelect = page.locator('select').first();
@@ -273,7 +273,7 @@ test.describe('End-to-End Genealogy, Tree & Duplicate Governance Flow (Milestone
     const justificationInput = page.locator('#merge-justification');
     await justificationInput.fill('प्रमाणित एउटै व्यक्ति - ऐतिहासिक अभिलेख एकीकरण स्वचालन परीक्षण');
 
-    const mergeBtn = page.locator('button:has-text("Merge records")');
+    const mergeBtn = page.locator('button:has-text("Same person")');
     await expect(mergeBtn).toBeVisible();
     await mergeBtn.click();
     await page.getByRole('button', { name: 'Merge for good' }).click();
@@ -373,7 +373,7 @@ test.describe('End-to-End Genealogy, Tree & Duplicate Governance Flow (Milestone
       csvChunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
     }
     const csvContent = Buffer.concat(csvChunks).toString('utf8');
-    expect(csvContent).toContain('id,primaryNameNepali,primaryNameEnglish');
+    expect(csvContent).toContain('"Record ID","Name (Nepali)","Name (English)"');
     
     // Assert seeded protected person's ID is present in CSV
     expect(csvContent).toContain(seededPerson.id);

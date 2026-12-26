@@ -5,7 +5,7 @@ export function TableWrapper({ className, ...props }: React.HTMLAttributes<HTMLD
   return (
     <div
       className={cn(
-        'w-full overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm',
+        'w-full overflow-x-auto rounded-[20px] bg-white shadow-warm',
         className,
       )}
       {...props}
@@ -16,7 +16,7 @@ export function TableWrapper({ className, ...props }: React.HTMLAttributes<HTMLD
 export function Table({ className, ...props }: React.TableHTMLAttributes<HTMLTableElement>) {
   return (
     <table
-      className={cn('w-full border-collapse text-left text-sm text-slate-800', className)}
+      className={cn('w-full border-collapse text-left text-sm text-[#2B2520]', className)}
       {...props}
     />
   );
@@ -25,27 +25,27 @@ export function Table({ className, ...props }: React.TableHTMLAttributes<HTMLTab
 export function TableHead({ className, ...props }: React.HTMLAttributes<HTMLTableSectionElement>) {
   return (
     <thead
-      className={cn('bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-600', className)}
+      className={cn('bg-[#FAF8F5] text-xs font-semibold uppercase tracking-wide text-[#574D44]', className)}
       {...props}
     />
   );
 }
 
 export function TableBody({ className, ...props }: React.HTMLAttributes<HTMLTableSectionElement>) {
-  return <tbody className={cn('divide-y divide-slate-100', className)} {...props} />;
+  return <tbody className={cn('divide-y divide-[#F0E8D9]', className)} {...props} />;
 }
 
 export function TableRow({ className, ...props }: React.HTMLAttributes<HTMLTableRowElement>) {
-  return <tr className={cn('hover:bg-slate-50/70 transition-colors', className)} {...props} />;
+  return <tr className={cn('transition-colors hover:bg-[#FAF8F5]', className)} {...props} />;
 }
 
 export function TableHeaderCell({
   className,
   ...props
 }: React.ThHTMLAttributes<HTMLTableCellElement>) {
-  return <th className={cn('whitespace-nowrap px-4 py-3 border-b border-slate-200', className)} {...props} />;
+  return <th className={cn('whitespace-nowrap border-b border-[#EDE3CF] px-5 py-3.5', className)} {...props} />;
 }
 
 export function TableCell({ className, ...props }: React.TdHTMLAttributes<HTMLTableCellElement>) {
-  return <td className={cn('px-4 py-3 align-top', className)} {...props} />;
+  return <td className={cn('px-5 py-3.5 align-top', className)} {...props} />;
 }

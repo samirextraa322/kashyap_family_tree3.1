@@ -46,6 +46,7 @@ const BY_FAMILY: ReadonlyArray<readonly [table: string, family: string]> = [
   ['claim_disputes', '(SELECT p.family_id FROM profile_claims c JOIN persons p ON p.id = c.target_person_id WHERE c.id = t.claim_id)'],
   ['person_link_invitations', '(SELECT family_id FROM persons WHERE id = t.target_person_id)'],
   ['relative_invitations', '(SELECT family_id FROM persons WHERE id = t.target_person_id)'],
+  ['qr_join_codes', '(SELECT family_id FROM persons WHERE id = t.target_person_id)'],
   ['link_requests', '(SELECT family_id FROM persons WHERE id = t.parent_person_id)'],
   ['person_removal_requests', '(SELECT family_id FROM persons WHERE id = t.person_id)'],
   ['duplicate_candidates', '(SELECT family_id FROM persons WHERE id = t.person_a_id)'],

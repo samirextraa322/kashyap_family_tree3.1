@@ -76,8 +76,12 @@ export default function NotificationsPage() {
     if (!accessToken || isLoading) return;
     try {
       const [page, prefs] = await Promise.all([request(''), request('/preferences')]);
+      if (!page || !Array.isArray(page.items)) {
+        setError('The server sent an unexpected answer. Please try again.');
+        return;
+      }
       setInbox(page);
-      setOptions(prefs);
+      setOptions(prefs && typeof prefs === 'object' ? prefs : null);
       setError('');
     } catch (e) {
       setError((e as Error).message);
@@ -188,7 +192,7 @@ export default function NotificationsPage() {
                 {settings.filter(({ key }) => key in options).map(({ key, label }) => (
                   <label
                     key={key}
-                    className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-800"
+                    className="flex min-h-[44px] items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-800"
                   >
                     <input
                       type="checkbox"
@@ -222,7 +226,7 @@ export default function NotificationsPage() {
             <button
               type="button"
               disabled={busy}
-              className="w-full text-left"
+              className="min-h-[44px] w-full break-words text-left"
               onClick={() => void open(item)}
             >
               <span className="block text-sm font-semibold text-slate-900">{item.message}</span>
@@ -235,7 +239,7 @@ export default function NotificationsPage() {
               <button
                 type="button"
                 disabled={busy}
-                className="mt-2 text-xs font-medium text-maroon-700 underline"
+                className="mt-1 inline-flex min-h-[44px] items-center text-xs font-medium text-maroon-700 underline sm:mt-2 sm:min-h-0"
                 onClick={() =>
                   void task(async () => {
                     await request(`/${item.id}/unread`, 'POST');

@@ -46,7 +46,7 @@ String buildInviteShareText({
 
   final body = nepali
       ? [
-          'नेपाली वंशावलीमा हाम्रो परिवारसँग जोडिनुहोस्।',
+          'वंशज एपमा हाम्रो परिवारसँग जोडिनुहोस्।',
           '',
           'सुरु गर्ने तरिका:',
           '१. एप इन्स्टल गर्नुहोस्।',
@@ -67,7 +67,7 @@ String buildInviteShareText({
           if (link != null) ...['', 'डाउनलोड: $link'],
         ].join('\n')
       : [
-          'Join our family on Nepali Bansawali.',
+          'Join our family on Bansaj.',
           '',
           'Steps to get started:',
           '1. Install the app.',

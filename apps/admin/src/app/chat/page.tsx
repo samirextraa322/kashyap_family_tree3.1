@@ -79,6 +79,22 @@ export default function ChatPage() {
   composeContext.current = `${user?.id}:${selected?.id}`;
   const [readingFile, setReadingFile] = useState(false);
 
+  // Guards against late responses when switching conversations or leaving the page.
+  const mountedRef = useRef(true);
+  const listSeqRef = useRef(0);
+  const threadSeqRef = useRef(0);
+  const selectedIdRef = useRef<string | null>(null);
+  selectedIdRef.current = selected?.id ?? null;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      listSeqRef.current += 1;
+      threadSeqRef.current += 1;
+    };
+  }, []);
+
   useEffect(() => {
     setAttachment(undefined);
     setAttachmentName('');
@@ -105,6 +121,8 @@ export default function ChatPage() {
   );
 
   useEffect(() => {
+    listSeqRef.current += 1;
+    threadSeqRef.current += 1;
     setSelected(null);
     setMessages([]);
     setText('');
@@ -114,6 +132,7 @@ export default function ChatPage() {
     setNotice('');
     setAttachment(undefined);
     setAttachmentName('');
+    setBusy(false);
   }, [user?.id]);
 
   useEffect(() => {
@@ -182,15 +201,24 @@ export default function ChatPage() {
 
   const load = useCallback(async () => {
     if (!accessToken || isLoading) return;
+    const seq = ++listSeqRef.current;
     try {
-      setConversations(await call('/conversations'));
+      const data = await call('/conversations');
+      if (mountedRef.current && listSeqRef.current === seq) {
+        setConversations(data);
+      }
     } catch (e) {
-      setError((e as Error).message);
+      if (mountedRef.current && listSeqRef.current === seq) {
+        setError((e as Error).message);
+      }
     }
   }, [call, accessToken, isLoading]);
 
   useEffect(() => {
     void load();
+    return () => {
+      listSeqRef.current += 1;
+    };
   }, [load]);
 
   useEffect(() => {
@@ -272,29 +300,35 @@ export default function ChatPage() {
     };
   }, [selected?.id, accessToken, isLoading]);
 
-  async function action(work: () => Promise<void>) {
+  async function action(work: () => Promise<void>, isCurrent: () => boolean = () => mountedRef.current) {
     setBusy(true);
     setError('');
     try {
       await work();
-      await load();
+      if (isCurrent()) await load();
     } catch (e) {
-      setError((e as Error).message);
+      if (isCurrent()) setError((e as Error).message);
     } finally {
-      setBusy(false);
+      if (isCurrent()) setBusy(false);
     }
   }
 
   async function open(c: Conversation) {
+    const seq = ++threadSeqRef.current;
+    const isCurrent = () => mountedRef.current && threadSeqRef.current === seq;
     setReporting(null);
     setReason('');
     setAttachment(undefined);
     setAttachmentName('');
     await action(async () => {
       if (!c.isParticipant) await call(`/conversations/${c.id}/join`, 'POST');
+      if (!isCurrent()) return;
       setSelected({ ...c, isParticipant: true });
-      setMessages(await call(`/conversations/${c.id}/messages`));
-    });
+      setMessages([]);
+      const loadedMessages = await call(`/conversations/${c.id}/messages`);
+      if (!isCurrent()) return;
+      setMessages(loadedMessages);
+    }, isCurrent);
   }
 
   async function send() {
@@ -522,7 +556,7 @@ export default function ChatPage() {
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <span className="truncate font-medium text-slate-900">{c.title}</span>
+                        <span className="min-w-0 break-words font-medium text-slate-900">{c.title}</span>
                         {c.unreadCount > 0 && (
                           <Badge variant="maroon">{c.unreadCount}</Badge>
                         )}
@@ -570,23 +604,29 @@ export default function ChatPage() {
                       size="sm"
                       variant="outline"
                       disabled={busy}
-                      className="w-full justify-start"
-                      onClick={() =>
+                      className="h-auto w-full justify-start text-left"
+                      onClick={() => {
+                        const seq = ++threadSeqRef.current;
+                        const isCurrent = () => mountedRef.current && threadSeqRef.current === seq;
                         void action(async () => {
                           const c = await call('/conversations', 'POST', {
                             type: 'DIRECT',
                             personId: p.id,
                           });
+                          if (!isCurrent()) return;
                           setSelected(c);
-                          setMessages(await call(`/conversations/${c.id}/messages`));
+                          setMessages([]);
+                          const loadedMessages = await call(`/conversations/${c.id}/messages`);
+                          if (!isCurrent()) return;
+                          setMessages(loadedMessages);
                           setPeople([]);
-                        })
-                      }
+                        }, isCurrent);
+                      }}
                     >
-                      <span lang="ne" className="truncate">
+                      <span lang="ne" className="min-w-0 break-words">
                         {p.primaryNameNepali || p.primaryNameEnglish}
                       </span>{' '}
-                      · Message
+                      <span className="shrink-0">· Message</span>
                     </Button>
                   ))}
                 </div>
@@ -598,9 +638,9 @@ export default function ChatPage() {
           <Card className="flex flex-col overflow-hidden lg:h-[calc(100vh-260px)] lg:min-h-[520px]">
             {selected ? (
               <>
-                <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-3.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-base font-semibold text-slate-900">{selected.title}</h2>
+                <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3.5 sm:px-5">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <h2 className="min-w-0 break-words text-base font-semibold text-slate-900">{selected.title}</h2>
                     <Badge variant={live ? 'success' : 'neutral'}>
                       <span role="status">{live ? 'Live' : 'Connecting...'}</span>
                     </Badge>
@@ -643,20 +683,28 @@ export default function ChatPage() {
                   </div>
                 </header>
 
-                <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+                <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
                   {messages.length >= 100 && (
                     <div className="mb-3 text-center">
                       <Button
                         size="sm"
                         variant="outline"
-                        onClick={() =>
+                        onClick={() => {
+                          const conversationId = selected.id;
+                          const seq = threadSeqRef.current;
+                          const beforeSeq = messages[0].sequence;
+                          const isCurrent = () =>
+                            mountedRef.current &&
+                            threadSeqRef.current === seq &&
+                            selectedIdRef.current === conversationId;
                           void action(async () => {
                             const older = await call(
-                              `/conversations/${selected.id}/messages?before=${messages[0].sequence}`,
+                              `/conversations/${conversationId}/messages?before=${beforeSeq}`,
                             );
+                            if (!isCurrent()) return;
                             setMessages((previous) => [...older, ...previous]);
-                          })
-                        }
+                          }, isCurrent);
+                        }}
                       >
                         Load earlier messages
                       </Button>
@@ -707,16 +755,26 @@ export default function ChatPage() {
                               </span>
                               <button
                                 type="button"
-                                className="font-medium text-red-700 hover:underline"
-                                onClick={() =>
+                                className="inline-flex min-h-[44px] items-center font-medium text-red-700 hover:underline sm:min-h-0"
+                                onClick={() => {
+                                  const conversationId = selected.id;
+                                  const messageId = m.id;
+                                  const seq = threadSeqRef.current;
+                                  const isCurrent = () =>
+                                    mountedRef.current &&
+                                    threadSeqRef.current === seq &&
+                                    selectedIdRef.current === conversationId;
                                   void action(async () => {
                                     await call(
-                                      `/conversations/${selected.id}/messages/${m.id}`,
+                                      `/conversations/${conversationId}/messages/${messageId}`,
                                       'DELETE',
                                     );
-                                    setMessages(await call(`/conversations/${selected.id}/messages`));
-                                  })
-                                }
+                                    if (!isCurrent()) return;
+                                    const refreshed = await call(`/conversations/${conversationId}/messages`);
+                                    if (!isCurrent()) return;
+                                    setMessages(refreshed);
+                                  }, isCurrent);
+                                }}
                               >
                                 Remove message
                               </button>
@@ -726,7 +784,7 @@ export default function ChatPage() {
                             <button
                               type="button"
                               disabled={busy}
-                              className="mt-2 text-xs font-medium text-slate-600 hover:text-red-700 hover:underline"
+                              className="mt-2 inline-flex min-h-[44px] items-center text-xs font-medium text-slate-600 hover:text-red-700 hover:underline sm:min-h-0"
                               onClick={() => {
                                 setReporting(m.id);
                                 setReason('');
@@ -749,7 +807,7 @@ export default function ChatPage() {
                 </div>
 
                 {/* Anchored composer at bottom */}
-                <div className="shrink-0 space-y-2 border-t border-slate-200 bg-slate-50 px-5 py-3">
+                <div className="shrink-0 space-y-2 border-t border-slate-200 bg-slate-50 px-4 py-3 sm:px-5">
                   <FilePicker
                     id="chat-attachment"
                     accept="image/png,image/jpeg,image/webp,application/pdf"

@@ -78,7 +78,7 @@ export function CalendarBrowse({ token }: { token: string }) {
               setItems([]);
               setNext(null);
             }}
-            className="w-28"
+            className="w-full sm:w-28"
           />
         </Field>
         <Field label="BS month" htmlFor="browse-bs-month">
@@ -113,7 +113,7 @@ export function CalendarBrowse({ token }: { token: string }) {
         <div className="space-y-2">
           {items.map((e) => (
             <div key={e.id} className="space-y-1 rounded-lg border border-slate-200 p-3 text-sm">
-              <h3 className="font-semibold text-slate-900">{e.title}</h3>
+              <h3 className="break-words font-semibold text-slate-900">{e.title}</h3>
               <p className="text-xs text-slate-700">
                 {e.solarDate
                   ? `BS: ${e.solarDate}`
@@ -127,7 +127,7 @@ export function CalendarBrowse({ token }: { token: string }) {
                 {formatEnumLabel(e.eventType)} · {formatEnumLabel(e.audienceScope)} ·{' '}
                 {formatEnumLabel(e.lifecycleState)}
               </p>
-              {e.description && <p className="text-xs text-slate-600">{e.description}</p>}
+              {e.description && <p className="break-words text-xs text-slate-600">{e.description}</p>}
             </div>
           ))}
         </div>

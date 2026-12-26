@@ -72,14 +72,12 @@ function MetricCard({
   note: string;
 }) {
   return (
-    <Card>
-      <CardContent className="flex h-full flex-col gap-2 py-5">
-        <p className="text-sm font-medium text-slate-600">{title}</p>
-        <p className="text-2xl font-bold text-slate-900">{value}</p>
-        {sub && <p className="text-xs font-medium text-slate-700">{sub}</p>}
-        <p className="mt-auto pt-1 text-xs leading-5 text-slate-500">{note}</p>
-      </CardContent>
-    </Card>
+    <div className="flex h-full flex-col gap-2 rounded-[20px] bg-[#F3F0EB] p-5">
+      <p className="text-sm font-medium text-[#574D44]">{title}</p>
+      <p className="text-2xl font-bold text-[#1F1A17]">{value}</p>
+      {sub && <p className="text-xs font-semibold text-[#3D352E]">{sub}</p>}
+      <p className="mt-auto pt-1 text-xs leading-5 text-[#6B5F54]">{note}</p>
+    </div>
   );
 }
 
@@ -128,12 +126,12 @@ export function HowItIsGoing({ fullPage = false }: { fullPage?: boolean }) {
             Groups smaller than 5 are shown as &ldquo;fewer than 5&rdquo;. No names are included.
           </p>
         </div>
-        <div className="flex items-center gap-3 text-xs text-slate-600">
+        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
           {data && <span>Updated {formatDateTimeNepal(data.generatedAt)}</span>}
           {!fullPage && (
             <Link
               href="/how-it-is-going"
-              className="font-medium text-maroon-800 underline underline-offset-2"
+              className="inline-flex min-h-[44px] items-center font-medium text-maroon-800 underline underline-offset-2 sm:min-h-0"
             >
               Open full view
             </Link>

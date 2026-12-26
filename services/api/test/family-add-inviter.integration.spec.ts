@@ -8,7 +8,8 @@ import { NotificationDispatcherService } from '../src/modules/notifications/noti
 import { ProfileService } from '../src/modules/profile/profile.service';
 import { familyFixture, FamilyFixture, Member } from './helpers/family-fixture';
 
-// INVITER-29: who brought a newcomer in may confirm their additions at once; admins and the sender are told.
+// INVITER-29: who brought a newcomer in by a family code may confirm their additions at once, but never by an
+// invitation, where nobody else saw who joined. Admins and the sender are told.
 // Fictional people only.
 describe('INVITER-29 who confirms, and who is told (PostgreSQL)', () => {
   let f: FamilyFixture;
@@ -157,7 +158,7 @@ describe('INVITER-29 who confirms, and who is told (PostgreSQL)', () => {
       expect(many.results.map((r) => r.status)).toEqual(['CONFIRMED', 'CONFIRMED']);
     });
 
-    it('a join by invitation link has no seven-day wait in either direction', async () => {
+    it('a join by invitation link: neither ever confirms for the other, and another relative does', async () => {
       const tag = tagNow();
       const daughter = await f.member(`Beti${tag} Test`, { gender: 'FEMALE', birth: '1990-01-01' });
       const fatherPerson = await f.person(`Bua${tag} Test`, { birth: '1960-01-01' });
@@ -174,10 +175,26 @@ describe('INVITER-29 who confirms, and who is told (PostgreSQL)', () => {
       await invitations.answer(actor(fatherId), { token: issued.link.split('#')[1], isMe: true });
       await invitations.confirm(actor(daughter.userId, daughter.personId), issued.id, { isThem: true });
       const father = { userId: fatherId, personId: fatherPerson };
-      const his = await childOf(father, fatherPerson, `Nimta${tag} One`);
-      await expect(fam.confirm(his.id, daughter.userId)).resolves.toEqual({ status: 'CONFIRMED' });
-      const hers = await childOf(daughter, daughter.personId, `Pachhi${tag} Two`);
-      await expect(fam.confirm(hers.id, father.userId)).resolves.toEqual({ status: 'CONFIRMED' });
+      // One person could hold both accounts, on the first day or a year later.
+      const alone = await childOf(daughter, daughter.personId, `Eklai${tag} One`);
+      expect(alone.confirmation).toBe('ADMIN');
+      const son = await f.member(`Chhora${tag} Test`, { birth: '1992-01-01' });
+      await f.parent(fatherPerson, son.personId);
+      const his = await childOf(father, fatherPerson, `Nimta${tag} Two`);
+      const hers = await childOf(daughter, daughter.personId, `Pachhi${tag} Three`);
+      for (const age of ['0 days', '400 days']) {
+        await f.db.query('UPDATE relative_invitations SET decided_at = now() - $2::interval WHERE id = $1', [issued.id, age]);
+        for (const [request, viewer] of [[his, daughter], [hers, father]] as const) {
+          expect(await ids(viewer)).not.toContain(request.id);
+          await expect(fam.confirm(request.id, viewer.userId)).rejects.toMatchObject(notFound);
+          await expect(fam.object(request.id, viewer.userId)).rejects.toMatchObject(notFound);
+        }
+      }
+      expect((await outbox('FAMILY_ADD_TO_CONFIRM', hers.id))[0].new_value.recipientIds).toEqual([son.userId]);
+      await expect(fam.confirm(his.id, son.userId)).resolves.toEqual({ status: 'CONFIRMED' });
+      // An invited account that moved to a new one for the same person still counts as the inviter's.
+      await f.db.query('UPDATE relative_invitations SET inviter_user_id = $2 WHERE id = $1', [issued.id, son.userId]);
+      await expect(fam.confirm(hers.id, father.userId)).rejects.toMatchObject(notFound);
     });
   });
 

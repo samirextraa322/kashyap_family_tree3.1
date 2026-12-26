@@ -10,17 +10,17 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
 }
 
 const variantClasses: Record<ButtonVariant, string> = {
-  primary: 'bg-maroon-700 text-white hover:bg-maroon-800 border border-maroon-700 shadow-sm',
-  secondary: 'bg-slate-100 text-slate-900 hover:bg-slate-200 border border-slate-200',
-  outline: 'bg-white text-slate-700 hover:bg-slate-50 border border-slate-300',
-  ghost: 'bg-transparent text-slate-700 hover:bg-slate-100 border border-transparent',
-  danger: 'bg-red-700 text-white hover:bg-red-800 border border-red-700 shadow-sm',
+  primary: 'bg-[#A8182D] text-white hover:bg-[#8A1224] border border-transparent shadow-warm',
+  secondary: 'bg-[#F3F0EB] text-[#1F1A17] hover:bg-[#E9E3DA] border border-transparent',
+  outline: 'bg-white text-[#3D352E] hover:bg-[#F3F0EB] border border-[#E2D5BC]',
+  ghost: 'bg-transparent text-[#3D352E] hover:bg-[#F3F0EB] border border-transparent',
+  danger: 'bg-[#A8182D] text-white hover:bg-[#8A1224] border border-transparent shadow-warm',
 };
 
 const sizeClasses: Record<ButtonSize, string> = {
-  sm: 'min-h-[44px] sm:min-h-[32px] px-3 py-1.5 text-xs gap-1.5',
-  md: 'min-h-[44px] sm:min-h-[38px] px-4 py-2 text-sm gap-2',
-  lg: 'min-h-[44px] px-5 py-2.5 text-sm gap-2',
+  sm: 'min-h-[44px] sm:min-h-[34px] px-4 py-1.5 text-xs gap-1.5',
+  md: 'min-h-[44px] sm:min-h-[40px] px-5 py-2 text-sm gap-2',
+  lg: 'min-h-[48px] px-6 py-2.5 text-sm gap-2',
 };
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
@@ -29,9 +29,9 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       ref={ref}
       type={type}
       className={cn(
-        'inline-flex items-center justify-center rounded-lg font-medium transition-colors motion-reduce:transition-none',
-        'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-maroon-600',
-        'disabled:opacity-50 disabled:cursor-not-allowed',
+        'inline-flex items-center justify-center rounded-full font-semibold transition-colors motion-reduce:transition-none',
+        'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8182D]',
+        'disabled:cursor-not-allowed disabled:opacity-50',
         variantClasses[variant],
         sizeClasses[size],
         className,

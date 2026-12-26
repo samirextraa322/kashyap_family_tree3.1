@@ -188,7 +188,7 @@ export function CommunitySharingDialog({
               onChange={(e) => setMunicipality(e.target.value)}
             />
           </Field>
-          <label className="flex items-start gap-2 text-sm text-slate-700">
+          <label className="flex min-h-[44px] items-start gap-2 py-1 text-sm text-slate-700 sm:min-h-0 sm:py-0">
             <input
               type="checkbox"
               checked={shareLocality}
@@ -197,7 +197,7 @@ export function CommunitySharingDialog({
             />
             <span>Share approximate locality with verified post readers</span>
           </label>
-          <label className="flex items-start gap-2 text-sm text-slate-700">
+          <label className="flex min-h-[44px] items-start gap-2 py-1 text-sm text-slate-700 sm:min-h-0 sm:py-0">
             <input
               type="checkbox"
               checked={shareContact}
@@ -501,7 +501,7 @@ export function CommunityHistoryDialog({
               key={r.version}
               className="space-y-1.5 rounded-lg border border-slate-200 p-3 text-sm"
             >
-              <h3 className="font-semibold text-slate-900">
+              <h3 className="break-words font-semibold text-slate-900">
                 Version {r.version} · {r.title}
               </h3>
               <p className="whitespace-pre-wrap break-words text-slate-800">{r.content}</p>

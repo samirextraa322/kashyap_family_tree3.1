@@ -3,6 +3,7 @@ import { Injectable, Logger, Inject, Optional, OnModuleInit, OnModuleDestroy } f
 import { SMS_PROVIDER, ISmsProvider } from '../auth/sms/sms-provider.interface';
 import { DatabaseService } from '../../database/database.service';
 import { NotificationInboxService, chatNoticeMessage, FAMILY_ADD_MESSAGE, FAMILY_ADD_CONFIRMED_MESSAGE, FAMILY_ADD_FOR_ADMIN_MESSAGE, RELATIVE_INVITE_MESSAGES } from './notification-inbox.service';
+import { isSafetyNotice, SAFETY_NOTICES } from '../../database/repositories/safety-notices';
 import { ADDITION_FOR_ADMIN, additionReviewers, CLAIM_FOR_ADMIN, claimReviewers } from '../../database/repositories/addition-reviewers';
 import { LINK_REMINDER, REMINDER_ACTIONS, reminderTarget } from '../../database/repositories/request-reminders';
 import { NotificationFollowsService } from './notification-follows.service';
@@ -242,6 +243,10 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
         const chosen: unknown = record.new_value?.recipientIds;
         if (still?.recipient && Array.isArray(chosen) && chosen.includes(still.recipient)) recipientUserIds.push(still.recipient);
       }
+    } else if (isSafetyNotice(action)) {
+      const chosen: unknown = record.new_value?.recipientIds;
+      if (Array.isArray(chosen)) recipientUserIds.push(...(await this.db.query<{ id: string }>(
+        'SELECT id FROM user_accounts WHERE id::text = ANY($1::text[]) AND is_active AND NOT is_suspended AND deleted_at IS NULL', [chosen])).rows.map((r) => r.id));
     } else if (action === CLAIM_FOR_ADMIN && isUuid(record.entity_id)) {
       const chosen: unknown = record.new_value?.recipientIds;
       const allowed = await claimReviewers(this.db, record.entity_id);
@@ -416,7 +421,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
       const channels: ('PUSH' | 'SMS' | 'EMAIL')[] = [];
       if (prefs.push_enabled) channels.push('PUSH');
       // An answer to a post is worth a quiet word on the phone, never a paid message or a letter.
-      if (prefs.sms_enabled && action !== POST_COMMENTED_ACTION) channels.push('SMS');
+      if (prefs.sms_enabled && action !== POST_COMMENTED_ACTION && !isSafetyNotice(action)) channels.push('SMS');
       if (prefs.email_enabled && action !== POST_COMMENTED_ACTION) channels.push('EMAIL');
 
       for (const channel of channels) {
@@ -869,6 +874,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
 
   private formatNotificationMessage(action: string, record: any): string {
     if(action==='COMMUNITY_POST_MODERATED') return 'A community post review update is available. Open the app to review it.';
+    if (isSafetyNotice(action)) return `${SAFETY_NOTICES[action].ne} (${SAFETY_NOTICES[action].en})`;
     switch (action) {
       case POST_COMMENTED_ACTION:
         return 'तपाईंको पोस्टमा नयाँ टिप्पणी आएको छ। (There is a new comment on your post)';

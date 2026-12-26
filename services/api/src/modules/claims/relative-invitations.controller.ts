@@ -81,7 +81,7 @@ export class RelativeInvitationsController {
 }
 
 @Controller('admin/relative-invitations')
-@UseGuards(RelativeInvitesSwitch, JwtAuthGuard)
+@UseGuards(JwtAuthGuard)
 export class AdminRelativeInvitationsController {
   constructor(private readonly invitations: RelativeInvitationsService) {}
 

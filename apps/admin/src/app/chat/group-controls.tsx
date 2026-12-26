@@ -102,7 +102,7 @@ export function PrivateGroupCreator({
       </Button>
       <div className="space-y-1">
         {people.map((p) => (
-          <label key={p.id} className="flex items-center gap-2 text-xs text-slate-800">
+          <label key={p.id} className="flex min-h-[44px] items-center gap-2 text-sm text-slate-800 sm:min-h-0 sm:text-xs">
             <input
               type="checkbox"
               checked={selected.some((s) => s.id === p.id)}
@@ -113,7 +113,7 @@ export function PrivateGroupCreator({
                 )
               }
             />
-            <span lang="ne">{name(p)}</span>
+            <span lang="ne" className="min-w-0 break-words">{name(p)}</span>
           </label>
         ))}
       </div>
@@ -205,7 +205,7 @@ export function GroupManager({
         role="dialog"
         aria-modal="true"
         aria-label={labels.info}
-        className="max-h-[90vh] w-full max-w-2xl space-y-4 overflow-auto rounded-xl bg-white p-6 shadow-xl"
+        className="max-h-[90vh] max-h-[90dvh] w-full max-w-2xl space-y-4 overflow-auto rounded-xl bg-white p-4 shadow-xl sm:p-6"
       >
         <h2 className="text-lg font-semibold text-slate-900">{labels.info}</h2>
         {error && <Alert variant="error">{error}</Alert>}
@@ -279,14 +279,14 @@ export function GroupManager({
                 >
                   {labels.searchButton}
                 </Button>
-                <div className="space-y-1">
+                <div className="flex flex-wrap gap-2">
                   {people.map((p) => (
                     <Button
                       key={p.id}
                       size="sm"
                       variant="outline"
                       disabled={busy}
-                      className="mr-2"
+                      className="h-auto max-w-full break-words text-left"
                       onClick={() =>
                         void action(() =>
                           call(`/conversations/${id}/members`, 'POST', {
@@ -296,7 +296,9 @@ export function GroupManager({
                         )
                       }
                     >
-                      {labels.add}: <span lang="ne">{name(p)}</span>
+                      <span className="min-w-0 break-words">
+                        {labels.add}: <span lang="ne">{name(p)}</span>
+                      </span>
                     </Button>
                   ))}
                 </div>
@@ -309,7 +311,7 @@ export function GroupManager({
                   data-user-id={m.userId}
                   className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 p-3 text-sm"
                 >
-                  <span>
+                  <span className="min-w-0 break-words">
                     {m.name} · {formatEnumLabel(m.role)}
                   </span>
                   <div className="flex flex-wrap gap-2">
