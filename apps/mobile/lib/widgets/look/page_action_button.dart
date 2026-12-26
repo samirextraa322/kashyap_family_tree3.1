@@ -80,7 +80,7 @@ class PageActionButtonState extends State<PageActionButton> {
   void settle() {
     final scroll = widget.scroll;
     if (!scroll.hasClients ||
-        scroll.positions.last.maxScrollExtent < pageButtonRoom * 2) {
+        scroll.positions.last.maxScrollExtent <= 0) {
       show();
     }
   }
