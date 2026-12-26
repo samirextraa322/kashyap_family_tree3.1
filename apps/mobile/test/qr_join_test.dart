@@ -743,25 +743,45 @@ void main() {
     expect(find.byType(SignInScreen), findsOneWidget);
   });
 
-  testWidgets('after asking to delete, the phone stays in and can keep it',
+  testWidgets('deleting asks for the phone lock, then stays in and offers to keep',
       (tester) async {
+    var answer = 'no';
     const guard = MethodChannel('kashyap/guard');
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        guard, (call) async => call.method == 'unlock' ? 'yes' : null);
+        guard, (call) async => call.method == 'unlock' ? answer : null);
     addTearDown(() => tester.binding.defaultBinaryMessenger
         .setMockMethodCallHandler(guard, null));
     final server = Server(signedIn: true, needsEmail: true);
-    server.override = (r) => r.url.path == '/me/delete'
-        ? jsonResponse({
-            'success': true,
-            'genealogyPreserved': true,
-            'deletedAt': '2030-01-01T00:00:00.000Z',
-            'staySignedIn': true
-          }, 201)
-        : null;
-    final gone = await server.api
-        .deleteOwnAccount(challengeId: 'c', otp: '123456');
-    expect(gone, isFalse);
+    server.override = (r) => switch (r.url.path) {
+          '/me/delete-challenge' => jsonResponse({
+              'challengeId': 'challenge',
+              'confirmCode': '123456',
+              'expiresAt': DateTime.now()
+                  .add(const Duration(minutes: 5))
+                  .toUtc()
+                  .toIso8601String()
+            }, 201),
+          '/me/delete' => jsonResponse({
+              'success': true,
+              'genealogyPreserved': true,
+              'deletedAt': '2030-01-01T00:00:00.000Z',
+              'staySignedIn': true
+            }, 201),
+          _ => null,
+        };
+    await show(tester, AccountDeletionScreen(api: server.api));
+    await press(tester, 'deletion-request');
+    final box = find.byType(CheckboxListTile);
+    await tester.ensureVisible(box);
+    await tester.tap(box);
+    await settle(tester);
+    await press(tester, 'deletion-submit');
+    expect(server.to('/me/delete'), isEmpty);
+    answer = 'yes';
+    server.deletionAt = '2030-01-31T00:00:00.000Z';
+    await press(tester, 'deletion-submit');
+    expect(server.to('/me/delete'), hasLength(1));
     expect(server.api.authToken, isNotNull);
+    expect(find.byKey(const Key('deletion-keep')), findsOneWidget);
   });
 }
