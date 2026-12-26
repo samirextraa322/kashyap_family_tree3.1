@@ -1,4 +1,6 @@
 import { randomUUID } from 'crypto';
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { AccountDeletionService } from '../src/modules/profile/account-deletion.service';
 import { issuerCap } from '../src/modules/auth/access-invites/access-invite.policy';
 import { ErrorCode, Role } from '@kashyap/contracts';
@@ -284,5 +286,22 @@ describe('A family’s own admins', () => {
     await t.f.moduleRef.get(AccountDeletionService, { strict: false }).runDue();
     expect((await t.db.query("SELECT account_id FROM family_memberships WHERE family_id=$1 AND role='OWNER'", [families.family])).rows).toEqual([{ account_id: families.who.userId }]);
     expect((await t.db.query('SELECT deleted_at IS NOT NULL AS gone FROM user_accounts WHERE id=$1', [heir.userId])).rows[0].gone).toBe(true);
+  });
+
+  it('undoing migration 153 takes back only the marked roles, and it can be put on again', async () => {
+    const sql = (kind: string) => readFileSync(join(__dirname, `../../../database/migrations/153_start_family${kind}.sql`), 'utf8');
+    const undone = new Error('put everything back');
+    await expect(t.db.transaction(async (client) => {
+      const count = async (where: string) => Number((await client.query(`SELECT count(*) AS n FROM ${where}`)).rows[0].n);
+      const all = await count('user_roles'), marked = await count('user_roles WHERE family_grant');
+      const members = await count("family_memberships WHERE role IN ('OWNER','ADMIN')");
+      expect(marked).toBeGreaterThan(0);
+      await client.query(sql('.down'));
+      expect(await count('user_roles')).toBe(all - marked);
+      expect(await count("family_memberships WHERE role IN ('OWNER','ADMIN')")).toBe(members);
+      await client.query(sql(''));
+      expect(await count('user_roles WHERE family_grant')).toBe(0);
+      throw undone;
+    })).rejects.toBe(undone);
   });
 });
