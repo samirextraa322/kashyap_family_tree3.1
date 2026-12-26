@@ -7,6 +7,7 @@ import { allowedFields, uuid } from '../../common/validation/request-fields';
 import { EventAudienceScope, GenealogyAudienceSelection, PrivacyVisibility, Role } from '@kashyap/contracts';
 import type { PoolClient } from 'pg';
 import { livingMinorSql } from '../../common/privacy/known-minor';
+import { survivorsOf } from '../../database/repositories/person-merge';
 import { FamilyCirclesService, PrivacyEngineService, type ViewerContext } from '../genealogy';
 import { verifiedCalendarIdentity } from './calendar-eligibility';
 import { assertOrganizerLinkedForFamilyScope } from './calendar-organizer-policy';
@@ -110,7 +111,19 @@ export class CalendarAudienceService {
   return organizerSeesSql(await this.viewer(organizer.userId,organizer.personId,organizer.roles,tx),params);
  }
  private async context(tx:any){return (await tx.query("SELECT txid_current_snapshot()::text AS snapshot,clock_timestamp() AS captured_at")).rows[0];}
+ /** A record merged into another since it was chosen is the record that stayed, so who was left out stays out. */
+ private async followMerges(selection:GenealogyAudienceSelection,tx:any):Promise<GenealogyAudienceSelection>{
+  const lists=['personIds','includePersonIds','excludePersonIds'] as const,singles=['ancestorPersonId','partnerAPersonId','partnerBPersonId'] as const;
+  const chosen=selection as unknown as Record<string,string|string[]|undefined>;
+  const stayed=await survivorsOf(tx,[...lists,...singles].flatMap(key=>chosen[key]??[]));
+  if(!stayed.size)return selection;
+  const now=(id:string)=>stayed.get(id)??id,next={...chosen};
+  for(const key of singles)if(chosen[key])next[key]=now(chosen[key] as string);
+  for(const key of lists)if(chosen[key])next[key]=[...new Set((chosen[key] as string[]).map(now))].sort();
+  return next as unknown as GenealogyAudienceSelection;
+ }
  async resolve(userId:string,selection:GenealogyAudienceSelection,audienceScope:string,branchId:string|null,tx:any){
+  selection=await this.followMerges(selection,tx);
   const actor=await this.member(userId,tx,audienceScope);
   const policy=await this.settings.calendarPolicy(tx);
   if(!Object.values(EventAudienceScope).includes(audienceScope as EventAudienceScope))throw new BadRequestException('Invalid event audience');

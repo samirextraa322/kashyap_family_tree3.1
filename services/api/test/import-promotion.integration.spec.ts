@@ -192,6 +192,17 @@ describe('Genealogy import promotion and rollback (real PostgreSQL/HTTP)', () =>
     await db.query('UPDATE persons SET is_claimed=FALSE,claimed_user_id=NULL WHERE id=$1', [child]);
   });
 
+  it('refuses rollback once an imported person has been merged into another record', async () => {
+    const imported = (await db.query("SELECT id FROM persons WHERE created_via='import' AND is_archived=FALSE ORDER BY id LIMIT 1")).rows[0].id;
+    await db.query("UPDATE persons SET is_archived=TRUE, archive_reason='MERGED_INTO:' || $2::text WHERE id=$1", [imported, targetId]);
+    try {
+      const refused = await post('rollback', admin, { ...hashBody(), reason: 'Fictional rollback reason' }).expect(409);
+      expect(refused.body.message).toContain('merged');
+    } finally {
+      await db.query('UPDATE persons SET is_archived=FALSE, archive_reason=NULL WHERE id=$1', [imported]);
+    }
+  });
+
   it('rolls back exactly the batch rows through the edge cascade and keeps the mapped target', async () => {
     const targetBefore = (await db.query('SELECT * FROM persons WHERE id=$1', [targetId])).rows[0];
     const versionBefore = await graphVersion();

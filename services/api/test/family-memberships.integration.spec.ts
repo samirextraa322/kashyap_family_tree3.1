@@ -106,6 +106,11 @@ describe('Memberships follow every join and every undone join', () => {
     expect(await familyOf(person)).toBe(t.B.family);
     expect(await memberships(who)).toEqual(joined(person));
     const sample = await t.id('SELECT id FROM link_samples WHERE link_request_id=$1', [id]);
+    // After a merge the marriage and the account are on another record, so an undo here would only say it worked.
+    await t.db.query("UPDATE persons SET is_archived=TRUE, archive_reason='MERGED_INTO:' || $2::text WHERE id=$1", [t.B.second.personId, t.B.owner.personId]);
+    const refused = await t.call(t.A.chief, 'post', `/admin/link-samples/${sample}/decision`, { decision: 'revert', reason: 'Fictional mistake' });
+    expect([refused.status, refused.body.errorCode]).toEqual([409, 'LINK_PERSON_MERGED']);
+    await t.db.query('UPDATE persons SET is_archived=FALSE, archive_reason=NULL WHERE id=$1', [t.B.second.personId]);
     await ok(t.A.chief, 'post', `/admin/link-samples/${sample}/decision`, { decision: 'revert', reason: 'Fictional mistake' });
     expect(await place(who)).toBeNull();
     expect(await memberships(who)).toEqual(left());

@@ -9,6 +9,9 @@ import {
 import { highestRole } from '../auth';
 import { DatabaseService } from '../../database/database.service';
 import { startMembership } from '../../database/repositories/families';
+import {
+  mergedPersonColumns, moveRecordsForMerge, OPEN_CLAIM_STATUSES, writeMergedColumns,
+} from '../../database/repositories/person-merge';
 import { PersonRepository } from '../../database/repositories/person.repository';
 import { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
 import { DuplicateRepository } from '../../database/repositories/duplicate.repository';
@@ -607,7 +610,7 @@ export class DuplicateService {
       // 4. One account at most (DUP-FR-005 / DUP_5005). An account is joined to a record by
       // user_accounts.person_id, by the record's claimed_user_id, or by both.
       const linked = await client.query(
-        'SELECT id FROM user_accounts WHERE person_id IN ($1, $2) ORDER BY id FOR UPDATE',
+        'SELECT id, person_id FROM user_accounts WHERE person_id IN ($1, $2) ORDER BY id FOR UPDATE',
         [survivingPersonId, mergedPersonId],
       );
       const accounts = new Set<string>(
@@ -617,6 +620,25 @@ export class DuplicateService {
         throw new BadRequestException({
           errorCode: ErrorCode.CANNOT_MERGE_CLAIMED_PERSONS,
           message: 'These two records belong to two different accounts, so they cannot be merged (DUP_5005).',
+        });
+      }
+
+      // A record emptied on a person's request stays empty, and its fuller twin is not folded into it or it into them.
+      if (survivingRecord.privacy_redacted_at || mergedRecord.privacy_redacted_at) {
+        throw new ConflictException({
+          errorCode: 'CANNOT_MERGE_REMOVED_RECORD',
+          message: 'One of these records was removed at the person’s request, so it cannot be merged.',
+        });
+      }
+      // A record can have one open "this is me" at a time, and which of two is right is not for a merge to say.
+      const openClaims = await client.query(
+        'SELECT target_person_id FROM profile_claims WHERE target_person_id IN ($1, $2) AND status = ANY($3::text[]) ORDER BY id FOR UPDATE',
+        [survivingPersonId, mergedPersonId, OPEN_CLAIM_STATUSES],
+      );
+      if (new Set(openClaims.rows.map((c) => c.target_person_id)).size > 1) {
+        throw new ConflictException({
+          errorCode: 'CANNOT_MERGE_OPEN_CLAIMS',
+          message: 'Both records have an open “this is me” request. Decide one of them first, then merge.',
         });
       }
 
@@ -645,6 +667,15 @@ export class DuplicateService {
         }
       }
 
+      // What only the other record knows, its narrower privacy choices and a child's protection.
+      const columns = mergedPersonColumns(survivingRecord, mergedRecord, resolvedFields);
+      if (!columns) {
+        throw new BadRequestException({
+          errorCode: ErrorCode.MERGE_CONFLICT_UNRESOLVED,
+          message: 'The birth and death dates of these two records contradict each other. Choose the correct ones first.',
+        });
+      }
+
       // The claim goes with the record that stays. An account may claim only one record at a time, so the record
       // that goes lets it go first.
       if (mergedRecord.is_claimed || mergedRecord.claimed_user_id) {
@@ -655,6 +686,8 @@ export class DuplicateService {
 
       // Update surviving record
       await this.personRepo.updatePerson(survivingPersonId, resolvedFields, undefined, survivingRecord.version, client);
+
+      await writeMergedColumns(client, { from: mergedPersonId, to: survivingPersonId }, columns);
 
       // Transfer account linkage in user_accounts table
       const moved = await client.query('UPDATE user_accounts SET person_id = $1 WHERE person_id = $2 RETURNING id', [survivingPersonId, mergedPersonId]);
@@ -681,9 +714,9 @@ export class DuplicateService {
         if (!existsExact) {
           const keys = personNameKeyColumns(name.full_name);
           await client.query(
-            `INSERT INTO person_names (person_id, language, first_name, middle_name, last_name, full_name, is_primary, name_key, phonetic_key, name_key_version)
-             VALUES ($1, $2, $3, $4, $5, $6, FALSE, $7, $8, $9)`,
-            [survivingPersonId, name.language, name.first_name, name.middle_name || null, name.last_name, name.full_name, keys.nameKey, keys.phoneticKey, keys.version],
+            `INSERT INTO person_names (person_id, language, first_name, middle_name, last_name, full_name, is_primary, name_key, phonetic_key, name_key_version, source)
+             SELECT $1, $2, $3, $4, $5, $6, FALSE, $7, $8, $9, source FROM person_names WHERE id = $10`,
+            [survivingPersonId, name.language, name.first_name, name.middle_name || null, name.last_name, name.full_name, keys.nameKey, keys.phoneticKey, keys.version, name.id],
           );
         }
       }
@@ -697,6 +730,15 @@ export class DuplicateService {
         'UPDATE genealogy_change_requests SET target_person_id = $1 WHERE target_person_id = $2 RETURNING id',
         [survivingPersonId, mergedPersonId],
       );
+
+      // Everything else that points at the record that goes (PERSON_REFERENCES).
+      const account = [...accounts][0];
+      const survivorHad = survivingRecord.claimed_user_id === account
+        || linked.rows.some((u) => u.id === account && u.person_id === survivingPersonId);
+      await moveRecordsForMerge(client, {
+        from: mergedPersonId, to: survivingPersonId, actorId: actor.id, account,
+        accountMoved: Boolean(account) && !survivorHad,
+      });
 
       // 11. Soft-archive merged person record with canonical reference (GEN-FR-017, DUP-FR-008)
       await this.personRepo.archivePerson(mergedPersonId, `MERGED_INTO:${survivingPersonId}`, client);

@@ -11,6 +11,7 @@ import {
 } from '@kashyap/contracts';
 import { allowedFields, textField } from '../../common/validation/request-fields';
 import { DatabaseService } from '../../database/database.service';
+import { survivorsOf } from '../../database/repositories/person-merge';
 import { familyOfBranchSql, familyOfPersonSql } from '../../database/repositories/families';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import { personNameKeyColumns } from '../../database/repositories/name-keys';
@@ -588,6 +589,10 @@ export class GenealogyImportPromotionService {
           (x) => x.entity_id,
         );
       const [persons, parentLinks, spouseLinks] = [await ids('PERSON'), await ids('PARENT_LINK'), await ids('SPOUSE_LINK')];
+      // A merge takes this batch's links and records to another person's record; removing them would strip that one.
+      if ((await survivorsOf(tx, persons)).size) {
+        throw new ConflictException('Some people from this batch have since been merged with other records; it cannot be rolled back');
+      }
       const blockers = await this.blockers(tx, persons, parentLinks, spouseLinks);
       if (Object.values(blockers).some((n) => n > 0)) {
         throw new ConflictException({
