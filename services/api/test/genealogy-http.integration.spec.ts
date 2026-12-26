@@ -537,6 +537,10 @@ describe('Genealogy HTTP API & Atomic Audit Enforcement (Real Nest AppModule / P
       personYId = pY.id;
       versionX = pX.version;
       versionY = pY.version;
+      // The route merges only a pair from the duplicates list.
+      await db.query(
+        `INSERT INTO duplicate_candidates (person_a_id, person_b_id, confidence_score, detection_signals)
+         VALUES (LEAST($1::uuid, $2::uuid), GREATEST($1::uuid, $2::uuid), 0.9, '{}') ON CONFLICT DO NOTHING`, [personXId, personYId]);
     });
 
     it('should reject merge if material conflict exists without explicit field resolution', async () => {
@@ -817,6 +821,10 @@ describe('Genealogy HTTP API & Atomic Audit Enforcement (Real Nest AppModule / P
 
       await db.query('UPDATE user_accounts SET person_id = $1 WHERE id = $2', [claimedP1.id, u1.id]);
       await db.query('UPDATE user_accounts SET person_id = $1 WHERE id = $2', [claimedP2.id, u2.id]);
+      // The route merges only a pair from the duplicates list.
+      await db.query(
+        `INSERT INTO duplicate_candidates (person_a_id, person_b_id, confidence_score, detection_signals)
+         VALUES (LEAST($1::uuid, $2::uuid), GREATEST($1::uuid, $2::uuid), 0.9, '{}') ON CONFLICT DO NOTHING`, [claimedP1.id, claimedP2.id]);
 
       const res = await request(app.getHttpServer())
         .post('/genealogy/duplicates/merge')

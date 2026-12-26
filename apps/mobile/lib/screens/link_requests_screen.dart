@@ -624,6 +624,16 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
     final who = _pick(item['requesterName']) ??
         copy(ne: 'एक नातेदार', en: 'A relative');
     final person = _pick(item['personName']) ?? '';
+    if (item['targetIsYou'] == true) {
+      final ownAs = switch (item['type']) {
+        'ADD_PARENT' => copy(ne: 'आमाबुबा', en: 'parent'),
+        'ADD_CHILD' => copy(ne: 'सन्तान', en: 'child'),
+        _ => copy(ne: 'जीवनसाथी', en: 'spouse'),
+      };
+      return copy(
+          ne: '$who ले $person लाई तपाईंको $ownAs का रूपमा थप्न चाहनुहुन्छ।',
+          en: '$who wants to add $person as your $ownAs.');
+    }
     final target = _pick(item['targetName']) ??
         copy(ne: 'परिवारका एक सदस्य', en: 'a family member');
     final as = switch (item['type']) {
@@ -662,9 +672,16 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
     return groups.values.toList();
   }
 
-  /// "Parent of Hari".
+  /// "Parent of Hari", or "Your parent" when `targetIsYou` is true.
   String _place(Map<String, dynamic> item) {
     final copy = context.launchText;
+    if (item['targetIsYou'] == true) {
+      return switch (item['type']) {
+        'ADD_PARENT' => copy(ne: 'तपाईंका आमाबुबा', en: 'Your parent'),
+        'ADD_CHILD' => copy(ne: 'तपाईंका सन्तान', en: 'Your child'),
+        _ => copy(ne: 'तपाईंका जीवनसाथी', en: 'Your spouse'),
+      };
+    }
     final target = _pick(item['targetName']) ??
         copy(ne: 'परिवारका एक सदस्य', en: 'a family member');
     return switch (item['type']) {

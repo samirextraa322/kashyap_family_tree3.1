@@ -17,6 +17,7 @@ const TEXT: ReadonlyArray<readonly [prefix: string, body: string]> = [
   ['CALENDAR_EVENT_RSVP_REMINDER', 'कार्यक्रमको जवाफ दिनुहोस् / Please reply to a family event'],
   ['CALENDAR_EVENT_PHOTOS_ADDED', 'कार्यक्रमका नयाँ फोटो / New event photos'],
   ['FAMILY_ADD_TO_CONFIRM', 'नातेदारले तपाईंको परिवारमा कसैलाई थप्न चाहन्छन्। कृपया हेर्नुहोस्। / A relative wants to add someone to your family. Please check.'],
+  ['FAMILY_ADD_OBJECTED', 'तपाईंको थप अझै पर्खिरहेको छ। कृपया हेर्नुहोस्। / Your addition is still waiting. Please look.'],
   ['CHANGE_REQUEST_CONFIRMED_BY_RELATIVE', 'तपाईंको थप पुष्टि भयो / Your addition was confirmed'],
   ['RELATIVE_INVITE_TO_CONFIRM', 'तपाईंले पठाएको निम्तो कसैले खोल्नुभयो। कृपया हेर्नुहोस्। / Someone opened your invitation. Please check.'],
   ['RELATIVE_INVITE_CONFIRMED', 'स्वागत छ! तपाईं परिवारमा जोडिनुभयो। / Welcome! You have joined your family.'],

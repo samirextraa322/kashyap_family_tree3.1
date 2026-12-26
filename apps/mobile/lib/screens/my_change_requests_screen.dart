@@ -69,7 +69,9 @@ bool _supportedParentShape(Map row) {
 class MyChangeRequestsScreen extends StatefulWidget {
   final GenealogyApiService api;
   final String? initialId;
-  const MyChangeRequestsScreen({super.key, required this.api, this.initialId});
+  final DateTime Function()? now;
+  const MyChangeRequestsScreen(
+      {super.key, required this.api, this.initialId, this.now});
   @override
   State<MyChangeRequestsScreen> createState() => _MyChangeRequestsScreenState();
 }
@@ -197,6 +199,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
     try {
       final waiting = await widget.api.myWaitingAdditions();
       if (!_current || epoch != _epoch) return;
+      syncRemindedFromServer(widget.api, waiting);
       setState(() => _waiting = waiting);
     } catch (_) {
       return;
@@ -531,11 +534,14 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
     ];
   }
 
-  /// Sends a reminder to the relatives without opening a chat. Writing a chat
+  /// Sends a reminder to one relative without opening a chat. Writing a chat
   /// message is a separate optional button.
   Future<void> _remind(WaitingAddition item, CanConfirm person) async {
     if (!_current || _busy) return;
-    if (wasReminded(widget.api, item.id, person.personId)) return;
+    if (isRemindDisabled(widget.api, item.id, person,
+        now: widget.now?.call())) {
+      return;
+    }
     final copy = context.launchText;
     final who = person.name(context.usesNepali) ??
         copy(ne: 'नातेदार', en: 'your relative');
@@ -548,20 +554,36 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
     String? blocked;
     var alreadySent = false;
     var failed = false;
+    var sent = true;
     try {
-      await widget.api.askRelatives(item.id);
-      markReminded(widget.api, item.id, person.personId);
+      final result =
+          await widget.api.askRelatives(item.id, personId: person.personId);
+      sent = result.sent;
+      if (result.after != null) {
+        markRemindedUntil(widget.api, item.id, person.personId, result.after!);
+      } else if (result.sent) {
+        markReminded(widget.api, item.id, person.personId);
+      }
     } catch (error) {
       if (!mounted) return;
       blocked = reminderBlockedMessage(context, error);
       alreadySent = isReminderAlreadySent(error);
-      if (alreadySent) markReminded(widget.api, item.id, person.personId);
+      final rawAfter = error is ApiRequestException ? error.after : null;
+      final after = rawAfter == null ? null : DateTime.tryParse(rawAfter);
+      if (alreadySent) {
+        if (after != null) {
+          markRemindedUntil(widget.api, item.id, person.personId, after);
+        } else {
+          markReminded(widget.api, item.id, person.personId);
+        }
+      }
       failed = true;
     }
-    if (!_current) return;
-    setState(() => _busy = false);
+    if (!mounted || !_current) return;
     if (!failed) {
-      _told = copy(ne: '$whoलाई सम्झना पठाइयो।', en: 'Reminder sent to $who.');
+      _told = sent
+          ? copy(ne: '$whoलाई सम्झना पठाइयो।', en: 'Reminder sent to $who.')
+          : reminderNotSentNow(context);
       _toldId = item.id;
     } else if (blocked != null) {
       _told = blocked;
@@ -570,10 +592,10 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
       _errorKey = 'remindFailed';
     }
     if (!failed || alreadySent) {
-      await _load();
+      await _loadWaiting(_epoch);
       if (!_current) return;
     }
-    setState(() {});
+    setState(() => _busy = false);
   }
 
   Future<void> _message(WaitingAddition item, CanConfirm person) async {
@@ -593,9 +615,8 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
   List<Widget> _chase(BuildContext context, Map row) {
     final copy = context.launchText;
     final item = _waiting.byId(row['id'] as String?);
-    if (item == null || row['status'] != 'PENDING') return const [];
-    final told = _toldId == item.id ? _told : null;
-    return [
+    final told = _toldId == row['id'] ? _told : null;
+    final note = [
       if (told != null)
         Padding(
           padding: const EdgeInsets.only(top: 10),
@@ -611,24 +632,51 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
             ),
           ),
         ),
+    ];
+    if (item == null || row['status'] != 'PENDING') return note;
+    final now = widget.now?.call();
+    return [
+      ...note,
       for (final (person, _) in remindable(item))
         if (person.name(context.usesNepali) case final who?) ...[
           Builder(builder: (context) {
-            final reminded =
-                wasReminded(widget.api, item.id, person.personId);
+            final until = remindBlockedUntil(
+                widget.api, item.id, person,
+                now: now);
+            final disabled = isRemindDisabled(
+                widget.api, item.id, person,
+                now: now);
             return Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: OutlinedButton.icon(
-                key: ValueKey('request-remind-${person.personId}'),
-                icon: Icon(reminded
-                    ? Icons.check_circle_outline
-                    : Icons.notifications_none_outlined),
-                onPressed: _busy || reminded
-                    ? null
-                    : () => _remind(item, person),
-                label: Text(reminded
-                    ? copy(ne: 'सम्झाइयो', en: 'Reminded')
-                    : copy(ne: '$whoलाई सम्झाउनुहोस्', en: 'Remind $who')),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  OutlinedButton.icon(
+                    key: ValueKey('request-remind-${person.personId}'),
+                    icon: Icon(disabled
+                        ? Icons.check_circle_outline
+                        : Icons.notifications_none_outlined),
+                    onPressed: _busy || disabled
+                        ? null
+                        : () => _remind(item, person),
+                    label: Text(disabled
+                        ? copy(ne: 'सम्झाइयो', en: 'Reminded')
+                        : copy(ne: '$whoलाई सम्झाउनुहोस्', en: 'Remind $who')),
+                  ),
+                  if (until != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        remindAgainLine(context, until),
+                        key: ValueKey(
+                            'request-remind-after-${person.personId}'),
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodySmall
+                            ?.copyWith(color: context.colors.muted),
+                      ),
+                    ),
+                ],
               ),
             );
           }),
@@ -726,6 +774,17 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                   const SizedBox(height: 4),
                   SoftPill(_status(context, item),
                       background: context.colors.raised),
+                  if (_waiting.byId(item['id'] as String?) case final asked?)
+                    if (saidNotRightLine(context, asked) case final note?)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          note,
+                          key: ValueKey('request-said-not-right-${item['id']}'),
+                          style: theme.bodySmall
+                              ?.copyWith(color: context.colors.muted),
+                        ),
+                      ),
                   if (_closedBecause(context, item) case final why?) Text(why),
                 ],
               ),
@@ -758,6 +817,21 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                         const SizedBox(height: 8),
                         SoftPill(_status(context, item),
                             background: context.colors.raised),
+                        if (_waiting.byId(item['id'] as String?)
+                            case final asked?)
+                          if (saidNotRightLine(context, asked) case final note?)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Text(
+                                note,
+                                key: ValueKey(
+                                    'request-said-not-right-${item['id']}'),
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodySmall
+                                    ?.copyWith(color: context.colors.muted),
+                              ),
+                            ),
                         if (_closedBecause(context, item) case final why?)
                           Padding(
                               padding: const EdgeInsets.only(top: 8),
@@ -864,6 +938,19 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
             Align(
                 alignment: AlignmentDirectional.centerStart,
                 child: SoftPill('${changeTypeLabel(context, row['type'])} · ${_status(context, row)}')),
+            if (_waiting.byId(row['id'] as String?) case final asked?)
+              if (saidNotRightLine(context, asked) case final note?)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Text(
+                    note,
+                    key: const ValueKey('request-said-not-right'),
+                    style: Theme.of(context)
+                        .textTheme
+                        .bodySmall
+                        ?.copyWith(color: context.colors.muted),
+                  ),
+                ),
             if (_closedBecause(context, row) case final why?)
               Padding(
                   padding: const EdgeInsets.only(top: 14), child: Text(why)),

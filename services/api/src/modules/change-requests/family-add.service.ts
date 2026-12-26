@@ -35,6 +35,7 @@ const NEW_MEMBER_DAYS = 7;
 /** How often, and how far back, unanswered additions are passed to the family admins. */
 const EXPIRED_TICK_MS = 60 * 60_000;
 const EXPIRED_LOOK_BACK_DAYS = 7;
+const DAY_MS = 24 * 3_600_000;
 
 const CONFIRMABLE_TYPES = ['ADD_PARENT', 'ADD_CHILD', 'ADD_SPOUSE'];
 const FACT_KEYS = new Set([
@@ -452,36 +453,105 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
    * Accounts, closest first; empty when it is a family admin's to decide. Changes nothing.
    */
   async couldAsk(client: PoolClient, proposal: Proposal): Promise<string[]> {
-    if (!this.confirmableShape(proposal)) return [];
+    return (await this.olderRulesHold(client, proposal)) ? this.confirmers(client, proposal, NOTICE_LIMIT) : [];
+  }
+
+  /** Whether an addition that was never sent to anybody is still one a relative may decide. */
+  private async olderRulesHold(client: PoolClient, proposal: Proposal): Promise<boolean> {
+    if (!this.confirmableShape(proposal)) return false;
     const requester = await this.adultMember(client, proposal.requesterUserId);
-    if (!requester || !(await this.requesterMayPropose(client, requester, proposal.targetPersonId!))) return [];
-    if ((await this.visibleSimilar(client, proposal)).length || !(await this.allowedInTree(client, proposal))) return [];
-    return this.confirmers(client, proposal, NOTICE_LIMIT);
+    if (!requester || !(await this.requesterMayPropose(client, requester, proposal.targetPersonId!))) return false;
+    return !(await this.visibleSimilar(client, proposal)).length && this.allowedInTree(client, proposal);
   }
 
   /**
-   * The member asks the relatives about an older addition of their own: it goes to them exactly as a new one
-   * does, notice and all. Never done without the member pressing for it.
+   * The one rule behind "who can also say yes" in the sender's list and what those relatives see in theirs:
+   * an addition older than the asking of relatives is theirs to answer too, without a reminder first.
    */
-  async askRelativesAbout(id: string, userId: string): Promise<{ status: 'ASKED' }> {
+  private async neverAsked(client: PoolClient, row: ChangeRequestRecord): Promise<boolean> {
+    return row.status === 'PENDING' && row.relative_state === null && this.olderRulesHold(client, toProposal(row));
+  }
+
+  /**
+   * The member asks, or reminds, the relatives about an addition of their own. One person hears of one addition
+   * once in a day, the first sending included; a repeat is refused as REMIND_TOO_SOON with `after`, the same as
+   * a newcomer's reminder. `personId` chooses one relative, else all who can say yes. Never done without the
+   * member pressing for it.
+   */
+  async askRelativesAbout(
+    id: string, userId: string, body?: unknown, now = new Date(),
+  ): Promise<{ status: 'ASKED'; sent: boolean; after?: string }> {
     if (!isUuid(id)) throw unknownRequest();
+    if (body !== undefined && body !== null) allowedFields(body, ['personId']);
+    const personId = (body as { personId?: unknown } | null | undefined)?.personId;
+    if (personId !== undefined && !isUuid(personId)) throw new BadRequestException('Say which relative');
     return this.db.transaction(async (client) => {
+      // Two taps at the same moment take turns here, so the second sees the first one's notice.
       await this.lockRequester(client, userId);
       const row = (await client.query('SELECT * FROM genealogy_change_requests WHERE id = $1 AND requester_user_id = $2 FOR UPDATE', [id, userId]))
         .rows[0] as ChangeRequestRecord | undefined;
       if (!row) throw unknownRequest();
-      // Pressed twice, or sent meanwhile: it is with them already.
-      if (row.status === 'PENDING' && isOpen(row)) return { status: 'ASKED' as const };
-      if (row.status !== 'PENDING' || row.relative_state !== null) throw unknownRequest();
+      const older = row.status === 'PENDING' && row.relative_state === null;
+      if (!older && !isOpen(row)) throw unknownRequest();
       const proposal = toProposal(row);
-      if (!(await this.couldAsk(client, proposal)).length) throw unknownRequest();
-      // Every rule was checked against the record as it is now, so the yes is checked against this too.
-      await client.query(
-        `UPDATE genealogy_change_requests r SET base_version = p.version, updated_at = NOW()
-           FROM persons p WHERE r.id = $1 AND p.id = r.target_person_id`, [id]);
-      await this.askRelatives(client, proposal);
-      return { status: 'ASKED' as const };
+      let chosen = older ? await this.couldAsk(client, proposal) : await this.confirmers(client, proposal, NOTICE_LIMIT);
+      if (older && !chosen.length) throw unknownRequest();
+      if (personId !== undefined) {
+        const account = (await client.query('SELECT id FROM user_accounts WHERE person_id = $1 AND id = ANY($2::uuid[])',
+          [personId, chosen])).rows[0]?.id as string | undefined;
+        if (!account || !(await this.links.canSeePerson(client, userId, personId as string))) throw unknownRequest();
+        chosen = [account];
+      }
+      if (older) {
+        // Every rule was checked against the record as it is now, so the yes is checked against this too.
+        await client.query(
+          `UPDATE genealogy_change_requests r SET base_version = p.version, updated_at = NOW(),
+                  relative_state = 'OPEN', relative_expires_at = NOW() + make_interval(days => $2)
+             FROM persons p WHERE r.id = $1 AND p.id = r.target_person_id`, [id, CONFIRMATION_DAYS]);
+      }
+      const told = await this.toldToday(client, id, now);
+      let due = chosen.filter((account) => !told.has(account));
+      if (due.length) {
+        const sent = await client.query(
+          "SELECT count(*)::int AS n FROM audit_outbox WHERE actor_id = $1 AND action = 'FAMILY_ADD_TO_CONFIRM' AND created_at > $2::timestamptz - INTERVAL '1 day'",
+          [userId, now.toISOString()]);
+        if (sent.rows[0].n >= NOTICES_PER_DAY) due = [];
+      }
+      if (due.length) {
+        await this.audit.recordAuditIntent({
+          action: 'FAMILY_ADD_TO_CONFIRM', entityType: 'CHANGE_REQUEST', entityId: id, actorId: userId, actorRole: 'MEMBER',
+          oldValue: null, newValue: { recipientIds: due },
+        }, client);
+        return { status: 'ASKED' as const, sent: true, after: new Date(now.getTime() + DAY_MS).toISOString() };
+      }
+      const next = chosen.map((account) => told.get(account)).filter((at): at is Date => !!at)
+        .sort((a, b) => a.getTime() - b.getTime())[0];
+      // An older one is in their lists from now on, so that much was done even with no notice to send.
+      if (older) return { status: 'ASKED' as const, sent: false };
+      if (!chosen.length) throw new NotFoundException({ errorCode: 'NOTHING_TO_REMIND', message: 'This request is no longer waiting' });
+      throw new ConflictException({
+        errorCode: 'REMIND_TOO_SOON', message: 'You can remind them once a day',
+        ...(next ? { after: new Date(next.getTime() + DAY_MS).toISOString() } : {}),
+      });
     });
+  }
+
+  /** Which accounts had a notice about this addition in the last day, and when. */
+  private async toldToday(client: Query, requestId: string, now: Date): Promise<Map<string, Date>> {
+    const rows = (await client.query(
+      `SELECT sent.id, max(o.created_at) AS at FROM audit_outbox o
+         CROSS JOIN LATERAL jsonb_array_elements_text(o.new_value->'recipientIds') AS sent(id)
+        WHERE o.action = 'FAMILY_ADD_TO_CONFIRM' AND o.entity_id = $1 AND o.created_at > $2::timestamptz - INTERVAL '1 day'
+        GROUP BY sent.id`, [requestId, now.toISOString()])).rows;
+    return new Map(rows.map((row) => [row.id as string, new Date(row.at as string)]));
+  }
+
+  /** For the sender's own list: by person, from when they may be reminded again. Absent means now. */
+  async remindAfter(client: Query, requestId: string, now = new Date()): Promise<Map<string, string>> {
+    const told = await this.toldToday(client, requestId, now);
+    if (!told.size) return new Map();
+    const people = (await client.query('SELECT id, person_id FROM user_accounts WHERE id::text = ANY($1::text[])', [[...told.keys()]])).rows;
+    return new Map(people.map((row) => [row.person_id as string, new Date(told.get(row.id)!.getTime() + DAY_MS).toISOString()]));
   }
 
   /** The names of those accounts the requester may see. */
@@ -505,13 +575,14 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
       if (!viewer) return [];
       const rows = (await client.query<ChangeRequestRecord>(
         `SELECT r.* FROM genealogy_change_requests r
-          WHERE r.relative_state = 'OPEN' AND r.status = 'PENDING' AND r.relative_expires_at > NOW()
+          WHERE r.status = 'PENDING' AND r.request_type IN ('ADD_PARENT', 'ADD_CHILD', 'ADD_SPOUSE')
+            AND (r.relative_state IS NULL OR (r.relative_state = 'OPEN' AND r.relative_expires_at > NOW()))
             AND r.requester_user_id <> $2
             AND r.target_person_id IN (
               WITH edges AS (${EDGES}),
                    near AS (SELECT b AS id FROM edges WHERE a = $1)
               SELECT $1::uuid UNION SELECT id FROM near UNION SELECT e.b FROM edges e JOIN near n ON e.a = n.id)
-          ORDER BY r.created_at LIMIT 100`,
+          ORDER BY r.relative_state IS NULL, r.created_at LIMIT 100`,
         [viewer.personId, userId],
       )).rows;
       const items = [];
@@ -520,6 +591,7 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
       for (const row of rows) {
         const proposal = toProposal(row);
         if (!(await this.mayConfirm(client, viewer, proposal))) continue;
+        if (row.relative_state === null && !(await this.neverAsked(client, row))) continue;
         const requester = await this.adultMember(client, proposal.requesterUserId);
         if (!requester) continue;
         const changes = proposal.changes;
@@ -538,6 +610,7 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
           targetName: (await this.links.canSeePerson(client, userId, proposal.targetPersonId!))
             ? await this.names(client, proposal.targetPersonId!)
             : null,
+          targetIsYou: proposal.targetPersonId === viewer.personId,
           birthYearBs: bsYear(changes.birthDateBs, changes.birthYearBs),
           livingStatus: changes.livingStatus ?? 'UNKNOWN',
         });
@@ -558,7 +631,8 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
       const proposal = toProposal(row);
       if (!(await this.mayConfirm(client, viewer, proposal))) throw unknownRequest();
       if (row.status === 'APPROVED' && row.relative_state !== null) return { status: 'ALREADY_DONE' as const };
-      if (!isOpen(row)) throw unknownRequest();
+      const older = await this.neverAsked(client, row);
+      if (!older && !isOpen(row)) throw unknownRequest();
 
       const target = (await client.query('SELECT * FROM persons WHERE id = $1 AND is_archived = FALSE FOR UPDATE', [proposal.targetPersonId])).rows[0];
       // Checked again now: the tree may have changed since it was sent, and hidden records count here.
@@ -568,7 +642,7 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
         [proposal.requesterUserId],
       );
       if (recent.rows[0].n >= CONFIRMED_PER_MONTH ||
-          !target || target.version !== row.base_version || !(await this.allowedInTree(client, proposal)) ||
+          !target || (!older && target.version !== row.base_version) || !(await this.allowedInTree(client, proposal)) ||
           (await this.similarPeople(client, proposal)).length > 0) {
         await client.query("UPDATE genealogy_change_requests SET relative_state = 'ADMIN', updated_at = NOW() WHERE id = $1", [id]);
         await this.record(client, 'FAMILY_ADD_REFERRED', id, userId);
@@ -626,7 +700,7 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
       const viewer = row ? await this.adultMember(client, userId, true) : null;
       if (!row || !viewer || !(await this.mayConfirm(client, viewer, toProposal(row)))) throw unknownRequest();
       if (row.relative_state === 'OBJECTED' && row.relative_decided_by === userId) return { status: 'SENT_TO_ADMIN' as const };
-      if (!isOpen(row)) throw unknownRequest();
+      if (!isOpen(row) && !(await this.neverAsked(client, row))) throw unknownRequest();
       await client.query(
         `UPDATE genealogy_change_requests
             SET relative_state = 'OBJECTED', relative_decided_by = $2, relative_decided_at = NOW(), updated_at = NOW() WHERE id = $1`,

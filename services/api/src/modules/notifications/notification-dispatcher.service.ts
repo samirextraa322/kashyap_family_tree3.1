@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import { Injectable, Logger, Inject, Optional, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { SMS_PROVIDER, ISmsProvider } from '../auth/sms/sms-provider.interface';
 import { DatabaseService } from '../../database/database.service';
-import { NotificationInboxService, chatNoticeMessage, FAMILY_ADD_MESSAGE, FAMILY_ADD_CONFIRMED_MESSAGE, FAMILY_ADD_FOR_ADMIN_MESSAGE, RELATIVE_INVITE_MESSAGES } from './notification-inbox.service';
+import { NotificationInboxService, chatNoticeMessage, FAMILY_ADD_MESSAGE, FAMILY_ADD_CONFIRMED_MESSAGE, FAMILY_ADD_NOT_RIGHT_MESSAGE, FAMILY_ADD_FOR_ADMIN_MESSAGE, RELATIVE_INVITE_MESSAGES } from './notification-inbox.service';
 import { isSafetyNotice, SAFETY_NOTICES } from '../../database/repositories/safety-notices';
 import { ADDITION_FOR_ADMIN, additionReviewers, CLAIM_FOR_ADMIN, claimReviewers } from '../../database/repositories/addition-reviewers';
 import { LINK_REMINDER, REMINDER_ACTIONS, reminderTarget } from '../../database/repositories/request-reminders';
@@ -325,6 +325,11 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
       const chosen: unknown = record.new_value?.recipientIds;
       const allowed = await additionReviewers(this.db, record.entity_id);
       if (Array.isArray(chosen)) recipientUserIds.push(...allowed.filter((id) => chosen.includes(id)));
+    } else if (action === 'FAMILY_ADD_OBJECTED' && isUuid(record.entity_id)) {
+      // The sender, while it still waits after that "Not right". Never whoever said it.
+      recipientUserIds.push(...(await this.db.query<{ id: string }>(
+        `SELECT requester_user_id AS id FROM genealogy_change_requests
+          WHERE id = $1 AND status = 'PENDING' AND relative_state = 'OBJECTED'`, [record.entity_id])).rows.map((r) => r.id));
     } else if (action.startsWith('CHANGE_REQUEST_')) {
       if (['GENEALOGY_CHANGE_REQUEST', 'CHANGE_REQUEST'].includes(record.entity_type) && isUuid(record.entity_id)) {
         const reqRes = await this.db.query('SELECT requester_user_id FROM genealogy_change_requests WHERE id = $1', [record.entity_id]);
@@ -380,7 +385,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
         WHERE bnr.outbox_id=$1 AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
           AND ${birthdayNoticeStillValid('bnr.outbox_id', 'u.id')}`, [record.id]);
       recipientUserIds.push(...recipients.rows.map(r => r.id));
-    } else if (['USER_ACCOUNT_DELETED_GENEALOGY_PRESERVED', 'FAMILY_ADD_OBJECTED', 'FAMILY_ADD_REFERRED', 'FAMILY_ADD_ON_HOLD', 'FAMILY_ADD_CLOSED'].includes(action)) {
+    } else if (['USER_ACCOUNT_DELETED_GENEALOGY_PRESERVED', 'FAMILY_ADD_REFERRED', 'FAMILY_ADD_ON_HOLD', 'FAMILY_ADD_CLOSED'].includes(action)) {
       return [];
     } else if (record.actor_id) {
       recipientUserIds.push(record.actor_id);
@@ -919,6 +924,8 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
         return RELATIVE_INVITE_MESSAGES[action];
       case 'CHANGE_REQUEST_CONFIRMED_BY_RELATIVE':
         return FAMILY_ADD_CONFIRMED_MESSAGE;
+      case 'FAMILY_ADD_OBJECTED':
+        return FAMILY_ADD_NOT_RIGHT_MESSAGE;
       case ADDITION_FOR_ADMIN:
         return FAMILY_ADD_FOR_ADMIN_MESSAGE;
       case 'CHANGE_REQUEST_REJECTED':

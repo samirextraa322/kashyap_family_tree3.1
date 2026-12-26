@@ -24,7 +24,7 @@ import 'temp_sweep.dart';
 
 class ApiRequestException implements Exception {
   const ApiRequestException(this.statusCode, this.message,
-      {this.errorCode, this.rowKey});
+      {this.errorCode, this.rowKey, this.after});
 
   final int statusCode;
   final String message;
@@ -32,6 +32,9 @@ class ApiRequestException implements Exception {
 
   /// The row of a family sending that was refused.
   final String? rowKey;
+
+  /// ISO time from when a refused action (such as a reminder) may be tried again.
+  final String? after;
 
   @override
   String toString() => 'Exception: $message';
@@ -890,6 +893,9 @@ class GenealogyApiService {
             ? (decoded['errorCode'] ?? decoded['code'])?.toString()
             : null,
         rowKey: decoded is Map ? decoded['rowKey'] as String? : null,
+        after: decoded is Map && decoded['after'] is String
+            ? decoded['after'] as String
+            : null,
       );
     }
     return decoded;

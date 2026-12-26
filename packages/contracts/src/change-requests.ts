@@ -104,9 +104,20 @@ export interface MyWaitingAdditionDto {
   livingStatus: string;
   waitingFor: AdditionWaitsFor;
   /** Relatives who can confirm it, closest first; only those the caller may see. */
-  canConfirm: { personId: string; name: { ne?: string; en?: string } }[];
-  /** For one with an admin: relatives who could say yes if the member asks them now. */
-  canAsk?: { personId: string; name: { ne?: string; en?: string } }[];
+  canConfirm: AdditionRelativeDto[];
+  /** For one with an admin: relatives who can say yes too; asking also sends them a notice. */
+  canAsk?: AdditionRelativeDto[];
+  /** A relative said "Not right": it waits for a family admin. Who said so is never sent. */
+  saidNotRight?: boolean;
+  /** The admins who can decide it now, as far as the caller may see their names. */
+  admins?: { name: { ne?: string; en?: string } }[];
+}
+
+export interface AdditionRelativeDto {
+  personId: string;
+  name: { ne?: string; en?: string };
+  /** Reminded (or first told) in the last day: the next reminder may go from this time. */
+  remindAfter?: string;
 }
 
 export type AdditionConfirmStatus = 'CONFIRMED' | 'ALREADY_DONE' | 'NEEDS_ADMIN' | 'NOT_WAITING' | 'FAILED';

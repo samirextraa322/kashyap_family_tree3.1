@@ -59,7 +59,7 @@ describe('PHONE-FIX-30 (PostgreSQL)', () => {
     await deliver('FAMILY_ADD_TO_CONFIRM', request.id);
     for (const reader of [father, mother]) {
       const [line] = await lines(reader, 'FAMILY_ADD_TO_CONFIRM');
-      expect(line.messageEn).toBe('Alpha Daughter wants to add Testama Alpha to your family. Please check.');
+      expect(line.messageEn).toBe(`Alpha Daughter wants to add Testama Alpha ${reader === father ? 'as your parent' : 'as a parent of Alpha Father'}. Please check.`);
       expect(line.settled).toBeUndefined();
     }
     await cr.withdraw(request.id, child.userId);
@@ -129,7 +129,7 @@ describe('PHONE-FIX-30 (PostgreSQL)', () => {
     expect((await lines(father, 'LINK_REQUEST_PROPOSED'))[0].messageEn).toContain('no longer waiting');
   });
 
-  it('an older addition can be sent to the relatives by the rule for a new one, only when its sender asks', async () => {
+  it('an older addition waits in the relatives’ lists; they get a notice only when its sender asks', async () => {
     const { father, mother, child } = await family('Zeta');
     const request = await addGrandmother(child, father.personId, 'Parbati Kumari');
     // As rows from before relatives could say yes: with an admin, nobody told, and the record changed since.
@@ -140,13 +140,13 @@ describe('PHONE-FIX-30 (PostgreSQL)', () => {
     const [before] = await waiting.mine(child.userId);
     expect(before).toMatchObject({ waitingFor: 'ADMIN', canConfirm: [] });
     expect(before.canAsk?.map((who) => who.name.en).sort()).toEqual(['Zeta Father', 'Zeta Mother']);
-    expect(await adds.toConfirm(father.userId)).toEqual([]);
+    expect((await adds.toConfirm(father.userId)).map((item) => item.id)).toEqual([request.id]);
     // Looking changes nothing and tells nobody.
     expect((await f.db.query("SELECT 1 FROM audit_outbox WHERE action = 'FAMILY_ADD_TO_CONFIRM' AND entity_id = $1", [request.id])).rowCount).toBe(0);
 
     await expect(adds.askRelativesAbout(request.id, mother.userId)).rejects.toMatchObject({ status: 404 });
     await adds.askRelativesAbout(request.id, child.userId);
-    await adds.askRelativesAbout(request.id, child.userId);
+    await expect(adds.askRelativesAbout(request.id, child.userId)).rejects.toMatchObject({ status: 409 });
     expect((await f.db.query("SELECT 1 FROM audit_outbox WHERE action = 'FAMILY_ADD_TO_CONFIRM' AND entity_id = $1", [request.id])).rowCount).toBe(1);
     const [after] = await waiting.mine(child.userId);
     expect(after.waitingFor).toBe('RELATIVE');

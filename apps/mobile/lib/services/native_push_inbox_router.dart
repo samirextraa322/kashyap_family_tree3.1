@@ -45,6 +45,8 @@ const _pushTexts = <(String, String, PushKind)>[
       'Please look at something about a family member’s account', PushKind.linkRequest),
   ('तपाईंको थप पुष्टि भयो',
       'Your addition was confirmed', PushKind.requestConfirmed),
+  ('तपाईंको थप अझै पर्खिरहेको छ। कृपया हेर्नुहोस्।',
+      'Your addition is still waiting. Please look.', PushKind.requestConfirmed),
   ('नयाँ सूचना',
       'New notice', PushKind.notice),
   ('परिवारमा सम्झनाको दिन आउँदै छ',

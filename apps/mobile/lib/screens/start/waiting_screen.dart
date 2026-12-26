@@ -144,7 +144,9 @@ class _WaitingScreenState extends State<WaitingScreen> {
     final asked = id is String ? _waiting.byId(id) : null;
     if (asked != null &&
         const {'PENDING', 'ON_HOLD'}.contains(row['status'])) {
-      return waitingLine(context, asked, _waiting, everyone: true);
+      final status = waitingLine(context, asked, _waiting, everyone: true);
+      final note = saidNotRightLine(context, asked);
+      return note == null ? status : '$status\n$note';
     }
     return row['status'] == 'PENDING' && row['confirmation'] == 'RELATIVE'
         ? context.launchText(
@@ -379,7 +381,8 @@ class _WaitingScreenState extends State<WaitingScreen> {
     final left = item.remindLeft;
     final canRemind = left != null &&
         left > 0 &&
-        !(item.remindAfter?.isAfter(DateTime.now()) ?? false);
+        !(item.remindAfter?.isAfter(widget.now?.call() ?? DateTime.now()) ??
+            false);
     return SoftCard(
         margin: const EdgeInsets.only(bottom: 16),
         child: Padding(

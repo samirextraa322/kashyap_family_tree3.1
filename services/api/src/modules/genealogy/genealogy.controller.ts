@@ -360,7 +360,7 @@ export class GenealogyController {
     @CurrentUser() user: AuthenticatedUser,
     @Req() req: any,
   ): Promise<MergeResultDto> {
-    return this.duplicateService.mergePersons(dto, this.extractActor(user, req));
+    return this.duplicateService.mergePersons(dto, this.extractActor(user, req), undefined, true);
   }
 
   @Post('people')

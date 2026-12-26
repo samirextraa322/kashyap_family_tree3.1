@@ -113,8 +113,13 @@ describe('Duplicate review stays inside what the administrator may see and admin
     await startMembership(f.db, who.userId, who.personId);
     return who;
   };
-  const doMerge = async (stays: string, goes: string) =>
-    call(superAdmin, 'post', '/genealogy/duplicates/merge', merge(stays, goes, [(await record(stays)).version, (await record(goes)).version]));
+  const doMerge = async (stays: string, goes: string) => {
+    // The route merges only a pair from the duplicates list.
+    await f.db.query(
+      `INSERT INTO duplicate_candidates (person_a_id, person_b_id, confidence_score, detection_signals)
+       VALUES (LEAST($1::uuid, $2::uuid), GREATEST($1::uuid, $2::uuid), 0.9, '{}') ON CONFLICT DO NOTHING`, [stays, goes]);
+    return call(superAdmin, 'post', '/genealogy/duplicates/merge', merge(stays, goes, [(await record(stays)).version, (await record(goes)).version]));
+  };
 
   it('moves the account of the record that goes to the record that stays, in one step', async () => {
     const stays = await person('Stays'), who = await joined();
