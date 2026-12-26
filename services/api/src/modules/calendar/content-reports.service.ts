@@ -9,6 +9,7 @@ import { Role } from '@kashyap/contracts';
 import type { PoolClient } from 'pg';
 import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
+import { assertReportQuota } from '../../common/abuse/report-quota';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
 import { AuthenticatedUser } from '../auth';
 import { eventVisibility } from './calendar-eligibility';
@@ -105,6 +106,7 @@ export class ContentReportsService {
     if (existing.rows.length) {
       throw new ConflictException('You already have an open report for this item');
     }
+    await assertReportQuota(client, reporterUserId);
     const inserted = await client.query<{ id: string }>(
       `INSERT INTO content_reports (target_type, target_id, event_id, reporter_user_id, reason)
        VALUES ($1, $2, $3, $4, $5)
@@ -202,6 +204,8 @@ export class ContentReportsService {
        JOIN calendar_events e ON e.id = r.event_id
        WHERE ($1 = 'ALL' OR r.status = $1)
          AND ($2 OR e.branch_id = ANY($3::uuid[]))
+         -- A private repeating reminder is never here.
+         AND e.recurrence_rule_id IS NULL
        ORDER BY CASE WHEN r.status = 'OPEN' THEN 0 ELSE 1 END, r.created_at DESC
        LIMIT 100`,
       [status, global, branchIds],
@@ -257,8 +261,13 @@ export class ContentReportsService {
           event_id: string;
           branch_id: string | null;
           status: ContentReportStatus;
+          reporter_user_id: string | null;
+          host_user_id: string;
+          uploader_user_id: string | null;
         }>(
-          `SELECT r.id, r.target_type, r.target_id, r.event_id, e.branch_id, r.status
+          `SELECT r.id, r.target_type, r.target_id, r.event_id, e.branch_id, r.status, r.reporter_user_id, e.host_user_id,
+                  (SELECT ph.uploader_user_id FROM calendar_event_photos ph
+                    WHERE r.target_type = 'EVENT_PHOTO' AND ph.id = r.target_id) AS uploader_user_id
            FROM content_reports r
            JOIN calendar_events e ON e.id = r.event_id
            WHERE r.id = $1
@@ -269,6 +278,24 @@ export class ContentReportsService {
 
       if (!row || (!global && (!row.branch_id || !branchIds.includes(row.branch_id)))) {
         throw new NotFoundException('Report not found');
+      }
+      if (row.reporter_user_id === user.id) {
+        throw new ForbiddenException({
+          code: 'OWN_REPORT',
+          errorCode: 'OWN_REPORT',
+          message: 'You sent this report, so someone else has to decide it: another moderator or a Super Admin.',
+          messageNepali: 'यो रिपोर्ट तपाईंले नै पठाउनुभएको हो, त्यसैले अर्का मोडेरेटर वा सुपर एडमिनले निर्णय गर्नुपर्छ।',
+        });
+      }
+      // About their own event or photo, they may only agree and take the photo down, never wave it away.
+      const own = row.host_user_id === user.id || row.uploader_user_id === user.id;
+      if (own && !(row.target_type === 'EVENT_PHOTO' && decision === 'ACTIONED')) {
+        throw new ForbiddenException({
+          code: 'OWN_CONTENT',
+          errorCode: 'OWN_CONTENT',
+          message: 'This report is about your own event or photo, so another moderator or a Super Admin has to decide it.',
+          messageNepali: 'यो रिपोर्ट तपाईंकै कार्यक्रम वा फोटोबारे हो, त्यसैले अर्का मोडेरेटर वा सुपर एडमिनले निर्णय गर्नुपर्छ।',
+        });
       }
       if (row.status !== 'OPEN') {
         throw new ConflictException('This report has already been resolved');

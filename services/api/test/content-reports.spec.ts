@@ -63,6 +63,8 @@ describe('ContentReportsService (PLAY-READY)', () => {
       .mockResolvedValueOnce({ rows: [{ id: EVENT_ID }] })
       .mockResolvedValueOnce({ rows: [{ id: PHOTO_ID }] })
       .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] }) // report quota lock
+      .mockResolvedValueOnce({ rows: [{ n: 0 }] }) // reports in the last hour
       .mockResolvedValueOnce({ rows: [{ id: REPORT_ID }] });
     const { service, audit } = makeService(query);
     const result = await service.reportEventPhoto(EVENT_ID, PHOTO_ID, USER, { reason: 'Unwanted photo uploaded' });
