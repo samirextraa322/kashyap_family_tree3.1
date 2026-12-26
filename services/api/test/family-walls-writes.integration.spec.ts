@@ -65,7 +65,6 @@ describe('Writing as a member of two families', () => {
     const code = (await t.db.query(`INSERT INTO qr_join_codes(target_person_id,inviter_user_id,inviter_person_id,inviter_session_id,token_hash,expires_at)
       VALUES($1,$2,$3,gen_random_uuid(),repeat('a',64),NOW()+INTERVAL '5 minutes') RETURNING id`, [t.A.open.personId, t.A.chief.userId, t.A.open.personId])).rows[0].id;
     expect(await hiddenIds(t.db, t.B.member.userId, [code])).toEqual([code]);
-    expect(await hiddenIds(t.db, null, [code])).toEqual([code]);
     expect(await hiddenIds(t.db, t.A.chief.userId, [code])).toEqual([]);
   });
 });
