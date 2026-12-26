@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, useEffect, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { Minus, Plus, RotateCcw, Search, X } from 'lucide-react';
@@ -39,6 +39,13 @@ function TreeCanvasContent() {
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
 
   const [selectedNode, setSelectedNode] = useState<TreeNodeDto | null>(null);
+  const searchSeqRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      searchSeqRef.current += 1;
+    };
+  }, []);
 
   useEffect(() => {
     if (focusId) {
@@ -50,29 +57,41 @@ function TreeCanvasContent() {
     if (!rootPersonId) {
       setTreeData(null);
       setSelectedNode(null);
+      setLoading(false);
       return;
     }
     if (sessionLoading) return;
+    let active = true;
     setLoading(true);
     setError(null);
     ApiClient.getTree(rootPersonId, 3, 3, token || undefined)
       .then((data) => {
+        if (!active) return;
         setTreeData(data);
         setSelectedNode(data);
       })
-      .catch((err: unknown) =>
-        setError(err instanceof Error ? err.message : 'Failed to load family tree'),
-      )
-      .finally(() => setLoading(false));
+      .catch((err: unknown) => {
+        if (!active) return;
+        setError(err instanceof Error ? err.message : 'Failed to load family tree');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [rootPersonId, token, sessionLoading]);
 
   const handleSearch = async (q: string) => {
     setSearchQuery(q);
+    const seq = ++searchSeqRef.current;
     if (q.trim().length >= 2) {
       try {
         const res = await ApiClient.searchPersons({ query: q.trim(), limit: 6 }, token || undefined);
+        if (searchSeqRef.current !== seq) return;
         setSearchResults(res.items);
       } catch {
+        if (searchSeqRef.current !== seq) return;
         setSearchResults([]);
       }
     } else {

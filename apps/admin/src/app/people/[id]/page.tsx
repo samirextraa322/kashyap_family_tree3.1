@@ -100,12 +100,27 @@ export default function PersonProfilePage() {
   const [archiveReason, setArchiveReason] = useState('');
   const [archiving, setArchiving] = useState(false);
 
+  // Guards against late responses when navigating between people or leaving the page.
+  const mountedRef = useRef(true);
+  const personSeqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      personSeqRef.current += 1;
+    };
+  }, []);
+
   const fetchPerson = useCallback(async () => {
     if (!id || sessionLoading) return;
+    const seq = ++personSeqRef.current;
+    const isCurrent = () => mountedRef.current && personSeqRef.current === seq;
     setLoading(true);
     setError(null);
     try {
       const data = await ApiClient.getPerson(id, tokenRef.current || undefined);
+      if (!isCurrent()) return;
       setPerson(data);
 
       const neName = data.names.find((n) => n.language === 'ne');
@@ -128,14 +143,18 @@ export default function PersonProfilePage() {
       loadedNames.current = namesKey(form);
       setEditForm(form);
     } catch (err: unknown) {
+      if (!isCurrent()) return;
       setError(err instanceof Error ? err.message : 'Unable to load person details');
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   }, [id, user?.id, sessionLoading]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     void fetchPerson();
+    return () => {
+      personSeqRef.current += 1;
+    };
   }, [fetchPerson]);
 
   const handleSaveEdit = async (e: React.FormEvent) => {
