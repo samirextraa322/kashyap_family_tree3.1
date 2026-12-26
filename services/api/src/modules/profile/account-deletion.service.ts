@@ -111,6 +111,7 @@ export class AccountDeletionService implements OnModuleInit, OnModuleDestroy {
       await client.query('DELETE FROM user_roles WHERE user_id = $1', [userId]);
       // Deleting the identity row lets the address (or phone) register again as a new account.
       await client.query('DELETE FROM account_email_identities WHERE user_id = $1', [userId]);
+      await client.query('DELETE FROM qr_first_emails WHERE user_id = $1', [userId]);
       await client.query(
         'UPDATE auth_challenges SET email_destination=NULL, phone_number=NULL, consumed_at=COALESCE(consumed_at,NOW()) WHERE user_id=$1', [userId]);
 

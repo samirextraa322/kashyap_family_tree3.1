@@ -86,4 +86,6 @@ export interface DeleteAccountResponseDto {
   scheduled?: boolean;
   /** ISO time the worker may complete the deletion (30 days after the request). */
   deletionEffectiveAt?: string;
+  /** This phone stays signed in and can keep the account: it has no email or phone number to sign in with again. */
+  staySignedIn?: boolean;
 }
