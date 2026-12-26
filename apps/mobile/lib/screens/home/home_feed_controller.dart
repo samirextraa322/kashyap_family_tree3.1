@@ -269,16 +269,23 @@ class HomeFeedController extends ChangeNotifier {
           final named = who.isEmpty
               ? (nepali ? 'कसैलाई' : 'someone')
               : who.join(nepali ? ' र ' : ' and ');
+          final isYou = rows.length == 1 && first['targetIsYou'] == true;
           final target = rows.length == 1 ? pick(first['targetName']) : null;
-          final place = target == null
-              ? null
-              : switch (first['type']) {
-                  'ADD_PARENT' =>
-                    nepali ? '$targetका आमाबुबा' : 'Parent of $target',
-                  'ADD_CHILD' =>
-                    nepali ? '$targetको सन्तान' : 'Child of $target',
-                  _ => nepali ? '$targetको जीवनसाथी' : 'Spouse of $target',
-                };
+          final place = isYou
+              ? switch (first['type']) {
+                  'ADD_PARENT' => nepali ? 'तपाईंका आमाबुबा' : 'Your parent',
+                  'ADD_CHILD' => nepali ? 'तपाईंका सन्तान' : 'Your child',
+                  _ => nepali ? 'तपाईंका जीवनसाथी' : 'Your spouse',
+                }
+              : target == null
+                  ? null
+                  : switch (first['type']) {
+                      'ADD_PARENT' =>
+                        nepali ? '$targetका आमाबुबा' : 'Parent of $target',
+                      'ADD_CHILD' =>
+                        nepali ? '$targetको सन्तान' : 'Child of $target',
+                      _ => nepali ? '$targetको जीवनसाथी' : 'Spouse of $target',
+                    };
           return NeedsReplyItem(
             id: first['id'] as String,
             kind: NeedsReplyKind.addition,

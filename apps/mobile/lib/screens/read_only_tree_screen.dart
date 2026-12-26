@@ -1549,13 +1549,14 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
       {VoidCallback? onTap}) {
     final name = item.name(context);
     final line = waitingLine(context, item, _waiting);
+    final note = saidNotRightLine(context, item);
     final relation = heading ?? additionRelation(context, item.type);
     final text = Theme.of(context).textTheme;
     return Padding(
       padding: const EdgeInsets.only(top: 12),
       child: Semantics(
         button: true,
-        label: [name, relation, line].join(', '),
+        label: [name, relation, line, if (note != null) note].join(', '),
         child: InkWell(
           key: ValueKey('tree-waiting-row-${item.id}'),
           borderRadius: BorderRadius.circular(20),
@@ -1573,6 +1574,10 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                       Text(name, style: text.titleMedium),
                       Text(relation, style: text.bodySmall),
                       Text(line, style: text.bodySmall),
+                      if (note != null)
+                        Text(note,
+                            style: text.bodySmall
+                                ?.copyWith(color: context.colors.muted)),
                     ],
                   ),
                 ),

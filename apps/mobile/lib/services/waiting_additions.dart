@@ -14,19 +14,42 @@ String? _pick(Object? names, bool nepali) {
 
 /// A relative who can confirm an addition.
 class CanConfirm {
-  const CanConfirm(this.personId, this._names);
+  const CanConfirm(this.personId, this._names, [this.remindAfter]);
   final String personId;
   final Object? _names;
 
+  /// ISO time returned by the server from when this person may be reminded again.
+  final DateTime? remindAfter;
+
   String? name(bool nepali) => _pick(_names, nepali);
+
+  static CanConfirm? _parse(Object? person) {
+    if (person is! Map || person['personId'] is! String) return null;
+    final rawAfter = person['remindAfter'];
+    return CanConfirm(
+      person['personId'] as String,
+      person['name'],
+      rawAfter is String ? DateTime.tryParse(rawAfter) : null,
+    );
+  }
 }
 
 /// One person this member added who is not in the family tree yet. The server
 /// sends these to the member who asked and to nobody else.
 class WaitingAddition {
-  const WaitingAddition._(this.id, this.type, this.personId, this.waitsForId,
-      this._names, this.deceased, this.waitingFor, this.canConfirm, this.gender,
-      this.canAsk);
+  const WaitingAddition._(
+      this.id,
+      this.type,
+      this.personId,
+      this.waitsForId,
+      this._names,
+      this.deceased,
+      this.waitingFor,
+      this.canConfirm,
+      this.gender,
+      this.canAsk,
+      this.saidNotRight,
+      this._admins);
 
   static WaitingAddition? parse(Object? raw) {
     if (raw is! Map || raw['id'] is! String || raw['type'] is! String) {
@@ -43,15 +66,19 @@ class WaitingAddition {
         [
           if (raw['canConfirm'] case final List people)
             for (final person in people)
-              if (person is Map && person['personId'] is String)
-                CanConfirm(person['personId'] as String, person['name']),
+              if (CanConfirm._parse(person) case final parsed?) parsed,
         ],
         '${raw['gender']}',
         [
           if (raw['canAsk'] case final List people)
             for (final person in people)
-              if (person is Map && person['personId'] is String)
-                CanConfirm(person['personId'] as String, person['name']),
+              if (CanConfirm._parse(person) case final parsed?) parsed,
+        ],
+        raw['saidNotRight'] == true,
+        [
+          if (raw['admins'] case final List admins)
+            for (final admin in admins)
+              if (admin is Map) admin['name'],
         ]);
   }
 
@@ -74,6 +101,16 @@ class WaitingAddition {
 
   /// For one with an admin: relatives who could say yes once asked.
   final List<CanConfirm> canAsk;
+
+  /// A relative said something is not right; who said so is never sent.
+  final bool saidNotRight;
+  final List<Object?> _admins;
+
+  /// Names of family admins who can decide this addition, when the server sent them.
+  List<String> adminNames(bool nepali) => [
+        for (final name in _admins)
+          if (_pick(name, nepali) case final found?) found,
+      ];
 
   String? maybeName(bool nepali) => _pick(_names, nepali);
 
@@ -131,10 +168,24 @@ extension WaitingAdditionsApi on GenealogyApiService {
     ]);
   }
 
-  /// Sends an older addition of the member's own to the relatives.
-  Future<void> askRelatives(String id) =>
-      requestJson('/change-requests/${Uri.encodeComponent(id)}/ask-relatives',
-          method: 'POST');
+  /// Asks or reminds relatives about an addition of the member's own.
+  /// When [personId] is given, only that relative is told; omitting it keeps
+  /// asking everyone who can say yes.
+  Future<({bool sent, DateTime? after})> askRelatives(
+    String id, {
+    String? personId,
+  }) async {
+    final raw = await requestJson(
+      '/change-requests/${Uri.encodeComponent(id)}/ask-relatives',
+      method: 'POST',
+      data: personId == null ? null : {'personId': personId},
+    );
+    final rawAfter = raw is Map ? raw['after'] : null;
+    return (
+      sent: raw is Map ? raw['sent'] != false : true,
+      after: rawAfter is String ? DateTime.tryParse(rawAfter) : null,
+    );
+  }
 
   Future<void> takeBackAddition(String id) =>
       requestJson('/change-requests/${Uri.encodeComponent(id)}/withdraw',
@@ -194,6 +245,23 @@ String waitingLine(
           ne: 'व्यवस्थापकको पर्खाइमा · $whoले पनि पुष्टि गर्न सक्नुहुन्छ',
           en: 'Waiting for a family admin · $who can also say yes');
   }
+}
+
+/// One quiet line after a relative said something is not right. Never says or
+/// hints who.
+String? saidNotRightLine(BuildContext context, WaitingAddition item) {
+  if (!item.saidNotRight) return null;
+  final copy = context.launchText;
+  final admins = item.adminNames(context.usesNepali);
+  if (admins.isEmpty) {
+    return copy(
+        ne: 'एक आफन्तलाई केही मिलेको छैन जस्तो लाग्यो। अब परिवारको व्यवस्थापकले हेर्नुहुनेछ।',
+        en: 'A relative said something is not right. A family admin will look.');
+  }
+  final who = namesOr(context, admins);
+  return copy(
+      ne: 'एक आफन्तलाई केही मिलेको छैन जस्तो लाग्यो। अब परिवारको व्यवस्थापकले हेर्नुहुनेछ: $who।',
+      en: 'A relative said something is not right. A family admin will look: $who.');
 }
 
 /// "Hari, Sita or Gita".
