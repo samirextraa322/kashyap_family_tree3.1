@@ -31,6 +31,7 @@ class StartChoiceScreen extends StatelessWidget {
     final copy = context.launchText;
     final colors = context.colors;
     final theme = Theme.of(context);
+    final largeText = MediaQuery.textScalerOf(context).scale(16) > 21;
     final bottomInset = pageInsets(context, const EdgeInsets.only(bottom: 24));
 
     return Scaffold(
@@ -80,7 +81,9 @@ class StartChoiceScreen extends StatelessWidget {
                         ne: 'तपाईं कहाँबाट सुरु गर्न चाहनुहुन्छ?',
                         en: 'Where would you like to begin?',
                       ),
-                      style: theme.textTheme.headlineLarge,
+                      style: largeText
+                          ? theme.textTheme.headlineMedium
+                          : theme.textTheme.headlineLarge,
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -101,9 +104,12 @@ class StartChoiceScreen extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const SizedBox(height: 8),
-                  _DiamondDivider(color: colors.accent),
-                  const SizedBox(height: 20),
+                  if (!largeText) ...[
+                    const SizedBox(height: 8),
+                    _DiamondDivider(color: colors.accent),
+                    const SizedBox(height: 20),
+                  ] else
+                    const SizedBox(height: 12),
                   if (isOffline) ...[
                     Semantics(
                       liveRegion: true,

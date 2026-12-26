@@ -69,7 +69,6 @@ class _FamilyNameScreenState extends State<FamilyNameScreen> {
   @override
   Widget build(BuildContext context) {
     final copy = context.launchText;
-    final nepali = context.usesNepali;
     final colors = context.colors;
     final theme = Theme.of(context);
     final typed = _controller.text.trim();
@@ -79,10 +78,6 @@ class _FamilyNameScreenState extends State<FamilyNameScreen> {
     final stepText = copy(
       ne: 'चरण ${localDigits('1', nepali: true)} / ${localDigits('3', nepali: true)}',
       en: 'Step 1 of 3',
-    );
-    final maxCount = localDigits(
-      '${NewFamilyDraft.maxFamilyNameLength}',
-      nepali: nepali,
     );
 
     return Scaffold(
@@ -98,9 +93,7 @@ class _FamilyNameScreenState extends State<FamilyNameScreen> {
             children: [
               _StepTopBar(
                 backKey: const Key('family-name-back'),
-                skipKey: const Key('family-name-skip-top'),
                 onBack: widget.onBack,
-                onSkip: widget.onSkip,
               ),
               const SizedBox(height: 12),
               _StepProgressBar(
@@ -158,8 +151,8 @@ class _FamilyNameScreenState extends State<FamilyNameScreen> {
                         onSubmitted: (_) => _submit(),
                         decoration: InputDecoration(
                           hintText: copy(
-                            ne: 'उदाहरण: तामाङ परिवार',
-                            en: 'Example: Tamang Family',
+                            ne: 'जस्तै: तामाङ परिवार',
+                            en: 'e.g. Tamang Family',
                           ),
                         ),
                       ),
@@ -182,8 +175,8 @@ class _FamilyNameScreenState extends State<FamilyNameScreen> {
                           liveRegion: true,
                           child: Text(
                             copy(
-                              ne: 'सबैको फोनमा राम्रोसँग देखियोस् भनेर नाम $maxCount अक्षरभन्दा छोटो राख्नुहोस्।',
-                              en: "Keep the name under $maxCount letters so it fits cleanly on everyone's phone.",
+                              ne: 'नाम अलि छोटो राख्नुहोस्।',
+                              en: 'Keep the name a little shorter.',
                             ),
                             key: const Key('family-name-error'),
                             style: theme.textTheme.bodySmall?.copyWith(
@@ -287,24 +280,19 @@ class _FamilyNameScreenState extends State<FamilyNameScreen> {
 }
 
 /// Top navigation bar shared by the step screens: circular back button on the
-/// left and Skip button on the right, both with at least 48x48 touch targets.
+/// left with at least a 48x48 touch target.
 class _StepTopBar extends StatelessWidget {
   const _StepTopBar({
     required this.backKey,
-    required this.skipKey,
     required this.onBack,
-    required this.onSkip,
   });
 
   final Key backKey;
-  final Key skipKey;
   final VoidCallback onBack;
-  final VoidCallback onSkip;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final copy = context.launchText;
 
     return Row(
       children: [
@@ -335,24 +323,6 @@ class _StepTopBar extends StatelessWidget {
                     ),
                   ),
                 ),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: TextButton(
-              key: skipKey,
-              style: TextButton.styleFrom(
-                foregroundColor: colors.muted,
-                minimumSize: const Size(48, 48),
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-              ),
-              onPressed: onSkip,
-              child: Text(
-                copy(ne: 'छोड्नुहोस्', en: 'Skip'),
               ),
             ),
           ),

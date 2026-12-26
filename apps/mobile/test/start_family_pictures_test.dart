@@ -69,13 +69,13 @@ void main() {
     'name': ((ne) => StartFamilyScreen(api: Families().api), null),
     'place': (
       (ne) => StartFamilyScreen(api: Families().api),
-      (tester) => press(tester, key('family-name-skip-top'))
+      (tester) => press(tester, key('family-name-skip-bottom'))
     ),
     'people': (
       (ne) => StartFamilyScreen(api: Families().api),
       (tester) async {
-        await press(tester, key('family-name-skip-top'));
-        await press(tester, key('photo-place-skip-top'));
+        await press(tester, key('family-name-skip-bottom'));
+        await press(tester, key('photo-place-skip-bottom'));
       }
     ),
     'refused': (

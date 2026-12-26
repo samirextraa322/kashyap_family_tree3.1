@@ -418,8 +418,8 @@ class _StartFamilyScreenState extends State<StartFamilyScreen> {
               ne: 'पहिले इमेल वा फोन पुष्टि गर्नुहोस्',
               en: 'First confirm your email or phone'),
           copy(
-              ne: 'साइन आउट गर्नुहोस्, अनि इमेलमा आउने कोडले फेरि साइन इन गर्नुहोस्।',
-              en: 'Sign out, then sign in again with the code we email you.'),
+              ne: 'साइन आउट गर्नुहोस्, अनि इमेल वा फोनमा आउने कोडले फेरि साइन इन गर्नुहोस्।',
+              en: 'Sign out, then sign in again with the code sent to your email or phone.'),
           widget.onSignOut == null
               ? null
               : copy(ne: 'साइन आउट', en: 'Sign out'),
@@ -436,8 +436,8 @@ class _StartFamilyScreenState extends State<StartFamilyScreen> {
       'ADULT_AGE_NOT_KNOWN' => (
           copy(ne: 'जन्म मिति चाहिन्छ', en: 'Your birth date is needed'),
           copy(
-              ne: 'परिवार सुरु गर्नेको उमेर १८ वर्ष पुगेको हुनुपर्छ। पूरा जन्म मिति लेख्नुहोस्।',
-              en: 'Whoever starts a family must be 18 or over. Write your whole birth date.'),
+              ne: 'परिवार सुरु गर्नेको उमेर १८ वर्ष पुगेको हुनुपर्छ। जन्म साल, महिना र गते राख्नुहोस्।',
+              en: 'Whoever starts a family must be 18 or over. Add your birth day, month, and year.'),
           copy(ne: 'जन्म मिति भर्नुहोस्', en: 'Add my birth date'),
           _fillDetails,
         ),

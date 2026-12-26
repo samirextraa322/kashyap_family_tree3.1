@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../localization/launch_copy.dart';
+import '../../services/friendly_time.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/heritage.dart';
 import '../../widgets/look/app_icon.dart';
@@ -154,6 +155,11 @@ class _FirstPeopleScreenState extends State<FirstPeopleScreen> {
         ? copy(ne: 'मेरो परिवार', en: 'My Family')
         : trimmedFamily;
     final largeText = MediaQuery.textScalerOf(context).scale(16) > 22;
+    final largeHeader = MediaQuery.textScalerOf(context).scale(10) > 12;
+    final stepText = copy(
+      ne: 'चरण ${localDigits('3', nepali: true)} / ${localDigits('3', nepali: true)}',
+      en: 'Step 3 of 3',
+    );
 
     return Scaffold(
       body: SingleChildScrollView(
@@ -184,12 +190,32 @@ class _FirstPeopleScreenState extends State<FirstPeopleScreen> {
                   ),
                 ),
               ],
-              child: PageTitle(
-                headerTitle,
-                subtitle: copy(
-                  ne: 'तपाईंबाट सुरु — नजिकका मान्छे थप्नुहोस्',
-                  en: 'Start with you — add the people closest to you',
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (largeHeader) const SizedBox(height: 8),
+                  Text(
+                    stepText,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.muted,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  PageTitle(
+                    headerTitle,
+                    subtitle: widget.onSlot != null
+                        ? copy(
+                            ne: 'तपाईंको परिवार बनिसकेको छ। नजिकका मान्छे थप्नुहोस्।',
+                            en: 'Your family is already created. Add the people closest to you.',
+                          )
+                        : copy(
+                            ne: 'तपाईंबाट सुरु — नजिकका मान्छे थप्नुहोस्',
+                            en: 'Start with you — add the people closest to you',
+                          ),
+                  ),
+                ],
               ),
             ),
             Padding(
@@ -201,7 +227,7 @@ class _FirstPeopleScreenState extends State<FirstPeopleScreen> {
                   largeText
                       ? _buildStackedTree(context)
                       : _buildGridTree(context),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 16),
                   if (widget.countsAtOnce)
                   SoftCard(
                     margin: EdgeInsets.zero,
@@ -234,7 +260,7 @@ class _FirstPeopleScreenState extends State<FirstPeopleScreen> {
                     ),
                   ),
                   if (widget.problem != null) widget.problem!,
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 12),
                   FilledButton(
                     key: const Key('first-people-finish'),
                     style: FilledButton.styleFrom(
@@ -311,7 +337,7 @@ class _FirstPeopleScreenState extends State<FirstPeopleScreen> {
             ),
             ExcludeSemantics(
               child: SizedBox(
-                height: 36,
+                height: 24,
                 width: double.infinity,
                 child: CustomPaint(
                   painter: _ParentsConnectorPainter(color: colors.branch),
@@ -353,7 +379,7 @@ class _FirstPeopleScreenState extends State<FirstPeopleScreen> {
             ),
             ExcludeSemantics(
               child: SizedBox(
-                height: 36,
+                height: 24,
                 width: double.infinity,
                 child: CustomPaint(
                   painter: _ChildConnectorPainter(color: colors.branch),
@@ -380,42 +406,35 @@ class _FirstPeopleScreenState extends State<FirstPeopleScreen> {
   /// Vertical layout used at very large text sizes so labels never wrap into
   /// cramped half-width columns or overflow their cards.
   Widget _buildStackedTree(BuildContext context) {
-    final colors = context.colors;
-    Widget stem() => ExcludeSemantics(
-          child: Center(
-            child: Container(width: 2, height: 14, color: colors.branch),
-          ),
-        );
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _SelfCard(
-          key: const Key('first-people-slot-self'),
-          selfName: widget.selfName,
-        ),
-        stem(),
         _RelationSlotCard(
           key: const Key('first-people-slot-father'),
           relationLabel: _relationLabel(context, DraftRelation.father),
           personName: _personFor(DraftRelation.father)?.name,
           onTap: () => _editSlot(DraftRelation.father),
         ),
-        stem(),
+        const SizedBox(height: 12),
         _RelationSlotCard(
           key: const Key('first-people-slot-mother'),
           relationLabel: _relationLabel(context, DraftRelation.mother),
           personName: _personFor(DraftRelation.mother)?.name,
           onTap: () => _editSlot(DraftRelation.mother),
         ),
-        stem(),
+        const SizedBox(height: 12),
+        _SelfCard(
+          key: const Key('first-people-slot-self'),
+          selfName: widget.selfName,
+        ),
+        const SizedBox(height: 12),
         _RelationSlotCard(
           key: const Key('first-people-slot-spouse'),
           relationLabel: _relationLabel(context, DraftRelation.spouse),
           personName: _personFor(DraftRelation.spouse)?.name,
           onTap: () => _editSlot(DraftRelation.spouse),
         ),
-        stem(),
+        const SizedBox(height: 12),
         _RelationSlotCard(
           key: const Key('first-people-slot-child'),
           relationLabel: _relationLabel(context, DraftRelation.child),
@@ -448,7 +467,7 @@ class _SelfCard extends StatelessWidget {
         margin: EdgeInsets.zero,
         color: colors.softPeach,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 18),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -535,7 +554,7 @@ class _RelationSlotCard extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 132),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 18),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [

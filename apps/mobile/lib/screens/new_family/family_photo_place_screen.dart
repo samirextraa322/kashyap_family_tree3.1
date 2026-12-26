@@ -195,9 +195,7 @@ class _FamilyPhotoPlaceScreenState extends State<FamilyPhotoPlaceScreen> {
             children: [
               _StepTopBar(
                 backKey: const Key('photo-place-back'),
-                skipKey: const Key('photo-place-skip-top'),
                 onBack: widget.busy ? () {} : widget.onBack,
-                onSkip: widget.busy ? () {} : widget.onSkip,
               ),
               const SizedBox(height: 12),
               _StepProgressBar(
@@ -364,8 +362,8 @@ class _FamilyPhotoPlaceScreenState extends State<FamilyPhotoPlaceScreen> {
                             minHeight: 44,
                           ),
                           hintText: copy(
-                            ne: 'गाउँ, सहर वा जिल्ला',
-                            en: 'Village, city, or district',
+                            ne: 'गाउँ वा जिल्ला',
+                            en: 'Village or district',
                           ),
                         ),
                       ),
@@ -419,7 +417,7 @@ class _FamilyPhotoPlaceScreenState extends State<FamilyPhotoPlaceScreen> {
                     ? null
                     : () => widget.onContinue(_photoBytes, _currentPlace),
                 child: Text(
-                  copy(ne: 'अगाडि बढ्नुहोस्', en: 'Continue'),
+                  copy(ne: 'मेरो परिवार बनाउनुहोस्', en: 'Create my family'),
                   textAlign: TextAlign.center,
                 ),
               ),
@@ -432,7 +430,7 @@ class _FamilyPhotoPlaceScreenState extends State<FamilyPhotoPlaceScreen> {
                 ),
                 onPressed: widget.busy ? null : widget.onSkip,
                 child: Text(
-                  copy(ne: 'अहिले छोड्नुहोस्', en: 'Skip for now'),
+                  copy(ne: 'ठाउँ बिना बनाउनुहोस्', en: 'Create without a place'),
                   textAlign: TextAlign.center,
                 ),
               ),
@@ -574,20 +572,15 @@ class _MountainPlaceholderPainter extends CustomPainter {
 class _StepTopBar extends StatelessWidget {
   const _StepTopBar({
     required this.backKey,
-    required this.skipKey,
     required this.onBack,
-    required this.onSkip,
   });
 
   final Key backKey;
-  final Key skipKey;
   final VoidCallback onBack;
-  final VoidCallback onSkip;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final copy = context.launchText;
 
     return Row(
       children: [
@@ -618,24 +611,6 @@ class _StepTopBar extends StatelessWidget {
                     ),
                   ),
                 ),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: TextButton(
-              key: skipKey,
-              style: TextButton.styleFrom(
-                foregroundColor: colors.muted,
-                minimumSize: const Size(48, 48),
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-              ),
-              onPressed: onSkip,
-              child: Text(
-                copy(ne: 'छोड्नुहोस्', en: 'Skip'),
               ),
             ),
           ),

@@ -104,21 +104,34 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen> {
         builder: (dialog) => AlertDialog(
               scrollable: true,
               title: Text(title),
-              content: Text(body),
-              actions: [
-                TextButton(
-                    style:
-                        TextButton.styleFrom(minimumSize: const Size(48, 48)),
-                    onPressed: () => Navigator.pop(dialog, false),
-                    child: Text(dialog.launchText(
-                        ne: 'रद्द गर्नुहोस्', en: 'Cancel'))),
-                FilledButton(
-                    key: const Key('family-group-yes'),
-                    style:
-                        FilledButton.styleFrom(minimumSize: const Size(48, 48)),
-                    onPressed: () => Navigator.pop(dialog, true),
-                    child: Text(yes, textAlign: TextAlign.center)),
-              ],
+              contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 20),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(body),
+                  const SizedBox(height: 20),
+                  OverflowBar(
+                    alignment: MainAxisAlignment.end,
+                    spacing: 8,
+                    overflowSpacing: 8,
+                    children: [
+                      TextButton(
+                          style: TextButton.styleFrom(
+                              minimumSize: const Size(48, 48)),
+                          onPressed: () => Navigator.pop(dialog, false),
+                          child: Text(dialog.launchText(
+                              ne: 'रद्द गर्नुहोस्', en: 'Cancel'))),
+                      FilledButton(
+                          key: const Key('family-group-yes'),
+                          style: FilledButton.styleFrom(
+                              minimumSize: const Size(48, 48)),
+                          onPressed: () => Navigator.pop(dialog, true),
+                          child: Text(yes, textAlign: TextAlign.center)),
+                    ],
+                  ),
+                ],
+              ),
             ));
     return said == true && _current;
   }
@@ -184,12 +197,12 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen> {
     final name = member.name;
     if (await _ask(
         context.launchText(
-            ne: '$nameलाई परिवार सुम्पने?',
-            en: 'Hand the family to $name?'),
+            ne: '$nameलाई प्रमुख बनाउने?',
+            en: 'Make $name the owner?'),
         context.launchText(
-            ne: '$name परिवार प्रमुख बन्नुहुनेछ र व्यवस्थापक थप्न वा हटाउन सक्नुहुनेछ। तपाईं व्यवस्थापक मात्र रहनुहुनेछ। यो तपाईं आफैँ फिर्ता लिन सक्नुहुने छैन।',
-            en: '$name becomes the owner and decides who the admins are. You stay as an admin. You cannot take this back yourself.'),
-        context.launchText(ne: 'सुम्पनुहोस्', en: 'Hand over'))) {
+            ne: 'उहाँले व्यवस्थापक छान्नुहुन्छ। तपाईं व्यवस्थापक रहनुहुन्छ। यो आफैँ फिर्ता हुँदैन।',
+            en: 'They choose the admins. You stay an admin. Only they can give ownership back.'),
+        context.launchText(ne: 'प्रमुख बनाउनुहोस्', en: 'Make owner'))) {
       await _change('/owner', method: 'POST', data: {'personId': member.id});
     }
   }
@@ -293,13 +306,18 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen> {
                   style: theme.bodyLarge),
             ],
             const SizedBox(height: 8),
-            Text(
-                copy(
-                    ne: 'वंशवृक्षमा ${count(family.people)} जना · एपमा जोडिएका ${count(family.members)} जना',
-                    en: '${count(family.people)} ${family.people == 1 ? 'person' : 'people'} in the tree · ${count(family.members)} ${family.members == 1 ? 'member' : 'members'}'),
-                key: const Key('family-group-counts'),
-                textAlign: TextAlign.center,
-                style: theme.bodyMedium?.copyWith(color: colors.muted)),
+            Builder(builder: (context) {
+              final sep = MediaQuery.textScalerOf(context).scale(16) > 21
+                  ? '\n'
+                  : ' · ';
+              return Text(
+                  copy(
+                      ne: 'वंशवृक्षमा ${count(family.people)} जना$sepएपमा जोडिएका ${count(family.members)} जना',
+                      en: '${count(family.people)} ${family.people == 1 ? 'person' : 'people'} in the tree$sep${count(family.members)} on the app'),
+                  key: const Key('family-group-counts'),
+                  textAlign: TextAlign.center,
+                  style: theme.bodyMedium?.copyWith(color: colors.muted));
+            }),
           ]),
         ),
       ),
@@ -361,7 +379,7 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen> {
             child: Text(
                 copy(ne: 'व्यवस्थापक थप्नुहोस्', en: 'Add an admin'),
                 textAlign: TextAlign.center)),
-        const SizedBox(height: 8),
+        const SizedBox(height: 24),
         TextButton(
             key: const Key('family-hand-over'),
             style: TextButton.styleFrom(minimumSize: _buttonSize),
@@ -369,7 +387,7 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen> {
             child: Text(
                 copy(
                     ne: 'अरूलाई परिवार प्रमुख बनाउनुहोस्',
-                    en: 'Hand the family to somebody else'),
+                    en: 'Give ownership to someone else'),
                 textAlign: TextAlign.center)),
       ],
       if (selfAdmin)
@@ -559,8 +577,10 @@ class _EditFamily extends StatefulWidget {
 
 class _EditFamilyState extends State<_EditFamily> {
   late final int _session = widget.api.pushSessionGeneration;
-  final _name = TextEditingController(), _place = TextEditingController();
-  String _nameBefore = '';
+  final _nameNe = TextEditingController(),
+      _nameEn = TextEditingController(),
+      _place = TextEditingController();
+  String _neBefore = '', _enBefore = '', _placeBefore = '';
   String? _problem;
   bool _saving = false, _filled = false;
 
@@ -577,25 +597,33 @@ class _EditFamilyState extends State<_EditFamily> {
     super.didChangeDependencies();
     if (_filled) return;
     _filled = true;
-    _nameBefore = widget.family.name(context.usesNepali);
-    _name.text = _nameBefore;
+    _neBefore = (widget.family.nameNepali ?? '').trim();
+    _enBefore = (widget.family.nameEnglish ?? '').trim();
+    _placeBefore = (widget.family.originPlace ?? '').trim();
+    _nameNe.text = widget.family.nameNepali ?? '';
+    _nameEn.text = widget.family.nameEnglish ?? '';
     _place.text = widget.family.originPlace ?? '';
   }
 
   @override
   void dispose() {
-    _name.dispose();
+    _nameNe.dispose();
+    _nameEn.dispose();
     _place.dispose();
     super.dispose();
   }
 
   Future<void> _save() async {
     if (!_current || _saving) return;
-    final name = _name.text.trim(), place = _place.text.trim();
-    final wrong = name.isEmpty
+    final ne = _nameNe.text.trim(),
+        en = _nameEn.text.trim(),
+        place = _place.text.trim();
+    final wrong = ne.isEmpty && en.isEmpty
         ? context.launchText(
-            ne: 'परिवारको नाम लेख्नुहोस्।', en: 'Write the family’s name.')
-        : name.runes.length > familyNameLimit ||
+            ne: 'कम्तीमा एउटा परिवारको नाम लेख्नुहोस्।',
+            en: 'Write at least one family name.')
+        : ne.runes.length > familyNameLimit ||
+                en.runes.length > familyNameLimit ||
                 place.runes.length > familyPlaceLimit
             ? context.launchText(
                 ne: 'धेरै लामो भयो। अलि छोटो लेख्नुहोस्।',
@@ -605,22 +633,22 @@ class _EditFamilyState extends State<_EditFamily> {
       setState(() => _problem = wrong);
       return;
     }
+    final changes = <String, dynamic>{
+      if (ne != _neBefore) 'nameNepali': ne,
+      if (en != _enBefore) 'nameEnglish': en,
+      if (place != _placeBefore) 'originPlace': place,
+    };
+    if (changes.isEmpty) {
+      if (mounted && _current) Navigator.pop(context, widget.family);
+      return;
+    }
     setState(() {
       _saving = true;
       _problem = null;
     });
     try {
       final after = await familyRequest(widget.api, widget.family.id,
-          method: 'PATCH',
-          data: {
-            // One name in place of both, only when it was rewritten.
-            if (name != _nameBefore) ...{
-              'nameNepali': '',
-              'nameEnglish': '',
-              ...familyNameFields(name),
-            },
-            'originPlace': place,
-          });
+          method: 'PATCH', data: changes);
       if (mounted && _current) Navigator.pop(context, after);
     } catch (error) {
       if (!mounted || !_current) return;
@@ -650,13 +678,25 @@ class _EditFamilyState extends State<_EditFamily> {
               ]),
         );
     return Scaffold(
-      appBar: AppBar(),
+      appBar: AppBar(
+          title: Text(
+              copy(ne: 'नाम वा ठाउँ बदल्नुहोस्', en: 'Change name or place'))),
       body: ListView(
         padding:
             pageInsets(context, const EdgeInsets.fromLTRB(20, 8, 20, 24)),
         children: [
-          field('family-edit-name',
-              copy(ne: 'परिवारको नाम', en: 'Family name'), _name),
+          field(
+              'family-edit-name-ne',
+              copy(
+                  ne: 'परिवारको नाम (नेपालीमा)',
+                  en: 'Family name in Nepali'),
+              _nameNe),
+          field(
+              'family-edit-name-en',
+              copy(
+                  ne: 'परिवारको नाम (अंग्रेजीमा)',
+                  en: 'Family name in English'),
+              _nameEn),
           field('family-edit-place',
               copy(ne: 'घरगाउँ (ऐच्छिक)', en: 'Home place (optional)'), _place),
           if (_problem != null) ...[
@@ -673,7 +713,7 @@ class _EditFamilyState extends State<_EditFamily> {
               key: const Key('family-edit-save'),
               style: FilledButton.styleFrom(minimumSize: _buttonSize),
               onPressed: _saving || !_current ? null : _save,
-              child: Text(copy(ne: 'राख्नुहोस्', en: 'Save'))),
+              child: Text(copy(ne: 'सुरक्षित गर्नुहोस्', en: 'Save'))),
         ],
       ),
     );

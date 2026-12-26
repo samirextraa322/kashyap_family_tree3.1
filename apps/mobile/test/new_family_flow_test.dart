@@ -287,7 +287,7 @@ void main() {
             .onPressed,
         isNull,
       );
-      await _press(tester, find.byKey(const Key('family-name-skip-top')));
+      await _press(tester, find.byKey(const Key('family-name-skip-bottom')));
       expect(skipped, 1);
 
       // Clearing allows continuing with null.
@@ -563,7 +563,7 @@ void main() {
 
       await _press(tester, find.byKey(const Key('start-choice-new')));
       await _enter(tester, 'family-name-input', 'Discarded Name');
-      await _press(tester, find.byKey(const Key('family-name-skip-top')));
+      await _press(tester, find.byKey(const Key('family-name-skip-bottom')));
 
       await _enter(tester, 'photo-place-input', 'Discarded Place');
       await _press(tester, find.byKey(const Key('photo-place-add-photo')));
@@ -602,7 +602,7 @@ void main() {
       await _enter(tester, 'family-name-input', 'लिम्बू परिवार');
       await _press(tester, find.byKey(const Key('family-name-continue')));
 
-      await _press(tester, find.byKey(const Key('photo-place-skip-top')));
+      await _press(tester, find.byKey(const Key('photo-place-skip-bottom')));
 
       await _press(tester, find.byKey(const Key('first-people-slot-child')));
       await _enter(tester, 'first-people-person-input', 'अनिश लिम्बू');

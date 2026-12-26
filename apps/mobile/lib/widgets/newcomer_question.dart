@@ -19,7 +19,8 @@ class InvitedQuestion extends StatefulWidget {
       required this.onCodeAccepted,
       required this.onLater,
       this.onFind,
-      this.centred = false});
+      this.centred = false,
+      this.showLater = true});
 
   final GenealogyApiService api;
   final VoidCallback onAddMe, onCodeAccepted, onLater;
@@ -27,6 +28,9 @@ class InvitedQuestion extends StatefulWidget {
 
   /// The heading of its own page, rather than of a card on Home.
   final bool centred;
+
+  /// False when the caller places "Later" lower down on the page.
+  final bool showLater;
 
   @override
   State<InvitedQuestion> createState() => _InvitedQuestionState();
@@ -110,17 +114,19 @@ class _InvitedQuestionState extends State<InvitedQuestion> {
               icon: const Icon(Icons.person_add_alt),
               label: Text(copy(ne: 'मलाई थपिदिनुहोस्', en: 'Add me'),
                   textAlign: TextAlign.center)),
-          const SizedBox(height: 8),
-          TextButton(
-              key: const Key('family-step-skip'),
-              style: TextButton.styleFrom(
-                  foregroundColor: context.colors.muted,
-                  minimumSize: const Size.fromHeight(48)),
-              onPressed: () {
-                widget.api.lastSeen.put(newcomerLaterKey, true);
-                widget.onLater();
-              },
-              child: Text(copy(ne: 'पछि', en: 'Later'))),
+          if (widget.showLater) ...[
+            const SizedBox(height: 8),
+            TextButton(
+                key: const Key('family-step-skip'),
+                style: TextButton.styleFrom(
+                    foregroundColor: context.colors.muted,
+                    minimumSize: const Size.fromHeight(48)),
+                onPressed: () {
+                  widget.api.lastSeen.put(newcomerLaterKey, true);
+                  widget.onLater();
+                },
+                child: Text(copy(ne: 'पछि', en: 'Later'))),
+          ],
         ]);
   }
 }

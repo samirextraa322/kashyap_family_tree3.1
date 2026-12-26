@@ -190,7 +190,8 @@ class _NewcomerHomeState extends State<NewcomerHome> {
                 onFind: widget.onFind,
                 onAddMe: _addMe,
                 onCodeAccepted: _codeAccepted,
-                onLater: () => setState(() => _later = true)))
+                onLater: () => setState(() => _later = true),
+                showLater: false))
         : RowsCard(children: [
             LinkRow(
                 key: const Key('newcomer-invited'),
@@ -289,10 +290,28 @@ class _NewcomerHomeState extends State<NewcomerHome> {
                       ne: 'मेरो परिवार सुरु गर्नुहोस्',
                       en: 'Start my family'),
                   subtitle: copy(
-                      ne: 'कसैले सुरु गर्नुभएको छैन भने आफैँबाट',
+                      ne: 'अझै कसैले सुरु नगरेको भए आफैँबाट सुरु गर्नुहोस्',
                       en: 'If nobody has started yours, begin with yourself'),
                   onTap: _startFamily),
             ]),
+          if (first == null && later != true)
+            Visibility(
+                visible: items != null && later == false,
+                maintainSize: true,
+                maintainAnimation: true,
+                maintainState: true,
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TextButton(
+                          key: const Key('family-step-skip'),
+                          style: TextButton.styleFrom(
+                              foregroundColor: context.colors.muted,
+                              minimumSize: const Size.fromHeight(48)),
+                          onPressed: _putOff,
+                          child: Text(copy(ne: 'पछि', en: 'Later'))),
+                      const SizedBox(height: 8),
+                    ])),
           Text(
               [
                 if (bs != null) context.bsDayMonth(bs),

@@ -332,8 +332,8 @@ void main() {
         (tester) async {
       final s = Families()..lost = 1;
       await show(tester, StartFamilyScreen(api: s.api));
-      await press(tester, key('family-name-skip-top'));
-      await press(tester, key('photo-place-skip-top'));
+      await press(tester, key('family-name-skip-bottom'));
+      await press(tester, key('photo-place-skip-bottom'));
       await tester.pumpWidget(const SizedBox());
       await show(tester, StartFamilyScreen(api: s.api));
       expect(find.byType(FirstPeopleScreen), findsOneWidget);
@@ -345,7 +345,7 @@ void main() {
         (tester) async {
       final s = Families();
       await show(tester, StartFamilyScreen(api: s.api));
-      await press(tester, key('family-name-skip-top'));
+      await press(tester, key('family-name-skip-bottom'));
       await tester.tap(key('photo-place-continue'));
       await tester.tap(key('photo-place-continue'));
       await tester.pumpAndSettle();
@@ -365,8 +365,8 @@ void main() {
     testWidgets('See my family tree opens it', (tester) async {
       final s = Families();
       await show(tester, StartFamilyScreen(api: s.api));
-      await press(tester, key('family-name-skip-top'));
-      await press(tester, key('photo-place-skip-top'));
+      await press(tester, key('family-name-skip-bottom'));
+      await press(tester, key('photo-place-skip-bottom'));
       await tester.ensureVisible(key('first-people-finish'));
       await tester.tap(key('first-people-finish'));
       await tester.pump();
@@ -399,8 +399,8 @@ void main() {
           (tester) async {
         final s = Families()..refusedOnPost = code;
         await show(tester, StartFamilyScreen(api: s.api));
-        await press(tester, key('family-name-skip-top'));
-        await press(tester, key('photo-place-skip-top'));
+        await press(tester, key('family-name-skip-bottom'));
+        await press(tester, key('photo-place-skip-bottom'));
         expect(find.text(title), findsOneWidget);
         expect(find.textContaining('Raw server'), findsNothing);
       });
@@ -579,7 +579,7 @@ void main() {
           members: 3, people: 7, place: 'Lamjung', admins: three));
       await show(tester, FamilyGroupScreen(api: s.api));
       expect(find.text('Tamang Family'), findsOneWidget);
-      expect(find.text('7 people in the tree · 3 members'), findsOneWidget);
+      expect(find.text('7 people in the tree · 3 on the app'), findsOneWidget);
       expect(find.text('Owner · You'), findsOneWidget);
 
       // Only members who are not admins yet can be made one.
@@ -604,7 +604,7 @@ void main() {
       await press(tester, key('family-hand-over'));
       expect(key('family-member-me'), findsNothing);
       await press(tester, key('family-member-b'));
-      expect(find.textContaining('You cannot take this back yourself.'),
+      expect(find.textContaining('Only they can give ownership back.'),
           findsOneWidget);
       await press(tester, key('family-group-yes'));
       expect(s.writes.last.$2, '/families/family-1/owner');
@@ -617,16 +617,12 @@ void main() {
       await press(tester, key('family-group-edit'));
       await tester.enterText(key('family-edit-place'), 'Pokhara');
       await press(tester, key('family-edit-save'));
-      // An unchanged name is not written again.
+      // Unchanged names are not written again.
       expect(s.writes.last.$3, {'originPlace': 'Pokhara'});
       await press(tester, key('family-group-edit'));
-      await tester.enterText(key('family-edit-name'), 'तामाङ घर');
+      await tester.enterText(key('family-edit-name-ne'), 'तामाङ घर');
       await press(tester, key('family-edit-save'));
-      expect(s.writes.last.$3, {
-        'nameNepali': 'तामाङ घर',
-        'nameEnglish': '',
-        'originPlace': 'Lamjung',
-      });
+      expect(s.writes.last.$3, {'nameNepali': 'तामाङ घर'});
     });
 
     testWidgets('an admin can edit and step down, and no more', (tester) async {
@@ -715,6 +711,293 @@ void main() {
           deliveryId: '11111111-1111-4111-8111-111111111111');
       await show(tester, Builder(builder: open!));
       expect(find.byType(FamilyGroupScreen), findsOneWidget);
+    });
+  });
+
+  group('review 33B fixes', () {
+    testWidgets(
+        'MUST #1: hand-over dialog keeps warning and buttons in scrolled content at 320px/2x',
+        (tester) async {
+      final s = Families()
+        ..made = true
+        ..current = family(
+            ne: 'तामाङ परिवार',
+            en: null,
+            place: 'लमजुङ',
+            members: 2,
+            people: 2,
+            admins: [
+              {
+                'personId': 'me',
+                'nameNepali': 'लाक्पा तामाङ',
+                'role': 'OWNER'
+              },
+            ]);
+      s.also = (request) => request.url.path == '/genealogy/search'
+          ? jsonResponse({
+              'hasMore': false,
+              'items': [
+                {
+                  'id': 'c',
+                  'primaryNameNepali': 'मिङ्मा तामाङ',
+                  'primaryNameEnglish': 'Mingma Tamang',
+                  'isClaimed': true,
+                  'livingStatus': 'LIVING',
+                }
+              ]
+            })
+          : null;
+      await pumpSmall(tester, FamilyGroupScreen(api: s.api),
+          language: 'ne', dark: false, width: 320, height: 640, scale: 2);
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(key('family-hand-over'), 200,
+          scrollable: find.byType(Scrollable).first);
+      await press(tester, key('family-hand-over'));
+      await press(tester, key('family-member-c'));
+
+      expect(find.byType(AlertDialog), findsOneWidget);
+      final warning = find.text(
+          'उहाँले व्यवस्थापक छान्नुहुन्छ। तपाईं व्यवस्थापक रहनुहुन्छ। यो आफैँ फिर्ता हुँदैन।');
+      expect(warning, findsOneWidget);
+      expect(find.text('प्रमुख बनाउनुहोस्'), findsOneWidget);
+      expect(find.text('मिङ्मा तामाङलाई प्रमुख बनाउने?'), findsOneWidget);
+
+      // The confirm button scrolls with the body after the full warning text.
+      final dialogScroll = find.descendant(
+          of: find.byType(AlertDialog), matching: find.byType(Scrollable));
+      expect(
+          find.descendant(of: dialogScroll, matching: key('family-group-yes')),
+          findsOneWidget);
+      expect(tester.getTopLeft(key('family-group-yes')).dy,
+          greaterThanOrEqualTo(tester.getBottomLeft(warning).dy));
+    });
+
+    testWidgets(
+        'MUST #2 & #10: step 2 buttons say create family and no top-right Skip exists',
+        (tester) async {
+      final s = Families();
+      await show(tester, StartFamilyScreen(api: s.api));
+      expect(key('family-name-skip-top'), findsNothing);
+      await press(tester, key('family-name-skip-bottom'));
+
+      expect(key('photo-place-skip-top'), findsNothing);
+      expect(find.text('Create my family'), findsOneWidget);
+      expect(find.text('Create without a place'), findsOneWidget);
+    });
+
+    testWidgets(
+        'MUST #3: stacked 2x layout orders Father, Mother, You, Spouse, Child with no stems',
+        (tester) async {
+      await pumpSmall(
+          tester,
+          FirstPeopleScreen(
+              familyName: 'Tamang Family',
+              selfName: 'Lakpa Test',
+              onSlot: (_) {},
+              onBack: () {},
+              onFinish: (_) {}),
+          language: 'en',
+          dark: false,
+          width: 320,
+          height: 640,
+          scale: 2);
+      await tester.pumpAndSettle();
+
+      final fatherY = tester.getTopLeft(key('first-people-slot-father')).dy;
+      final motherY = tester.getTopLeft(key('first-people-slot-mother')).dy;
+      final selfY = tester.getTopLeft(key('first-people-slot-self')).dy;
+      final spouseY = tester.getTopLeft(key('first-people-slot-spouse')).dy;
+      final childY = tester.getTopLeft(key('first-people-slot-child')).dy;
+      expect(fatherY, lessThan(motherY));
+      expect(motherY, lessThan(selfY));
+      expect(selfY, lessThan(spouseY));
+      expect(spouseY, lessThan(childY));
+
+      // No 2px-wide vertical stem connectors in the stacked column.
+      final stems = find.byWidgetPredicate((w) =>
+          w is Container &&
+          w.constraints?.minWidth == 2 &&
+          w.constraints?.maxWidth == 2 &&
+          w.constraints?.minHeight == 14);
+      expect(stems, findsNothing);
+    });
+
+    testWidgets(
+        'MUST #4 & #9: back button clears Nepali title at 320px/2x and Step 3 is shown',
+        (tester) async {
+      await pumpSmall(
+          tester,
+          FirstPeopleScreen(
+              familyName: 'मेरो परिवार',
+              selfName: 'लाक्पा तामाङ',
+              onSlot: (_) {},
+              onBack: () {},
+              onFinish: (_) {}),
+          language: 'ne',
+          dark: false,
+          width: 320,
+          height: 640,
+          scale: 2);
+      await tester.pumpAndSettle();
+
+      expect(find.text('चरण ३ / ३'), findsOneWidget);
+      expect(find.textContaining('तपाईंको परिवार बनिसकेको छ।'), findsOneWidget);
+      final backBottom = tester.getBottomLeft(key('first-people-back')).dy;
+      final stepTop = tester.getTopLeft(find.text('चरण ३ / ३')).dy;
+      final titleTop = tester.getTopLeft(find.text('मेरो परिवार')).dy;
+      expect(stepTop, greaterThanOrEqualTo(backBottom));
+      expect(titleTop, greaterThan(stepTop));
+    });
+
+    testWidgets(
+        'MUST #5: See my family tree button fits inside 390x844 viewport',
+        (tester) async {
+      for (final lang in ['en', 'ne']) {
+        await pumpSmall(
+            tester,
+            FirstPeopleScreen(
+                familyName: lang == 'ne' ? 'मेरो परिवार' : 'My Family',
+                selfName: lang == 'ne' ? 'लाक्पा तामाङ' : 'Lakpa Test',
+                onSlot: (_) {},
+                onBack: () {},
+                onFinish: (_) {}),
+            language: lang,
+            dark: false,
+            width: 390,
+            height: 844,
+            scale: 1);
+        await tester.pumpAndSettle();
+
+        final buttonRect = tester.getRect(key('first-people-finish'));
+        expect(buttonRect.bottom, lessThanOrEqualTo(844),
+            reason: 'finish button sliced off in $lang');
+        expect(buttonRect.height, greaterThanOrEqualTo(48));
+      }
+    });
+
+    testWidgets(
+        'MUST #6: edit page keeps both languages and sends only changed fields',
+        (tester) async {
+      final s = Families()
+        ..made = true
+        ..current = family(
+            ne: 'तामाङ परिवार', en: 'Tamang Family', place: 'Lamjung');
+      s.also = (request) {
+        if (request.method == 'PATCH' && request.url.path == '/families/family-1') {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          s.writes.add((request.method, request.url.path, body));
+          s.current = {
+            ...s.current,
+            if (body.containsKey('nameNepali'))
+              'nameNepali': (body['nameNepali'] as String).isEmpty
+                  ? null
+                  : body['nameNepali'],
+            if (body.containsKey('nameEnglish'))
+              'nameEnglish': (body['nameEnglish'] as String).isEmpty
+                  ? null
+                  : body['nameEnglish'],
+            if (body.containsKey('originPlace'))
+              'originPlace': (body['originPlace'] as String).isEmpty
+                  ? null
+                  : body['originPlace'],
+          };
+          return jsonResponse(s.current);
+        }
+        return null;
+      };
+      await show(tester, FamilyGroupScreen(api: s.api));
+      await press(tester, key('family-group-edit'));
+
+      expect(find.text('Change name or place'), findsOneWidget);
+      expect(find.text('Family name in Nepali'), findsOneWidget);
+      expect(find.text('Family name in English'), findsOneWidget);
+      expect(
+          tester
+              .widget<TextField>(key('family-edit-name-ne'))
+              .controller!
+              .text,
+          'तामाङ परिवार');
+      expect(
+          tester
+              .widget<TextField>(key('family-edit-name-en'))
+              .controller!
+              .text,
+          'Tamang Family');
+
+      // Fixing a typo in Nepali must not wipe or send English or place.
+      await tester.enterText(key('family-edit-name-ne'), 'तामाङ घर');
+      await press(tester, key('family-edit-save'));
+      expect(s.writes.last.$3, {'nameNepali': 'तामाङ घर'});
+
+      // Emptying English sends only nameEnglish: '' while Nepali stays.
+      await press(tester, key('family-group-edit'));
+      await tester.enterText(key('family-edit-name-en'), '');
+      await press(tester, key('family-edit-save'));
+      expect(s.writes.last.$3, {'nameEnglish': ''});
+
+      // Emptying both is refused locally without sending.
+      final beforeCount = s.writes.length;
+      await press(tester, key('family-group-edit'));
+      await tester.enterText(key('family-edit-name-ne'), '   ');
+      await press(tester, key('family-edit-save'));
+      expect(key('family-edit-problem'), findsOneWidget);
+      expect(s.writes.length, beforeCount);
+    });
+
+    testWidgets(
+        'MUST #7 & #12: Nepali Home row finishes sentence and Later sits below Start my family',
+        (tester) async {
+      final s = Families();
+      await pumpSmall(tester, newcomerHome(s.api),
+          language: 'ne', dark: false, width: 390, height: 844, scale: 1);
+      await tester.pumpAndSettle();
+
+      expect(
+          find.text('अझै कसैले सुरु नगरेको भए आफैँबाट सुरु गर्नुहोस्'),
+          findsOneWidget);
+      expect(find.text('पछि'), findsOneWidget);
+      final startBottom =
+          tester.getBottomLeft(key('newcomer-start-family')).dy;
+      final laterTop = tester.getTopLeft(key('family-step-skip')).dy;
+      expect(laterTop, greaterThanOrEqualTo(startBottom));
+    });
+
+    testWidgets(
+        'MUST #8: refusal wording mentions email or phone and day, month, and year',
+        (tester) async {
+      final unverified = Families(refused: 'ACCOUNT_NOT_VERIFIED');
+      await show(tester,
+          StartFamilyScreen(key: UniqueKey(), api: unverified.api));
+      expect(
+          find.text(
+              'Sign out, then sign in again with the code sent to your email or phone.'),
+          findsOneWidget);
+
+      final noAge = Families(refused: 'ADULT_AGE_NOT_KNOWN');
+      await show(
+          tester, StartFamilyScreen(key: UniqueKey(), api: noAge.api));
+      expect(
+          find.text(
+              'Whoever starts a family must be 18 or over. Add your birth day, month, and year.'),
+          findsOneWidget);
+
+      await pumpSmall(tester,
+          StartFamilyScreen(key: UniqueKey(), api: unverified.api),
+          language: 'ne', dark: false, width: 390, height: 844, scale: 1);
+      await tester.pumpAndSettle();
+      expect(
+          find.text(
+              'साइन आउट गर्नुहोस्, अनि इमेल वा फोनमा आउने कोडले फेरि साइन इन गर्नुहोस्।'),
+          findsOneWidget);
+
+      await pumpSmall(
+          tester, StartFamilyScreen(key: UniqueKey(), api: noAge.api),
+          language: 'ne', dark: false, width: 390, height: 844, scale: 1);
+      await tester.pumpAndSettle();
+      expect(
+          find.text(
+              'परिवार सुरु गर्नेको उमेर १८ वर्ष पुगेको हुनुपर्छ। जन्म साल, महिना र गते राख्नुहोस्।'),
+          findsOneWidget);
     });
   });
 }
