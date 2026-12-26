@@ -79,6 +79,10 @@ class _QrScanScreenState extends State<QrScanScreen> {
   @override
   void dispose() {
     _timer?.cancel();
+    final request = _request;
+    if (request != null && _step == _Step.waiting) {
+      unawaited(widget.api.stopQrCode(request.secret).catchError((_) {}));
+    }
     super.dispose();
   }
 
@@ -182,6 +186,18 @@ class _QrScanScreenState extends State<QrScanScreen> {
     _timer?.cancel();
     _request = null;
     if (mounted) setState(() => _step = step);
+  }
+
+  Future<void> _stopWaiting() async {
+    final request = _request;
+    _stop(_Step.intro);
+    if (request != null) {
+      try {
+        await widget.api.stopQrCode(request.secret);
+      } catch (_) {
+        // The code expires on its own if this phone cannot reach the server.
+      }
+    }
   }
 
   void _finish() {
@@ -371,7 +387,7 @@ class _QrScanScreenState extends State<QrScanScreen> {
           const BusyLine(),
           const SizedBox(height: 16),
           _secondary('qr-stop-waiting', copy(ne: 'रोक्नुहोस्', en: 'Stop'),
-              () => _stop(_Step.intro)),
+              _stopWaiting),
         ];
       case _Step.joined:
         return _message(

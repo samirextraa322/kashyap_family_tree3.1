@@ -1,4 +1,4 @@
-import { assertNotOnTrial } from '../../database/repositories/qr-trial';
+import { assertNotOnTrial, onTrialSql } from '../../database/repositories/qr-trial';
 import {
   BadRequestException,
   ConflictException,
@@ -914,6 +914,7 @@ export class LinkService {
           message: 'Target person not found',
         });
       }
+      await assertNotOnTrial(tx, actor.id);
 
       let parentPerson: PersonRow;
       let parentAccount: AccountEligibilityRow | null;
@@ -1663,6 +1664,10 @@ export class LinkService {
 
     if (await this.minorPolicy.isKnownMinor(childAccount.id, tx)) {
       return failReview('CHILD_MINOR_NOT_ALLOWED');
+    }
+
+    if ((await tx.query(`SELECT 1 WHERE ${onTrialSql('$1::uuid')} OR ${onTrialSql('$2::uuid')}`, [parentAccount.id, childAccount.id])).rows.length) {
+      return failReview('QR_TRIAL');
     }
 
     if (row.child_person_id === null) {

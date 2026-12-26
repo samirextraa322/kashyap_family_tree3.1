@@ -192,13 +192,16 @@ export default function FamilyInvitationsPage() {
                           {item.later.map((later) => (
                             <li key={`${later.kind}-${later.person?.id}-${later.at}`} className="break-words">
                               {later.kind === 'ADDITION' && 'Confirmed a relative added to '}
-                              {later.person
+                              {later.kind === 'ACCESS_INVITE' && !later.person
+                                ? 'An invitation to use the app, given out'
+                                : later.person
                                 ? <Link className="underline" href={`/people/${later.person.id}`}>{nameOf(later.person)}</Link>
                                 : 'Somebody no longer in the tree'}
-                              {later.kind === 'JOIN' && ' joined'} on {formatDateTimeNepal(later.at)}{!later.standing && ' (already undone)'}
+                              {later.kind === 'JOIN' && ' joined'}{later.kind === 'ACCESS_INVITE' && later.person && ' came with an invitation to use the app'} on {formatDateTimeNepal(later.at)}{!later.standing && (later.kind === 'ACCESS_INVITE' ? ' (no longer works)' : ' (already undone)')}
                             </li>
                           ))}
                         </ul>
+                        {item.laterTruncated && <p className="mt-1 text-slate-600">Only the first 100 are shown. There is more to check.</p>}
                       </div>
                     )}
                     {item.undoneAt && <p className="text-slate-600">Undone on {formatDateTimeNepal(item.undoneAt)}</p>}

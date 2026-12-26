@@ -100,7 +100,10 @@ export class EmailAuthService {
 
   async request(emailInput: string, ip: string, owner?: AuthenticatedUser) {
     if (!this.redis.isReady()) throw new ServiceUnavailableException('Email authentication is unavailable');
-    if (owner) await this.freshOwner(owner);
+    if (owner) {
+      await applyDueFirstEmails(this.db, this.audit, { userId: owner.id });
+      await this.freshOwner(owner);
+    }
     const email = normalizeEmail(emailInput);
     // A first email whose two days are over counts from now on, for the check below too.
     await applyDueFirstEmails(this.db, this.audit, { email });
@@ -200,7 +203,10 @@ export class EmailAuthService {
 
   async verify(dto: VerifyEmailOtpDto, ip: string, agent: string, owner?: AuthenticatedUser) {
     if (!this.redis.isReady()) throw new ServiceUnavailableException('Email authentication is unavailable');
-    if (owner) await this.freshOwner(owner);
+    if (owner) {
+      await applyDueFirstEmails(this.db, this.audit, { userId: owner.id });
+      await this.freshOwner(owner);
+    }
     const rawResult = await this.redis.eval(`
       local value = redis.call('GET', KEYS[1])
       if not value then return '' end
@@ -239,7 +245,7 @@ export class EmailAuthService {
     }
     let user: UserAccountRecord;
     let waitingUntil: Date | undefined;
-    if (!owner) await applyDueFirstEmails(this.db, this.audit, { email: result });
+    await applyDueFirstEmails(this.db, this.audit, owner ? { userId: owner.id } : { email: result });
     try {
       user = await this.db.transaction(async tx => {
         // Serialize identity creation/linking without allowing email matches to merge accounts.

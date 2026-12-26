@@ -323,6 +323,9 @@ export class RelativeInvitationsService {
         ORDER BY r.created_at DESC, r.id DESC LIMIT 51`, [status ?? null, cursor ?? null])).rows;
     const items: AdminRelativeInvitationDto[] = [];
     for (const row of rows.slice(0, 50)) {
+      const later = row.status === 'UNDONE' && row.opened_by && row.decided_at && row.undone_at
+        ? await this.later(row.opened_by, row.decided_at, row.undone_at)
+        : { items: [], truncated: false };
       items.push({
         id: row.id, way: row.way, relation: row.relation ?? await closeRelationTo(this.db, row.inviter_person_id, row.target_person_id),
         status: (row.status === 'OPEN' || row.status === 'WAITING') && expired(row) ? 'EXPIRED' : row.status,
@@ -331,17 +334,19 @@ export class RelativeInvitationsService {
         account: row.opened_by ? { userId: row.opened_by, name: row.account_name || null, contact: maskedContact(row.email, row.phone) } : null,
         createdAt: iso(row.created_at), openedAt: row.opened_at ? iso(row.opened_at) : null, decidedAt: row.decided_at ? iso(row.decided_at) : null,
         undoneAt: row.undone_at ? iso(row.undone_at) : null, canUndo: row.status === 'JOINED' && row.still_joined,
-        later: row.status === 'UNDONE' && row.opened_by && row.decided_at && row.undone_at ? await this.later(row.opened_by, row.decided_at, row.undone_at) : [],
+        later: later.items,
+        laterTruncated: later.truncated,
       });
     }
     return { items, nextCursor: rows.length > 50 ? items[49].id : null };
   }
 
-  private async later(accountId: string, since: Date, until: Date): Promise<AdminLaterThroughDto[]> {
+  private async later(accountId: string, since: Date, until: Date): Promise<{ items: AdminLaterThroughDto[]; truncated: boolean }> {
     const found = await laterThrough(this.db, accountId, since, until);
-    return Promise.all(found.map(async (one) => ({
+    const items = await Promise.all(found.items.map(async (one) => ({
       kind: one.kind, at: iso(one.at), standing: one.standing, person: one.personId ? { id: one.personId, ...(await this.names(this.db, one.personId)) } : null,
     })));
+    return { items, truncated: found.truncated };
   }
 
   /** The same undo as an upheld dispute, with the same independence rule: not one's own join, nor close family's. */

@@ -792,6 +792,13 @@ class GenealogyApiService {
     return true;
   }
 
+  /// Tells the server this phone stopped waiting, so the relative's screen can close the number.
+  Future<void> stopQrCode(String secret) async {
+    final signedIn = authToken != null;
+    await _send('POST', Uri.parse('$baseUrl/qr-join/${signedIn ? 'member/stop' : 'stop'}'),
+      body: json.encode({'requestToken': secret}), authenticated: signedIn);
+  }
+
   /// Goes up when this signed-in account was given its place by a code.
   final ValueNotifier<int> joinedByCode = ValueNotifier<int>(0);
 
