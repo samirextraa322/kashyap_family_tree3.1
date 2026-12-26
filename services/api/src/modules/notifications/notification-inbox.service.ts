@@ -108,8 +108,8 @@ export function formatRsvpNoticeTexts(
  */
 export function chatLineTexts(unread: number, voice: boolean): { message: string; messageNe: string; messageEn: string } {
   const digits = String(unread).replace(/\d/g, (d) => '०१२३४५६७८९'[Number(d)]);
-  const messageNe = unread === 0 ? 'सन्देशहरू' : unread === 1 && voice ? 'नयाँ आवाज सन्देश' : `${digits} नयाँ सन्देश`;
-  const messageEn = unread === 0 ? 'Messages' : unread === 1 ? (voice ? 'New voice message' : '1 new message') : `${unread} new messages`;
+  const messageNe = unread === 0 ? 'नयाँ सन्देश छैन' : unread === 1 && voice ? 'नयाँ आवाज सन्देश' : `${digits} नयाँ सन्देश`;
+  const messageEn = unread === 0 ? 'No new messages' : unread === 1 ? (voice ? 'New voice message' : '1 new message') : `${unread} new messages`;
   return { message: `${messageNe} (${messageEn})`, messageNe, messageEn };
 }
 

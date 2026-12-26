@@ -28,8 +28,8 @@ String? _claimantNextStep(BuildContext context, String status) =>
           ne: 'अर्का स्वतन्त्र समीक्षकले अन्तिम निर्णय गर्नेछन्। समीक्षा बाँकी छ।',
           en: 'An independent reviewer will make the final decision. Your family link is still pending.'),
       'APPROVED' => context.launchText(
-          ne: 'तपाईंको खाता वंशवृक्षसँग जोडिएको छ। आफ्नो परिवार हेर्न फर्कनुहोस्।',
-          en: 'Your account is linked to your family. Go back to see your family tree.'),
+          ne: 'तपाईंको खाता वंशवृक्षसँग जोडिएको छ।',
+          en: 'Your account is linked to your family.'),
       'WITHDRAWN' => context.launchText(
           ne: 'यो अनुरोध बन्द भयो। वंशवृक्षमा परिवारको नाम यथावत् छ।',
           en: 'This request is closed. The name stays in the family tree.'),
@@ -551,12 +551,23 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
                       child: Text(copy(ne: 'अनुरोध फिर्ता लिनुहोस्', en: 'Take back request'))),
                 ],
                 const SizedBox(height: 8),
-                Center(
-                  child: TextButton.icon(
-                      onPressed: _loading || _saving || _uploading ? null : _load,
-                      icon: const Icon(Icons.refresh),
-                      label: Text(labels['statusRefresh']!)),
-                ),
+                if (_status == 'APPROVED' &&
+                    _claimant &&
+                    Navigator.of(context).canPop())
+                  FilledButton(
+                      key: const ValueKey('claim-see-family'),
+                      onPressed: () => Navigator.of(context)
+                          .popUntil((route) => route.isFirst),
+                      child: Text(
+                          copy(ne: 'मेरो परिवार हेर्नुहोस्', en: 'See my family')))
+                else
+                  Center(
+                    child: TextButton.icon(
+                        onPressed:
+                            _loading || _saving || _uploading ? null : _load,
+                        icon: const Icon(Icons.refresh),
+                        label: Text(labels['statusRefresh']!)),
+                  ),
               ]),
       );
   }

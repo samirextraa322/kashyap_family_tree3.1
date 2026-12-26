@@ -6,9 +6,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kashyap_mobile/screens/chat_screen.dart';
+import 'package:kashyap_mobile/screens/claim_status_screen.dart';
 import 'package:kashyap_mobile/services/chat_outbox.dart';
+import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 
 import 'chat_outbox_test.dart' show MemoryChatOutboxStore, conversation;
+import 'claim_correction_test.dart' show detail;
+import 'native_session_test.dart' show jsonResponse;
 import 'chat_screen_test.dart' show ChatTestApi, FakeChatConnection;
 
 // Repairs after the four-person review. Made-up data only.
@@ -38,6 +42,27 @@ Map<String, dynamic> _row(int sequence) => {
     };
 
 void main() {
+  testWidgets('an approved request leads to the family, not to a refresh',
+      (tester) async {
+    final api = GenealogyApiService(client: MockClient((request) async =>
+        jsonResponse(detail(status: 'APPROVED', version: 2))))
+      ..setAuthToken(_token('owner'));
+    addTearDown(api.dispose);
+    await tester.pumpWidget(MaterialApp(
+        home: Builder(
+            builder: (context) => TextButton(
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) =>
+                        ClaimStatusScreen(claimId: 'claim', api: api))),
+                child: const Text('Family home')))));
+    await tester.tap(find.text('Family home'));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.refresh), findsNothing);
+    await tester.tap(find.text('See my family'));
+    await tester.pumpAndSettle();
+    expect(find.text('Family home'), findsOneWidget);
+  });
+
   testWidgets('a message still waiting goes out after the chat is left',
       (tester) async {
     var online = false;

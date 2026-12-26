@@ -227,7 +227,7 @@ describe('Private durable notification inbox (real PostgreSQL and HTTP)',()=>{
   await chat.read(direct,reader,sent[2].sequence);
   await inbox.record(await event('CHAT_MESSAGE_CREATED',other.id,'chat_message',sent[1].id),owner.id,{chat_enabled:true,in_app_enabled:true});
   now=await lines();
-  expect(now.items.find((n:any)=>n.conversationId===direct)).toMatchObject({messageEn:'Messages',messageCount:0});
+  expect(now.items.find((n:any)=>n.conversationId===direct)).toMatchObject({messageEn:'No new messages',messageCount:0});
   expect(now.items.find((n:any)=>n.conversationId===direct)!.readAt).not.toBeNull();
   expect(now.unread).toBe(1);
   // Opening the group's line reads all of its notices.
