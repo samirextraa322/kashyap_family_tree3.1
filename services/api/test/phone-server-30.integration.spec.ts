@@ -98,9 +98,10 @@ describe('PHONE-TEST-30 server (PostgreSQL)', () => {
       const { father, mother, child } = await family('Remi');
       const made = await addGrandmother(child, father.personId, 'Testama Remi');
       // Sending was that day's notice.
-      const early = await adds.askRelativesAbout(made.id, child.userId, { personId: father.personId });
-      expect(early).toMatchObject({ status: 'ASKED', sent: false });
-      expect(new Date(early.after!).getTime()).toBeGreaterThan(Date.now() + 23 * 3_600_000);
+      const early = await adds.askRelativesAbout(made.id, child.userId, { personId: father.personId }).catch((error) => error);
+      expect(early.getStatus()).toBe(409);
+      expect(early.getResponse()).toMatchObject({ errorCode: 'REMIND_TOO_SOON' });
+      expect(new Date(early.getResponse().after).getTime()).toBeGreaterThan(Date.now() + 23 * 3_600_000);
       expect(await notices(made.id)).toHaveLength(1);
       const [listed] = await waiting.mine(child.userId);
       expect(listed.canConfirm.map((who) => !!who.remindAfter)).toEqual([true, true]);
@@ -120,12 +121,13 @@ describe('PHONE-TEST-30 server (PostgreSQL)', () => {
       const { father, mother, child } = await family('Tapp');
       const made = await addGrandmother(child, father.personId, 'Testama Tapp');
       await makeOld(made.id, father.personId);
-      const both = await Promise.all([
+      const both = await Promise.allSettled([
         adds.askRelativesAbout(made.id, child.userId, { personId: mother.personId }),
         adds.askRelativesAbout(made.id, child.userId, { personId: mother.personId }),
       ]);
-      expect(both.map((answer) => answer.sent).sort()).toEqual([false, true]);
-      expect(both[0].after).toBeDefined();
+      expect(both.map((answer) => answer.status).sort()).toEqual(['fulfilled', 'rejected']);
+      const refused = both.find((answer) => answer.status === 'rejected') as PromiseRejectedResult;
+      expect(refused.reason.getResponse()).toMatchObject({ errorCode: 'REMIND_TOO_SOON', after: expect.any(String) });
       expect(await notices(made.id)).toEqual([[mother.userId]]);
     });
 
@@ -139,6 +141,9 @@ describe('PHONE-TEST-30 server (PostgreSQL)', () => {
       const res = await request(f.app.getHttpServer()).post(`/change-requests/${made.id}/ask-relatives`)
         .set('Authorization', `Bearer ${await f.token(child.userId)}`).expect(201);
       expect(res.body).toMatchObject({ status: 'ASKED', sent: true });
+      const again = await request(f.app.getHttpServer()).post(`/change-requests/${made.id}/ask-relatives`)
+        .set('Authorization', `Bearer ${await f.token(child.userId)}`).expect(409);
+      expect(again.body).toMatchObject({ errorCode: 'REMIND_TOO_SOON', after: expect.any(String) });
     });
   });
 

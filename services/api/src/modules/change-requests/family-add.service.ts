@@ -474,8 +474,9 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * The member asks, or reminds, the relatives about an addition of their own. One person hears of one addition
-   * once in a day, the first sending included; a repeat changes nothing and says when the next may go. `personId`
-   * chooses one relative, else all who can say yes. Never done without the member pressing for it.
+   * once in a day, the first sending included; a repeat is refused as REMIND_TOO_SOON with `after`, the same as
+   * a newcomer's reminder. `personId` chooses one relative, else all who can say yes. Never done without the
+   * member pressing for it.
    */
   async askRelativesAbout(
     id: string, userId: string, body?: unknown, now = new Date(),
@@ -525,7 +526,13 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
       }
       const next = chosen.map((account) => told.get(account)).filter((at): at is Date => !!at)
         .sort((a, b) => a.getTime() - b.getTime())[0];
-      return { status: 'ASKED' as const, sent: false, ...(next ? { after: new Date(next.getTime() + DAY_MS).toISOString() } : {}) };
+      // An older one is in their lists from now on, so that much was done even with no notice to send.
+      if (older) return { status: 'ASKED' as const, sent: false };
+      if (!chosen.length) throw new NotFoundException({ errorCode: 'NOTHING_TO_REMIND', message: 'This request is no longer waiting' });
+      throw new ConflictException({
+        errorCode: 'REMIND_TOO_SOON', message: 'You can remind them once a day',
+        ...(next ? { after: new Date(next.getTime() + DAY_MS).toISOString() } : {}),
+      });
     });
   }
 

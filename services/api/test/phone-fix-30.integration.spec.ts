@@ -146,7 +146,7 @@ describe('PHONE-FIX-30 (PostgreSQL)', () => {
 
     await expect(adds.askRelativesAbout(request.id, mother.userId)).rejects.toMatchObject({ status: 404 });
     await adds.askRelativesAbout(request.id, child.userId);
-    await adds.askRelativesAbout(request.id, child.userId);
+    await expect(adds.askRelativesAbout(request.id, child.userId)).rejects.toMatchObject({ status: 409 });
     expect((await f.db.query("SELECT 1 FROM audit_outbox WHERE action = 'FAMILY_ADD_TO_CONFIRM' AND entity_id = $1", [request.id])).rowCount).toBe(1);
     const [after] = await waiting.mine(child.userId);
     expect(after.waitingFor).toBe('RELATIVE');
