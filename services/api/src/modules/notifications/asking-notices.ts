@@ -1,5 +1,8 @@
 import type { DatabaseService } from '../../database/database.service';
 import type { FamilyAddService } from '../change-requests';
+import { memberNames } from '../../common/names/member-names';
+import { additionReviewers } from '../../database/repositories/addition-reviewers';
+import { addition } from './request-notices';
 
 export interface Said { ne: string; en: string }
 
@@ -98,6 +101,10 @@ export async function askingNotices(
     const said = settledAs(row);
     if (said) out.set(row.id, { ...said, settled: true });
     else if (row.action === 'FAMILY_ADD_TO_CONFIRM') open.push(row);
+    else if (row.action === 'FAMILY_ADD_FOR_ADMIN' && familyAdd) {
+      const said = await forAdmin(db, row.entity_id, readerId, familyAdd);
+      if (said) out.set(row.id, { ...said, settled: false });
+    }
   }
   if (!open.length || !familyAdd) return out;
   const mine = await familyAdd.toConfirm(readerId);
@@ -108,15 +115,38 @@ export async function askingNotices(
       continue;
     }
     const { requesterName: by, personName: who } = item;
-    const byNe = by.ne ?? by.en, byEn = by.en ?? by.ne, whoNe = who.ne ?? who.en, whoEn = who.en ?? who.ne;
-    if (!byNe || !byEn || !whoNe || !whoEn) continue;
+    const byNe = by.ne ?? by.en, byEn = by.en ?? by.ne;
+    const said = who.ne || who.en ? addition(item.type, who, item.targetName ?? undefined, item.targetIsYou ? 'ASKED' : undefined) : null;
+    if (!byNe || !byEn || !said) continue;
     out.set(row.id, {
-      ne: `${byNe}ले ${whoNe}लाई परिवारमा थप्न चाहनुहुन्छ। कृपया हेर्नुहोस्।`,
-      en: `${byEn} wants to add ${whoEn} to your family. Please check.`,
+      ne: `${byNe} ${said.ne} थप्न चाहनुहुन्छ। कृपया हेर्नुहोस्।`,
+      en: `${byEn} wants to ${said.en}. Please check.`,
       settled: false,
     });
   }
   return out;
+}
+
+/** For a family admin who may decide it: who asks to add whom to whose record. Null keeps the general line. */
+async function forAdmin(db: DatabaseService, requestId: string, readerId: string, familyAdd: FamilyAddService): Promise<Said | null> {
+  return db.transaction(async (client) => {
+    if (!(await additionReviewers(client, requestId)).includes(readerId)) return null;
+    const request = (await client.query(
+      'SELECT request_type, requester_user_id, target_person_id, proposed_changes FROM genealogy_change_requests WHERE id = $1',
+      [requestId])).rows[0];
+    if (!request?.target_person_id) return null;
+    const changes = request.proposed_changes ?? {};
+    const by = (await memberNames(db, [request.requester_user_id], readerId, client)).get(request.requester_user_id);
+    const byNe = by?.nepali ?? by?.name ?? 'एक सदस्य', byEn = by?.english ?? by?.name ?? 'A member';
+    const target = (await familyAdd.canSee(client, readerId, request.target_person_id))
+      ? await familyAdd.names(client, request.target_person_id) : undefined;
+    const said = addition(request.request_type, { ne: changes.primaryNameNepali, en: changes.primaryNameEnglish }, target);
+    if (!said || (!changes.primaryNameNepali && !changes.primaryNameEnglish)) return null;
+    return {
+      ne: `${byNe} ${said.ne} थप्न चाहनुहुन्छ। व्यवस्थापकले हेर्नुपर्नेछ।`,
+      en: `${byEn} asks to ${said.en}. A family admin needs to check.`,
+    };
+  });
 }
 
 /** Whether a tapped push still has something to answer. */

@@ -50,6 +50,8 @@ function linkRequestInboxMessage(action: string): string {
 
 export const FAMILY_ADD_MESSAGE =
   'नातेदारले तपाईंको परिवारमा कसैलाई थप्न चाहन्छन्। कृपया हेर्नुहोस्। (A relative wants to add someone to your family. Please check.)';
+export const FAMILY_ADD_NOT_RIGHT_MESSAGE =
+  'तपाईंको थप अहिले थपिएको छैन। अब परिवारको व्यवस्थापकले हेर्नुहुनेछ। (Your addition is not added yet. A family admin will look at it next.)';
 export const FAMILY_ADD_CONFIRMED_MESSAGE = 'तपाईंको थप पुष्टि भयो। (Your addition was confirmed)';
 export const FAMILY_ADD_FOR_ADMIN_MESSAGE =
   'परिवारमा थप्ने एउटा अनुरोध व्यवस्थापकको जाँचको पर्खाइमा छ। (An addition is waiting for a family admin to check.)';
@@ -225,6 +227,9 @@ export class NotificationInboxService {
     if (action === 'FAMILY_ADD_TO_CONFIRM') return {
       category: 'WORKFLOW', destination: '/link-requests', message: FAMILY_ADD_MESSAGE,
     };
+    if (action === 'FAMILY_ADD_OBJECTED') return {
+      category: 'WORKFLOW', destination: '/change-requests', message: FAMILY_ADD_NOT_RIGHT_MESSAGE,
+    };
     if (action === 'CHANGE_REQUEST_CONFIRMED_BY_RELATIVE') return {
       category: 'WORKFLOW', destination: '/change-requests', message: FAMILY_ADD_CONFIRMED_MESSAGE,
     };
@@ -377,7 +382,9 @@ export class NotificationInboxService {
     }
     const senderIds = pageRows.filter(r => r.chat?.type==='DIRECT').map(r => r.chat_sender_id as string);
     const senderNames = senderIds.length ? await memberNames(this.db, senderIds, userId) : new Map<string, MemberName>();
-    const requests = await requestNotices(this.db, pageRows.filter(r => /^(CHANGE_REQUEST|CLAIM)_/.test(r.action)).map(r => r.id as string), userId);
+    const requests = await requestNotices(this.db,
+      pageRows.filter(r => /^(CHANGE_REQUEST|CLAIM)_/.test(r.action) || r.action==='FAMILY_ADD_OBJECTED').map(r => r.id as string), userId,
+      async (personIds) => new Map([...await this.remembranceNames(userId, personIds)].map(([id, n]) => [id, {ne:n.subjectNe,en:n.subjectEn}])));
     const remembered = await this.remembranceNames(userId, [...pageRows.flatMap(r => r.remembrance_person_id ?? []), ...[...requests.values()].flatMap(r => r.personId ?? [])]);
     const joined = await relativeJoinedTexts(this.db, pageRows.filter(r => r.action==='RELATIVE_JOINED').map(r => r.id as string), userId, this.circles);
     const asking = await askingNotices(this.db, pageRows.filter(r => ASKING_ACTIONS.includes(r.action)).map(r => r.id as string), userId, this.familyAdd);
@@ -393,7 +400,7 @@ export class NotificationInboxService {
       const join = joined.get(r.id as string);
       const detail = r.calendar_event_id ? eventNoticeTexts(r.action, eventNames.get(r.event_actor_id as string), eventDetails.get(r.id)) : null;
       const asked = requests.get(r.id as string);
-      const about = asked?.personId ? remembered.get(asked.personId) : undefined;
+      const about = asked?.personId && !asked.own ? remembered.get(asked.personId) : undefined;
       const answer = r.action === POST_ANSWERED_ACTION ? answers.get(r.outbox_id as string) : undefined;
       const ask = asking.get(r.id as string);
       const texts = (ask ? { message: `${ask.ne} (${ask.en})`, messageNe: ask.ne, messageEn: ask.en } : null)
@@ -551,7 +558,7 @@ export class NotificationInboxService {
     if (action.startsWith('LINK_REQUEST_') || action === 'FAMILY_ADD_TO_CONFIRM' || RELATIVE_INVITE_MESSAGES[action] || isSafetyNotice(action)) {
       return { kind: 'familyConnections' };
     }
-    if (action === 'CHANGE_REQUEST_CONFIRMED_BY_RELATIVE') return { kind: 'myRequests' };
+    if (action === 'CHANGE_REQUEST_CONFIRMED_BY_RELATIVE' || action === 'FAMILY_ADD_OBJECTED') return { kind: 'myRequests' };
     return { kind: 'inbox' };
   }
 
