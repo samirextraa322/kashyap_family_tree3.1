@@ -321,6 +321,35 @@ void main() {
       expect(_stale, findsNothing);
     });
 
+    testWidgets('the very first picture of Home has the name and family',
+        (tester) async {
+      final api = service(backend, store);
+      addTearDown(api.dispose);
+      await seeOnce(tester, home(api));
+      backend.hold = Completer<void>();
+      // One frame only: nothing the page waits for has answered yet.
+      await tester.pumpWidget(app(home(api)));
+      expect(find.text('Namaste, Sita'), findsOneWidget);
+      expect(find.text('Kid'), findsOneWidget);
+      backend.hold!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Namaste, Sita'), findsOneWidget);
+    });
+
+    test('a first picture never comes from another account or a wiped copy',
+        () async {
+      final api = service(backend, store);
+      addTearDown(api.dispose);
+      await api.getMyProfile();
+      expect(await api.lastSeen.get('/profile/me'), isNotNull);
+      expect(api.lastSeen.peek('/profile/me'), isNotNull);
+      api.setAuthToken(jwt('u-2'));
+      expect(api.lastSeen.peek('/profile/me'), isNull);
+      api.setAuthToken(jwt('u-1'));
+      unawaited(api.lastSeen.clear());
+      expect(api.lastSeen.peek('/profile/me'), isNull);
+    });
+
     testWidgets('Home keeps the copy with one line and retries on resume',
         (tester) async {
       final api = service(backend, store);

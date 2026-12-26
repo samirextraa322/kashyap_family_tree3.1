@@ -7,6 +7,7 @@ import '../config/app_layout.dart';
 import '../models/person.dart';
 import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
+import '../services/last_seen.dart';
 import '../services/away_time.dart';
 import '../services/close_family.dart';
 import '../services/relation_to_me.dart';
@@ -187,6 +188,7 @@ class _HomeDashboardState extends State<HomeDashboard>
     WidgetsBinding.instance.addObserver(this);
     if (widget.api.authToken != null) {
       // Top loads first; feed starts right after profile determines link state.
+      _startWithSavedProfile();
       _loadProfile();
       _loadDates();
       _feed.loadLinkRequests();
@@ -331,6 +333,37 @@ class _HomeDashboardState extends State<HomeDashboard>
     } catch (_) {
       // Coming back again, or pulling down, asks once more.
     }
+  }
+
+  /// The name and close family in the very first picture, where they are kept.
+  void _startWithSavedProfile() {
+    final Saved? saved;
+    final PersonDetail? family;
+    final Map<String, dynamic> profile;
+    try {
+      saved = widget.api.lastSeen.peek('/profile/me');
+      if (saved == null) return;
+      profile = Map<String, dynamic>.from(saved.value as Map);
+      final id = profile['personId'];
+      final person = id is String && id.isNotEmpty
+          ? widget.api.lastSeen.peek('/genealogy/people/$id')
+          : null;
+      family = person == null
+          ? null
+          : PersonDetail.fromJson(
+              Map<String, dynamic>.from(person.value as Map));
+    } catch (_) {
+      return; // The usual way asks for it again.
+    }
+    _profile = profile;
+    _profileAt = saved.at;
+    if (family != null) _takeFamily(family);
+    // The page around Home is still being built.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_current || _profile == null) return;
+      final id = _profile!['personId'];
+      widget.onMyPersonId?.call(id is String && id.isNotEmpty ? id : null);
+    });
   }
 
   /// Draws the last-seen profile and close family while the server answers.

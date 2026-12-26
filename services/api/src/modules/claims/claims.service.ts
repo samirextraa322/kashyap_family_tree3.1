@@ -1304,7 +1304,7 @@ export class ClaimsService {
     let targetPersonNameNepali = 'अज्ञात';
     let targetPersonNameEnglish = 'Unknown';
     let branchId = 'b-001';
-    let branchName = 'कास्की शाखा';
+    let branchName = '';
     let gender = 'MALE' as any;
     let livingStatus = 'LIVING' as any;
     let generation = 1;

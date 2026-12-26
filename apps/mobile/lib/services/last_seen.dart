@@ -137,6 +137,19 @@ class LastSeenCache {
     await store.write(text);
   }
 
+  /// The copy already in memory, without waiting behind writes. Only for a
+  /// page's first picture; [get] stays the answer that has seen every change.
+  Saved? peek(String key) {
+    final account = owner();
+    if (account == null || account.isEmpty || _loadedOwner != account) {
+      return null;
+    }
+    final row = _entries?[normalizeLastSeenKey(key)];
+    if (row == null || !_fresh(row['at'] as int)) return null;
+    return Saved(jsonDecode(jsonEncode(row['value'])),
+        DateTime.fromMillisecondsSinceEpoch(row['at'] as int));
+  }
+
   Future<Saved?> get(String key) => _locked((account, generation) async {
         final k = normalizeLastSeenKey(key);
         final row = _entries![k];
