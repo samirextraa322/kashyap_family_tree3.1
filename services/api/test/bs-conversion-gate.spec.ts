@@ -196,6 +196,7 @@ describe('E2-2 BS conversion gate (AC-BS-SWITCH-1)', () => {
         linked_person_claimed_user_id: '00000000-0000-4000-8000-000000000001',
       };
       const query = jest.fn(async (sql: string, params?: unknown[]) => {
+        if (sql.includes('AS of_branch')) return { rows: [{ families: ['00000000-0000-4000-8000-000000000001'], own: null, of_branch: null }] };
         if (sql.includes('FROM user_accounts u')) return { rows: [actorRow] };
         if (sql.includes('INSERT INTO calendar_events')) {
           const row = {

@@ -28,7 +28,11 @@ const member: AuthenticatedUser = {
   sessionId: 'sess-1',
 };
 
-function makeDb(handler: (sql: string, params?: unknown[]) => { rows: unknown[] } | Promise<{ rows: unknown[] }>) {
+const FAMILY = { families: ['00000000-0000-4000-8000-000000000001'], own: null, of_branch: null };
+
+function makeDb(answers: (sql: string, params?: unknown[]) => { rows: unknown[] } | Promise<{ rows: unknown[] }>) {
+  // Which family the writer writes for (familyForWrite).
+  const handler: typeof answers = (sql, params) => (sql.includes('AS of_branch') ? { rows: [FAMILY] } : answers(sql, params));
   const client = {
     query: jest.fn(async (sql: string, params?: unknown[]) => handler(sql, params)),
   };
