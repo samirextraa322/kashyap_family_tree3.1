@@ -81,6 +81,15 @@ const OPEN_CHANGE_REQUEST_TYPES = [
   'MERGE_PERSON',
 ];
 const EXPIRY_POLL_INTERVAL_MS = 60_000;
+/** The tree already has the two people of `lr` as parent and child or as spouses. */
+const ALREADY_CONNECTED = `EXISTS (
+  SELECT 1 FROM persons a
+    JOIN persons b ON b.id = COALESCE(lr.child_person_id, (SELECT person_id FROM user_accounts WHERE id = lr.child_account_id))
+   WHERE a.id = lr.parent_person_id AND a.is_archived = FALSE AND b.is_archived = FALSE
+     AND (EXISTS (SELECT 1 FROM parent_links p WHERE p.confidence = 'VERIFIED'
+            AND ((p.parent_id = a.id AND p.child_id = b.id) OR (p.parent_id = b.id AND p.child_id = a.id)))
+       OR EXISTS (SELECT 1 FROM spouse_links s WHERE s.confidence = 'VERIFIED' AND s.status <> 'DIVORCED'
+            AND ((s.person_id = a.id AND s.spouse_id = b.id) OR (s.person_id = b.id AND s.spouse_id = a.id)))))`;
 
 export class LinkRequestRateLimitException extends HttpException {
   constructor(readonly retryAfterSeconds: number, message: string) {
@@ -107,6 +116,7 @@ export interface LinkRequestRow {
   proposer_account_id: string;
   proposer_relation: LinkRequestRelation;
   parent_role: ParentType;
+  already_connected?: boolean;
   parent_accepted_at: Date | string | null;
   child_accepted_at: Date | string | null;
   status: LinkRequestStatus;
@@ -1197,8 +1207,32 @@ export class LinkService {
     return dto;
   }
 
+  /** A request whose two people the tree already has as parent, child or spouse is left over: it closes. */
+  private async closeAlreadyConnected(accountId: string): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      const closed = (await tx.query<{ id: string; old_status: string }>(
+        `UPDATE link_requests SET status = 'withdrawn', updated_at = NOW()
+           FROM (SELECT lr.id, lr.status AS old_status FROM link_requests lr
+                  WHERE (lr.parent_account_id = $1 OR lr.child_account_id = $1
+                      OR lr.child_person_id IN (SELECT id FROM persons WHERE claimed_user_id = $1))
+                    AND lr.status IN ('proposed', 'half_accepted', 'needs_review') AND ${ALREADY_CONNECTED}
+                  FOR UPDATE OF lr SKIP LOCKED) left_over
+          WHERE link_requests.id = left_over.id RETURNING link_requests.id, left_over.old_status`,
+        [accountId],
+      )).rows;
+      for (const row of closed) {
+        // No notice goes out: nothing changed for anybody.
+        await this.audit.recordAuditIntent({
+          action: 'LINK_CLOSED_ALREADY_CONNECTED', entityType: 'LINK_REQUEST', entityId: row.id, actorId: null, actorRole: 'SYSTEM',
+          oldValue: { status: row.old_status }, newValue: { status: 'withdrawn' },
+        }, tx);
+      }
+    });
+  }
+
   /** Apps from before spouse, brother and sister requests do not ask for them and are not sent them. */
   async listMine(actor: AuthenticatedUser, allRelations = false): Promise<LinkRequestListResponseDto> {
+    await this.closeAlreadyConnected(actor.id);
     const res = await this.db.query<LinkRequestRow>(
       `SELECT lr.*,
               cp.claimed_user_id AS linked_child_account_id,
@@ -1224,7 +1258,8 @@ export class LinkService {
                                             FROM person_names pn WHERE pn.person_id = c.id AND pn.language IN ('ne', 'en')
                                            ORDER BY pn.language, pn.is_primary DESC, pn.created_at, pn.id) n) ORDER BY c.id)
                   FROM parent_links pl JOIN persons c ON c.id = pl.parent_id AND c.is_archived = FALSE
-                 WHERE pl.child_id = lr.parent_person_id AND pl.confidence = 'VERIFIED') END AS common_parent_names
+                 WHERE pl.child_id = lr.parent_person_id AND pl.confidence = 'VERIFIED') END AS common_parent_names,
+              lr.status = 'withdrawn' AND ${ALREADY_CONNECTED} AS already_connected
        FROM link_requests lr
        LEFT JOIN persons pp ON pp.id = lr.parent_person_id AND pp.is_archived = FALSE AND pp.privacy_redacted_at IS NULL
          AND (lr.parent_accepted_at IS NOT NULL OR pp.profile_visibility IN ('PUBLIC', 'VERIFIED_COMMUNITY'))
@@ -1243,6 +1278,7 @@ export class LinkService {
     for (const row of res.rows) {
       const dto = this.mapDto(row, actor.id, row.child_name ?? null);
       if (dto.viewerSide === 'child' && row.parent_names) dto.parentNames = row.parent_names;
+      if (row.already_connected) dto.alreadyConnected = true;
       const common = row.common_parent_names?.filter((names) => names !== null) ?? [];
       if (common.length) dto.commonParentNames = common;
       if (row.proposer_account_id === actor.id) {

@@ -433,6 +433,8 @@ export interface LinkRequestDto {
   parentRole: ParentType;
   viewerSide: 'parent' | 'child';
   status: LinkRequestStatus;
+  /** Closed because the tree already has the two as parent, child or spouse. */
+  alreadyConnected?: boolean;
   parentAcceptedAt: string | null;
   childAcceptedAt: string | null;
   expiresAt: string;

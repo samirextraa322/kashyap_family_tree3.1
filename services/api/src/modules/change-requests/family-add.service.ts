@@ -442,12 +442,53 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
 
   /** Who could confirm this now, for the member who asked: never somebody that member may not see. */
   async visibleConfirmers(client: PoolClient, proposal: Proposal, limit: number) {
-    const accounts = await this.confirmers(client, proposal, NOTICE_LIMIT);
+    return this.visibleNames(client, await this.confirmers(client, proposal, NOTICE_LIMIT), proposal.requesterUserId, limit);
+  }
+
+  /**
+   * For an addition that no relative was ever asked about: whom the rule for a new one would ask now.
+   * Accounts, closest first; empty when it is a family admin's to decide. Changes nothing.
+   */
+  async couldAsk(client: PoolClient, proposal: Proposal): Promise<string[]> {
+    if (!this.confirmableShape(proposal)) return [];
+    const requester = await this.adultMember(client, proposal.requesterUserId);
+    if (!requester || !(await this.requesterMayPropose(client, requester, proposal.targetPersonId!))) return [];
+    if ((await this.visibleSimilar(client, proposal)).length || !(await this.allowedInTree(client, proposal))) return [];
+    return this.confirmers(client, proposal, NOTICE_LIMIT);
+  }
+
+  /**
+   * The member asks the relatives about an older addition of their own: it goes to them exactly as a new one
+   * does, notice and all. Never done without the member pressing for it.
+   */
+  async askRelativesAbout(id: string, userId: string): Promise<{ status: 'ASKED' }> {
+    if (!isUuid(id)) throw unknownRequest();
+    return this.db.transaction(async (client) => {
+      await this.lockRequester(client, userId);
+      const row = (await client.query('SELECT * FROM genealogy_change_requests WHERE id = $1 AND requester_user_id = $2 FOR UPDATE', [id, userId]))
+        .rows[0] as ChangeRequestRecord | undefined;
+      if (!row) throw unknownRequest();
+      // Pressed twice, or sent meanwhile: it is with them already.
+      if (row.status === 'PENDING' && isOpen(row)) return { status: 'ASKED' as const };
+      if (row.status !== 'PENDING' || row.relative_state !== null) throw unknownRequest();
+      const proposal = toProposal(row);
+      if (!(await this.couldAsk(client, proposal)).length) throw unknownRequest();
+      // Every rule was checked against the record as it is now, so the yes is checked against this too.
+      await client.query(
+        `UPDATE genealogy_change_requests r SET base_version = p.version, updated_at = NOW()
+           FROM persons p WHERE r.id = $1 AND p.id = r.target_person_id`, [id]);
+      await this.askRelatives(client, proposal);
+      return { status: 'ASKED' as const };
+    });
+  }
+
+  /** The names of those accounts the requester may see. */
+  async visibleNames(client: PoolClient, accounts: string[], requesterUserId: string, limit: number) {
     if (!accounts.length) return [];
     const people = (await client.query<{ person_id: string }>(
       `SELECT person_id FROM user_accounts WHERE id = ANY($1::uuid[]) ORDER BY array_position($1::uuid[], id)`, [accounts],
     )).rows.map((row) => row.person_id);
-    const seen = await this.links.visiblePeople(client, proposal.requesterUserId, people);
+    const seen = await this.links.visiblePeople(client, requesterUserId, people);
     const found = [];
     for (const personId of people.filter((id) => seen.has(id)).slice(0, limit)) {
       found.push({ personId, name: await this.names(client, personId) });
