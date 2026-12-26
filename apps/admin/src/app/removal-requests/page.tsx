@@ -60,6 +60,10 @@ export default function RemovalRequestsPage() {
     setLoadError('');
     try {
       const data = await ApiClient.json<{ items: RemovalRequest[] }>('/admin/removal-requests', accessToken);
+      if (!data || !Array.isArray(data.items)) {
+        setLoadError('The server sent an unexpected answer. Please try again.');
+        return;
+      }
       // Open requests first; the server already orders by the date they are due.
       setItems([...data.items].sort((a, b) => Number(open(b)) - Number(open(a))));
     } catch (error) {

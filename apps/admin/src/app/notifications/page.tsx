@@ -76,8 +76,12 @@ export default function NotificationsPage() {
     if (!accessToken || isLoading) return;
     try {
       const [page, prefs] = await Promise.all([request(''), request('/preferences')]);
+      if (!page || !Array.isArray(page.items)) {
+        setError('The server sent an unexpected answer. Please try again.');
+        return;
+      }
       setInbox(page);
-      setOptions(prefs);
+      setOptions(prefs && typeof prefs === 'object' ? prefs : null);
       setError('');
     } catch (e) {
       setError((e as Error).message);

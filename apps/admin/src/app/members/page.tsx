@@ -46,7 +46,13 @@ export default function MembersPage() {
     setLoadError('');
     try {
       const params = new URLSearchParams({ page: String(page), ...(query ? { q: query } : {}) });
-      setResult(await ApiClient.json<MemberPageDto>(`/admin/members?${params}`, accessToken));
+      const data = await ApiClient.json<MemberPageDto>(`/admin/members?${params}`, accessToken);
+      if (!data || !Array.isArray(data.items)) {
+        setResult(null);
+        setLoadError('The server sent an unexpected answer. Please try again.');
+        return;
+      }
+      setResult(data);
     } catch (error) {
       setResult(null);
       setLoadError(plainError(error));

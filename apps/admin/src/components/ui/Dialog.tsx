@@ -189,7 +189,7 @@ export function Dialog({
       role="presentation"
     >
       <div
-        className="fixed inset-0 bg-slate-900/50 backdrop-blur-[1px] transition-opacity motion-reduce:transition-none"
+        className="fixed inset-0 bg-[#1F1A17]/40 backdrop-blur-[1px] transition-opacity motion-reduce:transition-none"
         aria-hidden="true"
         onClick={requestClose}
       />
@@ -203,20 +203,20 @@ export function Dialog({
         tabIndex={-1}
         data-testid={testId}
         className={cn(
-          'relative z-10 flex w-full flex-col bg-white shadow-2xl focus:outline-none',
+          'relative z-10 flex w-full flex-col bg-white shadow-warm-lg focus:outline-none',
           isDrawer
-            ? cn('h-full max-w-full border-l border-slate-200', drawerSizeClasses[size])
-            : cn('max-h-[90vh] max-h-[90dvh] rounded-2xl border border-slate-200', dialogSizeClasses[size]),
+            ? cn('h-full max-w-full border-l border-[#EDE3CF]', drawerSizeClasses[size])
+            : cn('max-h-[90vh] max-h-[90dvh] rounded-[24px]', dialogSizeClasses[size]),
           className,
         )}
       >
-        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-200 px-4 py-4 sm:gap-4 sm:px-6">
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[#EDE3CF] px-5 py-4 sm:gap-4 sm:px-6">
           <div className="min-w-0">
-            <h2 id={titleId} className="break-words text-lg font-semibold text-slate-900">
+            <h2 id={titleId} className="break-words text-lg font-bold text-[#1F1A17]">
               {title}
             </h2>
             {description && (
-              <p id={descriptionId} className="mt-1 break-words text-sm text-slate-600">
+              <p id={descriptionId} className="mt-1 break-words text-sm text-[#574D44]">
                 {description}
               </p>
             )}
@@ -225,9 +225,9 @@ export function Dialog({
             type="button"
             onClick={requestClose}
             aria-label={closeLabel}
-            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 sm:h-9 sm:w-9"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#F3F0EB] text-[#3D352E] hover:bg-[#E9E3DA] hover:text-[#1F1A17] sm:h-9 sm:w-9"
           >
-            <X className="h-5 w-5" aria-hidden="true" />
+            <X className="h-5 w-5" strokeWidth={1.65} aria-hidden="true" />
           </button>
         </div>
 
@@ -235,14 +235,14 @@ export function Dialog({
           <div
             role="alertdialog"
             aria-label={discardTitle}
-            className="shrink-0 border-b border-amber-200 bg-amber-50 px-5 py-3 sm:px-6"
+            className="shrink-0 border-b border-[#E6D7B7] bg-[#F8F1E1] px-5 py-3.5 sm:px-6"
           >
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-start gap-2.5 text-sm text-amber-950">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+              <div className="flex items-start gap-2.5 text-sm text-[#432F0D]">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#7A5A1E]" strokeWidth={1.65} aria-hidden="true" />
                 <div>
                   <p className="font-semibold">{discardTitle}</p>
-                  <p className="text-xs text-amber-900">{discardMessage}</p>
+                  <p className="text-xs text-[#543C12]">{discardMessage}</p>
                 </div>
               </div>
               <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -274,7 +274,7 @@ export function Dialog({
         </div>
 
         {footer && (
-          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3 sm:px-6">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5 border-t border-[#EDE3CF] bg-[#FAF8F5] px-5 py-3.5 sm:px-6">
             {footer}
           </div>
         )}

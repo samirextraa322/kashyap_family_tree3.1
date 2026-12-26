@@ -137,6 +137,7 @@ export function AuditDeliveryPanel() {
       });
       if (!response.ok) throw new Error('Audit delivery status is unavailable.');
       const result: DeliveryStatus = await response.json();
+      if (!result?.backlog || !result.worker) throw new Error('The server sent an unexpected answer. Please try again in a moment.');
       if (!controller.signal.aborted) setData(result);
     } catch (failure) {
       if (!controller.signal.aborted) {

@@ -9,6 +9,7 @@ import { useAuth } from '../../context/auth-context';
 import { safeNext } from '../../lib/session';
 import { isEditorOnly, landingPage } from '../../lib/nav-roles';
 import { Alert, Button, Card, CardContent } from '../../components/ui';
+import { BansajMark } from '../../components/BansajMark';
 
 function afterSignIn(next: string | null, roles: string[]) {
   const path = landingPage(safeNext(next), roles);
@@ -152,19 +153,17 @@ export default function LoginPage() {
   return (
     <section
       aria-labelledby="login-heading"
-      className="flex min-h-screen flex-col items-center justify-center bg-slate-50 px-4 py-12"
+      className="flex min-h-screen flex-col items-center justify-center bg-[#FAF8F5] px-4 py-12"
     >
       <div className="mb-8 text-center">
-        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-maroon-700 text-lg font-bold text-white shadow-sm ring-2 ring-gold-500/40">
-          NB
-        </div>
-        <h1 id="login-heading" className="text-2xl font-bold tracking-tight text-slate-900">
+        <BansajMark size="lg" className="mx-auto mb-4 shadow-warm" />
+        <h1 id="login-heading" className="font-wordmark text-3xl font-semibold tracking-tight text-[#1F1A17]">
           Bansaj
         </h1>
-        <p className="mt-1 text-sm text-slate-600">Central Administration Portal</p>
+        <p className="mt-1.5 text-sm text-[#574D44]">Central Administration Portal</p>
       </div>
 
-      <Card className="w-full max-w-md shadow-sm">
+      <Card className="w-full max-w-md rounded-[24px] shadow-warm">
         <CardContent className="p-6 sm:p-8">
           {expired && !error && (
             <Alert variant="info" className="mb-6">
@@ -218,7 +217,7 @@ export default function LoginPage() {
                     placeholder={emailMethod ? 'name@example.com' : '98XXXXXXXX'}
                     value={emailMethod ? phoneNumber : phoneNumber.replace(/^\+977/, '')}
                     onChange={(e) => setPhoneNumber(e.target.value)}
-                    className="block w-full rounded-lg border border-slate-300 bg-white py-2.5 pl-14 pr-4 font-mono text-base text-slate-900 placeholder:text-slate-400 focus:border-maroon-600 focus:outline-none focus:ring-2 focus:ring-maroon-600/20 disabled:bg-slate-50"
+                    className="block w-full rounded-[14px] border border-[#E2D5BC] bg-white py-2.5 pl-14 pr-4 font-mono text-base text-[#1F1A17] placeholder:text-[#73665A] focus:border-[#A8182D] focus:outline-none focus:ring-2 focus:ring-[#A8182D]/15 disabled:bg-[#F3F0EB]"
                   />
                 </div>
                 <p id="phone-help" className="mt-2 text-xs text-slate-600">
@@ -276,7 +275,7 @@ export default function LoginPage() {
                   placeholder="6-digit code"
                   value={otpCode}
                   onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
-                  className="block w-full rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-center font-mono text-2xl font-bold tracking-[0.25em] text-slate-900 placeholder:text-base placeholder:font-normal placeholder:tracking-normal placeholder:text-slate-400 focus:border-maroon-600 focus:outline-none focus:ring-2 focus:ring-maroon-600/20 disabled:bg-slate-50"
+                  className="block w-full rounded-[14px] border border-[#E2D5BC] bg-white px-4 py-2.5 text-center font-mono text-2xl font-bold tracking-[0.25em] text-[#1F1A17] placeholder:text-base placeholder:font-normal placeholder:tracking-normal placeholder:text-[#73665A] focus:border-[#A8182D] focus:outline-none focus:ring-2 focus:ring-[#A8182D]/15 disabled:bg-[#F3F0EB]"
                 />
                 <p id="otp-help" className="mt-2 break-words text-center text-xs text-slate-600">
                   Enter the 6-digit code sent to <span className="break-all font-mono">{phoneNumber}</span>.

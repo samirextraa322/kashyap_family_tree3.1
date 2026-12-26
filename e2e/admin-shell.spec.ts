@@ -362,6 +362,8 @@ test('every route in the sidebar has no sideways scroll at 375px', async ({ page
       () => document.documentElement.scrollWidth > window.innerWidth,
     );
     expect(overflow, `Horizontal overflow detected on ${route}`).toBe(false);
+    await page.waitForTimeout(500);
+    await expect(page.getByText('Application error'), `${route} crashed`).toHaveCount(0);
   }
 });
 

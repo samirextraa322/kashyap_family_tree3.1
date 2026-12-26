@@ -5,7 +5,7 @@ export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElemen
   return (
     <div
       className={cn(
-        'rounded-xl border border-slate-200 bg-white shadow-sm',
+        'rounded-[20px] bg-white shadow-warm',
         className,
       )}
       {...props}
@@ -16,7 +16,7 @@ export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElemen
 export function CardHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn('border-b border-slate-100 px-4 py-4 sm:px-5', className)}
+      className={cn('border-b border-[#EDE3CF] px-5 py-4 sm:px-6', className)}
       {...props}
     />
   );
@@ -25,7 +25,7 @@ export function CardHeader({ className, ...props }: React.HTMLAttributes<HTMLDiv
 export function CardTitle({ className, ...props }: React.HTMLAttributes<HTMLHeadingElement>) {
   return (
     <h2
-      className={cn('min-w-0 break-words text-base font-semibold text-slate-900', className)}
+      className={cn('min-w-0 break-words text-base font-semibold text-[#1F1A17]', className)}
       {...props}
     />
   );
@@ -34,20 +34,20 @@ export function CardTitle({ className, ...props }: React.HTMLAttributes<HTMLHead
 export function CardDescription({ className, ...props }: React.HTMLAttributes<HTMLParagraphElement>) {
   return (
     <p
-      className={cn('mt-1 text-sm text-slate-600', className)}
+      className={cn('mt-1 text-sm text-[#574D44]', className)}
       {...props}
     />
   );
 }
 
 export function CardContent({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('p-4 sm:p-5', className)} {...props} />;
+  return <div className={cn('p-5 sm:p-6', className)} {...props} />;
 }
 
 export function CardFooter({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn('border-t border-slate-100 px-4 py-3 flex flex-wrap items-center gap-3 sm:px-5', className)}
+      className={cn('flex flex-wrap items-center gap-3 border-t border-[#EDE3CF] px-5 py-3.5 sm:px-6', className)}
       {...props}
     />
   );

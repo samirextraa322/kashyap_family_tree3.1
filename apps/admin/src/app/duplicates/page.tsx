@@ -2,10 +2,11 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
-import { ChevronRight, Copy, RefreshCw } from 'lucide-react';
+import { ChevronRight, Copy, Info, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/auth-context';
 import { ApiClient } from '../../lib/api-client';
 import { formatEnumLabel, formatGeneration } from '../../lib/format';
+import { Monogram } from '../../components/Monogram';
 import {
   Alert,
   Badge,
@@ -20,13 +21,6 @@ import {
   PageHeader,
   Select,
   Skeleton,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeaderCell,
-  TableRow,
-  TableWrapper,
   Textarea,
 } from '../../components/ui';
 import {
@@ -174,6 +168,10 @@ export default function DuplicatesPage() {
           c.id,
           tokenRef.current || undefined,
         );
+        if (!comp || !comp.personA || !comp.personB) {
+          setMergeError('The server sent an incomplete comparison. Please try again.');
+          return;
+        }
         setComparison(comp);
       } catch (err: unknown) {
         setMergeError(err instanceof Error ? err.message : 'Unable to load comparison');
@@ -199,11 +197,19 @@ export default function DuplicatesPage() {
         },
         token,
       );
+      if (!res || !Array.isArray(res.items)) {
+        setCandidates([]);
+        setTotal(0);
+        setActiveCandidate(null);
+        setComparison(null);
+        setError('The server sent an unexpected duplicate list. Please try again.');
+        return;
+      }
       // Place strongest matches first and preserve the server's order within each strength group.
       const rank: Record<MatchStrength, number> = { strong: 0, possible: 1, weak: 2 };
       const sorted = [...res.items].sort((a, b) => rank[matchStrength(a)] - rank[matchStrength(b)]);
       setCandidates(sorted);
-      setTotal(res.total);
+      setTotal(typeof res.total === 'number' ? res.total : sorted.length);
       if (sorted.length > 0) {
         void selectCandidate(sorted[0]);
       } else {
@@ -414,6 +420,13 @@ export default function DuplicatesPage() {
     const selected = activeCandidate?.id === c.id;
     const strength = matchStrength(c);
     const reasons = matchReasons(c.detectionSignals);
+    const nameA = personDisplayName(c.personA, 'Person A');
+    const nameB = personDisplayName(c.personB, 'Person B');
+    const cardTone = selected
+      ? 'bg-[#F9ECED] ring-2 ring-[#A8182D]/35'
+      : strength === 'strong'
+      ? 'bg-[#F9ECED]/70 hover:bg-[#F9ECED]'
+      : 'bg-[#F3F0EB] hover:bg-[#EAE5DC]';
     return (
       <button
         key={c.id}
@@ -424,29 +437,33 @@ export default function DuplicatesPage() {
           void selectCandidate(c);
         }}
         aria-current={selected ? 'true' : undefined}
-        className={`block w-full p-4 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-maroon-600 ${
-          selected
-            ? 'bg-maroon-50/80 ring-1 ring-inset ring-maroon-200'
-            : 'hover:bg-slate-50'
-        }`}
+        className={`block w-full rounded-[16px] p-3.5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8182D] ${cardTone}`}
       >
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="min-w-0 flex-1 space-y-0.5">
-            <p lang="ne" className="break-words text-sm font-semibold text-slate-900">
-              {personDisplayName(c.personA, 'Person A')}
-            </p>
-            <p className="text-xs text-slate-600">
-              and{' '}
-              <span lang="ne" className="break-words font-medium text-slate-800">
-                {personDisplayName(c.personB, 'Person B')}
-              </span>
-            </p>
-          </div>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <Badge variant={STRENGTH_LABEL[strength].variant}>
             {STRENGTH_LABEL[strength].label}
           </Badge>
         </div>
-        <p className="mt-1.5 break-words text-xs text-slate-600">{reasons.join(' · ')}</p>
+        <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2 rounded-[12px] bg-white p-2 shadow-warm">
+            <Monogram name={nameA} seed={c.personAId} size="sm" className="h-8 w-8 text-[11px]" />
+            <span lang="ne" className="min-w-0 break-words text-xs font-semibold text-[#1F1A17]">
+              {nameA}
+            </span>
+          </div>
+          <span aria-hidden="true" className="text-xs font-medium text-[#7A5A1E]">
+            ↔
+          </span>
+          <div className="flex min-w-0 items-center gap-2 rounded-[12px] bg-white p-2 shadow-warm">
+            <Monogram name={nameB} seed={c.personBId} size="sm" className="h-8 w-8 text-[11px]" />
+            <span lang="ne" className="min-w-0 break-words text-xs font-semibold text-[#1F1A17]">
+              {nameB}
+            </span>
+          </div>
+        </div>
+        <p className="mt-2.5 break-words text-xs leading-relaxed text-[#574D44]">
+          {reasons.join(' · ')}
+        </p>
       </button>
     );
   };
@@ -492,11 +509,11 @@ export default function DuplicatesPage() {
 
       {loading ? (
         <div
-          className="grid grid-cols-1 gap-4 lg:grid-cols-[340px_1fr]"
+          className="grid grid-cols-1 gap-5 lg:grid-cols-[360px_1fr]"
           aria-label="Loading possible duplicates"
         >
-          <Skeleton className="h-80 w-full rounded-xl" />
-          <Skeleton className="h-96 w-full rounded-xl" />
+          <Skeleton className="h-80 w-full rounded-[20px]" />
+          <Skeleton className="h-96 w-full rounded-[20px]" />
         </div>
       ) : candidates.length === 0 ? (
         <EmptyState
@@ -505,34 +522,37 @@ export default function DuplicatesPage() {
           description="When two family records look like the same person, they will appear here for you to compare."
         />
       ) : (
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
-          {/* Left queue */}
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[360px_minmax(0,1fr)] lg:items-start">
+          {/* Left queue (p7 style soft cards) */}
           <Card className="overflow-hidden">
-            <CardHeader className="py-3">
-              <CardTitle className="text-sm">Pairs to check ({candidates.length})</CardTitle>
-              <p className="mt-0.5 text-xs text-slate-600">Strongest matches first</p>
+            <CardHeader className="flex flex-wrap items-center justify-between gap-2 py-4">
+              <div>
+                <CardTitle className="text-sm">Pairs to check ({candidates.length})</CardTitle>
+                <p className="mt-0.5 text-xs text-[#6B5F54]">Strongest matches first</p>
+              </div>
+              <Badge variant="success">Never combined by itself</Badge>
             </CardHeader>
-            <div className="max-h-[68vh] divide-y divide-slate-100 overflow-y-auto">
+            <div className="max-h-[70vh] space-y-2.5 overflow-y-auto p-4">
               {strongAndPossible.map(renderQueueItem)}
               {weak.length > 0 && (
-                <div className="border-t border-slate-200">
-                  <p className="bg-slate-50 px-4 py-2 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+                <div className="space-y-2.5 border-t border-[#EDE3CF] pt-3">
+                  <p className="px-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#6B5F54]">
                     Weak matches ({weak.length})
                   </p>
-                  <div className="divide-y divide-slate-100">{weak.map(renderQueueItem)}</div>
+                  {weak.map(renderQueueItem)}
                 </div>
               )}
             </div>
           </Card>
 
-          {/* Right comparison workspace */}
+          {/* Right comparison workspace (p8 style side-by-side cards) */}
           <div ref={detailsRef} className="min-w-0 scroll-mt-20">
             {activeCandidate ? (
               <Card className="flex flex-col overflow-hidden">
                 <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                  <div className="min-w-0 space-y-2">
+                  <div className="min-w-0 flex-1 space-y-3">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="text-lg font-bold text-slate-900">
+                      <h2 className="text-lg font-bold text-[#1F1A17]">
                         Side-by-side comparison
                       </h2>
                       <Badge variant={STRENGTH_LABEL[matchStrength(activeCandidate)].variant}>
@@ -542,29 +562,36 @@ export default function DuplicatesPage() {
                         <Badge variant="neutral">{formatEnumLabel(activeCandidate.status)}</Badge>
                       )}
                     </div>
-                    <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-800">
-                      <p className="font-semibold text-slate-900">Why they look alike</p>
-                      <p className="mt-1 break-words">{activeReasons.join(' · ')}</p>
-                      {activeExtraNotes.length > 0 && (
-                        <ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-xs text-slate-700">
-                          {activeExtraNotes.map((note) => (
-                            <li key={note} className="break-words">
-                              {note}
-                            </li>
-                          ))}
-                        </ul>
-                      )}
+                    <div className="flex items-start gap-2.5 rounded-[16px] bg-[#F9ECED] px-4 py-3 text-sm text-[#3D352E]">
+                      <Info
+                        className="mt-0.5 h-4 w-4 shrink-0 text-[#A8182D]"
+                        strokeWidth={1.65}
+                        aria-hidden="true"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold text-[#1F1A17]">Why they look alike</p>
+                        <p className="mt-0.5 break-words">{activeReasons.join(' · ')}</p>
+                        {activeExtraNotes.length > 0 && (
+                          <ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-xs text-[#574D44]">
+                            {activeExtraNotes.map((note) => (
+                              <li key={note} className="break-words">
+                                {note}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
                     </div>
                   </div>
                   {nextCandidate && (
                     <Button
-                      variant="outline"
+                      variant="secondary"
                       size="sm"
                       onClick={handleNotSure}
                       className="shrink-0"
                     >
                       <span>Skip to next</span>
-                      <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
                     </Button>
                   )}
                 </CardHeader>
@@ -572,8 +599,9 @@ export default function DuplicatesPage() {
                 <CardContent className="flex-1 space-y-6">
                   {loadingCompare ? (
                     <div className="space-y-3" aria-label="Loading comparison">
-                      <Skeleton className="h-20 w-full rounded-xl" />
-                      <Skeleton className="h-48 w-full rounded-xl" />
+                      <p className="text-sm text-[#574D44]">Loading both entries side by side…</p>
+                      <Skeleton className="h-24 w-full rounded-[20px]" />
+                      <Skeleton className="h-56 w-full rounded-[20px]" />
                     </div>
                   ) : comparison ? (
                     <>
@@ -588,7 +616,7 @@ export default function DuplicatesPage() {
 
                       {/* Difference summary */}
                       <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                        <p className="text-slate-700">
+                        <p className="text-[#574D44]">
                           {differenceCount === 0
                             ? 'No differences in the details shown below.'
                             : differenceCount === 1
@@ -596,134 +624,97 @@ export default function DuplicatesPage() {
                             : `${differenceCount} details are different between these two records.`}
                         </p>
                         {differenceCount > 0 && (
-                          <Badge variant="warning">Marked in yellow</Badge>
+                          <Badge variant="warning">Differences marked</Badge>
                         )}
                       </div>
 
-                      {/* Mobile side-by-side cards (390px: no horizontal scroll) */}
-                      <div className="space-y-3 sm:hidden" aria-label="Person comparison">
-                        <div className="grid grid-cols-2 gap-3 rounded-lg bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700">
-                          <div className="min-w-0 break-words">
-                            <span className="block text-[11px] font-medium uppercase tracking-wide text-slate-500">
-                              Person A
-                            </span>
-                            <span lang="ne">{personDisplayName(comparison.personA, 'Person A')}</span>
-                          </div>
-                          <div className="min-w-0 break-words">
-                            <span className="block text-[11px] font-medium uppercase tracking-wide text-slate-500">
-                              Person B
-                            </span>
-                            <span lang="ne">{personDisplayName(comparison.personB, 'Person B')}</span>
-                          </div>
-                        </div>
-                        {compareRows.map((row) => {
-                          const differs = row.a !== row.b;
-                          return (
-                            <div
-                              key={row.label}
-                              className={`rounded-lg border p-3 ${
-                                differs
-                                  ? 'border-amber-200 bg-amber-50/70'
-                                  : 'border-slate-200 bg-white'
-                              }`}
-                            >
-                              <div className="mb-2 flex flex-wrap items-center gap-2">
-                                <p className="text-xs font-semibold text-slate-700">{row.label}</p>
-                                {differs && <Badge variant="warning">Different</Badge>}
-                              </div>
-                              <div className="grid grid-cols-2 gap-3 text-sm text-slate-900">
+                      {/* Two calm stone side-by-side panels like p8 (stack cleanly at 390px) */}
+                      <div
+                        className="grid grid-cols-1 gap-4 md:grid-cols-2"
+                        aria-label="Person comparison"
+                      >
+                        {(
+                          [
+                            { side: 'a' as const, person: comparison.personA, fallback: 'Person A' },
+                            { side: 'b' as const, person: comparison.personB, fallback: 'Person B' },
+                          ]
+                        ).map(({ side, person, fallback }) => (
+                          <div
+                            key={side}
+                            className="space-y-3 rounded-[20px] bg-[#F3F0EB] p-4 sm:p-5"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+                              <div className="flex min-w-0 items-center gap-3">
+                                <Monogram
+                                  name={personDisplayName(person, fallback)}
+                                  seed={person.id}
+                                  size="md"
+                                />
                                 <div className="min-w-0">
-                                  <span className="sr-only">Person A: </span>
-                                  <p
-                                    lang={row.isNepali ? 'ne' : undefined}
-                                    className="break-words"
-                                  >
-                                    {row.a}
+                                  <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[#6B5F54]">
+                                    {fallback}
                                   </p>
-                                </div>
-                                <div className="min-w-0">
-                                  <span className="sr-only">Person B: </span>
                                   <p
-                                    lang={row.isNepali ? 'ne' : undefined}
-                                    className="break-words"
+                                    lang="ne"
+                                    className="break-words text-base font-bold text-[#1F1A17]"
                                   >
-                                    {row.b}
+                                    {personDisplayName(person, fallback)}
                                   </p>
                                 </div>
                               </div>
+                              <Badge variant={person.isClaimed ? 'success' : 'neutral'} className={person.isClaimed ? '' : 'bg-white text-[#574D44]'}>
+                                {person.isClaimed ? 'Has app account' : 'No account yet'}
+                              </Badge>
                             </div>
-                          );
-                        })}
-                      </div>
 
-                      {/* Tablet and desktop side-by-side table */}
-                      <div className="hidden sm:block">
-                        <TableWrapper>
-                          <Table className="text-sm">
-                            <TableHead>
-                              <TableRow>
-                                <TableHeaderCell scope="col" className="w-1/4">
-                                  Detail
-                                </TableHeaderCell>
-                                <TableHeaderCell scope="col" className="whitespace-normal">
-                                  <span className="block text-[11px] font-medium uppercase tracking-wide text-slate-500">
-                                    Person A
-                                  </span>
-                                  <span lang="ne" className="break-words normal-case text-slate-900">
-                                    {personDisplayName(comparison.personA, 'Person A')}
-                                  </span>
-                                </TableHeaderCell>
-                                <TableHeaderCell scope="col" className="whitespace-normal">
-                                  <span className="block text-[11px] font-medium uppercase tracking-wide text-slate-500">
-                                    Person B
-                                  </span>
-                                  <span lang="ne" className="break-words normal-case text-slate-900">
-                                    {personDisplayName(comparison.personB, 'Person B')}
-                                  </span>
-                                </TableHeaderCell>
-                              </TableRow>
-                            </TableHead>
-                            <TableBody>
+                            <div className="space-y-2">
                               {compareRows.map((row) => {
+                                const value = side === 'a' ? row.a : row.b;
+                                const missing = value === 'Unavailable' || value === 'None recorded';
                                 const differs = row.a !== row.b;
+                                const statusText = missing
+                                  ? 'Missing'
+                                  : differs
+                                  ? 'Different'
+                                  : 'Matches';
+                                const statusVariant = missing
+                                  ? 'neutral'
+                                  : differs
+                                  ? 'warning'
+                                  : 'success';
                                 return (
-                                  <TableRow
+                                  <div
                                     key={row.label}
-                                    className={differs ? 'bg-amber-50/70' : ''}
+                                    className="flex items-start justify-between gap-2 rounded-[12px] bg-white px-3.5 py-2.5"
                                   >
-                                    <th
-                                      scope="row"
-                                      className="px-4 py-3 text-left align-top text-xs font-semibold text-slate-700"
-                                    >
-                                      <div className="flex flex-wrap items-center gap-1.5">
-                                        <span>{row.label}</span>
-                                        {differs && <Badge variant="warning">Different</Badge>}
-                                      </div>
-                                    </th>
-                                    <TableCell
-                                      lang={row.isNepali ? 'ne' : undefined}
-                                      className="break-words text-slate-900"
-                                    >
-                                      {row.a}
-                                    </TableCell>
-                                    <TableCell
-                                      lang={row.isNepali ? 'ne' : undefined}
-                                      className="break-words text-slate-900"
-                                    >
-                                      {row.b}
-                                    </TableCell>
-                                  </TableRow>
+                                    <div className="min-w-0 flex-1">
+                                      <p className="text-[11px] font-medium text-[#6B5F54]">
+                                        {row.label}
+                                      </p>
+                                      <p
+                                        lang={row.isNepali && !missing ? 'ne' : undefined}
+                                        className={`mt-0.5 break-words text-sm font-semibold ${
+                                          missing ? 'font-normal italic text-[#6B5F54]' : 'text-[#1F1A17]'
+                                        }`}
+                                      >
+                                        {value}
+                                      </p>
+                                    </div>
+                                    <Badge variant={statusVariant} className="shrink-0 text-[11px]">
+                                      {statusText}
+                                    </Badge>
+                                  </div>
                                 );
                               })}
-                            </TableBody>
-                          </Table>
-                        </TableWrapper>
+                            </div>
+                          </div>
+                        ))}
                       </div>
 
                       {/* Open links & record selector for combining */}
                       {isPendingPair ? (
-                        <fieldset className="rounded-xl border border-amber-200 bg-amber-50 p-4">
-                          <legend className="px-1 text-sm font-semibold text-amber-900">
+                        <fieldset className="rounded-[20px] bg-[#F8F1E1] p-4 sm:p-5">
+                          <legend className="px-1 text-sm font-semibold text-[#543C12]">
                             If they are the same person, which record should we keep?
                           </legend>
                           <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -733,10 +724,10 @@ export default function DuplicatesPage() {
                             ].map(({ person, label }) => (
                               <label
                                 key={person.id}
-                                className={`flex min-h-[44px] cursor-pointer items-start gap-3 rounded-lg border-2 bg-white p-3 ${
+                                className={`flex min-h-[44px] cursor-pointer items-start gap-3 rounded-[16px] bg-white p-3.5 transition-colors ${
                                   survivingPersonId === person.id
-                                    ? 'border-maroon-600 bg-maroon-50/40'
-                                    : 'border-slate-200'
+                                    ? 'ring-2 ring-[#A8182D]'
+                                    : 'shadow-warm hover:bg-[#FAF8F5]'
                                 }`}
                               >
                                 <input
@@ -745,20 +736,20 @@ export default function DuplicatesPage() {
                                   value={person.id}
                                   checked={survivingPersonId === person.id}
                                   onChange={() => setSurvivingPersonId(person.id)}
-                                  className="mt-1 h-4 w-4 shrink-0"
+                                  className="mt-1 h-4 w-4 shrink-0 accent-[#A8182D]"
                                 />
                                 <div className="min-w-0">
-                                  <p className="break-words text-sm font-semibold text-slate-900">
+                                  <p className="break-words text-sm font-semibold text-[#1F1A17]">
                                     <span lang="ne">
                                       {personDisplayName(person, label)}
                                     </span>{' '}
-                                    <span className="text-xs font-normal text-slate-500">
+                                    <span className="text-xs font-normal text-[#6B5F54]">
                                       ({label})
                                     </span>
                                   </p>
                                   <Link
                                     href={`/people/${person.id}`}
-                                    className="inline-flex min-h-[44px] items-center text-xs font-normal text-maroon-800 underline sm:min-h-0"
+                                    className="inline-flex min-h-[44px] items-center text-xs font-medium text-[#A8182D] underline sm:min-h-0"
                                   >
                                     Open full record
                                   </Link>
@@ -771,13 +762,13 @@ export default function DuplicatesPage() {
                         <div className="flex flex-wrap gap-3 text-sm">
                           <Link
                             href={`/people/${comparison.personA.id}`}
-                            className="inline-flex min-h-[44px] items-center break-words text-maroon-800 underline sm:min-h-0"
+                            className="inline-flex min-h-[44px] items-center rounded-full bg-[#F3F0EB] px-4 py-2 text-xs font-semibold text-[#1F1A17] hover:bg-[#E9E3DA] sm:min-h-[36px]"
                           >
                             Open {personDisplayName(comparison.personA, 'Person A')}
                           </Link>
                           <Link
                             href={`/people/${comparison.personB.id}`}
-                            className="inline-flex min-h-[44px] items-center break-words text-maroon-800 underline sm:min-h-0"
+                            className="inline-flex min-h-[44px] items-center rounded-full bg-[#F3F0EB] px-4 py-2 text-xs font-semibold text-[#1F1A17] hover:bg-[#E9E3DA] sm:min-h-[36px]"
                           >
                             Open {personDisplayName(comparison.personB, 'Person B')}
                           </Link>
@@ -793,7 +784,7 @@ export default function DuplicatesPage() {
                 {comparison && (
                   <form
                     onSubmit={handleExecuteMerge}
-                    className="space-y-4 border-t border-slate-200 bg-slate-50 p-4 sm:p-5 lg:sticky lg:bottom-0"
+                    className="space-y-4 border-t border-[#EDE3CF] bg-[#FAF8F5] p-5 lg:sticky lg:bottom-0"
                   >
                     {isPendingPair ? (
                       <>

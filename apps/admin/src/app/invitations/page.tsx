@@ -67,8 +67,12 @@ export default function FamilyInvitationsPage() {
     setFailed(false);
     fetchPage().then((page) => {
       if (!current) return;
+      if (!page || !Array.isArray(page.items)) {
+        setFailed(true);
+        return;
+      }
       setItems(page.items);
-      setCursor(page.nextCursor);
+      setCursor(page.nextCursor ?? null);
     }).catch((error) => {
       if (!current) return;
       // The server answers "not found" while family invitations are switched off.
@@ -83,8 +87,12 @@ export default function FamilyInvitationsPage() {
     setBusy(true);
     try {
       const page = await fetchPage(cursor);
+      if (!page || !Array.isArray(page.items)) {
+        setMessage({ type: 'error', text: 'The server sent an unexpected answer. Please try again.' });
+        return;
+      }
       setItems((before) => [...(before ?? []), ...page.items]);
-      setCursor(page.nextCursor);
+      setCursor(page.nextCursor ?? null);
     } catch (error) {
       setMessage({ type: 'error', text: plainError(error) });
     } finally {

@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
+import { BansajMark } from './BansajMark';
 
 export function readPublicHelpEmail(): string | null {
   const raw = (process.env.PUBLIC_HELP_EMAIL ?? '').trim();
@@ -56,18 +57,16 @@ export function PublicInfoPage({
   ] as const;
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="border-b border-slate-200 bg-white">
+    <div className="min-h-screen bg-[#FAF8F5] text-[#1F1A17]">
+      <header className="border-b border-[#EDE3CF] bg-white">
         <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-4 px-5 py-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-maroon-900 text-sm font-bold text-gold-300">
-              NB
-            </div>
+            <BansajMark size="md" />
             <div>
-              <p className="text-sm font-bold leading-tight text-slate-900">
+              <p className="font-wordmark text-sm font-semibold leading-tight text-[#1F1A17]">
                 Bansaj
               </p>
-              <p className="text-xs text-slate-600">वंशज</p>
+              <p className="text-xs text-[#574D44]">वंशज</p>
             </div>
           </div>
           <nav aria-label="Public information pages" className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
@@ -118,7 +117,7 @@ export function PublicInfoPage({
           </div>
         </div>
 
-        <article className="space-y-8 break-words rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-8">
+        <article className="shadow-warm space-y-8 break-words rounded-[20px] bg-white p-5 sm:p-8">
           {children}
         </article>
 

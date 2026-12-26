@@ -112,8 +112,14 @@ export default function PeoplePage() {
         },
         token || undefined,
       );
+      if (!res || !Array.isArray(res.items)) {
+        setItems([]);
+        setTotal(0);
+        setError('The server sent an unexpected answer. Please try again.');
+        return;
+      }
       setItems(res.items);
-      setTotal(res.total);
+      setTotal(typeof res.total === 'number' ? res.total : res.items.length);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Unable to load people directory');
     } finally {

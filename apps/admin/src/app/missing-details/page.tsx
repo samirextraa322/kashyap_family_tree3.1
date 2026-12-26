@@ -7,6 +7,7 @@ import type { MissingDetailKind, MissingDetailsDto } from '@kashyap/contracts';
 import { useAuth } from '../../context/auth-context';
 import { ApiClient, ApiError } from '../../lib/api-client';
 import { mayOpen } from '../../lib/nav-roles';
+import { Monogram } from '../../components/Monogram';
 import {
   Alert,
   Badge,
@@ -51,7 +52,12 @@ export default function MissingDetailsPage() {
       if (branchId) q.set('branchId', branchId);
       if (missing) q.set('missing', missing);
       const path = `/admin/missing-details${q.toString() ? `?${q.toString()}` : ''}`;
-      setData(await ApiClient.json<MissingDetailsDto>(path, accessToken));
+      const res = await ApiClient.json<MissingDetailsDto>(path, accessToken);
+      if (!res || !Array.isArray(res.items) || !res.counts || !Array.isArray(res.branches)) {
+        setLoadError('The server sent an unexpected answer. Please try again.');
+        return;
+      }
+      setData(res);
     } catch (error) {
       setLoadError(
         error instanceof ApiError && error.status < 500
@@ -156,25 +162,28 @@ export default function MissingDetailsPage() {
           <p className="text-sm font-medium text-slate-700">
             {data.total} {data.total === 1 ? 'person' : 'people'} with missing details
           </p>
-          <Card className="divide-y divide-slate-100">
+          <Card className="divide-y divide-[#F0E8D9] overflow-hidden">
             {data.items.map((person) => (
               <Link
                 key={person.id}
                 href={`/people/${person.id}`}
-                className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm transition-colors hover:bg-slate-50"
+                className="flex flex-wrap items-center justify-between gap-3 p-5 text-sm transition-colors hover:bg-[#FAF8F5]"
               >
-                <div className="min-w-0 space-y-1">
-                  <span className="block break-words font-semibold text-slate-900">
-                    {person.name || 'Name not recorded'}
-                  </span>
-                  <span className="block text-xs text-slate-500">
-                    {[
-                      person.branchName,
-                      person.generation !== null ? `Generation ${person.generation}` : 'Generation not known',
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </span>
+                <div className="flex min-w-0 items-center gap-3.5">
+                  <Monogram name={person.name || '?'} seed={person.id} size="md" />
+                  <div className="min-w-0 space-y-1">
+                    <span className="block break-words font-semibold text-[#1F1A17]">
+                      {person.name || 'Name not recorded'}
+                    </span>
+                    <span className="block text-xs text-[#6B5F54]">
+                      {[
+                        person.branchName,
+                        person.generation !== null ? `Generation ${person.generation}` : 'Generation not known',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                  </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {person.missing.map((kind) => (

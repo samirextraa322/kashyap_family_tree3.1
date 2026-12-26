@@ -24,6 +24,7 @@ import {
   Textarea,
 } from '../../components/ui';
 import ClaimDisputesPanel from './claim-disputes-panel';
+import { Monogram } from '../../components/Monogram';
 import { ClaimDetailDto, ClaimReviewBlock, ErrorCode, Role } from '@kashyap/contracts';
 
 const STATUS_FILTERS = [
@@ -135,6 +136,10 @@ export default function ClaimsAdminPage() {
         selectedStatus === 'ALL' ? undefined : { status: selectedStatus },
       );
       if (requestVersion === loadVersion.current && scopeRef.current === scope) {
+        if (!Array.isArray(data)) {
+          setLoadError('The server sent an unexpected answer. Please try again.');
+          return;
+        }
         setClaims(data);
         setLoadedScope(scope);
       }
@@ -287,7 +292,7 @@ export default function ClaimsAdminPage() {
       )}
 
       {/* Status Filter Bar */}
-      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+      <div className="flex flex-wrap gap-2 border-b border-[#EDE3CF] pb-4">
         {STATUS_FILTERS.map((st) => (
           <Button
             key={st.id}
@@ -348,16 +353,21 @@ export default function ClaimsAdminPage() {
                     aria-current={selected ? 'true' : undefined}
                     className={`block w-full p-4 text-left transition-colors ${
                       selected
-                        ? 'bg-maroon-50/80 ring-1 ring-inset ring-maroon-200'
-                        : 'hover:bg-slate-50'
+                        ? 'bg-[#F9ECED] ring-1 ring-inset ring-[#E7C2C8]'
+                        : 'hover:bg-[#FAF8F5]'
                     }`}
                   >
-                    <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="flex flex-wrap items-start justify-between gap-2.5">
+                      <Monogram
+                        name={claim.targetPerson.primaryNameEnglish || claim.targetPerson.primaryNameNepali}
+                        seed={claim.id}
+                        size="sm"
+                      />
                       <div className="min-w-0 flex-1">
-                        <p lang="ne" className="break-words text-sm font-semibold text-slate-900">
+                        <p lang="ne" className="break-words text-sm font-semibold text-[#1F1A17]">
                           {claim.targetPerson.primaryNameNepali}
                         </p>
-                        <p className="break-words text-xs text-slate-600">
+                        <p className="break-words text-xs text-[#574D44]">
                           {claim.targetPerson.primaryNameEnglish || 'No English name'}
                         </p>
                       </div>
@@ -365,7 +375,7 @@ export default function ClaimsAdminPage() {
                         {statusLabel(claim.status)}
                       </Badge>
                     </div>
-                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[#6B5F54]">
                       <span className="min-w-0 break-words">Asked by {askedBy(claim)}</span>
                       <span className="shrink-0">{formatDateOnly(claim.createdAt)}</span>
                     </div>

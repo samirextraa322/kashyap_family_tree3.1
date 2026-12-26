@@ -52,7 +52,12 @@ export function AuditRecoveryPanel() {
         );
       }
       const value = await r.json();
-      if (!controller.signal.aborted) setData(value);
+      if (controller.signal.aborted) return;
+      if (!Array.isArray(value?.exhausted) || !Array.isArray(value?.requests)) {
+        setError('The server sent an unexpected answer. Please try again in a moment.');
+        return;
+      }
+      setData(value);
     } catch (e) {
       if (!controller.signal.aborted) {
         setError(e instanceof Error ? e.message : 'Recovery review unavailable');

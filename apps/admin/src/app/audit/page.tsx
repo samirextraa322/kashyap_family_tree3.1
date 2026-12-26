@@ -81,10 +81,24 @@ export default function AuditPage() {
         const r = await apiFetch(`${API}/audit?${q}`, {
           headers: { Authorization: `Bearer ${accessToken}` },
         });
-        const data = await r.json();
-        if (!r.ok) throw new Error(data.message || 'Audit unavailable');
-        setItems((prev) => (cursor ? [...prev, ...data.items] : data.items));
-        setNext(data.nextCursor);
+        const data = await r.json().catch(() => null);
+        if (!r.ok) {
+          throw new Error(
+            (data && typeof data === 'object' && typeof (data as { message?: unknown }).message === 'string'
+              ? (data as { message: string }).message
+              : null) || 'Audit history is unavailable right now. Please try again.',
+          );
+        }
+        if (!data || typeof data !== 'object' || !Array.isArray((data as { items?: unknown }).items)) {
+          throw new Error('The server sent an unexpected answer. Please try again in a moment.');
+        }
+        const rows = (data as { items: AuditRow[]; nextCursor?: string | null }).items;
+        const nextCursor =
+          typeof (data as { nextCursor?: unknown }).nextCursor === 'string'
+            ? (data as { nextCursor: string }).nextCursor
+            : null;
+        setItems((prev) => (cursor ? [...prev, ...rows] : rows));
+        setNext(nextCursor);
       } catch (e) {
         setError((e as Error).message);
       } finally {
@@ -102,9 +116,18 @@ export default function AuditPage() {
       const r = await apiFetch(`${API}/audit/integrity`, {
         headers: { Authorization: `Bearer ${accessToken}` },
       });
-      const data = await r.json();
-      if (!r.ok) throw new Error(data.message || 'Verification unavailable');
-      setIntegrity(data);
+      const data = await r.json().catch(() => null);
+      if (!r.ok) {
+        throw new Error(
+          (data && typeof data === 'object' && typeof (data as { message?: unknown }).message === 'string'
+            ? (data as { message: string }).message
+            : null) || 'Verification is unavailable right now. Please try again.',
+        );
+      }
+      if (!data || typeof data !== 'object' || typeof (data as { status?: unknown }).status !== 'string') {
+        throw new Error('The server sent an unexpected verification answer. Please try again.');
+      }
+      setIntegrity(data as IntegrityResult);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -273,7 +296,7 @@ export default function AuditPage() {
                       type="button"
                       aria-expanded={expanded}
                       onClick={() => setExpandedId(expanded ? null : row.id)}
-                      className="inline-flex min-h-[44px] w-full items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      className="inline-flex min-h-[44px] w-full items-center justify-center gap-1 rounded-full bg-[#F3F0EB] px-4 py-2 text-xs font-semibold text-[#1F1A17] hover:bg-[#E9E3DA]"
                     >
                       <span>{expanded ? 'Hide' : 'Raw detail'}</span>
                       <ChevronDown
@@ -348,7 +371,7 @@ export default function AuditPage() {
                           type="button"
                           aria-expanded={expanded}
                           onClick={() => setExpandedId(expanded ? null : row.id)}
-                          className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-full bg-[#F3F0EB] px-3.5 py-1 text-xs font-semibold text-[#1F1A17] hover:bg-[#E9E3DA]"
                         >
                           <span>{expanded ? 'Hide' : 'Raw detail'}</span>
                           <ChevronDown

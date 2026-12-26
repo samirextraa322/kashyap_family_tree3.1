@@ -2,7 +2,7 @@
 
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ChevronDown, ChevronRight, GitBranch, Plus } from 'lucide-react';
+import { ArrowRight, ChevronDown, ChevronRight, GitBranch, Plus } from 'lucide-react';
 import {
   BranchAdministrationDto,
   BranchAdministrationHistoryDto,
@@ -13,6 +13,7 @@ import {
 import { useAuth } from '../../context/auth-context';
 import { ApiClient, SessionRefreshError } from '../../lib/api-client';
 import { formatDateTimeNepal, formatGeneration, isUuid } from '../../lib/format';
+import { Monogram } from '../../components/Monogram';
 import {
   Alert,
   Badge,
@@ -82,7 +83,12 @@ export default function BranchesPage() {
     setError('');
     ApiClient.branchAdministration<BranchAdministrationPageDto>('', token)
       .then((data) => {
-        if (valid(token, request)) setCatalog(data);
+        if (!valid(token, request)) return;
+        if (!data || !Array.isArray(data.items)) {
+          setError('The server sent an unexpected branch list. Please try again.');
+          return;
+        }
+        setCatalog({ items: data.items, nextAfter: data.nextAfter ?? null });
       })
       .catch((e: unknown) => {
         if (valid(token, request)) setError(e instanceof Error ? e.message : 'Unable to load branches');
@@ -114,8 +120,12 @@ export default function BranchesPage() {
       ]);
       if (valid(token, request)) {
         setBranch(item);
-        setGenerations(g);
-        setHistory(h);
+        setGenerations(Array.isArray(g) ? g : []);
+        setHistory(
+          h && Array.isArray(h.items)
+            ? { items: h.items, nextBefore: h.nextBefore ?? null }
+            : { items: [], nextBefore: null },
+        );
         setMode('BRANCH_EDIT');
         setMoreOpen(false);
         setForm({
@@ -149,7 +159,11 @@ export default function BranchesPage() {
       );
       if (valid(token, request)) {
         setGeneration(item);
-        setHistory(h);
+        setHistory(
+          h && Array.isArray(h.items)
+            ? { items: h.items, nextBefore: h.nextBefore ?? null }
+            : { items: [], nextBefore: null },
+        );
         setMode('GENERATION_EDIT');
         setMoreOpen(false);
         setForm({
@@ -227,9 +241,17 @@ export default function BranchesPage() {
         ApiClient.branchAdministration<BranchAdministrationHistoryDto>(historyPath, token),
       ]);
       if (valid(token, request)) {
-        setCatalog(c);
-        setGenerations(g);
-        setHistory(h);
+        setCatalog(
+          c && Array.isArray(c.items)
+            ? { items: c.items, nextAfter: c.nextAfter ?? null }
+            : { items: [], nextAfter: null },
+        );
+        setGenerations(Array.isArray(g) ? g : []);
+        setHistory(
+          h && Array.isArray(h.items)
+            ? { items: h.items, nextBefore: h.nextBefore ?? null }
+            : { items: [], nextBefore: null },
+        );
         setForm((old) => ({ ...old, reason: '' }));
         if (gen) {
           setGeneration(result as BranchGenerationDto);
@@ -268,8 +290,8 @@ export default function BranchesPage() {
         `?after=${catalog.nextAfter}`,
         token,
       );
-      if (valid(token, request)) {
-        setCatalog((old) => ({ items: [...old.items, ...c.items], nextAfter: c.nextAfter }));
+      if (valid(token, request) && c && Array.isArray(c.items)) {
+        setCatalog((old) => ({ items: [...old.items, ...c.items], nextAfter: c.nextAfter ?? null }));
       }
     } catch (e: unknown) {
       if (valid(token, request)) setError(e instanceof Error ? e.message : 'Request failed');
@@ -287,8 +309,8 @@ export default function BranchesPage() {
     const path = `/${branch.id}${generation ? `/generations/${generation.generation}` : ''}/history?before=${history.nextBefore}`;
     try {
       const h = await ApiClient.branchAdministration<BranchAdministrationHistoryDto>(path, token);
-      if (valid(token, request)) {
-        setHistory((old) => ({ items: [...(old?.items || []), ...h.items], nextBefore: h.nextBefore }));
+      if (valid(token, request) && h && Array.isArray(h.items)) {
+        setHistory((old) => ({ items: [...(old?.items || []), ...h.items], nextBefore: h.nextBefore ?? null }));
       }
     } catch (e: unknown) {
       if (valid(token, request)) setError(e instanceof Error ? e.message : 'Request failed');
@@ -354,66 +376,130 @@ export default function BranchesPage() {
       )}
 
       {busy && catalog.items.length === 0 ? (
-        <div className="space-y-3" aria-label="Loading branch list">
-          <Skeleton className="h-16 w-full rounded-xl" />
-          <Skeleton className="h-16 w-full rounded-xl" />
+        <div className="space-y-4 rounded-[24px] bg-[#F3F0EB] p-6" aria-label="Loading branch list">
+          <p className="text-sm text-[#574D44]">Loading your family branches…</p>
+          <Skeleton className="mx-auto h-20 w-full max-w-md rounded-[20px] bg-white/80" />
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            <Skeleton className="h-44 w-full rounded-[20px] bg-white/80" />
+            <Skeleton className="h-44 w-full rounded-[20px] bg-white/80" />
+            <Skeleton className="h-44 w-full rounded-[20px] bg-white/80" />
+          </div>
         </div>
       ) : catalog.items.length === 0 ? (
         <EmptyState
           icon={GitBranch}
-          title="No branches yet"
+          title="No branches yet."
           description="Add your first family branch to organize people and generation names."
         />
       ) : (
-        <Card className="overflow-hidden">
-          <CardHeader className="py-3">
-            <CardTitle className="text-sm">Family branches ({catalog.items.length})</CardTitle>
-            <p className="mt-0.5 text-xs text-slate-600">Select a branch to edit its details or see its generations.</p>
-          </CardHeader>
-          <ul className="divide-y divide-slate-100">
+        <section
+          aria-label={`Family branches (${catalog.items.length})`}
+          className="rounded-[24px] bg-[#F3F0EB] p-5 sm:p-7"
+        >
+          {/* Quiet root header pill with thin gold connector line like p2 */}
+          <div className="flex flex-col items-center text-center">
+            <div className="inline-flex flex-col items-center rounded-[20px] bg-white px-7 py-4 shadow-warm ring-1 ring-[#E2D5BC]">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#7A5A1E]">
+                Family branch map
+              </p>
+              <p className="mt-1 text-base font-bold text-[#1F1A17]">
+                {catalog.items.length}{' '}
+                {catalog.items.length === 1 ? 'branch recorded' : 'branches recorded'}
+              </p>
+              <p className="mt-0.5 text-xs text-[#574D44]">
+                Select any branch card below to edit its details or view its generation names.
+              </p>
+            </div>
+            <div aria-hidden="true" className="hidden h-7 w-[1.5px] bg-[#C5A25D] sm:block" />
+            <div
+              aria-hidden="true"
+              className="hidden h-[1.5px] w-2/3 max-w-2xl bg-[#C5A25D] sm:block"
+            />
+          </div>
+
+          <ul className="mt-5 grid grid-cols-1 gap-4 sm:mt-4 sm:grid-cols-2 xl:grid-cols-3">
             {catalog.items.map((b) => {
               const selected = branch?.id === b.id;
               return (
-                <li key={b.id}>
+                <li key={b.id} className="flex flex-col items-center">
+                  <div
+                    aria-hidden="true"
+                    className="hidden h-4 w-[1.5px] bg-[#C5A25D] sm:block"
+                  />
                   <button
                     type="button"
                     disabled={busy}
                     aria-pressed={selected}
                     onClick={() => void chooseBranch(b)}
-                    className={`flex min-h-[56px] w-full flex-wrap items-center justify-between gap-3 px-4 py-3.5 text-left text-sm transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-maroon-600 disabled:opacity-50 sm:px-5 ${
+                    className={`flex h-full w-full flex-col justify-between gap-4 rounded-[20px] p-5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8182D] disabled:opacity-50 ${
                       selected
-                        ? 'bg-maroon-50/70 ring-1 ring-inset ring-maroon-200'
-                        : 'bg-white hover:bg-slate-50'
+                        ? 'bg-[#F9ECED] shadow-warm ring-2 ring-[#A8182D]/40'
+                        : 'bg-white shadow-warm hover:bg-[#FAF8F5]'
                     }`}
                   >
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <p className="break-words">
-                        <span lang="ne" className="font-semibold text-slate-900">
-                          {b.nameNepali}
-                        </span>{' '}
-                        <span className="text-slate-600">({b.nameEnglish})</span>
-                      </p>
-                      {(b.moolGhar || b.kuldevata) && (
-                        <p className="break-words text-xs text-slate-600">
-                          {[
-                            b.moolGhar ? `Ancestral home: ${b.moolGhar}` : null,
-                            b.kuldevata ? `Family deity: ${b.kuldevata}` : null,
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')}
-                        </p>
+                    <div className="space-y-4">
+                      <div className="flex items-start gap-3">
+                        <Monogram
+                          name={b.nameEnglish || b.nameNepali}
+                          seed={b.id}
+                          size="md"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p
+                            lang="ne"
+                            className="break-words text-base font-bold leading-snug text-[#1F1A17]"
+                          >
+                            {b.nameNepali}
+                          </p>
+                          <p className="break-words text-xs text-[#574D44]">{b.nameEnglish}</p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap gap-2">
+                        <Badge variant="neutral">{b.code}</Badge>
+                      </div>
+
+                      {(b.moolGhar || b.kuldevata || b.description) && (
+                        <div className="space-y-2">
+                          {b.moolGhar && (
+                            <div className="rounded-[14px] bg-[#FAF8F5] px-3.5 py-2.5">
+                              <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[#6B5F54]">
+                                Ancestral home
+                              </p>
+                              <p className="mt-0.5 break-words text-xs font-medium text-[#1F1A17]">
+                                {b.moolGhar}
+                              </p>
+                            </div>
+                          )}
+                          {b.kuldevata && (
+                            <div className="rounded-[14px] bg-[#FAF8F5] px-3.5 py-2.5">
+                              <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[#6B5F54]">
+                                Family deity
+                              </p>
+                              <p className="mt-0.5 break-words text-xs font-medium text-[#1F1A17]">
+                                {b.kuldevata}
+                              </p>
+                            </div>
+                          )}
+                          {b.description && (
+                            <p className="line-clamp-2 break-words text-xs leading-relaxed text-[#574D44]">
+                              {b.description}
+                            </p>
+                          )}
+                        </div>
                       )}
                     </div>
-                    <span className="flex shrink-0 items-center gap-2">
-                      <Badge variant="neutral">{b.code}</Badge>
-                      <ChevronRight className="h-4 w-4 text-slate-400" aria-hidden="true" />
+
+                    <span className="inline-flex items-center justify-between border-t border-[#EDE3CF] pt-3 text-xs font-semibold text-[#A8182D]">
+                      <span>{selected ? 'Editing branch' : 'Manage branch'}</span>
+                      <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
                     </span>
                   </button>
                 </li>
               );
             })}
           </ul>
-        </Card>
+        </section>
       )}
 
       {catalog.nextAfter && (
@@ -447,18 +533,18 @@ export default function BranchesPage() {
                   type="button"
                   disabled={busy}
                   onClick={() => void chooseGeneration(g)}
-                  className="flex min-h-[48px] w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-left text-sm transition hover:border-maroon-300 hover:bg-maroon-50/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-maroon-600 disabled:opacity-50"
+                  className="flex min-h-[50px] w-full flex-wrap items-center justify-between gap-2 rounded-[16px] bg-[#FAF8F5] px-4 py-3 text-left text-sm transition-colors hover:bg-[#F9ECED] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8182D] disabled:opacity-50"
                 >
                   <span className="min-w-0 break-words">
-                    <span className="font-semibold text-slate-900">
+                    <span className="font-semibold text-[#1F1A17]">
                       {formatGeneration(g.generation)}:
                     </span>{' '}
-                    <span lang="ne" className="text-slate-900">
+                    <span lang="ne" className="text-[#1F1A17]">
                       {g.nameNepali}
                     </span>{' '}
-                    <span className="text-slate-600">({g.nameEnglish})</span>
+                    <span className="text-[#574D44]">({g.nameEnglish})</span>
                   </span>
-                  <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+                  <ChevronRight className="h-4 w-4 shrink-0 text-[#6B5F54]" strokeWidth={1.65} aria-hidden="true" />
                 </button>
               ))}
               {!generations.length && (
@@ -668,7 +754,7 @@ export default function BranchesPage() {
                   history.items.map((r) => (
                     <div
                       key={r.version}
-                      className="space-y-1 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs"
+                      className="space-y-1 rounded-[14px] bg-[#FAF8F5] p-3.5 text-xs"
                     >
                       <p className="font-medium text-slate-900">
                         {formatDateTimeNepal(r.changedAt)}

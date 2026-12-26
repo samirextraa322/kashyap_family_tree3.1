@@ -72,14 +72,12 @@ function MetricCard({
   note: string;
 }) {
   return (
-    <Card>
-      <CardContent className="flex h-full flex-col gap-2 py-5">
-        <p className="text-sm font-medium text-slate-600">{title}</p>
-        <p className="text-2xl font-bold text-slate-900">{value}</p>
-        {sub && <p className="text-xs font-medium text-slate-700">{sub}</p>}
-        <p className="mt-auto pt-1 text-xs leading-5 text-slate-500">{note}</p>
-      </CardContent>
-    </Card>
+    <div className="flex h-full flex-col gap-2 rounded-[20px] bg-[#F3F0EB] p-5">
+      <p className="text-sm font-medium text-[#574D44]">{title}</p>
+      <p className="text-2xl font-bold text-[#1F1A17]">{value}</p>
+      {sub && <p className="text-xs font-semibold text-[#3D352E]">{sub}</p>}
+      <p className="mt-auto pt-1 text-xs leading-5 text-[#6B5F54]">{note}</p>
+    </div>
   );
 }
 
