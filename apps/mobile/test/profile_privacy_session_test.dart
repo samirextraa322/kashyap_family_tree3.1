@@ -289,7 +289,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: MemberAccountScreen(api: api)));
     await tester.pumpAndSettle();
     expect(find.text('Not in the family tree yet'), findsOneWidget);
-    expect(find.text('Use invitation code'), findsOneWidget);
+    expect(find.text('Use the admin’s code'), findsOneWidget);
     expect(find.text('Check my request'), findsOneWidget);
     expect(find.text('Invite family', skipOffstage: false), findsNothing);
     final settings = find.text('Settings');

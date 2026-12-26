@@ -356,15 +356,30 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
                               const SizedBox(width: 8),
                               Expanded(
                                   child: Text(copy(
-                                      ne: 'कोड मिल्यो। अब तपाईं कोड पठाउने आफन्तको परिवार खोज्न सक्नुहुन्छ।',
-                                      en: 'Code accepted. You can now find the family of the relative who sent it.'))),
+                                      ne: 'पारिवारिक कोड मिल्यो। अब तपाईं कोड पठाउने आफन्तको परिवार खोज्न सक्नुहुन्छ।',
+                                      en: 'Family code accepted. You can now find the family of the relative who sent it.'))),
                             ]))),
               Text(
-                  copy(
-                      ne: 'एपमा भएका आफन्तलाई खोज्नुहोस्। उहाँले पुष्टि गरेपछि सम्बन्ध जोडिन्छ।',
-                      en: 'Find a relative who uses the app. You are connected once they confirm.'),
+                  _needsCode
+                      ? NoFamilyYet.why(context)
+                      : copy(
+                          ne: 'एपमा भएका आफन्तलाई खोज्नुहोस्। उहाँले पुष्टि गरेपछि सम्बन्ध जोडिन्छ।',
+                          en: 'Find a relative who uses the app. You are connected once they confirm.'),
                   style: Theme.of(context).textTheme.bodyLarge),
               const SizedBox(height: 20),
+              if (_needsCode) ...[
+                NoFamilyYet(
+                    api: widget.api,
+                    onAddMe: _notListed,
+                    onCodeAccepted: () {
+                      setState(() {
+                        _codeAccepted = true;
+                        _needsCode = false;
+                      });
+                      _search();
+                    }),
+                const SizedBox(height: 20),
+              ],
               Wrap(spacing: 8, runSpacing: 4, children: [
                 choice(
                     'link-relation-parent',
@@ -435,19 +450,6 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
                     padding: const EdgeInsets.only(top: 12),
                     child: Semantics(
                         liveRegion: true, child: Text(_searchMessage!))),
-              if (_nobody && _needsCode && !_codeAccepted && !_busy)
-                Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: NoFamilyYet(
-                        api: widget.api,
-                        onAddMe: _notListed,
-                        onCodeAccepted: () {
-                          setState(() {
-                            _codeAccepted = true;
-                            _needsCode = false;
-                          });
-                          _search();
-                        })),
               // Never a dead end: the family admin can place a newcomer.
               if (_nobody && !_needsCode && widget.ownPersonId == null && !_busy)
                 Padding(

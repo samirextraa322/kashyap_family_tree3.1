@@ -177,8 +177,8 @@ class SocialMembershipCard extends StatelessWidget {
                     child: FilledButton(
                         onPressed: () => open(PersonInvitationScreen(api: api)),
                         child: Text(context.launchText(
-                            ne: 'निमन्त्रणा कोड प्रयोग गर्नुहोस्',
-                            en: 'Use invitation code')))),
+                            ne: 'व्यवस्थापकको कोड प्रयोग गर्नुहोस्',
+                            en: 'Use the admin’s code')))),
               if (unlinked && onFindFamily != null)
                 FilledButton(
                   onPressed: onFindFamily,

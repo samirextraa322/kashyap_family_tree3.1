@@ -99,8 +99,8 @@ class _FamilyCodeBoxState extends State<FamilyCodeBox> {
     if (code.replaceAll(RegExp(r'[\s\-–—]'), '').length != 8) {
       setState(() => _error = _links
           ? copy(
-              ne: 'पूरा लिङ्क टाँस्नुहोस्, वा ८ अक्षरको कोड लेख्नुहोस्।',
-              en: 'Paste the whole link, or type the code of 8 letters and numbers.')
+              ne: 'पूरा लिङ्क टाँस्नुहोस्, वा ८ अक्षरको पारिवारिक कोड लेख्नुहोस्।',
+              en: 'Paste the whole link, or type the family code of 8 letters and numbers.')
           : copy(
               ne: 'पारिवारिक कोडमा ८ वटा अक्षर र अङ्क हुन्छन्।',
               en: 'A family code has 8 letters and numbers.'));
@@ -129,18 +129,18 @@ class _FamilyCodeBoxState extends State<FamilyCodeBox> {
         _busy = false;
         _error = switch (errorCode) {
           'FAMILY_CODE_INVALID' => copy(
-              ne: 'यो कोड चलेन। अक्षर जाँच्नुहोस्, वा आफन्तसँग नयाँ कोड माग्नुहोस्।',
-              en: 'This code did not work. Check it, or ask your relative for a new one.'),
+              ne: 'यो पारिवारिक कोड चलेन। अक्षर जाँच्नुहोस्, वा आफन्तसँग नयाँ कोड माग्नुहोस्।',
+              en: 'This family code did not work. Check it, or ask your relative for a new one.'),
           'FAMILY_CODE_ALREADY_LINKED' => copy(
-              ne: 'तपाईं पहिल्यै वंशावलीमा हुनुहुन्छ। तपाईंलाई कोड चाहिँदैन।',
-              en: 'You are already in the family tree, so you do not need a code.'),
+              ne: 'तपाईं पहिल्यै वंशावलीमा हुनुहुन्छ। तपाईंलाई पारिवारिक कोड चाहिँदैन।',
+              en: 'You are already in the family tree, so you do not need a family code.'),
           _ => status == 429
               ? copy(
                   ne: 'धेरै पटक प्रयास भयो। एक घण्टापछि फेरि प्रयास गर्नुहोस्।',
                   en: 'Too many tries. Try again in an hour.')
               : copy(
-                  ne: 'कोड जाँच्न सकिएन। फेरि प्रयास गर्नुहोस्।',
-                  en: 'Could not check the code. Try again.'),
+                  ne: 'पारिवारिक कोड जाँच्न सकिएन। फेरि प्रयास गर्नुहोस्।',
+                  en: 'Could not check the family code. Try again.'),
         };
       });
     }
@@ -169,8 +169,8 @@ class _FamilyCodeBoxState extends State<FamilyCodeBox> {
                   Expanded(
                     child: Text(
                       copy(
-                        ne: 'कोड मिल्यो। अब तपाईं कोड पठाउने आफन्तको परिवार खोज्न सक्नुहुन्छ।',
-                        en: 'Code accepted. You can now find the family of the relative who sent it.',
+                        ne: 'पारिवारिक कोड मिल्यो। अब तपाईं कोड पठाउने आफन्तको परिवार खोज्न सक्नुहुन्छ।',
+                        en: 'Family code accepted. You can now find the family of the relative who sent it.',
                       ),
                     ),
                   ),
@@ -184,11 +184,11 @@ class _FamilyCodeBoxState extends State<FamilyCodeBox> {
                   widget.title?.call(_links) ??
                       copy(
                           ne: _links
-                              ? 'आफन्तले तपाईंलाई लिङ्क वा कोड पठाउनुभएको छ?'
-                              : 'आफन्तले तपाईंलाई कोड पठाउनुभएको छ?',
+                              ? 'आफन्तले तपाईंलाई लिङ्क वा पारिवारिक कोड पठाउनुभएको छ?'
+                              : 'आफन्तले तपाईंलाई पारिवारिक कोड पठाउनुभएको छ?',
                           en: _links
-                              ? 'Did a relative send you a link or a code?'
-                              : 'Did a relative send you a code?'),
+                              ? 'Did a relative send you a link or a family code?'
+                              : 'Did a relative send you a family code?'),
                   style: theme.titleMedium,
                 ),
                 const SizedBox(height: 12),
@@ -202,9 +202,9 @@ class _FamilyCodeBoxState extends State<FamilyCodeBox> {
                   textInputAction: TextInputAction.done,
                   onSubmitted: (_) => _redeem(),
                   decoration: InputDecoration(
-                    labelText: _links
-                        ? copy(ne: 'लिङ्क वा कोड', en: 'Link or code')
-                        : copy(ne: 'पारिवारिक कोड', en: 'Family code'),
+                    // The heading says a link goes here too; a longer label
+                    // would be cut on a narrow phone.
+                    labelText: copy(ne: 'पारिवारिक कोड', en: 'Family code'),
                     suffixIcon: IconButton(
                       key: const Key('family-code-paste'),
                       tooltip: copy(ne: 'टाँस्नुहोस्', en: 'Paste'),
@@ -235,7 +235,9 @@ class _FamilyCodeBoxState extends State<FamilyCodeBox> {
                       ? copy(ne: 'पर्खनुहोस्…', en: 'Please wait…')
                       : _links
                           ? copy(ne: 'खोल्नुहोस्', en: 'Open')
-                          : copy(ne: 'कोड प्रयोग गर्नुहोस्', en: 'Use this code')),
+                          : copy(
+                              ne: 'पारिवारिक कोड प्रयोग गर्नुहोस्',
+                              en: 'Use family code')),
                 ),
               ],
             ),

@@ -170,7 +170,7 @@ void main() {
       expect(find.text('You asked Hari Test'), findsOneWidget);
       expect(find.textContaining('Who can say yes: Hari Test'),
           findsOneWidget);
-      expect(find.textContaining('the family admin has been told too'),
+      expect(find.textContaining('The family admins have been told'),
           findsOneWidget);
       String? shared;
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(

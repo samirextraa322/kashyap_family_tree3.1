@@ -80,11 +80,11 @@ class _InvitedQuestionState extends State<InvitedQuestion> {
                 api: widget.api,
                 title: (links) => links
                     ? copy(
-                        ne: 'हो भने: उहाँले पठाएको लिङ्क टाँस्नुहोस् वा कोड लेख्नुहोस्।',
-                        en: 'Yes: paste the link or type the code they sent.')
+                        ne: 'हो भने: उहाँले पठाएको लिङ्क टाँस्नुहोस् वा पारिवारिक कोड लेख्नुहोस्।',
+                        en: 'Yes: paste the link or type the family code they sent.')
                     : copy(
-                        ne: 'हो भने: उहाँले पठाएको कोड लेख्नुहोस्।',
-                        en: 'Yes: type the code they sent.'),
+                        ne: 'हो भने: उहाँले पठाएको पारिवारिक कोड लेख्नुहोस्।',
+                        en: 'Yes: type the family code they sent.'),
                 onRedeemed: widget.onCodeAccepted),
             const SizedBox(height: 20),
             Text(copy(ne: 'होइन, वा थाहा छैन भने:', en: 'No, or not sure:'),

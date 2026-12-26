@@ -44,8 +44,8 @@ class _PersonInvitationScreenState extends State<PersonInvitationScreen> {
   }
 
   String _completeCodeMessage() => context.launchText(
-      ne: 'व्यवस्थापकले पठाएको पूरा निमन्त्रणा कोड राख्नुहोस्।',
-      en: 'Enter the complete invitation code from your family admin.');
+      ne: 'व्यवस्थापकले पठाएको पूरा कोड राख्नुहोस्।',
+      en: 'Enter the complete code from your family admin.');
 
   Future<void> _paste() async {
     try {
@@ -169,8 +169,8 @@ class _PersonInvitationScreenState extends State<PersonInvitationScreen> {
               ] else if (_none) ...[
                 Text(
                     copy(
-                        ne: 'तपाईंका लागि अहिले कुनै निमन्त्रणा कोड पर्खाइमा छैन।',
-                        en: 'No invitation code is waiting for you.'),
+                        ne: 'तपाईंका लागि अहिले व्यवस्थापकको कुनै कोड पर्खाइमा छैन।',
+                        en: 'No admin’s code is waiting for you.'),
                     key: const Key('person-invitation-none'),
                     style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: 8),
@@ -209,7 +209,7 @@ class _PersonInvitationScreenState extends State<PersonInvitationScreen> {
                         null,
                     decoration: InputDecoration(
                         labelText:
-                            copy(ne: 'निमन्त्रणा कोड', en: 'Invitation code'))),
+                            copy(ne: 'व्यवस्थापकको कोड', en: 'Admin’s code'))),
                 Align(
                   alignment: AlignmentDirectional.centerStart,
                   child: TextButton.icon(
