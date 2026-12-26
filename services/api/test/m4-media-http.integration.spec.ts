@@ -63,7 +63,7 @@ describe('Private media HTTP authorization (real sessions/PostgreSQL; test scann
     reviewer = await identity('+9779847100003', Role.BRANCH_ADMIN);
     central = await identity('+9779847100004', Role.CENTRAL_ADMIN);
     global = await identity('+9779847100005', Role.SUPER_ADMIN);
-    const person = (await db.query("INSERT INTO persons (gender, living_status, generation, branch_id, birth_year_bs) VALUES ('MALE', 'LIVING', 3, $1, 2040) RETURNING id", [branchId])).rows[0];
+    const person = (await db.query("INSERT INTO persons (gender, living_status, generation, branch_id, birth_year_bs, profile_visibility) VALUES ('MALE', 'LIVING', 3, $1, 2040, 'PUBLIC') RETURNING id", [branchId])).rows[0];
     personId = person.id;
     const upload = await profile.uploadPhoto(owner.id, 'image/png',
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6SAAAAABJRU5ErkJggg==');
@@ -75,6 +75,8 @@ describe('Private media HTTP authorization (real sessions/PostgreSQL; test scann
     });
     signedEvidence = claim.evidenceAttachments[0].mediaUrl!;
     claimId = claim.id;
+    // It was open so that the fictional owner could claim it; the tests below start from a family-only record.
+    await db.query("UPDATE persons SET profile_visibility='VERIFIED_COMMUNITY' WHERE id=$1", [personId]);
   });
 
   afterAll(async () => {

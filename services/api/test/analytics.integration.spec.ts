@@ -176,8 +176,8 @@ describe('E5-5 Pilot Analytics (A-14, real PostgreSQL & HTTP)', () => {
     // Unlinked claimant + target person for review path
     const targetPerson = (
       await db.query(
-        `INSERT INTO persons(branch_id, generation, gender, living_status, birth_year_bs, birth_date_ad, is_claimed)
-         VALUES($1, 3, 'MALE', 'LIVING', 2052, '1995-08-20', FALSE) RETURNING id`,
+        `INSERT INTO persons(branch_id, generation, gender, living_status, birth_year_bs, birth_date_ad, is_claimed, profile_visibility)
+         VALUES($1, 3, 'MALE', 'LIVING', 2052, '1995-08-20', FALSE, 'PUBLIC') RETURNING id`,
         [branchId],
       )
     ).rows[0].id;

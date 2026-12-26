@@ -44,6 +44,8 @@ test('live claim reads enforce ownership and branch authority without private ca
       const person = await checked(await api.post(`${API}/genealogy/people`, { headers: await headers(page), data: {
         names: [{ language: 'en', firstName: name, lastName: 'Adhikari', fullName: `${name} Adhikari`, isPrimary: true }],
         gender: 'MALE', livingStatus: 'LIVING', generation: 3, branchId: branch.id,
+        // Open to everyone, so that the fictional claimant, who is no relative, can find and claim them.
+        profileVisibility: 'PUBLIC',
         justificationReason: 'Isolated fictional branch privacy acceptance', allowDuplicateOverride: true,
       } }));
       claims.push(await checked(await api.post(`${API}/claims`, { headers: { Authorization: `Bearer ${owners[index].accessToken}` }, data: {

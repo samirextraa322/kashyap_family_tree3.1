@@ -23,6 +23,8 @@ test('tier 2 correction returns to the claimant and resubmission requires indepe
       headers: adminHeaders, data: {
         names: [{ language: 'en', firstName: name, lastName: 'Adhikari', fullName: `${name} Adhikari`, isPrimary: true }],
         gender: 'MALE', livingStatus: 'LIVING', generation: 3, branchId: branch.id,
+        // Open to everyone, so that the fictional claimant, who is no relative, can find and claim them.
+        profileVisibility: 'PUBLIC',
         justificationReason: 'Isolated fictional correction acceptance fixture', allowDuplicateOverride: true,
       },
     }));

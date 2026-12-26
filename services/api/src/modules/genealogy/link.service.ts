@@ -478,11 +478,14 @@ export class LinkService {
     return birth;
   }
 
-  /** The same visibility rule for another module: false for a missing, archived or hidden record. */
-  async canSeePerson(tx: PoolClient, accountId: string, personId: string): Promise<boolean> {
+  /**
+   * The same visibility rule for another module: false for a missing, archived or hidden record.
+   * `asSearched` also holds the inviter's family to whom the search would list: living grown-ups.
+   */
+  async canSeePerson(tx: PoolClient, accountId: string, personId: string, options: { asSearched?: boolean } = {}): Promise<boolean> {
     const account = await this.loadAccount(tx, accountId);
     const person = await this.loadPerson(tx, personId);
-    return !!account && !!person && (await this.canProposerSeeTarget(tx, account, person));
+    return !!account && !!person && (await this.canProposerSeeTarget(tx, account, person, options));
   }
 
   /** Of these people, those this member may see with more than a name. One viewer is built for all of them. */
@@ -548,7 +551,7 @@ export class LinkService {
     tx: PoolClient,
     callerAccount: AccountEligibilityRow,
     targetPerson: PersonRow,
-    options: { byFamilyCode?: boolean } = {},
+    options: { byFamilyCode?: boolean; asSearched?: boolean } = {},
   ): Promise<boolean> {
     if (targetPerson.is_archived) return false;
     const viewer = await this.viewerOf(tx, callerAccount);
@@ -556,8 +559,8 @@ export class LinkService {
 
     // The inviter's family is for an account that has no place in the tree yet. A member reaches it only to
     // ask for a link, and only with a relative's family code.
-    if (viewer.personId) {
-      if (!options.byFamilyCode) return false;
+    if (viewer.personId && !options.byFamilyCode) return false;
+    if (viewer.personId || options.asSearched) {
       // Whom the search leaves out is answered like an id nobody has.
       const searchable = await tx.query(
         `SELECT 1 FROM persons p LEFT JOIN user_accounts a ON a.id = p.claimed_user_id

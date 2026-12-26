@@ -146,6 +146,11 @@ describe('ClaimsService (State Transitions & Governance)', () => {
       mockBranchRepo,
       mockUserRepo,
       mockAuditOutboxRepo,
+      undefined,
+      undefined,
+      undefined,
+      // Who may claim whom is decided by the tree and tested on PostgreSQL; here the claimant found the person.
+      { canSeePerson: jest.fn(async () => true) } as any,
     );
   });
 

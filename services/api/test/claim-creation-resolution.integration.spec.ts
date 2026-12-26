@@ -27,7 +27,7 @@ describe('Claim initial-create resolution with real account locking and immutabl
   admissionKeys.add(`claims:creation-resolution:account:${u.id}`);
   return {id:u.id,token:app.get(JwtService).sign({sub:u.id,sid:s.id,tokenType:'access'},{secret:getJwtSecret(),issuer:JWT_ISSUER,audience:JWT_AUDIENCE,algorithm:JWT_ALGORITHM})};
  }
- async function intent(){return {creationKey:randomUUID(),targetPersonId:(await db.query("INSERT INTO persons(gender,living_status,generation) VALUES('MALE','LIVING',3) RETURNING id")).rows[0].id,relationshipDescription:'Fictional retained creation body',statementOfTruth:true};}
+ async function intent(){return {creationKey:randomUUID(),targetPersonId:(await db.query("INSERT INTO persons(gender,living_status,generation,profile_visibility) VALUES('MALE','LIVING',3,'PUBLIC') RETURNING id")).rows[0].id,relationshipDescription:'Fictional retained creation body',statementOfTruth:true};}
  const resolve=(u:any,b:any)=>request(app.getHttpServer()).post('/claims/creation-resolution').set(auth(u)).send(b);
  async function counts(u:any,key:string){return (await db.query(`SELECT
   (SELECT count(*) FROM claim_creation_receipts WHERE account_id=$1 AND creation_key=$2) AS receipts,

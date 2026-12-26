@@ -128,4 +128,52 @@ describe('CLOSED-DOORS: what answers without a sign-in, or about people the call
       await http(stranger, 'get', path).expect(200);
     }
   });
+
+  describe('claiming a record', () => {
+    const claim = (who: Account, targetPersonId: string) =>
+      http(who, 'post', '/claims', { targetPersonId, relationshipDescription: 'Fictional relative', statementOfTruth: true });
+    /** A newcomer whom this account let in, as an invitation does. */
+    async function invitedBy(by: Account, byPerson: string): Promise<Account> {
+      const made = await account();
+      await db.query(
+        `INSERT INTO access_invites(destination_hash,destination_hint,channel,issuer_kind,issuer_account_id,issuer_person_id,status,expires_at,used_by,used_at)
+         VALUES($1,'+977******','sms','member',$2,$3,'used',NOW()+INTERVAL '10 days',$4,NOW())`,
+        [randomUUID().replace(/-/g, '').repeat(2), by.id, byPerson, made.id]);
+      return made;
+    }
+
+    it('gives a stranger nothing: taken, dead, free and unknown ids all answer alike', async () => {
+      const dead = await person('Late');
+      await db.query("UPDATE persons SET living_status='DECEASED' WHERE id=$1", [dead]);
+      const nobody = await account();
+      const elsewhere = await invitedBy(stranger, outsider);
+      for (const who of [nobody, elsewhere]) {
+        const unknown = await answer(claim(who, UNKNOWN));
+        expect(unknown.status).toBe(404);
+        expect(await answer(claim(who, binod))).toEqual(unknown); // free
+        expect(await answer(claim(who, ashaRecord))).toEqual(unknown); // already claimed
+        expect(await answer(claim(who, dead))).toEqual(unknown);
+      }
+    });
+
+    it('does not let an invited newcomer claim a child the family search would not list', async () => {
+      const child = await person('Little');
+      await db.query("UPDATE persons SET birth_date_ad=CURRENT_DATE - INTERVAL '8 years' WHERE id=$1", [child]);
+      await db.query("INSERT INTO parent_links(parent_id,child_id,parent_type,confidence) VALUES($1,$2,'BIOLOGICAL','VERIFIED')", [ashaRecord, child]);
+      expect((await claim(await invitedBy(asha, ashaRecord), child)).status).toBe(404);
+    });
+
+    it('lets an invited newcomer say "this is me" for a relative they found by search', async () => {
+      const me = await invitedBy(asha, ashaRecord);
+      const found = (await http(me, 'get', '/genealogy/search?query=Binod').expect(200)).body.items;
+      expect(found.map((p: { id: string }) => p.id)).toContain(binod);
+      // Somebody already joined still says so, to a caller who can see them there.
+      expect((await claim(me, ashaRecord).expect(409)).body.errorCode).toBeDefined();
+      expect((await claim(me, binod).expect(201)).body.targetPersonId).toBe(binod);
+    });
+
+    it('lets anybody signed in claim a record that is open to everyone', async () => {
+      await claim(await account(), open).expect(201);
+    });
+  });
 });

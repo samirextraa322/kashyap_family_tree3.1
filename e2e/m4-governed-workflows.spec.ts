@@ -53,6 +53,8 @@ async function createFictionalPerson(api: APIRequestContext, adminToken: string)
       names: [{ language: 'en', firstName: label, lastName: 'Adhikari', fullName: `${label} Adhikari`, isPrimary: true }],
       gender: 'MALE', livingStatus: 'LIVING', generation: 3, branchId: branch.id, birthYearBs: 2040,
       occupation: 'Original fictional occupation', birthPlace: 'Original fictional birthplace',
+      // Open to everyone, so that the fictional claimant, who is no relative, can find and claim them.
+      profileVisibility: 'PUBLIC',
       justificationReason: 'Isolated browser acceptance fixture; this is a fictional person.', allowDuplicateOverride: true,
     },
   }));
