@@ -111,8 +111,8 @@ export class AuditService {
   await add('messages',moderatorAll,own,`FROM chat_message_reports WHERE status='OPEN' AND ($1 OR ${reportedInFamiliesSql('(SELECT sender_id FROM chat_messages WHERE id=message_id)','$2')})
     AND ${sharesFamilySql('$3::uuid','(SELECT sender_id FROM chat_messages WHERE id=message_id)')}`);
   // The same rows as the page of event and photo reports (ContentReportsService.listReports).
-  await add('reports',central,branchAdmin,`FROM content_reports r JOIN calendar_events e ON e.id=r.event_id
-    WHERE r.status='OPEN' AND e.recurrence_rule_id IS NULL AND ($1 OR e.branch_id=ANY($2::uuid[])) AND ${mine('e.family_id')}`);
+  await add('reports',central,[...branchAdmin,...own],`FROM content_reports r JOIN calendar_events e ON e.id=r.event_id
+    WHERE r.status='OPEN' AND e.recurrence_rule_id IS NULL AND ($1 OR COALESCE(e.branch_id,e.family_id)=ANY($2::uuid[])) AND ${mine('e.family_id')}`);
   await add('removals',central,[],`FROM person_removal_requests WHERE status IN('received','first_approved') AND ($1 OR id=ANY($2::uuid[]))
     AND ${mine(`COALESCE((SELECT family_id FROM persons WHERE id=person_id),'${FIRST_FAMILY_ID}'::uuid)`)}`);
   await add('locations',central,branchAdmin,`FROM household_locations WHERE status='PENDING' AND ($1 OR branch_id=ANY($2::uuid[])) AND ${personFamily('person_id')}`);

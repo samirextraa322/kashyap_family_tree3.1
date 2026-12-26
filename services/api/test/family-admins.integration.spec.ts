@@ -247,6 +247,15 @@ describe('A family’s own admins', () => {
     expect((await role(owner, 'revoke', helper, Role.BRANCH_VERIFIER)).status).toBeLessThan(300);
   });
 
+  it('counts a reported event of the whole family for its admins, and for nobody else', async () => {
+    const event = (await t.must(owner, 'post', '/calendar/events', { title: 'Madeup tea', eventType: 'GENERAL_EVENT', audienceScope: 'COMMUNITY', startsAt: soon(), reminderOffsets: [] })).id;
+    await t.db.query("INSERT INTO content_reports (target_type, target_id, event_id, reporter_user_id, reason) VALUES ('EVENT', $1, $1, $2, 'A fictional reason')", [event, member.userId]);
+    const count = async (who: Who) => (await t.must(who, 'get', '/audit/attention')).items.find((i: { key: string }) => i.key === 'reports')?.count;
+    expect(await count(admin)).toBe(1);
+    expect(await count(other)).toBe(0);
+    expect(await count(chief)).toBe(0);
+  });
+
   it('never leaves a family others are in without an owner', async () => {
     const families = await t.start('Deepa Madeup', 'Handover family');
     const heir = await t.member(families.branch, 'Heir Madeup');
