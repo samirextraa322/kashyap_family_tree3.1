@@ -25,9 +25,8 @@ jobs:
       postgres:
         image: postgres:16-alpine
         env:
-          POSTGRES_USER: kashyap_test_user
+          POSTGRES_USER: postgres
           POSTGRES_PASSWORD: kashyap_test_password
-          POSTGRES_DB: kashyap_test_db
         ports: ['5432:5432']
         options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
       redis:
@@ -51,14 +50,10 @@ jobs:
         run: pnpm --filter @kashyap/api exec jest --config ./test/jest-integration.json --runInBand --shard=${{ matrix.part }}/6
         env:
           NODE_ENV: test
-          USE_REAL_POSTGRES: 'true'
           DB_HOST: 127.0.0.1
           DB_PORT: 5432
-          DB_USER: kashyap_test_user
+          DB_USER: postgres
           DB_PASSWORD: kashyap_test_password
-          DB_NAME: kashyap_test_db
           REDIS_HOST: 127.0.0.1
           REDIS_PORT: 6379
-          SEED_ADMINS: 'true'
           JWT_SECRET: test_jwt_secret_key_minimum_32_chars_long_12345
-          SPARROW_SMS_TOKEN: test_sparrow_token
