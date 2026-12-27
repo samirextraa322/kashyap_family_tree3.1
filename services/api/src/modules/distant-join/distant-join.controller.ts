@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, HttpCode, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { assertFamilyDistantJoinEnabled } from '../../platform/config/family-distant-join';
@@ -111,10 +111,16 @@ export class DistantJoinController {
     return this.service.unplacedMyInvites(user);
   }
 
+  @Get('unplaced/me/chats')
+  @Header('Cache-Control', 'private, no-store')
+  unplacedMyChats(@CurrentUser() user: AuthenticatedUser) {
+    return this.service.listUnplacedMyChats(user);
+  }
+
   @Get('unplaced/me/chat')
   @Header('Cache-Control', 'private, no-store')
-  unplacedMyChat(@CurrentUser() user: AuthenticatedUser) {
-    return this.service.getUnplacedChat(user);
+  unplacedMyChat(@CurrentUser() user: AuthenticatedUser, @Query('with') withUserId?: string) {
+    return this.service.getUnplacedChat(user, undefined, withUserId);
   }
 
   @Post('unplaced/me/chat')
@@ -123,6 +129,34 @@ export class DistantJoinController {
   @Header('Cache-Control', 'private, no-store')
   sendUnplacedMyChat(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
     return this.service.sendUnplacedChat(user, body);
+  }
+
+  @Post('unplaced/me/chat/block')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
+  @Header('Cache-Control', 'private, no-store')
+  blockUnplacedMyChat(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
+    return this.service.blockUnplacedChat(user, undefined, body);
+  }
+
+  @Post('unplaced/me/chat/unblock')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
+  @Header('Cache-Control', 'private, no-store')
+  unblockUnplacedMyChat(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
+    return this.service.unblockUnplacedChat(user, undefined, body);
+  }
+
+  @Post('unplaced/me/chat/messages/:messageId/report')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
+  @Header('Cache-Control', 'private, no-store')
+  reportUnplacedMyChat(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('messageId') messageId: string,
+    @Body() body: unknown,
+  ) {
+    return this.service.reportUnplacedChatMessage(user, messageId, body);
   }
 
   @Post('unplaced/me/leave')
@@ -158,6 +192,35 @@ export class DistantJoinController {
   @Header('Cache-Control', 'private, no-store')
   adminSendChat(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: unknown) {
     return this.service.sendUnplacedChat(user, body, id);
+  }
+
+  @Post('unplaced/:id/chat/block')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
+  @Header('Cache-Control', 'private, no-store')
+  adminBlockChat(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: unknown) {
+    return this.service.blockUnplacedChat(user, id, body);
+  }
+
+  @Post('unplaced/:id/chat/unblock')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
+  @Header('Cache-Control', 'private, no-store')
+  adminUnblockChat(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: unknown) {
+    return this.service.unblockUnplacedChat(user, id, body);
+  }
+
+  @Post('unplaced/:id/chat/messages/:messageId/report')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
+  @Header('Cache-Control', 'private, no-store')
+  adminReportChat(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Param('messageId') messageId: string,
+    @Body() body: unknown,
+  ) {
+    return this.service.reportUnplacedChatMessage(user, messageId, body, id);
   }
 
   @Post('unplaced/:id/place-existing')

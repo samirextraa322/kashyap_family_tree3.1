@@ -711,7 +711,7 @@ class _PlaceNotKnownFlowScreenState extends State<PlaceNotKnownFlowScreen> {
       MaterialPageRoute<void>(
         builder: (_) => UnplacedChatScreen(
           api: widget.api,
-          withUserId: thread.otherUserId,
+          withUserId: thread.threadKey ?? thread.otherUserId,
           title: thread.displayName,
           role: thread.role,
         ),

@@ -4,7 +4,7 @@ import { join } from 'path';
 import { Role } from '@kashyap/contracts';
 import { NotificationInboxService } from '../src/modules/notifications/notification-inbox.service';
 import { AccountDeletionService } from '../src/modules/profile/account-deletion.service';
-import { accountFamiliesSql } from '../src/database/repositories/families';
+import { accountFamiliesSql, syncFamilyAdminRoles } from '../src/database/repositories/families';
 import { branchFamily, BranchFamily, Who } from './helpers/branch-family';
 import { readSurface } from './helpers/read-surface';
 
@@ -667,12 +667,16 @@ describe('PLACE-46: distant relatives and place not known yet (PostgreSQL)', () 
       // Re-using the consumed invite token fails
       expect((await t.call(guest, 'post', '/distant-join/unplaced/accept', { token: selfUInv.token })).status).toBe(404);
 
-      // 5. Blocked inviter cannot chat with unplaced member via admin endpoint, and invite is unavailable
+      // 5. Blocked inviter cannot write to unplaced member, GET stays neutral, and normal chat stays closed
       const blkInv = await t.must(t.who.Pokowner, 'post', '/distant-join/unplaced/invites', { kind: 'NEEDS_PLACE' });
       const blkGuest = await adultAccount('BlockedGuest Fictional');
       const blkRow = await t.must(blkGuest, 'post', '/distant-join/unplaced/accept', { token: blkInv.token });
       await t.db.query('INSERT INTO chat_blocks (blocker_id, blocked_id) VALUES ($1, $2)', [blkGuest.userId, t.who.Pokowner.userId]);
-      expect((await t.call(t.who.Pokowner, 'get', `/distant-join/unplaced/${blkRow.id}/chat`)).status).toBe(403);
+      const blockedView = await t.must(t.who.Pokowner, 'get', `/distant-join/unplaced/${blkRow.id}/chat`);
+      expect(blockedView.blocked).toBe(true);
+      expect(blockedView.blockedByMe).toBe(false);
+      expect(blockedView.canWrite).toBe(false);
+      expect((await t.call(t.who.Pokowner, 'post', `/distant-join/unplaced/${blkRow.id}/chat`, { text: 'blocked' })).status).toBe(403);
       await t.db.query('DELETE FROM chat_blocks WHERE blocker_id = $1 AND blocked_id = $2', [blkGuest.userId, t.who.Pokowner.userId]);
 
       // 6. Admin removed between queue load and action fails with 403
@@ -766,7 +770,8 @@ describe('PLACE-46: distant relatives and place not known yet (PostgreSQL)', () 
     const admin = async (name: string) => {
       const who = await memberOf(name);
       await t.db.query("UPDATE family_memberships SET role = 'ADMIN' WHERE account_id = $1", [who.userId]);
-      return who;
+      await syncFamilyAdminRoles(t.db, who.userId, t.family);
+      return { ...who, token: await t.f.token(who.userId) };
     };
     /** A record a cousin may see and invite to. */
     const cousin = async (name: string, born = '1980-01-01') => {
@@ -915,6 +920,263 @@ describe('PLACE-46: distant relatives and place not known yet (PostgreSQL)', () 
       const rows = (await t.db.query("SELECT new_value::text AS v FROM audit_outbox WHERE action = 'UNPLACED_ENDED' AND entity_id = $1", [id])).rows;
       expect(rows).toHaveLength(1);
       expect(rows[0].v).not.toContain('Private words');
+    });
+  });
+
+  describe('PLACE-46 completion points (block/report, separate threads, limits, single admin)', () => {
+    const memberOf = async (name: string, parentName = 'Harka', born = '1980-01-01') => {
+      await t.person(name, 'MALE', 'LIVING', born);
+      await t.parent(parentName, name);
+      return t.signIn(name);
+    };
+    const admin = async (name: string) => {
+      const who = await memberOf(name);
+      await t.db.query("UPDATE family_memberships SET role = 'ADMIN' WHERE account_id = $1", [who.userId]);
+      await syncFamilyAdminRoles(t.db, who.userId, t.family);
+      return { ...who, token: await t.f.token(who.userId) };
+    };
+    const unplacedGuest = async (inviter: Who, name: string, kind: 'NEEDS_PLACE' | 'MIT_FRIEND' = 'NEEDS_PLACE') => {
+      const invite = await t.must(inviter, 'post', '/distant-join/unplaced/invites', { kind });
+      const guest = await adultAccount(name);
+      const row = await t.must(guest, 'post', '/distant-join/unplaced/accept', { token: invite.token });
+      return { guest, id: row.id as string };
+    };
+
+    it('supports block, unblock, and message reporting on distant-join chat while keeping normal chat closed', async () => {
+      const host = await memberOf('BlkrepHost');
+      const moderator = await admin('BlkrepMod');
+      const { guest, id } = await unplacedGuest(host, 'BlkrepGuest Fictional');
+
+      // Normal chat endpoints stay closed to the unplaced account.
+      expect((await t.call(guest, 'get', '/chat/blocks')).status).toBe(403);
+      expect((await t.call(guest, 'post', '/chat/blocks', { userId: host.userId })).status).toBe(403);
+
+      // Family wall keeps raw foreign user UUIDs blocked on unplaced accounts; opaque threadKey selects safely.
+      expect((await t.call(guest, 'post', '/distant-join/unplaced/me/chat', {
+        text: 'Blocked raw UUID',
+        withUserId: host.userId,
+      })).status).toBe(404);
+
+      // Both write messages, then inviter reports the unplaced person's message.
+      const guestMsg = await t.must(guest, 'post', '/distant-join/unplaced/me/chat', {
+        text: 'Fictional troubling message',
+        withUserId: 'inviter',
+      });
+      const hostMsg = await t.must(host, 'post', `/distant-join/unplaced/${id}/chat`, {
+        text: 'Fictional reply message',
+      });
+
+      const report = await t.must(host, 'post', `/distant-join/unplaced/${id}/chat/messages/${guestMsg.id}/report`, {
+        reason: 'Needs moderator check',
+      });
+      expect(report.status).toBe('OPEN');
+      expect(report.alreadyReported).toBe(false);
+
+      // Moderator sees the report with the reported message text.
+      const modReports = await t.must(moderator, 'get', '/chat/reports');
+      const found = modReports.find((r: { id: string }) => r.id === report.id);
+      expect(found).toBeDefined();
+      expect(found.content).toBe('Fictional troubling message');
+      expect(found.reason).toBe('Needs moderator check');
+
+      // Unplaced person can also report the inviter's message via distant-join.
+      const guestReport = await t.must(guest, 'post', `/distant-join/unplaced/me/chat/messages/${hostMsg.id}/report`, {
+        reason: 'Unwelcome words',
+        withUserId: 'inviter',
+      });
+      expect(guestReport.status).toBe('OPEN');
+      expect((await t.must(moderator, 'get', '/chat/reports')).some((r: { id: string }) => r.id === guestReport.id)).toBe(true);
+
+      // Block from unplaced side writes to chat_blocks and stops writing both ways.
+      await t.must(guest, 'post', '/distant-join/unplaced/me/chat/block', { withUserId: 'inviter' });
+      const blockRows = (await t.db.query(
+        'SELECT blocker_id, blocked_id FROM chat_blocks WHERE blocker_id = $1 AND blocked_id = $2',
+        [guest.userId, host.userId],
+      )).rows;
+      expect(blockRows).toHaveLength(1);
+
+      const guestSend = await t.call(guest, 'post', '/distant-join/unplaced/me/chat', { text: 'no', withUserId: 'inviter' });
+      expect(guestSend.status).toBe(403);
+      expect(guestSend.body.errorCode).toBe('CHAT_BLOCKED');
+      const hostSend = await t.call(host, 'post', `/distant-join/unplaced/${id}/chat`, { text: 'no' });
+      expect(hostSend.status).toBe(403);
+      expect(hostSend.body.errorCode).toBe('CHAT_BLOCKED');
+
+      // Both sides see blocked neutrally; only the blocker sees blockedByMe = true.
+      const guestView = await t.must(guest, 'get', '/distant-join/unplaced/me/chat?with=inviter');
+      expect(guestView.blocked).toBe(true);
+      expect(guestView.blockedByMe).toBe(true);
+      expect(guestView.canWrite).toBe(false);
+      const hostView = await t.must(host, 'get', `/distant-join/unplaced/${id}/chat`);
+      expect(hostView.blocked).toBe(true);
+      expect(hostView.blockedByMe).toBe(false);
+      expect(hostView.canWrite).toBe(false);
+
+      // Blocked side cannot undo the other side's block.
+      await t.must(host, 'post', `/distant-join/unplaced/${id}/chat/unblock`, {});
+      expect((await t.call(host, 'post', `/distant-join/unplaced/${id}/chat`, { text: 'still blocked' })).status).toBe(403);
+
+      // Blocker undoes their own block; writing works again.
+      await t.must(guest, 'post', '/distant-join/unplaced/me/chat/unblock', { withUserId: 'inviter' });
+      expect((await t.call(guest, 'post', '/distant-join/unplaced/me/chat', { text: 'back again', withUserId: 'inviter' })).status).toBe(200);
+      expect((await t.call(host, 'post', `/distant-join/unplaced/${id}/chat`, { text: 'hello again' })).status).toBe(200);
+    });
+
+    it('hides reported unplaced-chat messages from moderators who cannot see the inviter private branch', async () => {
+      const outsideMod = await admin('OutmodPrv');
+      const insiderBase = await memberOf('InmodPrv', 'Dambar');
+      await t.db.query("UPDATE family_memberships SET role = 'ADMIN' WHERE account_id = $1", [insiderBase.userId]);
+      await syncFamilyAdminRoles(t.db, insiderBase.userId, t.family);
+      const insiderMod: Who = { ...insiderBase, token: await t.f.token(insiderBase.userId) };
+      await t.db.query("UPDATE family_branches SET privacy_changed_at = NOW() - INTERVAL '25 hours' WHERE id = $1", [dharan]);
+      await t.must(t.who.Prvadmin, 'post', `/family-branches/${dharan}/privacy`, { private: true });
+      try {
+        const { guest, id } = await unplacedGuest(t.who.Prvadmin, 'PrvRepGuest Fictional');
+        const msg = await t.must(guest, 'post', '/distant-join/unplaced/me/chat', {
+          text: 'Private branch report test',
+          withUserId: 'inviter',
+        });
+        const rep = await t.must(t.who.Prvadmin, 'post', `/distant-join/unplaced/${id}/chat/messages/${msg.id}/report`, {
+          reason: 'Private branch check',
+        });
+
+        // Outside moderator does NOT see the report and gets 404 resolving it.
+        const outList = await t.must(outsideMod, 'get', '/chat/reports');
+        expect(outList.some((r: { id: string }) => r.id === rep.id)).toBe(false);
+        expect((await t.call(outsideMod, 'post', `/chat/reports/${rep.id}/resolve`, {
+          decision: 'DISMISSED',
+          note: 'Cannot see',
+        })).status).toBe(404);
+
+        // Moderator who IS in the private branch sees and can resolve it.
+        const inList = await t.must(insiderMod, 'get', '/chat/reports');
+        expect(inList.some((r: { id: string }) => r.id === rep.id)).toBe(true);
+        expect((await t.call(insiderMod, 'post', `/chat/reports/${rep.id}/resolve`, {
+          decision: 'DISMISSED',
+          note: 'Reviewed inside branch',
+        })).status).toBe(201);
+      } finally {
+        await t.db.query("UPDATE family_branches SET privacy_changed_at = NOW() - INTERVAL '25 hours' WHERE id = $1", [dharan]);
+        await t.must(t.who.Prvadmin, 'post', `/family-branches/${dharan}/privacy`, { private: false });
+      }
+    });
+
+    it('keeps inviter and family admin messages in separate threads and restricts admin chat to waiting status', async () => {
+      const host = await memberOf('SepHost');
+      const famAdmin = await admin('SepAdmin');
+      const { guest, id } = await unplacedGuest(host, 'SepGuest Fictional', 'NEEDS_PLACE');
+
+      await t.must(host, 'post', `/distant-join/unplaced/${id}/chat`, { text: 'Hello from inviter' });
+      await t.must(famAdmin, 'post', `/distant-join/unplaced/${id}/chat`, { text: 'Hello from family admin' });
+
+      const listed = await t.must(guest, 'get', '/distant-join/unplaced/me/chats');
+      expect(listed.threads).toHaveLength(2);
+      const invThread = listed.threads.find((th: { otherUserId: string }) => th.otherUserId === host.userId);
+      const admThread = listed.threads.find((th: { otherUserId: string }) => th.otherUserId === famAdmin.userId);
+      expect(invThread.role).toBe('INVITER');
+      expect(invThread.lastMessageText).toBe('Hello from inviter');
+      expect(admThread.role).toBe('FAMILY_ADMIN');
+      expect(admThread.lastMessageText).toBe('Hello from family admin');
+      expect(invThread.conversationId).not.toBe(admThread.conversationId);
+
+      // Separate conversations return only their own messages.
+      const invDetail = await t.must(guest, 'get', `/distant-join/unplaced/me/chat?with=${invThread.threadKey}`);
+      expect(invDetail.otherRole).toBe('INVITER');
+      expect(invDetail.messages.map((m: { text: string }) => m.text)).toEqual(['Hello from inviter']);
+
+      const admDetail = await t.must(guest, 'get', `/distant-join/unplaced/me/chat?with=${admThread.threadKey}`);
+      expect(admDetail.otherRole).toBe('FAMILY_ADMIN');
+      expect(admDetail.messages.map((m: { text: string }) => m.text)).toEqual(['Hello from family admin']);
+
+      // Guest replies only to the admin thread.
+      await t.must(guest, 'post', '/distant-join/unplaced/me/chat', {
+        text: 'Reply to admin',
+        withUserId: admThread.threadKey,
+      });
+      const admView = await t.must(famAdmin, 'get', `/distant-join/unplaced/${id}/chat`);
+      expect(admView.messages.map((m: { text: string }) => m.text)).toEqual(['Hello from family admin', 'Reply to admin']);
+
+      // Mark as MIT_FRIEND: admin can no longer message, inviter still can.
+      await t.must(famAdmin, 'post', `/distant-join/unplaced/${id}/mark-mit`, { mitOrFriend: true });
+      const blockedAdmin = await t.call(famAdmin, 'post', `/distant-join/unplaced/${id}/chat`, { text: 'Too late' });
+      expect(blockedAdmin.status).toBe(403);
+      expect(blockedAdmin.body.errorCode).toBe('ADMIN_CHAT_WAITING_ONLY');
+      expect((await t.call(host, 'post', `/distant-join/unplaced/${id}/chat`, { text: 'Still friends' })).status).toBe(200);
+    });
+
+    it('counts open invites plus active people for NEEDS_PLACE (5) and MIT_FRIEND (10)', async () => {
+      const host = await memberOf('LimitHost');
+
+      // NEEDS_PLACE: 3 waiting + 2 open = 5.
+      for (let i = 0; i < 3; i++) {
+        await unplacedGuest(host, `WaiterLim${i} Fictional`, 'NEEDS_PLACE');
+      }
+      await t.must(host, 'post', '/distant-join/unplaced/invites', { kind: 'NEEDS_PLACE' });
+      const fifth = await t.must(host, 'post', '/distant-join/unplaced/invites', { kind: 'NEEDS_PLACE' });
+
+      const overNeeds = await t.call(host, 'post', '/distant-join/unplaced/invites', { kind: 'NEEDS_PLACE' });
+      expect(overNeeds.status).toBe(409);
+      expect(overNeeds.body.errorCode).toBe('UNPLACED_LIMIT_REACHED');
+
+      // The 5th open invite can still be accepted!
+      const fifthGuest = await adultAccount('WaiterFifth Fictional');
+      expect((await t.call(fifthGuest, 'post', '/distant-join/unplaced/accept', { token: fifth.token })).status).toBe(200);
+
+      // MIT_FRIEND has its own cap of 10 active friends + open invites.
+      for (let i = 0; i < 2; i++) {
+        await unplacedGuest(host, `MitLim${i} Fictional`, 'MIT_FRIEND');
+      }
+      for (let i = 0; i < 8; i++) {
+        await t.must(host, 'post', '/distant-join/unplaced/invites', { kind: 'MIT_FRIEND' });
+      }
+      const overMit = await t.call(host, 'post', '/distant-join/unplaced/invites', { kind: 'MIT_FRIEND' });
+      expect(overMit.status).toBe(409);
+      expect(overMit.body.errorCode).toBe('MIT_FRIEND_LIMIT_REACHED');
+    });
+
+    it('refuses placing when a single admin has nobody else to give the second yes, leaving no hanging request', async () => {
+      const soloFam = (await t.db.query<{ id: string }>(
+        `INSERT INTO families (name_nepali, name_english, status) VALUES ('एक्लो परिवार', 'Solo Admin Family', 'ACTIVE') RETURNING id`,
+      )).rows[0].id;
+      const soloBranch = (await t.db.query<{ id: string }>(
+        `INSERT INTO branches (code, name_nepali, name_english, family_id) VALUES ($1, 'एक्लो शाखा', 'Solo branch', $2) RETURNING id`,
+        [`B-SOLO-${randomUUID().slice(0, 8)}`, soloFam],
+      )).rows[0].id;
+      const soloOwnerPerson = (await t.db.query<{ id: string }>(
+        `INSERT INTO persons (gender, living_status, family_id, branch_id, birth_date_ad, profile_visibility)
+         VALUES ('MALE', 'LIVING', $1, $2, '1980-01-01', 'VERIFIED_COMMUNITY') RETURNING id`,
+        [soloFam, soloBranch],
+      )).rows[0].id;
+      const soloTarget = (await t.db.query<{ id: string }>(
+        `INSERT INTO persons (gender, living_status, family_id, branch_id, birth_date_ad, profile_visibility)
+         VALUES ('FEMALE', 'LIVING', $1, $2, '1985-01-01', 'VERIFIED_COMMUNITY') RETURNING id`,
+        [soloFam, soloBranch],
+      )).rows[0].id;
+      const soloOwnerId = await t.f.account({}, Role.VERIFIED_MEMBER);
+      await t.db.query('UPDATE user_accounts SET person_id = $2 WHERE id = $1', [soloOwnerId, soloOwnerPerson]);
+      await t.db.query('UPDATE persons SET is_claimed = TRUE, claimed_user_id = $2 WHERE id = $1', [soloOwnerPerson, soloOwnerId]);
+      await t.db.query(
+        `INSERT INTO family_memberships (family_id, account_id, person_id, role, status) VALUES ($1, $2, $3, 'OWNER', 'ACTIVE')`,
+        [soloFam, soloOwnerId, soloOwnerPerson],
+      );
+      await syncFamilyAdminRoles(t.db, soloOwnerId, soloFam);
+      const soloOwner: Who = { userId: soloOwnerId, personId: soloOwnerPerson, token: await t.f.token(soloOwnerId) };
+
+      const inv = await t.must(soloOwner, 'post', '/distant-join/unplaced/invites', { kind: 'NEEDS_PLACE' });
+      const guest = await adultAccount('SoloWaiter Fictional');
+      const unplaced = await t.must(guest, 'post', '/distant-join/unplaced/accept', { token: inv.token });
+
+      const attempt = await t.call(soloOwner, 'post', `/distant-join/unplaced/${unplaced.id}/place-existing`, { personId: soloTarget });
+      expect(attempt.status).toBe(409);
+      expect(attempt.body.errorCode).toBe('NO_SECOND_CONFIRMATION_PERSON');
+      expect(attempt.body.message).toBe('Somebody else must also confirm. Invite a second admin or a closer relative first.');
+
+      // No request left behind in distant_relative_joins.
+      const leftOpen = (await t.db.query(
+        'SELECT id FROM distant_relative_joins WHERE source_unplaced_id = $1',
+        [unplaced.id],
+      )).rows;
+      expect(leftOpen).toHaveLength(0);
     });
   });
 });

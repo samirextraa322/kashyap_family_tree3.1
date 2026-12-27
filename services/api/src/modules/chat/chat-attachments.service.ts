@@ -1,5 +1,6 @@
 import { administeredFamilies } from '../../common/authority/may-administer';
-import { mayModerateSenderSql } from '../../database/repositories/families';
+import { mayModerateMessageSql, chatMessageHiddenByBranchSql } from '../../database/repositories/families';
+import { branchHidden } from '../../database/repositories/branch-wall';
 import { ImageDerivativesService } from '../../media/image-derivatives.service';
 import { ImageProcessorService } from '../../media/image-processor.service';
 import { chatInlineAttachmentsEnabled } from '../../platform/config/chat-attachments';
@@ -105,11 +106,13 @@ export class ChatAttachmentsService {
   const families=administeredFamilies(user),central=canModerate(user);
   if(!central&&!families.length)throw new ForbiddenException('Central moderation authority required');
   return this.db.transaction(async client=>{
+   const behind=await branchHidden(client,user.id);
    const row=(await client.query(`SELECT a.* FROM chat_message_reports r JOIN chat_messages m ON m.id=r.message_id
     JOIN chat_message_attachments link ON link.message_id=m.id JOIN media_assets a ON a.id=link.asset_id
     WHERE r.id=$1 AND m.deleted_at IS NULL AND a.bucket='private-chat' AND a.retention_status='ACTIVE' AND a.quarantine_status='CLEAN'
-      AND ${mayModerateSenderSql('$4::uuid','m.sender_id','$2','$3')}
-    FOR SHARE OF m,a`,[reportId,central,families,user.id])).rows[0];
+      AND ${mayModerateMessageSql('$4::uuid','m','$2','$3')}
+      AND NOT ${chatMessageHiddenByBranchSql('m','$5','$6')}
+    FOR SHARE OF m,a`,[reportId,central,families,user.id,behind.persons,behind.accounts])).rows[0];
    if(!row)throw new NotFoundException('Reported attachment not available');
    return this.readFile(row,variant);
   });

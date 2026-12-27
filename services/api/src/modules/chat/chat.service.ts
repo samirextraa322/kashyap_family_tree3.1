@@ -1,7 +1,7 @@
 import { branchHidden } from '../../database/repositories/branch-wall';
 import { withoutBranchHidden } from '../auth';
 import { administeredFamilies } from '../../common/authority/may-administer';
-import { mayModerateSenderSql } from '../../database/repositories/families';
+import { mayModerateMessageSql, chatMessageHiddenByBranchSql } from '../../database/repositories/families';
 import { sharesFamilySql, noSharedFamilySql } from '../../database/repositories/families';
 import { assertReportQuota } from '../../common/abuse/report-quota';
 import { ChatMediaService } from './chat-media.service';
@@ -832,38 +832,64 @@ export class ChatService {
   })};
  }
 
+ /** Shared block operation reused by normal chat and distant-join unplaced chat. */
+ async applyBlock(blockerId:string,targetId:string){
+  uuid(targetId,'member');
+  if(targetId===blockerId)throw new BadRequestException('You cannot block yourself');
+  return this.db.transaction(async client=>{
+   const target=(await client.query('SELECT id FROM user_accounts WHERE id=$1 AND deleted_at IS NULL FOR SHARE',[targetId])).rows[0];
+   if(!target)throw new NotFoundException('Member not found');
+   // The same locks, in the same order, as opening a direct chat or starting a call in it.
+   await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`chat:${[blockerId,targetId].sort().join(':')}`]);
+   const direct=(await client.query<{id:string}>(
+    `SELECT c.id FROM chat_conversations c
+     JOIN chat_participants a ON a.conversation_id=c.id AND a.user_id=$1
+     JOIN chat_participants b ON b.conversation_id=c.id AND b.user_id=$2
+     WHERE c.conversation_type='DIRECT' ORDER BY c.id FOR UPDATE OF c`,[blockerId,targetId])).rows;
+   for(const conv of direct)await this.media.revoke(client,conv.id);
+   await client.query('INSERT INTO chat_blocks(blocker_id,blocked_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[blockerId,targetId]);
+   return direct;
+  }).then(async direct=>{
+   // Open sockets and calls look again at once, as they do for a block made inside the chat.
+   for(const conv of direct)await this.events?.publish(conv.id,'membership');
+   return {success:true as const};
+  });
+ }
+
+ /** Shared unblock operation reused by normal chat and distant-join unplaced chat. */
+ async removeBlock(blockerId:string,targetIdRaw:string){
+  const targetId=uuid(targetIdRaw,'member');
+  await this.db.query('DELETE FROM chat_blocks WHERE blocker_id=$1 AND blocked_id=$2',[blockerId,targetId]);
+  return {success:true as const};
+ }
+
+ /** Shared message report operation reused by normal chat and distant-join unplaced chat. */
+ async insertMessageReport(client:PoolClient,conversationId:string,messageId:string,reporterId:string,body:unknown){
+  allowedFields(body,['reason']);uuid(messageId,'message');
+  const reason=textField((body as {reason?:unknown}).reason,'Report reason',1000);
+  const message=(await client.query(`SELECT m.id FROM chat_messages m JOIN chat_participants p ON p.conversation_id=m.conversation_id AND p.user_id=$3
+   WHERE m.conversation_id=$1 AND m.id=$2 AND m.deleted_at IS NULL AND m.sequence>p.history_from_sequence`,[conversationId,messageId,reporterId])).rows[0];
+  if(!message)throw new NotFoundException('Visible message not found');
+  await assertReportQuota(client,reporterId);
+  const report=(await client.query(`INSERT INTO chat_message_reports(message_id,reporter_id,reason) VALUES($1,$2,$3)
+   ON CONFLICT(message_id,reporter_id) DO NOTHING RETURNING id,status`,[messageId,reporterId,reason])).rows[0];
+  if(!report)return {alreadyReported:true as const};
+  await this.audit.recordAuditIntent({action:'CHAT_MESSAGE_REPORTED',entityType:'chat_report',entityId:report.id,actorId:reporterId},client);
+  return {...report,alreadyReported:false as const};
+ }
+
  /** Applies the existing chat block rule to another member (revoking shared direct-chat media too). */
  async blockUser(user:AuthenticatedUser,body:unknown){
   member(user);
   allowedFields(body,['userId']);
   const targetId=uuid((body as {userId?:unknown}).userId,'member');
-  if(targetId===user.id)throw new BadRequestException('You cannot block yourself');
-  return this.db.transaction(async client=>{
-   const target=(await client.query('SELECT id FROM user_accounts WHERE id=$1 AND deleted_at IS NULL FOR SHARE',[targetId])).rows[0];
-   if(!target)throw new NotFoundException('Member not found');
-   // The same locks, in the same order, as opening a direct chat or starting a call in it.
-   await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`chat:${[user.id,targetId].sort().join(':')}`]);
-   const direct=(await client.query<{id:string}>(
-    `SELECT c.id FROM chat_conversations c
-     JOIN chat_participants a ON a.conversation_id=c.id AND a.user_id=$1
-     JOIN chat_participants b ON b.conversation_id=c.id AND b.user_id=$2
-     WHERE c.conversation_type='DIRECT' ORDER BY c.id FOR UPDATE OF c`,[user.id,targetId])).rows;
-   for(const conv of direct)await this.media.revoke(client,conv.id);
-   await client.query('INSERT INTO chat_blocks(blocker_id,blocked_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[user.id,targetId]);
-   return direct;
-  }).then(async direct=>{
-   // Open sockets and calls look again at once, as they do for a block made inside the chat.
-   for(const conv of direct)await this.events?.publish(conv.id,'membership');
-   return {success:true};
-  });
+  return this.applyBlock(user.id,targetId);
  }
 
  /** Removes only the caller's own block; the other person's block, if any, stays. */
  async unblockUser(user:AuthenticatedUser,targetIdRaw:string){
   member(user);
-  const targetId=uuid(targetIdRaw,'member');
-  await this.db.query('DELETE FROM chat_blocks WHERE blocker_id=$1 AND blocked_id=$2',[user.id,targetId]);
-  return {success:true};
+  return this.removeBlock(user.id,targetIdRaw);
  }
 
  async block(id:string,user:AuthenticatedUser){
@@ -1062,32 +1088,25 @@ export class ChatService {
   });
  }
  async reportMessage(id:string,messageId:string,user:AuthenticatedUser,body:any){
-  allowedFields(body,['reason']);uuid(messageId,'message');
-  const reason=textField(body.reason,'Report reason',1000);
   return this.db.transaction(async client=>{
    await this.access(id,user,client);
-   const message=(await client.query(`SELECT m.id FROM chat_messages m JOIN chat_participants p ON p.conversation_id=m.conversation_id AND p.user_id=$3
-    WHERE m.conversation_id=$1 AND m.id=$2 AND m.deleted_at IS NULL AND m.sequence>p.history_from_sequence`,[id,messageId,user.id])).rows[0];
-   if(!message)throw new NotFoundException('Visible message not found');
-   await assertReportQuota(client,user.id);
-   const report=(await client.query(`INSERT INTO chat_message_reports(message_id,reporter_id,reason) VALUES($1,$2,$3)
-    ON CONFLICT(message_id,reporter_id) DO NOTHING RETURNING id,status`,[messageId,user.id,reason])).rows[0];
-   if(!report)return {alreadyReported:true};
-   await this.audit.recordAuditIntent({action:'CHAT_MESSAGE_REPORTED',entityType:'chat_report',entityId:report.id,actorId:user.id},client);
-   return {...report,alreadyReported:false};
+   return this.insertMessageReport(client,id,messageId,user.id,body);
   });
  }
  async reviewReports(user:AuthenticatedUser){
   member(user);
   const families=administeredFamilies(user),central=canModerate(user);
   if(!central&&!families.length)throw new ForbiddenException('Central moderation authority required');
+  const behind=await branchHidden(this.db,user.id);
   // Only the explicitly reported record is disclosed, never surrounding history.
+  // A report whose sender or unplaced inviter is behind a private branch hidden from this moderator is withheld.
   return (await this.db.query(`SELECT r.id,r.reason,r.status,r.created_at AS "createdAt",r.resolved_at AS "resolvedAt",
    EXISTS(SELECT 1 FROM chat_message_attachments link JOIN media_assets a ON a.id=link.asset_id WHERE link.message_id=m.id AND m.deleted_at IS NULL AND a.quarantine_status='CLEAN' AND a.retention_status='ACTIVE') AS "hasAttachment",
    CASE WHEN m.deleted_at IS NULL THEN m.message_text ELSE '' END AS content,m.deleted_at IS NOT NULL AS "isDeleted"
    FROM chat_message_reports r JOIN chat_messages m ON m.id=r.message_id
-   WHERE ${mayModerateSenderSql('$1::uuid','m.sender_id','$2','$3')}
-   ORDER BY r.created_at DESC,r.id LIMIT 100`,[user.id,central,families])).rows;
+   WHERE ${mayModerateMessageSql('$1::uuid','m','$2','$3')}
+     AND NOT ${chatMessageHiddenByBranchSql('m','$4','$5')}
+   ORDER BY r.created_at DESC,r.id LIMIT 100`,[user.id,central,families,behind.persons,behind.accounts])).rows;
  }
  async resolveReport(reportId:string,user:AuthenticatedUser,body:any){
   member(user);uuid(reportId,'report');allowedFields(body,['decision','note']);
@@ -1096,6 +1115,7 @@ export class ChatService {
   if(!['DISMISSED','REMOVED'].includes(body.decision))throw new BadRequestException('Choose DISMISSED or REMOVED');
   const note=textField(body.note,'Moderation note',1000);
   return this.db.transaction(async client=>{
+   const behind=await branchHidden(client,user.id);
    const report=(await client.query('SELECT * FROM chat_message_reports WHERE id=$1 FOR UPDATE',[reportId])).rows[0];
    if(!report)throw new NotFoundException('Report not found');
    if(report.status!=='OPEN')throw new ConflictException('Report already resolved');
@@ -1103,8 +1123,8 @@ export class ChatService {
    const message=(await client.query('SELECT sender_id FROM chat_messages WHERE id=$1 FOR UPDATE',[report.message_id])).rows[0];
    if(message.sender_id===user.id)throw new ForbiddenException('Another moderator must review your message');
    // The main admin decides about the first family's messages, a family's admin about their own family's; any
-   // other report does not exist for them.
-   if(!(await client.query(`SELECT 1 FROM chat_messages m WHERE m.id=$1 AND ${mayModerateSenderSql('$2::uuid','m.sender_id','$3','$4')}`,[report.message_id,user.id,central,families])).rows.length)throw new NotFoundException('Report not found');
+   // other report (or one from a private branch hidden from them) does not exist for them.
+   if(!(await client.query(`SELECT 1 FROM chat_messages m WHERE m.id=$1 AND ${mayModerateMessageSql('$2::uuid','m','$3','$4')} AND NOT ${chatMessageHiddenByBranchSql('m','$5','$6')}`,[report.message_id,user.id,central,families,behind.persons,behind.accounts])).rows.length)throw new NotFoundException('Report not found');
    if(body.decision==='REMOVED'){
     await client.query('UPDATE chat_messages SET deleted_at=coalesce(deleted_at,NOW()) WHERE id=$1',[report.message_id]);
     await client.query(`UPDATE elder_question_answers SET hidden_at=coalesce(hidden_at,NOW()),hidden_by=coalesce(hidden_by,$2),

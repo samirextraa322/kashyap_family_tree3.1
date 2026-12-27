@@ -191,6 +191,7 @@ enum UnplacedChatRole {
 class PlaceNotKnownChatThread {
   const PlaceNotKnownChatThread({
     required this.otherUserId,
+    this.threadKey,
     required this.role,
     this.displayName,
     this.lastMessageText,
@@ -200,6 +201,7 @@ class PlaceNotKnownChatThread {
   });
 
   final String otherUserId;
+  final String? threadKey;
   final UnplacedChatRole role;
   final String? displayName;
   final String? lastMessageText;

@@ -3,6 +3,7 @@ import type { PathStepRelation, RelationPathStepDto } from '@kashyap/contracts';
 
 export const MAX_PATH_HOPS = 8;
 export const MAX_WAITING_PER_INVITER = 5;
+export const MAX_MIT_FRIENDS_PER_INVITER = 10;
 export const DISTANT_INVITE_DAYS = 14;
 export const UNPLACED_INVITE_DAYS = 14;
 export const UNKNOWN_NAME_EN = 'Name not known';

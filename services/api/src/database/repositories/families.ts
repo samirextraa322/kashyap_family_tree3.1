@@ -81,6 +81,35 @@ export const mayModerateSenderSql = (viewer: string, sender: string, central: st
   `(${sharesFamilySql(viewer, sender)} AND (${central} OR ${reportedInFamiliesSql(sender, families)}))`;
 
 /**
+ * SQL: may this moderator read and decide a report about this chat message (`messageAlias` on `chat_messages`)?
+ * Covers both normal member chats and chats inside an unplaced membership (`direct_key = 'unplaced:<id>:...'`),
+ * where the unplaced sender has no person or family membership yet.
+ */
+export const mayModerateMessageSql = (viewer: string, messageAlias: string, central: string, families: string): string =>
+  `(${mayModerateSenderSql(viewer, `${messageAlias}.sender_id`, central, families)}
+    OR EXISTS (
+      SELECT 1 FROM chat_conversations uc
+        JOIN unplaced_memberships um ON uc.direct_key LIKE 'unplaced:' || um.id::text || ':%'
+       WHERE uc.id = ${messageAlias}.conversation_id
+         AND ${inFamilySql(viewer, 'um.family_id')}
+         AND ((${central} AND ${firstFamilySql('um.family_id')}) OR um.family_id = ANY(${families}::uuid[]))
+    ))`;
+
+/**
+ * SQL: true when a chat message is hidden from a viewer because its sender OR the inviter of its unplaced
+ * membership is behind a private branch (`hiddenPersons` and `hiddenAccounts` are uuid[] parameters).
+ */
+export const chatMessageHiddenByBranchSql = (messageAlias: string, hiddenPersons: string, hiddenAccounts: string): string =>
+  `(${messageAlias}.sender_id = ANY(${hiddenAccounts}::uuid[])
+    OR EXISTS (
+      SELECT 1 FROM chat_conversations hc
+        JOIN unplaced_memberships hm ON hc.direct_key LIKE 'unplaced:' || hm.id::text || ':%'
+       WHERE hc.id = ${messageAlias}.conversation_id
+         AND ((hm.inviter_person_id IS NOT NULL AND hm.inviter_person_id = ANY(${hiddenPersons}::uuid[]))
+           OR hm.inviter_user_id = ANY(${hiddenAccounts}::uuid[]))
+    ))`;
+
+/**
  * SQL that finds a row when these accounts (a uuid[] parameter) have no family all of them belong to. A group of
  * them would show people of one family to people of another.
  */

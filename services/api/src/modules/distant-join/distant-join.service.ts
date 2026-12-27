@@ -16,7 +16,10 @@ import {
   RelationPathStepDto,
   Role,
   SecondYesDecision,
+  UnplacedChatCounterpartRole,
+  UnplacedChatDetailDto,
   UnplacedChatMessageDto,
+  UnplacedChatThreadDto,
   UnplacedInviteKind,
   UnplacedInvitedItemDto,
   UnplacedListAdminDto,
@@ -35,6 +38,7 @@ import { UserRepository } from '../../database/repositories/user.repository';
 import { isLivingMinor } from '../../common/privacy/known-minor';
 import { AuthenticatedUser, member } from '../auth';
 import { FamilyAddService } from '../change-requests';
+import { ChatService } from '../chat';
 import {
   assertAccountCanJoin,
   assertNoOpenClaim,
@@ -51,6 +55,7 @@ import {
   changeRequestTypeForStep,
   cleanOptionalText,
   DISTANT_INVITE_DAYS,
+  MAX_MIT_FRIENDS_PER_INVITER,
   MAX_WAITING_PER_INVITER,
   normalizePathSteps,
   TOKEN_PATTERN,
@@ -61,6 +66,11 @@ import {
 
 const hashToken = (token: string): string => createHash('sha256').update(token).digest('hex');
 const iso = (value: Date | string): string => new Date(value).toISOString();
+const THREAD_KEY_PATTERN = /^(inviter|t_[a-f0-9]{24})$/;
+const threadKeyFor = (unplacedId: string, otherUserId: string, isInviter: boolean): string =>
+  isInviter
+    ? 'inviter'
+    : `t_${createHash('sha256').update(`unplaced-thread:${unplacedId}:${otherUserId}`).digest('hex').slice(0, 24)}`;
 
 const nameSql = (personExpr: string, language: 'ne' | 'en'): string =>
   `(SELECT n.full_name FROM person_names n WHERE n.person_id = ${personExpr} AND n.language = '${language}' ORDER BY n.is_primary DESC, n.id LIMIT 1)`;
@@ -178,6 +188,7 @@ export class DistantJoinService {
     private readonly graph: GenealogyLinkRepository,
     private readonly links: LinkService,
     private readonly familyAdd: FamilyAddService,
+    private readonly chat: ChatService,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -903,17 +914,7 @@ export class DistantJoinService {
       const inviter = await this.requireLinkedAdultMember(tx, actor.id);
       await assertNotOnTrial(tx, actor.id);
 
-      const waitingCount = (await tx.query<{ count: number }>(
-        `SELECT count(*)::int AS count FROM unplaced_memberships
-          WHERE inviter_user_id = $1 AND status = 'WAITING'`,
-        [actor.id],
-      )).rows[0].count;
-      if (waitingCount >= MAX_WAITING_PER_INVITER) {
-        throw new ConflictException({
-          errorCode: 'UNPLACED_LIMIT_REACHED',
-          message: `You can have at most ${MAX_WAITING_PER_INVITER} people waiting for a place at a time.`,
-        });
-      }
+      await this.assertUnderUnplacedLimit(tx, actor.id, kind);
 
       const row = (await tx.query<UnplacedInviteRow & { expires_at: Date }>(
         `INSERT INTO unplaced_invites (family_id, inviter_user_id, inviter_person_id, token_hash, kind, status, expires_at)
@@ -1008,19 +1009,7 @@ export class DistantJoinService {
       }
 
       const status: UnplacedStatus = invite.kind === 'MIT_FRIEND' ? 'MIT_FRIEND' : 'WAITING';
-      if (status === 'WAITING') {
-        const waitingCount = (await tx.query<{ count: number }>(
-          `SELECT count(*)::int AS count FROM unplaced_memberships
-            WHERE inviter_user_id = $1 AND status = 'WAITING'`,
-          [invite.inviter_user_id],
-        )).rows[0].count;
-        if (waitingCount >= MAX_WAITING_PER_INVITER) {
-          throw new ConflictException({
-            errorCode: 'UNPLACED_LIMIT_REACHED',
-            message: 'This relative already has the maximum number of people waiting for a place.',
-          });
-        }
-      }
+      await this.assertUnderUnplacedLimit(tx, invite.inviter_user_id, invite.kind, invite.id);
 
       let inserted: { id: string };
       try {
@@ -1179,19 +1168,155 @@ export class DistantJoinService {
     });
   }
 
-  /** Gets messages in the 1:1 chat between an unplaced member and their inviter (or family admin). */
-  async getUnplacedChat(actor: AuthenticatedUser, rawUnplacedId?: string): Promise<{ conversationId: string; messages: UnplacedChatMessageDto[] }> {
+  /**
+   * Lists one chat thread per person who can or has written to this unplaced member:
+   * their inviter (labelled INVITER) and each family admin who has written (labelled FAMILY_ADMIN).
+   * Threads are never mixed together.
+   */
+  async listUnplacedMyChats(actor: AuthenticatedUser): Promise<{ threads: UnplacedChatThreadDto[] }> {
     return this.db.transaction(async (tx) => {
-      const { conversationId } = await this.resolveUnplacedChat(tx, actor, rawUnplacedId);
-      const msgs = (await tx.query<{ id: string; sender_id: string; message_text: string; created_at: Date }>(
-        `SELECT id, sender_id, message_text, created_at
-           FROM chat_messages
-          WHERE conversation_id = $1 AND deleted_at IS NULL
-          ORDER BY sequence ASC, created_at ASC LIMIT 200`,
-        [conversationId],
+      const row = await this.requireActiveUnplaced(tx, actor.id);
+      const behind = await branchHidden(tx, actor.id);
+      const inviterActive = await this.isInviterActiveInFamily(tx, row.inviter_user_id, row.family_id);
+
+      const convs = (await tx.query<{
+        id: string;
+        other_user_id: string;
+        last_text: string | null;
+        last_at: Date | null;
+        message_count: number;
+      }>(
+        `SELECT c.id,
+                other.user_id AS other_user_id,
+                (SELECT m.message_text FROM chat_messages m
+                  WHERE m.conversation_id = c.id AND m.deleted_at IS NULL
+                  ORDER BY m.sequence DESC, m.created_at DESC LIMIT 1) AS last_text,
+                (SELECT m.created_at FROM chat_messages m
+                  WHERE m.conversation_id = c.id AND m.deleted_at IS NULL
+                  ORDER BY m.sequence DESC, m.created_at DESC LIMIT 1) AS last_at,
+                (SELECT count(*)::int FROM chat_messages m
+                  WHERE m.conversation_id = c.id AND m.deleted_at IS NULL) AS message_count
+           FROM chat_conversations c
+           JOIN chat_participants mine ON mine.conversation_id = c.id AND mine.user_id = $1
+           JOIN chat_participants other ON other.conversation_id = c.id AND other.user_id <> $1
+          WHERE c.direct_key LIKE 'unplaced:' || $2::text || ':%'
+          ORDER BY COALESCE(
+            (SELECT m.created_at FROM chat_messages m
+              WHERE m.conversation_id = c.id AND m.deleted_at IS NULL
+              ORDER BY m.sequence DESC, m.created_at DESC LIMIT 1),
+            c.updated_at
+          ) DESC`,
+        [actor.id, row.id],
       )).rows;
+
+      const candidates = new Map<string, {
+        conversationId: string | null;
+        role: UnplacedChatCounterpartRole;
+        lastMessageText: string | null;
+        lastMessageAt: string | null;
+        messageCount: number;
+        writerActive: boolean;
+      }>();
+
+      for (const c of convs) {
+        const isInviter = c.other_user_id === row.inviter_user_id;
+        candidates.set(c.other_user_id, {
+          conversationId: c.id,
+          role: isInviter ? 'INVITER' : 'FAMILY_ADMIN',
+          lastMessageText: c.last_text,
+          lastMessageAt: c.last_at ? iso(c.last_at) : null,
+          messageCount: c.message_count,
+          writerActive: isInviter ? inviterActive : row.status === 'WAITING',
+        });
+      }
+
+      if (inviterActive && !candidates.has(row.inviter_user_id)) {
+        candidates.set(row.inviter_user_id, {
+          conversationId: null,
+          role: 'INVITER',
+          lastMessageText: null,
+          lastMessageAt: null,
+          messageCount: 0,
+          writerActive: true,
+        });
+      }
+
+      if (!inviterActive && row.status === 'WAITING' && ![...candidates.values()].some((c) => c.role === 'FAMILY_ADMIN')) {
+        const fallback = await this.pickFallbackAdmin(tx, row);
+        if (fallback && !candidates.has(fallback)) {
+          candidates.set(fallback, {
+            conversationId: null,
+            role: 'FAMILY_ADMIN',
+            lastMessageText: null,
+            lastMessageAt: null,
+            messageCount: 0,
+            writerActive: true,
+          });
+        }
+      }
+
+      const threads: UnplacedChatThreadDto[] = [];
+      for (const [otherUserId, meta] of candidates) {
+        const names = await this.loadCounterpartNames(tx, otherUserId, meta.role === 'INVITER' ? row.inviter_person_id : null, behind);
+        const block = await this.blockState(tx, actor.id, otherUserId);
+        threads.push({
+          threadKey: threadKeyFor(row.id, otherUserId, meta.role === 'INVITER'),
+          conversationId: meta.conversationId,
+          otherUserId,
+          role: meta.role,
+          nameNe: names.ne,
+          nameEn: names.en,
+          lastMessageText: meta.lastMessageText,
+          lastMessageAt: meta.lastMessageAt,
+          messageCount: meta.messageCount,
+          blocked: block.blocked,
+          blockedByMe: block.blockedByMe,
+          canWrite: !block.blocked && meta.writerActive,
+        });
+      }
+
+      threads.sort((a, b) => {
+        if (a.role !== b.role) return a.role === 'INVITER' ? -1 : 1;
+        return (b.lastMessageAt ?? '').localeCompare(a.lastMessageAt ?? '');
+      });
+      return { threads };
+    });
+  }
+
+  /** Gets messages in the 1:1 chat between an unplaced member and one writer (inviter or family admin). */
+  async getUnplacedChat(
+    actor: AuthenticatedUser,
+    rawUnplacedId?: string,
+    rawWithUserId?: string,
+  ): Promise<UnplacedChatDetailDto> {
+    return this.db.transaction(async (tx) => {
+      const withUserId = this.normalizeThreadSelector(rawWithUserId);
+      const resolved = await this.resolveUnplacedChat(tx, actor, {
+        rawUnplacedId,
+        withUserId,
+        allowBlocked: true,
+        forWrite: false,
+        createIfMissing: false,
+      });
+      const msgs = resolved.conversationId
+        ? (await tx.query<{ id: string; sender_id: string; message_text: string; created_at: Date }>(
+            `SELECT id, sender_id, message_text, created_at
+               FROM chat_messages
+              WHERE conversation_id = $1 AND deleted_at IS NULL
+              ORDER BY sequence ASC, created_at ASC LIMIT 200`,
+            [resolved.conversationId],
+          )).rows
+        : [];
       return {
-        conversationId,
+        threadKey: resolved.threadKey,
+        conversationId: resolved.conversationId,
+        otherUserId: resolved.otherUserId,
+        otherRole: resolved.otherRole,
+        otherNameNe: resolved.otherNameNe,
+        otherNameEn: resolved.otherNameEn,
+        blocked: resolved.blocked,
+        blockedByMe: resolved.blockedByMe,
+        canWrite: resolved.canWrite,
         messages: msgs.map((m) => ({
           id: m.id,
           senderId: m.sender_id,
@@ -1208,24 +1333,31 @@ export class DistantJoinService {
     body: unknown,
     rawUnplacedId?: string,
   ): Promise<UnplacedChatMessageDto> {
-    allowedFields(body, ['text', 'clientMessageId']);
-    const input = body as { text?: unknown; clientMessageId?: unknown };
+    allowedFields(body, rawUnplacedId ? ['text', 'clientMessageId'] : ['text', 'clientMessageId', 'withUserId']);
+    const input = body as { text?: unknown; clientMessageId?: unknown; withUserId?: unknown };
     const text = textField(input.text, 'Message', 2000);
     const clientMessageId = input.clientMessageId === undefined
       ? null
       : uuid(input.clientMessageId, 'clientMessageId').toLowerCase();
+    const withUserId = this.normalizeThreadSelector(input.withUserId);
 
     return this.db.transaction(async (tx) => {
-      const { conversationId } = await this.resolveUnplacedChat(tx, actor, rawUnplacedId);
+      const resolved = await this.resolveUnplacedChat(tx, actor, {
+        rawUnplacedId,
+        withUserId,
+        allowBlocked: false,
+        forWrite: true,
+        createIfMissing: true,
+      });
       const inserted = (await tx.query<{ id: string; sender_id: string; message_text: string; created_at: Date }>(
         `INSERT INTO chat_messages (conversation_id, sender_id, message_text, client_message_id)
          VALUES ($1, $2, $3, COALESCE($4::uuid, uuid_generate_v4()))
          ON CONFLICT (conversation_id, sender_id, client_message_id) WHERE client_message_id IS NOT NULL
          DO UPDATE SET message_text = chat_messages.message_text
          RETURNING id, sender_id, message_text, created_at`,
-        [conversationId, actor.id, text, clientMessageId],
+        [resolved.conversationId, actor.id, text, clientMessageId],
       )).rows[0];
-      await tx.query('UPDATE chat_conversations SET updated_at = CURRENT_TIMESTAMP WHERE id = $1', [conversationId]);
+      await tx.query('UPDATE chat_conversations SET updated_at = CURRENT_TIMESTAMP WHERE id = $1', [resolved.conversationId]);
       return {
         id: inserted.id,
         senderId: inserted.sender_id,
@@ -1233,6 +1365,76 @@ export class DistantJoinService {
         text: inserted.message_text,
         createdAt: iso(inserted.created_at),
       };
+    });
+  }
+
+  /** Blocks the counterpart of an unplaced chat using the shared ChatService.applyBlock function. */
+  async blockUnplacedChat(
+    actor: AuthenticatedUser,
+    rawUnplacedId?: string,
+    body?: unknown,
+  ): Promise<{ success: true }> {
+    const input = (body ?? {}) as { withUserId?: unknown };
+    allowedFields(input, rawUnplacedId ? [] : ['withUserId']);
+    const withUserId = this.normalizeThreadSelector(input.withUserId);
+    const otherUserId = await this.db.transaction(async (tx) => {
+      const resolved = await this.resolveUnplacedChat(tx, actor, {
+        rawUnplacedId,
+        withUserId,
+        allowBlocked: true,
+        forWrite: false,
+        createIfMissing: false,
+      });
+      return resolved.otherUserId;
+    });
+    return this.chat.applyBlock(actor.id, otherUserId);
+  }
+
+  /** Unblocks the counterpart of an unplaced chat (removes only caller's own block). */
+  async unblockUnplacedChat(
+    actor: AuthenticatedUser,
+    rawUnplacedId?: string,
+    body?: unknown,
+  ): Promise<{ success: true }> {
+    const input = (body ?? {}) as { withUserId?: unknown };
+    allowedFields(input, rawUnplacedId ? [] : ['withUserId']);
+    const withUserId = this.normalizeThreadSelector(input.withUserId);
+    const otherUserId = await this.db.transaction(async (tx) => {
+      const resolved = await this.resolveUnplacedChat(tx, actor, {
+        rawUnplacedId,
+        withUserId,
+        allowBlocked: true,
+        forWrite: false,
+        createIfMissing: false,
+      });
+      return resolved.otherUserId;
+    });
+    return this.chat.removeBlock(actor.id, otherUserId);
+  }
+
+  /** Reports a message in an unplaced chat using the shared ChatService.insertMessageReport function. */
+  async reportUnplacedChatMessage(
+    actor: AuthenticatedUser,
+    rawMessageId: string,
+    body: unknown,
+    rawUnplacedId?: string,
+  ): Promise<{ id?: string; status?: string; alreadyReported: boolean }> {
+    const messageId = uuid(rawMessageId, 'message').toLowerCase();
+    allowedFields(body, rawUnplacedId ? ['reason'] : ['reason', 'withUserId']);
+    const input = body as { reason?: unknown; withUserId?: unknown };
+    const withUserId = this.normalizeThreadSelector(input.withUserId);
+    return this.db.transaction(async (tx) => {
+      const resolved = await this.resolveUnplacedChat(tx, actor, {
+        rawUnplacedId,
+        withUserId,
+        allowBlocked: true,
+        forWrite: false,
+        createIfMissing: false,
+      });
+      if (!resolved.conversationId) {
+        throw new NotFoundException('Visible message not found');
+      }
+      return this.chat.insertMessageReport(tx, resolved.conversationId, messageId, actor.id, { reason: input.reason });
     });
   }
 
@@ -1434,6 +1636,22 @@ export class DistantJoinService {
         [actor.id, row.family_id],
       )).rows[0]?.id ?? row.inviter_person_id;
       if (!inviterPersonId) throw new ForbiddenException('A linked member account is required');
+
+      const secondYesIds = await this.secondYesRecipients(
+        tx,
+        row.family_id,
+        personId,
+        actor.id,
+        inviterPersonId,
+        row.account_id,
+      );
+      if (secondYesIds.length === 0) {
+        throw new ConflictException({
+          errorCode: 'NO_SECOND_CONFIRMATION_PERSON',
+          message: 'Somebody else must also confirm. Invite a second admin or a closer relative first.',
+        });
+      }
+
       const token = randomBytes(32).toString('base64url');
       const created = (await tx.query<{ id: string }>(
         `INSERT INTO distant_relative_joins
@@ -1465,14 +1683,6 @@ export class DistantJoinService {
         tx,
       );
 
-      const secondYesIds = await this.secondYesRecipients(
-        tx,
-        row.family_id,
-        personId,
-        actor.id,
-        inviterPersonId,
-        row.account_id,
-      );
       await this.emitFamilyNotice(tx, 'DISTANT_SECOND_YES_NEEDED', 'DISTANT_RELATIVE_JOIN', created.id, actor.id, secondYesIds);
 
       return { distantJoinId: created.id, status: 'WAITING_SECOND' as const };
@@ -1509,6 +1719,16 @@ export class DistantJoinService {
         throw new ConflictException({ errorCode: 'UNPLACED_ALREADY_HANDLED', message: 'Already handled.' });
       }
       const next: UnplacedStatus = mitOrFriend ? 'MIT_FRIEND' : 'WAITING';
+      if (next !== row.status) {
+        await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('unplaced-invite:' || $1, 0))", [row.inviter_user_id]);
+        await this.assertUnderUnplacedLimit(
+          tx,
+          row.inviter_user_id,
+          next === 'MIT_FRIEND' ? 'MIT_FRIEND' : 'NEEDS_PLACE',
+          undefined,
+          row.id,
+        );
+      }
       await tx.query('UPDATE unplaced_memberships SET status = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1', [id, next]);
       await this.audit.recordAuditIntent(
         {
@@ -1781,15 +2001,85 @@ export class DistantJoinService {
     return Boolean(row);
   }
 
+  private async blockState(tx: PoolClient, viewerId: string, otherId: string): Promise<{ blocked: boolean; blockedByMe: boolean }> {
+    if (viewerId === otherId) return { blocked: false, blockedByMe: false };
+    const rows = (await tx.query<{ blocker_id: string }>(
+      `SELECT blocker_id FROM chat_blocks
+        WHERE (blocker_id = $1 AND blocked_id = $2) OR (blocker_id = $2 AND blocked_id = $1)`,
+      [viewerId, otherId],
+    )).rows;
+    return {
+      blocked: rows.length > 0,
+      blockedByMe: rows.some((r) => r.blocker_id === viewerId),
+    };
+  }
+
   private async isBlocked(tx: PoolClient, a: string, b: string): Promise<boolean> {
-    if (a === b) return false;
-    const row = (await tx.query<{ ok: number }>(
-      `SELECT 1 AS ok FROM chat_blocks
-        WHERE (blocker_id = $1 AND blocked_id = $2) OR (blocker_id = $2 AND blocked_id = $1)
-        LIMIT 1`,
-      [a, b],
+    return (await this.blockState(tx, a, b)).blocked;
+  }
+
+  /**
+   * Enforces per-inviter caps under the caller's advisory lock:
+   * - NEEDS_PLACE: open unexpired invites + active WAITING people <= MAX_WAITING_PER_INVITER (5)
+   * - MIT_FRIEND:  open unexpired invites + active MIT_FRIEND people <= MAX_MIT_FRIENDS_PER_INVITER (10)
+   */
+  private async assertUnderUnplacedLimit(
+    tx: PoolClient,
+    inviterUserId: string,
+    kind: UnplacedInviteKind,
+    excludeInviteId?: string,
+    excludeMembershipId?: string,
+  ): Promise<void> {
+    const status: UnplacedStatus = kind === 'MIT_FRIEND' ? 'MIT_FRIEND' : 'WAITING';
+    const counts = (await tx.query<{ members: number; invites: number }>(
+      `SELECT
+         (SELECT count(*)::int FROM unplaced_memberships
+           WHERE inviter_user_id = $1 AND status = $2
+             AND ($4::uuid IS NULL OR id <> $4::uuid)) AS members,
+         (SELECT count(*)::int FROM unplaced_invites
+           WHERE inviter_user_id = $1 AND kind = $3 AND status = 'OPEN'
+             AND expires_at > CURRENT_TIMESTAMP
+             AND ($5::uuid IS NULL OR id <> $5::uuid)) AS invites`,
+      [inviterUserId, status, kind, excludeMembershipId ?? null, excludeInviteId ?? null],
     )).rows[0];
-    return Boolean(row);
+    const total = counts.members + counts.invites;
+    if (kind === 'MIT_FRIEND' && total >= MAX_MIT_FRIENDS_PER_INVITER) {
+      throw new ConflictException({
+        errorCode: 'MIT_FRIEND_LIMIT_REACHED',
+        message: `You can have at most ${MAX_MIT_FRIENDS_PER_INVITER} active mit or close friends and open invitations at a time.`,
+      });
+    }
+    if (kind === 'NEEDS_PLACE' && total >= MAX_WAITING_PER_INVITER) {
+      throw new ConflictException({
+        errorCode: 'UNPLACED_LIMIT_REACHED',
+        message: `You can have at most ${MAX_WAITING_PER_INVITER} people waiting for a place and open invitations at a time.`,
+      });
+    }
+  }
+
+  private async loadCounterpartNames(
+    tx: PoolClient,
+    otherUserId: string,
+    knownPersonId: string | null,
+    behind: { persons: string[]; accounts: string[] },
+  ): Promise<{ ne: string | null; en: string | null }> {
+    if (behind.accounts.includes(otherUserId)) return { ne: null, en: null };
+    const row = (await tx.query<{ person_id: string | null; name_ne: string | null; name_en: string | null }>(
+      `SELECT u.person_id,
+              CASE WHEN COALESCE($2::uuid, u.person_id) IS NOT NULL
+                   THEN ${nameSql('COALESCE($2::uuid, u.person_id)', 'ne')}
+                   ELSE ${accountNameSql('u')} END AS name_ne,
+              CASE WHEN COALESCE($2::uuid, u.person_id) IS NOT NULL
+                   THEN ${nameSql('COALESCE($2::uuid, u.person_id)', 'en')}
+                   ELSE ${accountNameSql('u')} END AS name_en
+         FROM user_accounts u
+        WHERE u.id = $1`,
+      [otherUserId, knownPersonId],
+    )).rows[0];
+    if (!row) return { ne: null, en: null };
+    const checkPersonId = knownPersonId ?? row.person_id;
+    if (checkPersonId && behind.persons.includes(checkPersonId)) return { ne: null, en: null };
+    return { ne: row.name_ne, en: row.name_en };
   }
 
   private async emitFamilyNotice(
@@ -1994,54 +2284,190 @@ export class DistantJoinService {
     ];
   }
 
+  private normalizeThreadSelector(raw: unknown): string | undefined {
+    if (raw === undefined || raw === null || raw === '') return undefined;
+    if (typeof raw !== 'string') throw new BadRequestException('Invalid chat selector');
+    if (THREAD_KEY_PATTERN.test(raw)) return raw;
+    return uuid(raw, 'with').toLowerCase();
+  }
+
+  private async resolveUnplacedThreadTarget(
+    tx: PoolClient,
+    row: UnplacedRow,
+    actorId: string,
+    selector: string,
+  ): Promise<string | null> {
+    if (selector === 'inviter') return row.inviter_user_id;
+    if (THREAD_KEY_PATTERN.test(selector)) {
+      const partners = (await tx.query<{ other_user_id: string }>(
+        `SELECT other.user_id AS other_user_id
+           FROM chat_conversations c
+           JOIN chat_participants mine ON mine.conversation_id = c.id AND mine.user_id = $1
+           JOIN chat_participants other ON other.conversation_id = c.id AND other.user_id <> $1
+          WHERE c.direct_key LIKE 'unplaced:' || $2::text || ':%'`,
+        [actorId, row.id],
+      )).rows;
+      for (const p of partners) {
+        if (threadKeyFor(row.id, p.other_user_id, p.other_user_id === row.inviter_user_id) === selector) {
+          return p.other_user_id;
+        }
+      }
+      if (row.status === 'WAITING') {
+        const fallback = await this.pickFallbackAdmin(tx, row);
+        if (fallback && threadKeyFor(row.id, fallback, false) === selector) {
+          return fallback;
+        }
+      }
+      return null;
+    }
+    return selector;
+  }
+
   private async resolveUnplacedChat(
     tx: PoolClient,
     actor: AuthenticatedUser,
-    rawUnplacedId?: string,
-  ): Promise<{ conversationId: string; otherUserId: string }> {
+    options: {
+      rawUnplacedId?: string;
+      withUserId?: string;
+      allowBlocked: boolean;
+      forWrite: boolean;
+      createIfMissing: boolean;
+    },
+  ): Promise<{
+    threadKey: string;
+    conversationId: string | null;
+    otherUserId: string;
+    otherRole: UnplacedChatCounterpartRole;
+    otherNameNe: string | null;
+    otherNameEn: string | null;
+    blocked: boolean;
+    blockedByMe: boolean;
+    canWrite: boolean;
+  }> {
     let row: UnplacedRow;
     let otherUserId: string;
+    let otherRole: UnplacedChatCounterpartRole;
+    let writerActive = true;
 
-    if (rawUnplacedId) {
-      const id = uuid(rawUnplacedId, 'unplaced').toLowerCase();
+    if (options.rawUnplacedId) {
+      const id = uuid(options.rawUnplacedId, 'unplaced').toLowerCase();
       const found = (await tx.query<UnplacedRow>('SELECT * FROM unplaced_memberships WHERE id = $1', [id])).rows[0];
       if (!found || (found.status !== 'WAITING' && found.status !== 'MIT_FRIEND')) {
         throw new NotFoundException('Unplaced member not found');
       }
-      if (actor.id !== found.inviter_user_id || !(await this.isInviterActiveInFamily(tx, actor.id, found.family_id))) {
+      const isActiveInviter = actor.id === found.inviter_user_id
+        && (await this.isInviterActiveInFamily(tx, actor.id, found.family_id));
+      if (!isActiveInviter) {
         await this.assertCanAdminUnplaced(tx, actor, found);
-      }
-      if (await this.isBlocked(tx, actor.id, found.account_id)) {
-        throw new ForbiddenException({ errorCode: 'CHAT_BLOCKED', message: 'You cannot message this person.' });
+        // Admins may write only while the person is waiting for a place.
+        if (found.status !== 'WAITING') {
+          throw new ForbiddenException({
+            errorCode: 'ADMIN_CHAT_WAITING_ONLY',
+            message: 'Admins can message only while a person is waiting for a place.',
+          });
+        }
       }
       row = found;
       otherUserId = found.account_id;
+      otherRole = isActiveInviter ? 'INVITER' : 'FAMILY_ADMIN';
     } else {
       row = await this.requireActiveUnplaced(tx, actor.id);
-      const inviterReady = (await this.isInviterActiveInFamily(tx, row.inviter_user_id, row.family_id))
-        && !(await this.isBlocked(tx, actor.id, row.inviter_user_id));
-      if (inviterReady) {
-        otherUserId = row.inviter_user_id;
+      const inviterActive = await this.isInviterActiveInFamily(tx, row.inviter_user_id, row.family_id);
+
+      if (options.withUserId) {
+        const targetUserId = await this.resolveUnplacedThreadTarget(tx, row, actor.id, options.withUserId);
+        if (!targetUserId) {
+          throw new NotFoundException('Chat not found');
+        }
+        const pairKey = `unplaced:${row.id}:${[actor.id, targetUserId].sort().join(':')}`;
+        const existingConv = (await tx.query<ChatConversationRow>(
+          'SELECT id FROM chat_conversations WHERE direct_key = $1',
+          [pairKey],
+        )).rows[0];
+        if (targetUserId === row.inviter_user_id) {
+          otherUserId = row.inviter_user_id;
+          otherRole = 'INVITER';
+          writerActive = inviterActive;
+        } else if (existingConv) {
+          otherUserId = targetUserId;
+          otherRole = 'FAMILY_ADMIN';
+          writerActive = row.status === 'WAITING';
+        } else if (row.status === 'WAITING') {
+          const fallback = await this.pickFallbackAdmin(tx, row);
+          if (fallback === targetUserId) {
+            otherUserId = targetUserId;
+            otherRole = 'FAMILY_ADMIN';
+            writerActive = true;
+          } else {
+            throw new NotFoundException('Chat not found');
+          }
+        } else {
+          throw new NotFoundException('Chat not found');
+        }
       } else {
-        const fallback = await this.pickFallbackAdmin(tx, row);
-        if (!fallback) {
+        const inviterBlocked = await this.isBlocked(tx, actor.id, row.inviter_user_id);
+        if (inviterActive && (!inviterBlocked || options.allowBlocked)) {
+          otherUserId = row.inviter_user_id;
+          otherRole = 'INVITER';
+          writerActive = true;
+        } else if (row.status === 'WAITING') {
+          const fallback = await this.pickFallbackAdmin(tx, row);
+          if (fallback) {
+            otherUserId = fallback;
+            otherRole = 'FAMILY_ADMIN';
+            writerActive = true;
+          } else if (inviterActive && options.allowBlocked) {
+            otherUserId = row.inviter_user_id;
+            otherRole = 'INVITER';
+            writerActive = true;
+          } else {
+            throw new ConflictException({
+              errorCode: 'NO_ADMIN_AVAILABLE',
+              message: 'No family admin is available to chat right now.',
+            });
+          }
+        } else if (inviterActive && options.allowBlocked) {
+          otherUserId = row.inviter_user_id;
+          otherRole = 'INVITER';
+          writerActive = true;
+        } else {
           throw new ConflictException({
             errorCode: 'NO_ADMIN_AVAILABLE',
             message: 'No family admin is available to chat right now.',
           });
         }
-        otherUserId = fallback;
       }
+    }
+
+    const block = await this.blockState(tx, actor.id, otherUserId);
+    const canWrite = !block.blocked && writerActive;
+    if (options.forWrite && block.blocked) {
+      throw new ForbiddenException({
+        errorCode: 'CHAT_BLOCKED',
+        message: 'Messages cannot be sent in this chat right now.',
+      });
+    }
+    if (options.forWrite && !writerActive) {
+      if (otherRole === 'FAMILY_ADMIN' && row.status !== 'WAITING') {
+        throw new ForbiddenException({
+          errorCode: 'ADMIN_CHAT_WAITING_ONLY',
+          message: 'Admins can message only while a person is waiting for a place.',
+        });
+      }
+      throw new ConflictException({
+        errorCode: 'NO_ADMIN_AVAILABLE',
+        message: 'No family admin is available to chat right now.',
+      });
     }
 
     const pair = [actor.id, otherUserId].sort();
     const directKey = `unplaced:${row.id}:${pair[0]}:${pair[1]}`;
-    await tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [directKey]);
+    await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [directKey]);
     let conv = (await tx.query<ChatConversationRow>(
       'SELECT id FROM chat_conversations WHERE direct_key = $1',
       [directKey],
     )).rows[0];
-    if (!conv) {
+    if (!conv && options.createIfMissing) {
       conv = (await tx.query<ChatConversationRow>(
         `INSERT INTO chat_conversations (conversation_type, is_group, created_by, direct_key)
          VALUES ('DIRECT', FALSE, $1, $2)
@@ -2054,7 +2480,23 @@ export class DistantJoinService {
         [conv.id, pair[0], pair[1]],
       );
     }
-    return { conversationId: conv.id, otherUserId };
+
+    const behind = await branchHidden(tx, actor.id);
+    const names = options.rawUnplacedId
+      ? await this.loadCounterpartNames(tx, otherUserId, null, behind)
+      : await this.loadCounterpartNames(tx, otherUserId, otherRole === 'INVITER' ? row.inviter_person_id : null, behind);
+
+    return {
+      threadKey: threadKeyFor(row.id, otherUserId, otherUserId === row.inviter_user_id),
+      conversationId: conv?.id ?? null,
+      otherUserId,
+      otherRole,
+      otherNameNe: names.ne,
+      otherNameEn: names.en,
+      blocked: block.blocked,
+      blockedByMe: block.blockedByMe,
+      canWrite,
+    };
   }
 
   private toSummaryDto(

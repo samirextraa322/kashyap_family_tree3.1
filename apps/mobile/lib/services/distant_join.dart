@@ -161,6 +161,7 @@ class UnplacedChatMessage {
 
 class UnplacedChatThreadItem {
   const UnplacedChatThreadItem({
+    this.threadKey,
     this.conversationId,
     required this.otherUserId,
     required this.role,
@@ -176,6 +177,7 @@ class UnplacedChatThreadItem {
 
   factory UnplacedChatThreadItem.fromJson(Map<dynamic, dynamic> json) =>
       UnplacedChatThreadItem(
+        threadKey: json['threadKey'] as String?,
         conversationId: json['conversationId'] as String?,
         otherUserId: '${json['otherUserId']}',
         role: json['role'] == 'FAMILY_ADMIN'
@@ -191,6 +193,7 @@ class UnplacedChatThreadItem {
         canWrite: json['canWrite'] != false,
       );
 
+  final String? threadKey;
   final String? conversationId;
   final String otherUserId;
   final UnplacedChatRole role;
@@ -214,6 +217,7 @@ class UnplacedChatThreadItem {
   PlaceNotKnownChatThread toViewModel({required bool nepali}) =>
       PlaceNotKnownChatThread(
         otherUserId: otherUserId,
+        threadKey: threadKey,
         role: role,
         displayName: _pickName(nameNe, nameEn, nepali: nepali).isEmpty
             ? null

@@ -139,3 +139,33 @@ export interface UnplacedChatMessageDto {
   text: string;
   createdAt: string;
 }
+
+export type UnplacedChatCounterpartRole = 'INVITER' | 'FAMILY_ADMIN';
+
+export interface UnplacedChatThreadDto {
+  threadKey: string;
+  conversationId: string | null;
+  otherUserId: string;
+  role: UnplacedChatCounterpartRole;
+  nameNe: string | null;
+  nameEn: string | null;
+  lastMessageText: string | null;
+  lastMessageAt: string | null;
+  messageCount: number;
+  blocked: boolean;
+  blockedByMe: boolean;
+  canWrite: boolean;
+}
+
+export interface UnplacedChatDetailDto {
+  threadKey: string;
+  conversationId: string | null;
+  otherUserId: string;
+  otherRole: UnplacedChatCounterpartRole;
+  otherNameNe: string | null;
+  otherNameEn: string | null;
+  blocked: boolean;
+  blockedByMe: boolean;
+  canWrite: boolean;
+  messages: UnplacedChatMessageDto[];
+}
