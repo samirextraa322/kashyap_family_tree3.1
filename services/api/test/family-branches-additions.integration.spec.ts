@@ -85,14 +85,14 @@ describe('Additions inside a private branch are never stuck, and never tell who 
   });
 
   it('nor does the duplicate check for a new record, for the owner who runs the records', async () => {
-    const names = [{ language: 'en', fullName: 'Prvcousin Madeup', isPrimary: true }];
+    const names = [{ language: 'en', firstName: 'Prvcousin', lastName: 'Madeup', fullName: 'Prvcousin Madeup', isPrimary: true }];
     const looked = await t.call(t.who.Pokowner, 'post', '/genealogy/duplicates/evaluate', { names });
     expect(looked.status).toBeLessThan(300);
     expect(JSON.stringify(looked.body)).not.toContain(t.p.Prvcousin);
-    const made = await t.call(t.who.Pokowner, 'post', '/genealogy/persons', {
+    const made = await t.call(t.who.Pokowner, 'post', '/genealogy/people', {
       names, gender: 'FEMALE', livingStatus: 'LIVING', branchId: t.branch, generation: 3, justificationReason: 'Made-up test record',
     });
-    expect(made.body.errorCode).not.toBe('DUPLICATE_CANDIDATE_DETECTED');
+    expect(made.status).toBe(201);
     expect(JSON.stringify(made.body)).not.toContain(t.p.Prvcousin);
   });
 });
