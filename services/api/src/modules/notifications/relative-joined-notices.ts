@@ -1,4 +1,5 @@
 import type { DatabaseService } from '../../database/database.service';
+import { branchHidden } from '../../database/repositories/branch-wall';
 import type { FamilyCirclesService } from '../genealogy';
 
 export interface RelativeJoinedText {
@@ -40,9 +41,12 @@ export async function relativeJoinedTexts(db: DatabaseService, noticeIds: string
     [noticeIds, readerId])).rows;
   const siblingRow = rows.find((row) => !row.near);
   const seen = siblingRow && circles ? (await circles.forPerson(siblingRow.reader_person_id, true)).seen : undefined;
+  // The line carries names, so whom a private branch keeps from the reader is asked here (branch-wall.ts).
+  const behind = new Set(rows.length ? (await branchHidden(db, readerId)).persons : []);
   return new Map(rows.flatMap((row) => {
-    if (!row.person_ne || !row.person_en || (!row.near && !seen?.has(row.person_id))) return [];
-    const inviter = row.inviter_ne && row.inviter_en && (row.near || (row.inviter_id && seen?.has(row.inviter_id)));
+    if (!row.person_ne || !row.person_en || behind.has(row.person_id) || (!row.near && !seen?.has(row.person_id))) return [];
+    const inviter = row.inviter_ne && row.inviter_en && !(row.inviter_id && behind.has(row.inviter_id)) &&
+      (row.near || (row.inviter_id && seen?.has(row.inviter_id)));
     if (row.near && !(row.inviter_ne && row.inviter_en)) return [];
     return [[row.id, {
       personId: row.person_id,

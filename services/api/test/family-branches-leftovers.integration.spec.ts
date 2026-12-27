@@ -1,4 +1,4 @@
-import { branchFamily, BranchFamily } from './helpers/branch-family';
+import { branchFamily, BranchFamily, Who } from './helpers/branch-family';
 
 /**
  * What was said or counted while a branch was open, or across one connected household: a chat card of an event,
@@ -10,6 +10,7 @@ describe('A private branch: cards, names and numbers', () => {
   let group: string;
   let post: string;
   let closed = false;
+  const uncle = {} as Who;
 
   beforeAll(async () => {
     t = await branchFamily('family_branches_leftovers');
@@ -34,5 +35,27 @@ describe('A private branch: cards, names and numbers', () => {
     await close();
     expect(await read()).not.toContain('PrvFeast');
     expect(await read()).toContain('PokWords');
+  });
+
+  it('a "joined the family" line does not name an inviter the reader may not see', async () => {
+    await close();
+    // Poksis marries Prvuncle: his household opens to her, his child from before does not.
+    await t.marry('Poksis', 'Prvuncle');
+    Object.assign(uncle, await t.signIn('Prvuncle'));
+    const claim = await t.id(`INSERT INTO profile_claims(target_person_id,claimant_user_id,status,relationship_description,statement_of_truth)
+      VALUES($1,$2,'APPROVED','x',TRUE) RETURNING id`, [t.p.Prvuncle, uncle.userId]);
+    const invitation = await t.id(`INSERT INTO relative_invitations(target_person_id,inviter_user_id,inviter_person_id,relation,token_hash,status,
+        expires_at,opened_by,opened_at,decided_by,decided_at,claim_id)
+      VALUES($1,$2,$3,'PARENT',repeat('a',64),'JOINED',NOW()+INTERVAL '1 day',$4,NOW(),$2,NOW(),$5) RETURNING id`,
+      [t.p.Prvuncle, t.who.Prvcousin.userId, t.p.Prvcousin, uncle.userId, claim]);
+    const outbox = await t.id(`INSERT INTO audit_outbox(action,entity_type,entity_id,actor_id,new_value)
+      VALUES('RELATIVE_JOINED','RELATIVE_INVITATION',$1,$2,'{}') RETURNING id`, [invitation, uncle.userId]);
+    await t.db.query(`INSERT INTO notification_inbox(outbox_id,recipient_user_id,category,action,message,destination)
+      VALUES($1,$2,'WORKFLOW','RELATIVE_JOINED','Someone in your family joined the app.','/link-requests')`, [outbox, t.who.Poksis.userId]);
+
+    const inbox = JSON.stringify(await t.must(t.who.Poksis, 'get', '/notifications?limit=50'));
+    expect(inbox).toContain('Prvuncle Madeup joined the family.');
+    expect(inbox).not.toContain('Prvcousin');
+    await t.db.query('DELETE FROM spouse_links WHERE person_id = $1', [t.p.Poksis]);
   });
 });
