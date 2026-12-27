@@ -796,7 +796,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                   ),
                 ListTile(
                   key: ValueKey('tree-suggest-${node.id}'),
-                  leading: const AppIcon(AppGlyph.plus),
+                  leading: const AppIcon(AppGlyph.edit),
                   title:
                       Text(copy(ne: 'विवरण सच्याउनुहोस्', en: 'Fix details')),
                   onTap: () {
