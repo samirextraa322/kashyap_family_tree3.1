@@ -1,3 +1,4 @@
+import { branchHidden } from '../../database/repositories/branch-wall';
 import { inFamilySql } from '../../database/repositories/families';
 import type { PoolClient } from 'pg';
 import type { DatabaseService } from '../../database/database.service';
@@ -26,7 +27,7 @@ export const POST_ANSWERED_ACTION = 'COMMUNITY_POST_ANSWERED';
 /** One phone alert for each post and day, for comments only. */
 export const POST_COMMENTED_ACTION = 'COMMUNITY_POST_COMMENTED';
 
-interface AnswerRow { outbox_id: string; post_id: string; title: string; audience: string; user_id: string; person_id: string | null }
+interface AnswerRow { outbox_id: string; post_id: string; title: string; audience: string; user_id: string; person_id: string | null; walled: boolean }
 export interface AnsweredLine { postId: string; title: string; userIds: string[] }
 
 /**
@@ -46,7 +47,7 @@ export async function postAnswers(
     // The comment that asked for the alert, or one written since.
     : `JOIN user_accounts who ON EXISTS(SELECT 1 FROM community_comments c WHERE c.post_id=p.id AND c.author_user_id=who.id
          AND c.deleted_at IS NULL AND c.created_at>=n.created_at)`;
-  const rows = (await db.query<AnswerRow>(`SELECT n.outbox_id,p.id AS post_id,p.title,p.audience,who.id AS user_id,
+  let rows = (await db.query<AnswerRow>(`SELECT EXISTS(SELECT 1 FROM family_branches WHERE is_private) AS walled,n.outbox_id,p.id AS post_id,p.title,p.audience,who.id AS user_id,
       (SELECT wp.id FROM persons wp WHERE wp.id=who.person_id AND wp.claimed_user_id=who.id AND wp.is_archived=FALSE) AS person_id
     FROM community_post_answer_notices n JOIN community_posts p ON p.id=n.post_id AND p.deleted_at IS NULL
     JOIN user_accounts u ON u.id=p.author_user_id ${answered}
@@ -55,6 +56,13 @@ export async function postAnswers(
       AND ${inFamilySql('u.id', 'p.family_id')} AND ${inFamilySql('who.id', 'p.family_id')}
       AND NOT EXISTS(SELECT 1 FROM chat_blocks b WHERE (b.blocker_id=u.id AND b.blocked_id=who.id) OR (b.blocker_id=who.id AND b.blocked_id=u.id))`,
   [authorId, kind, only ?? null], client)).rows;
+
+  // Somebody a private branch hides from the author does not count (branch-wall.ts).
+  if (rows[0]?.walled) {
+    const scoped = { query: (sql: string, params?: unknown[]) => db.query(sql, params, client) };
+    const behind = new Set((await branchHidden(scoped, authorId, true)).accounts);
+    rows = rows.filter((row) => !behind.has(row.user_id));
+  }
 
   const forRelatives = rows.filter((row) => row.audience !== 'EVERYONE');
   let near = new Set<string>();

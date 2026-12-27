@@ -11,6 +11,7 @@ import { PrivacyEngineService } from '../genealogy/privacy/privacy-engine.servic
 import { Injectable, NotFoundException, BadRequestException, ForbiddenException, ConflictException, Optional, Inject } from '@nestjs/common';
 import { APP_CONFIG, AppConfig } from '../../platform/config/app-config';
 import { DatabaseService } from '../../database/database.service';
+import { branchHidden } from '../../database/repositories/branch-wall';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import { AuthenticatedUser } from '../auth/decorators/current-user.decorator';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
@@ -209,7 +210,8 @@ export class CommunityService {
          (SELECT count(*)::int FROM community_comments c WHERE c.post_id = p.id AND c.deleted_at IS NULL
             AND ($5 OR $6 OR COALESCE(p.branch_id, p.family_id) = ANY($7::uuid[]) OR ${notBlockedSql('$1', 'c.author_user_id')})) AS comment_count,
          EXISTS(SELECT 1 FROM community_escalations e WHERE e.post_id=p.id AND e.status='OPEN') AS escalated,
-         (SELECT count(*)::int FROM community_reports r WHERE r.post_id = p.id AND r.status = 'OPEN') AS report_count
+         (SELECT count(*)::int FROM community_reports r WHERE r.post_id = p.id AND r.status = 'OPEN') AS report_count,
+         EXISTS(SELECT 1 FROM family_branches WHERE is_private) AS walled
        FROM community_posts p LEFT JOIN user_accounts u ON u.id=p.author_user_id LEFT JOIN persons person ON person.id=u.person_id WHERE p.deleted_at IS NULL
          AND ($2 OR p.branch_id IS NULL OR p.branch_id = ANY($3::uuid[]))
          AND ($4::uuid IS NULL OR p.branch_id = $4)
@@ -241,10 +243,46 @@ export class CommunityService {
       [user.id, globalAdmin(user) || moderatorAll, branches, options.branchId || null, !!options.queue, moderatorAll, modBranches, cursor ? 0 : (page - 1) * limit, !!options.reels, reelsEnabled,
         categories, pattern, cursor?.ts ?? null, cursor?.id ?? null, limit + 1, this.nearPersons(viewer), options.id ?? null]);
     const rows = result.rows.slice(0, limit);
+    if (rows[0]?.walled) {
+      // Hearts and comments of people a private branch hides are not counted either (branch-wall.ts).
+      await this.countWithoutHidden(rows, user.id, !!options.queue || moderatorAll, modBranches);
+    }
     const names = await memberNames(this.db, rows.map(row => row.author_user_id), user.id, undefined, await this.sees(user, undefined, viewer));
     const items = await this.withPhotos(rows.map(row => this.dto(row, user, names)), names, user);
     const last = rows[rows.length - 1];
     return { items, nextCursor: result.rows.length > limit && last ? encodeCursor({ ts: last.cursor_ts, id: last.id }) : null };
+  }
+
+  private async countWithoutHidden(rows: Array<{ id: string; reaction_count: number; comment_count: number }>, userId: string,
+    seesBlocked: boolean, moderated: string[]): Promise<void> {
+    const behind = (await branchHidden(this.db, userId, true)).accounts;
+    if (!behind.length) return;
+    // The same comments as counted above, of the hidden accounts only.
+    const gone = (await this.db.query<{ id: string; hearts: number; comments: number }>(
+      `SELECT p.id,
+         (SELECT count(*)::int FROM community_reactions r WHERE r.post_id = p.id AND r.user_id = ANY($2::uuid[])) AS hearts,
+         (SELECT count(*)::int FROM community_comments c WHERE c.post_id = p.id AND c.deleted_at IS NULL AND c.author_user_id = ANY($2::uuid[])
+            AND ($3 OR COALESCE(p.branch_id, p.family_id) = ANY($4::uuid[]) OR ${notBlockedSql('$5', 'c.author_user_id')})) AS comments
+       FROM community_posts p WHERE p.id = ANY($1::uuid[])`,
+      [rows.map(row => row.id), behind, seesBlocked, moderated, userId])).rows;
+    for (const row of rows) {
+      const hidden = gone.find(one => one.id === row.id);
+      if (!hidden) continue;
+      row.reaction_count -= hidden.hearts;
+      row.comment_count -= hidden.comments;
+    }
+  }
+
+  /** How many hearts a post has for this member: nobody a private branch hides is counted. */
+  private async hearts(postId: string, userId: string, client?: PoolClient): Promise<{ count: number; mine: boolean }> {
+    const counted = async (behind: string[]) => (await this.db.query<{ count: number; mine: boolean; walled: boolean }>(
+      `SELECT count(*) FILTER (WHERE NOT (user_id = ANY($3::uuid[])))::int AS count, COALESCE(bool_or(user_id=$2),false) AS mine,
+         EXISTS(SELECT 1 FROM family_branches WHERE is_private) AS walled
+       FROM community_reactions WHERE post_id=$1`, [postId, userId, behind], client)).rows[0];
+    const all = await counted([]);
+    if (!all.walled) return all;
+    const behind = (await branchHidden(client ?? this.db, userId, true)).accounts;
+    return behind.length ? counted(behind) : all;
   }
 
   /** One post, for a notice that leads to it. */
@@ -465,7 +503,7 @@ export class CommunityService {
         await this.answers?.answered(post, user.id, 'HEART', client);
       }
       else await client.query('DELETE FROM community_reactions WHERE post_id=$1 AND user_id=$2', [id, user.id]);
-      const count = (await client.query('SELECT count(*)::int AS count FROM community_reactions WHERE post_id=$1', [id])).rows[0].count;
+      const { count } = await this.hearts(id, user.id, client);
       return { likesCount: count, isLiked: liked, reactionType };
     });
   }
@@ -474,8 +512,7 @@ export class CommunityService {
   async reactions(id: string, user: AuthenticatedUser) {
     const post = await this.visiblePost(id, user);
     const { type, countsPublic } = communityReactionConfig();
-    const row = (await this.db.query(
-      `SELECT count(*)::int AS count, COALESCE(bool_or(user_id=$2),false) AS mine FROM community_reactions WHERE post_id=$1`, [post.id, user.id])).rows[0];
+    const row = await this.hearts(post.id, user.id);
     const showCount = canSeeReactionCount({ isAuthor: post.author_user_id === user.id, isModerator: canModerate(user,post.branch_id,post.family_id) }, countsPublic);
     return { type, reactedByMe: !!row.mine, ...(showCount ? { count: row.count } : {}) };
   }

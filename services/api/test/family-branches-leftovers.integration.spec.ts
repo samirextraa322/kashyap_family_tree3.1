@@ -21,6 +21,12 @@ describe('A private branch: cards, names and numbers', () => {
       invitedUserIds: [t.who.Poksis.userId] })).id as string;
     group = (await t.must(t.who.Pokowner, 'post', '/chat/conversations', { type: 'GROUP', title: 'PokGroup', memberPersonIds: [t.p.Poksis] })).id;
     await t.must(t.who.Poksis, 'post', `/chat/conversations/${group}/messages`, { content: 'PokWords', clientMessageId: t.randomUUID(), eventId: event });
+    post = (await t.must(t.who.Poksis, 'post', '/community/posts', { title: 'PokPost', content: 'x', category: 'DISCUSSION' })).id;
+    await t.db.query("UPDATE community_posts SET status='PUBLISHED' WHERE id=$1", [post]);
+    for (const who of [t.who.Prvcousin, t.who.Pokowner]) {
+      await t.must(who, 'put', `/community/posts/${post}/like`, { liked: true });
+      await t.must(who, 'post', `/community/posts/${post}/comments`, { content: 'Words' });
+    }
   }, 240000);
   afterAll(async () => { await t?.close(); });
 
@@ -64,5 +70,18 @@ describe('A private branch: cards, names and numbers', () => {
     const mine = await t.must(t.who.Poksis, 'get', '/profile/export');
     expect(mine.rsvps).toHaveLength(1);
     expect(JSON.stringify(mine)).not.toContain('PrvFeast');
+  });
+
+  it('the numbers under a post, and in the notice of answers, count nobody who is hidden', async () => {
+    await close();
+    const shown = await t.must(t.who.Poksis, 'get', `/community/posts/${post}`);
+    expect(shown).toMatchObject({ likesCount: 1, commentsCount: 1 });
+    const feed = await t.must(t.who.Poksis, 'get', '/community/posts');
+    expect((feed.items ?? feed).find((p: { id: string }) => p.id === post)).toMatchObject({ likesCount: 1, commentsCount: 1 });
+    expect(await t.must(t.who.Poksis, 'get', `/community/posts/${post}/reactions`)).toMatchObject({ count: 1 });
+    expect(await t.must(t.who.Poksis, 'put', `/community/posts/${post}/like`, { liked: false })).toMatchObject({ likesCount: 1 });
+    const inbox = JSON.stringify(await t.must(t.who.Poksis, 'get', '/notifications?limit=50'));
+    expect(inbox).toContain('1 person answered your post');
+    expect(inbox).not.toContain('2 people');
   });
 });
