@@ -130,7 +130,7 @@ class _FirstPeopleScreenState extends State<FirstPeopleScreen> {
         ),
         content: Text(
           copy(
-            ne: 'यी सबै ठाउँ ऐच्छिक हुन्। नजिकका मान्छेहरूको नाम अहिले थप्न वा पछि थप्न सक्नुहुन्छ। थपेको नाम जस्तो लेख्नुहुन्छ, त्यस्तै रहन्छ।',
+            ne: 'यी सबै ठाउँ ऐच्छिक हुन्। नजिकका व्यक्तिहरूको नाम अहिले वा पछि थप्न सक्नुहुन्छ। थपेको नाम जस्तो लेख्नुहुन्छ, त्यस्तै रहन्छ।',
             en: 'Every place here is optional. You can add close family now or later. Each name stays exactly as typed.',
           ),
         ),
@@ -207,11 +207,11 @@ class _FirstPeopleScreenState extends State<FirstPeopleScreen> {
                     headerTitle,
                     subtitle: widget.onSlot != null
                         ? copy(
-                            ne: 'तपाईंको परिवार बनिसकेको छ। नजिकका मान्छे थप्नुहोस्।',
+                            ne: 'तपाईंको परिवार बनिसकेको छ। नजिकका व्यक्ति थप्नुहोस्।',
                             en: 'Your family is already created. Add the people closest to you.',
                           )
                         : copy(
-                            ne: 'तपाईंबाट सुरु — नजिकका मान्छे थप्नुहोस्',
+                            ne: 'तपाईंबाट सुरु — नजिकका व्यक्ति थप्नुहोस्',
                             en: 'Start with you — add the people closest to you',
                           ),
                   ),
@@ -698,6 +698,7 @@ class _PersonNameSheetState extends State<_PersonNameSheet> {
                   ne: 'नाम लेख्नुहोस्',
                   en: 'Type the name',
                 ),
+                hintMaxLines: 2,
               ),
             ),
             const SizedBox(height: 18),
@@ -707,7 +708,7 @@ class _PersonNameSheetState extends State<_PersonNameSheet> {
                 minimumSize: const Size.fromHeight(52),
               ),
               onPressed: _save,
-              child: Text(copy(ne: 'सेभ गर्नुहोस्', en: 'Save')),
+              child: Text(copy(ne: 'सुरक्षित गर्नुहोस्', en: 'Save')),
             ),
             const SizedBox(height: 8),
             if (widget.hasExisting)

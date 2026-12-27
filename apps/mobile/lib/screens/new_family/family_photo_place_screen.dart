@@ -342,7 +342,7 @@ class _FamilyPhotoPlaceScreenState extends State<FamilyPhotoPlaceScreen> {
                     children: [
                       Text(
                         copy(
-                          ne: 'कुन ठाउँ घर जस्तो लाग्छ?',
+                          ne: 'तपाईंको घरगाउँ कुन हो?',
                           en: 'Which place feels like home?',
                         ),
                         style: theme.textTheme.titleMedium,
@@ -370,6 +370,7 @@ class _FamilyPhotoPlaceScreenState extends State<FamilyPhotoPlaceScreen> {
                             ne: 'गाउँ वा जिल्ला',
                             en: 'Village or district',
                           ),
+                          hintMaxLines: 2,
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -435,7 +436,7 @@ class _FamilyPhotoPlaceScreenState extends State<FamilyPhotoPlaceScreen> {
                 ),
                 onPressed: widget.busy ? null : widget.onSkip,
                 child: Text(
-                  copy(ne: 'ठाउँ बिना बनाउनुहोस्', en: 'Create without a place'),
+                  copy(ne: 'ठाउँ नलेखी बनाउनुहोस्', en: 'Create without a place'),
                   textAlign: TextAlign.center,
                 ),
               ),
