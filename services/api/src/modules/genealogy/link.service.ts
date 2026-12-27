@@ -35,7 +35,8 @@ import {
 import { MATCHING_THRESHOLDS, scoreMatch } from '../../common/matching/name-matcher';
 import { allowedFields, uuid } from '../../common/validation/request-fields';
 import { DatabaseService } from '../../database/database.service';
-import { familyOfPersonSql, startMembership, inFamilySql } from '../../database/repositories/families';
+import { familyOfPersonSql, startMembership } from '../../database/repositories/families';
+import { notFormerCodeFamilySql } from '../../database/repositories/family-code-waiting';
 import { alignGenerations } from '../../database/repositories/generations';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
@@ -1278,7 +1279,7 @@ export class LinkService {
           OR lr.child_account_id = $1
           OR cp.claimed_user_id = $1)
          AND (lr.kind = 'parent_child' OR $2)
-         AND ${inFamilySql('$1::uuid', 'pp.family_id')}
+         AND ${notFormerCodeFamilySql('$1::uuid', 'pp.family_id')}
        ORDER BY lr.created_at DESC, lr.id DESC
        LIMIT 100`,
       [actor.id, allRelations && relativeInvitesEnabled()],

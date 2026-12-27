@@ -1,3 +1,5 @@
+import { inFamilySql } from './families';
+
 /** A waiting row whose entry code still works. History alone never prevents starting again. */
 export const LIVE_FAMILY_CODE_WAITING = `SELECT r.id FROM family_code_join_requests r
   JOIN family_codes c ON c.id = r.code_id
@@ -8,3 +10,12 @@ export const LIVE_FAMILY_CODE_WAITING = `SELECT r.id FROM family_code_join_reque
   JOIN families f ON f.id = ip.family_id AND f.status = 'ACTIVE'
  WHERE r.account_id = $1 AND r.status = 'WAITING'
    AND c.revoked_at IS NULL AND c.expires_at > CURRENT_TIMESTAMP`;
+
+/**
+ * False only for a family this account once asked to join by code: after that ends, its own older requests must
+ * not show names of that family. Everybody else keeps seeing what they asked for, in whichever family it is.
+ */
+export function notFormerCodeFamilySql(account: string, family: string): string {
+  return `(NOT EXISTS (SELECT 1 FROM family_code_join_requests h WHERE h.account_id = ${account} AND h.family_id = ${family})
+    OR ${inFamilySql(account, family)})`;
+}

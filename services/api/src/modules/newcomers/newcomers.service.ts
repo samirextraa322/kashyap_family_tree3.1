@@ -1,4 +1,4 @@
-import { inFamilySql } from '../../database/repositories/families';
+import { notFormerCodeFamilySql } from '../../database/repositories/family-code-waiting';
 import {
   BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, Logger,
   NotFoundException, OnModuleDestroy, OnModuleInit,
@@ -248,7 +248,7 @@ export class NewcomersService implements OnModuleInit, OnModuleDestroy {
         `SELECT lr.id, lr.status, lr.created_at, lr.expires_at, lr.escalated_at, lr.parent_person_id, lr.parent_accepted_at,
                 (p.profile_visibility IN ('PUBLIC', 'VERIFIED_COMMUNITY') AND p.is_archived = FALSE AND p.privacy_redacted_at IS NULL) AS visible
            FROM link_requests lr JOIN persons p ON p.id = lr.parent_person_id
-          WHERE lr.child_account_id = $1 AND ${inFamilySql('$1::uuid', 'p.family_id')} AND (lr.status = ANY($2::text[]) OR (lr.status IN ('declined', 'expired') AND lr.updated_at > ${recent}))
+          WHERE lr.child_account_id = $1 AND ${notFormerCodeFamilySql('$1::uuid', 'p.family_id')} AND (lr.status = ANY($2::text[]) OR (lr.status IN ('declined', 'expired') AND lr.updated_at > ${recent}))
           ORDER BY lr.created_at DESC LIMIT 3`, [userId, OPEN_LINK])).rows;
       const hidden = links.length ? new Set((await branchHidden(tx, userId)).persons) : null;
       for (const row of links) {
@@ -277,7 +277,7 @@ export class NewcomersService implements OnModuleInit, OnModuleDestroy {
       const invites = (await tx.query<{ id: string; status: string; opened_at: Date; escalated_at: Date | null; over: boolean; inviter_person_id: string }>(
         `SELECT id, status, opened_at, escalated_at, inviter_person_id, expires_at <= CURRENT_TIMESTAMP AS over
            FROM relative_invitations ri
-          WHERE opened_by = $1 AND ${inFamilySql('$1::uuid', '(SELECT family_id FROM persons WHERE id = ri.target_person_id)')} AND (status = 'WAITING' OR (status = 'DECLINED' AND decided_at > ${recent}))
+          WHERE opened_by = $1 AND ${notFormerCodeFamilySql('$1::uuid', '(SELECT family_id FROM persons WHERE id = ri.target_person_id)')} AND (status = 'WAITING' OR (status = 'DECLINED' AND decided_at > ${recent}))
             AND opened_at > ${recent}
           ORDER BY opened_at DESC LIMIT 1`, [userId])).rows;
       const hiddenForInvites = invites.length ? (hidden ?? new Set((await branchHidden(tx, userId)).persons)) : null;
@@ -689,7 +689,7 @@ export class NewcomersService implements OnModuleInit, OnModuleDestroy {
 
   private async seenName(tx: PoolClient, userId: string, personId: string): Promise<Names | undefined> {
     const allowed = (await tx.query<{ visible: boolean }>(
-      `SELECT ${inFamilySql('$1::uuid', 'p.family_id')} AS visible FROM persons p WHERE p.id = $2`, [userId, personId],
+      `SELECT ${notFormerCodeFamilySql('$1::uuid', 'p.family_id')} AS visible FROM persons p WHERE p.id = $2`, [userId, personId],
     )).rows[0]?.visible;
     return allowed && (await this.links.canSeePerson(tx, userId, personId)) ? this.names(tx, personId) : undefined;
   }
