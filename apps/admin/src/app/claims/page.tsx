@@ -25,9 +25,10 @@ import {
   Textarea,
 } from '../../components/ui';
 import ClaimDisputesPanel from './claim-disputes-panel';
+import { canViewClaimDisputes } from '../../lib/family-admin';
 import { nameMatches } from '../../lib/queue-search';
 import { Monogram } from '../../components/Monogram';
-import { ClaimDetailDto, ClaimReviewBlock, ErrorCode, Role } from '@kashyap/contracts';
+import { ClaimDetailDto, ClaimReviewBlock, ErrorCode } from '@kashyap/contracts';
 
 const STATUS_FILTERS = [
   { id: 'ALL', label: 'All' },
@@ -74,7 +75,7 @@ function typedMembers(value: unknown): string[] {
 const askedBy = (claim: ClaimDetailDto) => claim.claimantName || claim.claimantEmail || claim.claimantPhoneNumber || 'Name not given';
 
 export default function ClaimsAdminPage() {
-  const { accessToken, user, hasRole, isLoading } = useAuth();
+  const { accessToken, user, isLoading, familyAccess } = useAuth();
   const ask = useAsk();
   const scope = JSON.stringify([user?.id, accessToken, isLoading]);
   const scopeRef = useRef(scope);
@@ -505,7 +506,7 @@ export default function ClaimsAdminPage() {
                   )}
                 </dl>
 
-                {hasRole(Role.SUPER_ADMIN) && accessToken && user?.id && (
+                {canViewClaimDisputes(user?.roles ?? [], familyAccess) && accessToken && user?.id && (
                   <ClaimDisputesPanel
                     key={activeClaim.id}
                     claimId={activeClaim.id}

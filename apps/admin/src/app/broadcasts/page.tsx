@@ -5,6 +5,7 @@ import { Megaphone, Plus, RefreshCw } from 'lucide-react';
 import { Role } from '@kashyap/contracts';
 import { useAuth } from '../../context/auth-context';
 import { formatDateTimeNepal, formatEnumLabel } from '../../lib/format';
+import { branchDisplayLabel } from '../../lib/family-admin';
 import {
   Alert,
   Badge,
@@ -370,7 +371,7 @@ export default function BroadcastsPage() {
                   )}
                   {available.map((b) => (
                     <option key={b.id} value={b.id}>
-                      {b.nameEnglish || b.nameNepali || b.code}
+                      {branchDisplayLabel(b)}
                     </option>
                   ))}
                 </Select>

@@ -19,6 +19,7 @@ async function open(page: Page, options: { role: string; empty: boolean; usedBef
     const path = new URL(r.url()).pathname;
     if (path.endsWith('/auth/refresh')) return route.fulfill({ json: { accessToken: 'mock-token', user } });
     if (path.endsWith('/auth/mfa/status')) return route.fulfill({ json: { required: false, verified: true } });
+    if (path.endsWith('/families/mine')) return route.fulfill({ json: { families: [], canStartFamily: false } });
     if (path.endsWith('/newcomers/empty-tree')) return route.fulfill({ json: { empty: options.empty } });
     if (path.endsWith('/genealogy/branches')) {
       return route.fulfill({ json: [{ id: 'b1', nameEnglish: 'Fictional branch', nameNepali: 'काल्पनिक', code: 'F' }] });

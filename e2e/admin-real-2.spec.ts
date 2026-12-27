@@ -9,6 +9,7 @@ async function signIn(page: Page, role = 'SUPER_ADMIN') {
   );
   await page.route('**/auth/refresh', (route) => route.fulfill({ json: { accessToken: 'mock-token', user } }));
   await page.route('**/auth/mfa/status', (route) => route.fulfill({ json: { required: false, verified: true } }));
+  await page.route('**/families/mine', (route) => route.fulfill({ json: { families: [], canStartFamily: false } }));
   await page.route('**/audit/delivery/recovery*', (route) => route.fulfill({ status: 503, json: { message: 'Unavailable' } }));
   await page.route('**/audit/delivery/pushes*', (route) => route.fulfill({ status: 503, json: { message: 'Unavailable' } }));
   await page.route('**/audit/delivery', (route) => route.fulfill({ status: 503, json: { message: 'Unavailable' } }));
@@ -42,6 +43,7 @@ test('branch verifier can sign in at the normal login page and only sees permitt
       : route.fulfill({ status: 401, json: { message: 'Unauthorized' } }),
   );
   await page.route('**/auth/mfa/status', (route) => route.fulfill({ json: { required: false, verified: true } }));
+  await page.route('**/families/mine', (route) => route.fulfill({ json: { families: [], canStartFamily: false } }));
   await page.route('**/audit/attention', (route) => route.fulfill({ json: { items: [], generatedAt: new Date().toISOString() } }));
 
   await page.goto('/login');

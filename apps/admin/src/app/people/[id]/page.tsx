@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { AlertTriangle, History, Mail, Network, Pencil, Trash2, User, Users } from 'lucide-react';
 import { useAuth } from '../../../context/auth-context';
 import { ApiClient } from '../../../lib/api-client';
+import { canArchivePeople } from '../../../lib/family-admin';
 import { formatDateTimeNepal, formatEnumLabel, formatGeneration } from '../../../lib/format';
 import {
   Alert,
@@ -52,6 +53,7 @@ export default function PersonProfilePage() {
   const router = useRouter();
   const id = params.id as string;
   const { accessToken, user, isLoading: sessionLoading } = useAuth();
+  const canArchive = canArchivePeople(user?.roles ?? []);
   const token = accessToken;
   const hasToken = Boolean(accessToken);
   // A background session refresh replaces the token. Read the newest one when needed, but do not reload:
@@ -712,26 +714,28 @@ export default function PersonProfilePage() {
       )}
 
       {/* Destructive actions grouped at the bottom */}
-      <Card className="border-red-200 bg-red-50/40">
-        <CardHeader className="border-red-100">
-          <div className="flex items-center gap-2 text-red-900">
-            <AlertTriangle className="h-4 w-4" aria-hidden="true" />
-            <CardTitle className="text-red-900">Danger zone</CardTitle>
-          </div>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p className="text-sm font-medium text-slate-900">Archive this person record</p>
-            <p className="text-xs text-slate-600">
-              Removes this record from active search and directory views. A written reason is required and audited.
-            </p>
-          </div>
-          <Button variant="danger" size="sm" onClick={() => setShowArchiveModal(true)}>
-            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Archive</span>
-          </Button>
-        </CardContent>
-      </Card>
+      {canArchive && (
+        <Card className="border-red-200 bg-red-50/40">
+          <CardHeader className="border-red-100">
+            <div className="flex items-center gap-2 text-red-900">
+              <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+              <CardTitle className="text-red-900">Danger zone</CardTitle>
+            </div>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-sm font-medium text-slate-900">Archive this person record</p>
+              <p className="text-xs text-slate-600">
+                Removes this record from active search and directory views. A written reason is required and audited.
+              </p>
+            </div>
+            <Button variant="danger" size="sm" onClick={() => setShowArchiveModal(true)}>
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Archive</span>
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Edit Person Side Panel */}
       <Dialog
@@ -874,46 +878,48 @@ export default function PersonProfilePage() {
       )}
 
       {/* Archive Dialog */}
-      <Dialog
-        open={showArchiveModal}
-        onClose={() => setShowArchiveModal(false)}
-        title="Archive record"
-        description="Archived records are removed from active search and directory views. A reason is required."
-        variant="dialog"
-        size="sm"
-        isDirty={Boolean(archiveReason.trim())}
-        footer={
-          <>
-            <Button size="sm" variant="outline" onClick={() => setShowArchiveModal(false)}>
-              Cancel
-            </Button>
-            <Button
-              size="sm"
-              variant="danger"
-              onClick={() => void handleArchive()}
-              disabled={archiving || !archiveReason.trim()}
-            >
-              {archiving ? 'Archiving...' : 'Archive'}
-            </Button>
-          </>
-        }
-      >
-        {archiveError && (
-          <Alert variant="error" className="mb-3">
-            {archiveError}
-          </Alert>
-        )}
-        <Field label="Reason for archiving" htmlFor="archive-reason" required>
-          <Textarea
-            id="archive-reason"
-            required
-            rows={3}
-            placeholder="Explain why this record is being archived..."
-            value={archiveReason}
-            onChange={(e) => setArchiveReason(e.target.value)}
-          />
-        </Field>
-      </Dialog>
+      {canArchive && (
+        <Dialog
+          open={showArchiveModal}
+          onClose={() => setShowArchiveModal(false)}
+          title="Archive record"
+          description="Archived records are removed from active search and directory views. A reason is required."
+          variant="dialog"
+          size="sm"
+          isDirty={Boolean(archiveReason.trim())}
+          footer={
+            <>
+              <Button size="sm" variant="outline" onClick={() => setShowArchiveModal(false)}>
+                Cancel
+              </Button>
+              <Button
+                size="sm"
+                variant="danger"
+                onClick={() => void handleArchive()}
+                disabled={archiving || !archiveReason.trim()}
+              >
+                {archiving ? 'Archiving...' : 'Archive'}
+              </Button>
+            </>
+          }
+        >
+          {archiveError && (
+            <Alert variant="error" className="mb-3">
+              {archiveError}
+            </Alert>
+          )}
+          <Field label="Reason for archiving" htmlFor="archive-reason" required>
+            <Textarea
+              id="archive-reason"
+              required
+              rows={3}
+              placeholder="Explain why this record is being archived..."
+              value={archiveReason}
+              onChange={(e) => setArchiveReason(e.target.value)}
+            />
+          </Field>
+        </Dialog>
+      )}
     </PageContainer>
   );
 }

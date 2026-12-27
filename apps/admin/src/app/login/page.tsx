@@ -160,7 +160,7 @@ export default function LoginPage() {
         <h1 id="login-heading" className="font-wordmark text-3xl font-semibold tracking-tight text-[#1F1A17]">
           Bansaj
         </h1>
-        <p className="mt-1.5 text-sm text-[#574D44]">Central Administration Portal</p>
+        <p className="mt-1.5 text-sm text-[#574D44]">Admin portal</p>
       </div>
 
       <Card className="w-full max-w-md rounded-[24px] shadow-warm">
