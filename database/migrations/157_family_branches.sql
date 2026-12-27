@@ -6,7 +6,8 @@
 -- owner makes it, and nothing of `branches` or `persons` changes.
 --
 -- The previous server version keeps working: these are new tables it never reads. It does not know the wall of a
--- private branch, so going back to it opens private branches; that is said in 157_family_branches.down.sql too.
+-- private branch, so going back to it would open private branches: the down files refuse while one exists, and the
+-- previous server version must not be started either while one exists.
 
 -- Give up rather than make everybody queue behind a long-running query; the server tries again when it restarts.
 SET LOCAL lock_timeout = '10s';
