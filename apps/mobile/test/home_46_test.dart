@@ -5,6 +5,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:kashyap_mobile/screens/community_screen.dart';
 import 'package:kashyap_mobile/screens/home/elder_question_source.dart';
 import 'package:kashyap_mobile/screens/home/home_feed_builder.dart';
 import 'package:kashyap_mobile/screens/home/home_feed_cards.dart';
@@ -63,6 +64,8 @@ class _FakeBackend {
   int unread = 2;
   bool withEvents = true;
   bool withPosts = true;
+  int postCount = 3;
+  String? postsNextCursor;
   bool withClaims = true;
   bool withChanges = true;
   bool withFamily = true;
@@ -321,45 +324,48 @@ class _FakeBackend {
           : []);
     }
     if (path == '/community/posts') {
+      final all = [
+        {
+          'id': 'post-1',
+          'moderationStatus': 'PUBLISHED',
+          'content': 'Clear winter morning walk above the village.',
+          'authorNameEnglish': 'Hari Gurung',
+          'authorNameNepali': 'हरि गुरुङ',
+          'createdAt': '2026-12-27T02:15:00Z',
+          'likesCount': 2,
+          'commentsCount': 1,
+          'isLiked': false,
+        },
+        {
+          'id': 'post-2',
+          'moderationStatus': 'PUBLISHED',
+          'content': 'Warm tea in the morning sun.',
+          'authorNameEnglish': 'Kamala Gurung',
+          'authorNameNepali': 'कमला गुरुङ',
+          'createdAt': '2026-12-26T08:00:00Z',
+          'likesCount': 4,
+          'commentsCount': 0,
+          'isLiked': false,
+        },
+        {
+          'id': 'post-3',
+          'moderationStatus': 'PUBLISHED',
+          'content': 'Older third post should not appear on Home.',
+          'authorNameEnglish': 'Suresh Thapa',
+          'authorNameNepali': 'सुरेश थापा',
+          'createdAt': '2026-12-24T08:00:00Z',
+          'likesCount': 1,
+          'commentsCount': 0,
+          'isLiked': false,
+        },
+      ];
+      final limit = int.tryParse(req.url.queryParameters['limit'] ?? '');
+      final available = withPosts ? all.take(postCount).toList() : <Map<String, dynamic>>[];
+      final items = limit != null ? available.take(limit).toList() : available;
+      final hasMore = postsNextCursor != null || available.length > items.length;
       return jsonResponse({
-        'items': withPosts
-            ? [
-                {
-                  'id': 'post-1',
-                  'moderationStatus': 'PUBLISHED',
-                  'content': 'Clear winter morning walk above the village.',
-                  'authorNameEnglish': 'Hari Gurung',
-                  'authorNameNepali': 'हरि गुरुङ',
-                  'createdAt': '2026-12-27T02:15:00Z',
-                  'likesCount': 2,
-                  'commentsCount': 1,
-                  'isLiked': false,
-                },
-                {
-                  'id': 'post-2',
-                  'moderationStatus': 'PUBLISHED',
-                  'content': 'Warm tea in the morning sun.',
-                  'authorNameEnglish': 'Kamala Gurung',
-                  'authorNameNepali': 'कमला गुरुङ',
-                  'createdAt': '2026-12-26T08:00:00Z',
-                  'likesCount': 4,
-                  'commentsCount': 0,
-                  'isLiked': false,
-                },
-                {
-                  'id': 'post-3',
-                  'moderationStatus': 'PUBLISHED',
-                  'content': 'Older third post should not appear on Home.',
-                  'authorNameEnglish': 'Suresh Thapa',
-                  'authorNameNepali': 'सुरेश थापा',
-                  'createdAt': '2026-12-24T08:00:00Z',
-                  'likesCount': 1,
-                  'commentsCount': 0,
-                  'isLiked': false,
-                },
-              ]
-            : [],
-        'nextCursor': null,
+        'items': items,
+        'nextCursor': hasMore ? (postsNextCursor ?? 'cursor-more') : null,
       });
     }
     if (path == '/cultural/content/published') {
@@ -574,6 +580,14 @@ void main() {
         expect(find.byKey(const ValueKey('feed-item-post:post-1')), findsOneWidget);
         expect(find.byKey(const ValueKey('feed-item-post:post-2')), findsOneWidget);
         expect(find.byKey(const ValueKey('feed-item-post:post-3')), findsNothing);
+        final seeAll = find.byKey(const ValueKey('home-see-all-news'));
+        expect(seeAll, findsOneWidget);
+        expect(find.text('See all family news'), findsOneWidget);
+        expect(tester.getSize(seeAll).height, greaterThanOrEqualTo(48));
+        final post2Bottom =
+            tester.getBottomLeft(find.byKey(const ValueKey('feed-item-post:post-2'))).dy;
+        final seeAllTop = tester.getTopLeft(seeAll).dy;
+        expect(seeAllTop, greaterThanOrEqualTo(post2Bottom));
 
         // Exactly ONE card of the day and Our roots last.
         expect(find.byKey(const ValueKey('home-card-of-day')), findsOneWidget);
@@ -588,10 +602,72 @@ void main() {
         expect(reviewY, lessThan(upcomingY));
         expect(upcomingY, lessThan(familyY));
         expect(familyY, lessThan(newsY));
-        expect(newsY, lessThan(cardY));
+        expect(newsY, lessThan(seeAllTop));
+        expect(seeAllTop, lessThan(cardY));
         expect(cardY, lessThan(rootsY));
       },
     );
+
+    testWidgets('See all family news opens Community tab and hides with 2 or fewer posts',
+        (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 2400);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+
+      // 3 posts (more exist): shown and switches to Community tab.
+      final many = _FakeBackend()..postCount = 3;
+      final apiMany = many.api();
+      addTearDown(apiMany.dispose);
+      await tester.pumpWidget(_wrap(PersonSearchScreen(
+        key: const ValueKey('see-all-many'),
+        apiService: apiMany,
+      )));
+      await tester.pumpAndSettle();
+      final seeAll = find.byKey(const ValueKey('home-see-all-news'));
+      expect(seeAll, findsOneWidget);
+      await tester.tap(seeAll);
+      await tester.pumpAndSettle();
+      expect(find.byType(CommunityScreen), findsOneWidget);
+
+      // 2 posts: absent.
+      final two = _FakeBackend()..postCount = 2;
+      final apiTwo = two.api();
+      addTearDown(apiTwo.dispose);
+      await tester.pumpWidget(_wrap(PersonSearchScreen(
+        key: const ValueKey('see-all-two'),
+        apiService: apiTwo,
+      )));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('feed-item-post:post-1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('feed-item-post:post-2')), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-see-all-news')), findsNothing);
+
+      // 1 post: absent.
+      final one = _FakeBackend()..postCount = 1;
+      final apiOne = one.api();
+      addTearDown(apiOne.dispose);
+      await tester.pumpWidget(_wrap(PersonSearchScreen(
+        key: const ValueKey('see-all-one'),
+        apiService: apiOne,
+      )));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('home-see-all-news')), findsNothing);
+
+      // Nepali label with >2 posts.
+      final ne = _FakeBackend()..postCount = 3;
+      final apiNe = ne.api();
+      addTearDown(apiNe.dispose);
+      await tester.pumpWidget(_wrap(
+        PersonSearchScreen(
+          key: const ValueKey('see-all-ne'),
+          apiService: apiNe,
+        ),
+        lang: 'ne',
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('सबै पारिवारिक समाचार हेर्नुहोस्'), findsOneWidget);
+    });
 
     testWidgets('chat at top with unread count and at zero, no unread row',
         (tester) async {

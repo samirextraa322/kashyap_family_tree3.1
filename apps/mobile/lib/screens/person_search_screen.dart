@@ -1012,6 +1012,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
           onTree: _openTree,
           onCalendar: _openCalendar,
           onEvents: () => _selectTab(AppTab.events),
+          onCommunity: () => _selectTab(AppTab.community),
           onProfile: () => _selectTab(AppTab.profile),
           searchField: searchField,
           searching: searching,

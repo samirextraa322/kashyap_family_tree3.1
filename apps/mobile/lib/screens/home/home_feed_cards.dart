@@ -2105,6 +2105,7 @@ class HomeGrowTreeCard extends StatelessWidget {
     super.key,
     this.inviteName,
     this.onInvite,
+    this.onInviteNotNow,
     this.stepTitle,
     this.stepSubtitle,
     this.stepGlyph = AppGlyph.tree,
@@ -2115,6 +2116,7 @@ class HomeGrowTreeCard extends StatelessWidget {
 
   final String? inviteName;
   final VoidCallback? onInvite;
+  final VoidCallback? onInviteNotNow;
   final String? stepTitle;
   final String? stepSubtitle;
   final AppGlyph stepGlyph;
@@ -2200,15 +2202,42 @@ class HomeGrowTreeCard extends StatelessWidget {
                         onPressed: onInvite,
                         child: Text(copy(ne: 'निम्तो', en: 'Invite')),
                       );
-                      if (narrow) {
+                      final inviteLaterBtn = !hasStep && onInviteNotNow != null
+                          ? TextButton(
+                              key: const ValueKey('home-grow-invite-not-now'),
+                              style: TextButton.styleFrom(
+                                foregroundColor: colors.muted,
+                                minimumSize: const Size(48, 48),
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 12),
+                              ),
+                              onPressed: onInviteNotNow,
+                              child:
+                                  Text(copy(ne: 'अहिले होइन', en: 'Not now')),
+                            )
+                          : null;
+                      if (narrow || inviteLaterBtn != null) {
                         return Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            icon,
-                            const SizedBox(height: 8),
-                            text,
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                icon,
+                                const SizedBox(width: 12),
+                                Expanded(child: text),
+                              ],
+                            ),
                             const SizedBox(height: 10),
-                            inviteBtn,
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                inviteBtn,
+                                if (inviteLaterBtn != null) inviteLaterBtn,
+                              ],
+                            ),
                           ],
                         );
                       }

@@ -64,7 +64,11 @@ class HomeDashboard extends StatefulWidget {
   final ValueChanged<PersonSummary> onPerson;
   final ValueChanged<String?> onTree;
   final VoidCallback onCalendar, onNotices, onCulture, onProfile;
-  final VoidCallback? onSignIn, onFindFamily, onViewVerification, onEvents;
+  final VoidCallback? onSignIn,
+      onFindFamily,
+      onViewVerification,
+      onEvents,
+      onCommunity;
   final Future<void> Function()? onSignOut;
   final ValueChanged<String?>? onMyPersonId;
 
@@ -113,6 +117,7 @@ class HomeDashboard extends StatefulWidget {
       this.onSignOut,
       this.onMyPersonId,
       this.onEvents,
+      this.onCommunity,
       this.searchField,
       this.searching = false,
       this.headerActions,
@@ -1036,6 +1041,9 @@ class _HomeDashboardState extends State<HomeDashboard>
     final recentPosts = authenticated && linked
         ? _feed.posts.take(2).toList(growable: false)
         : const <Map<String, dynamic>>[];
+    final hasMorePosts = authenticated &&
+        linked &&
+        (_feed.posts.length > 2 || _feed.hasMoreOlderOnServer);
 
     // Top blocks rendered above the lazy feed.
     final header = Padding(
@@ -1265,6 +1273,58 @@ class _HomeDashboardState extends State<HomeDashboard>
           ),
         ));
       }
+      if (hasMorePosts) {
+        topBlocks.add(
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: InkWell(
+              key: const ValueKey('home-see-all-news'),
+              borderRadius: BorderRadius.circular(14),
+              onTap: widget.onCommunity ??
+                  () => Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder: (_) =>
+                              CommunityScreen(apiService: widget.api),
+                        ),
+                      ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          context.launchText(
+                            ne: 'सबै पारिवारिक समाचार हेर्नुहोस्',
+                            en: 'See all family news',
+                          ),
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodyMedium
+                              ?.copyWith(
+                                color: context.colors.muted,
+                                fontWeight: FontWeight.w600,
+                              ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      AppIcon(
+                        AppGlyph.next,
+                        size: 16,
+                        color: context.colors.muted,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      }
       // 5. ONE card of the day (elder, grow, or culture)
       if (cardOfDay != null) {
         topBlocks.add(Padding(
@@ -1428,7 +1488,25 @@ class _HomeDashboardState extends State<HomeDashboard>
         final AppGlyph stepGlyph;
         final VoidCallback? onAdd;
         final VoidCallback? onNotNow;
-        if (treeGap != null) {
+        if (photoDue) {
+          stepTitle = copy(ne: 'आफ्नो फोटो थप्नुहोस्', en: 'Add your photo');
+          stepSubtitle = copy(
+            ne: 'आफन्तले सजिलै चिन्नेछन्',
+            en: 'So relatives know it is you',
+          );
+          stepGlyph = AppGlyph.camera;
+          onAdd = _addPhoto;
+          onNotNow = () => _feed.dismissTreeGap('next:photo');
+        } else if (parentsDue && personId != null) {
+          stepTitle = copy(ne: 'आफ्ना आमाबुबा थप्नुहोस्', en: 'Add your parents');
+          stepSubtitle = copy(
+            ne: 'तपाईंको परिवार वृक्ष यहीँबाट सुरु हुन्छ',
+            en: 'Your family tree grows from here',
+          );
+          stepGlyph = AppGlyph.family;
+          onAdd = () => _addParents(personId);
+          onNotNow = () => _feed.dismissTreeGap('next:parents');
+        } else if (treeGap != null) {
           final gapName = treeGap.displayName(nepali: usesNepali);
           stepTitle = copy(
             ne: '$gapName का आमाबुबा को हुनुहुन्थ्यो?',
@@ -1441,24 +1519,6 @@ class _HomeDashboardState extends State<HomeDashboard>
           stepGlyph = AppGlyph.tree;
           onAdd = _openLinkRequestsAndRefresh;
           onNotNow = () => _feed.dismissTreeGap(treeGap.gapId);
-        } else if (parentsDue && personId != null) {
-          stepTitle = copy(ne: 'आफ्ना आमाबुबा थप्नुहोस्', en: 'Add your parents');
-          stepSubtitle = copy(
-            ne: 'तपाईंको परिवार वृक्ष यहीँबाट सुरु हुन्छ',
-            en: 'Your family tree grows from here',
-          );
-          stepGlyph = AppGlyph.family;
-          onAdd = () => _addParents(personId);
-          onNotNow = () => _feed.dismissTreeGap('next:parents');
-        } else if (photoDue) {
-          stepTitle = copy(ne: 'आफ्नो फोटो थप्नुहोस्', en: 'Add your photo');
-          stepSubtitle = copy(
-            ne: 'आफन्तले सजिलै चिन्नेछन्',
-            en: 'So relatives know it is you',
-          );
-          stepGlyph = AppGlyph.camera;
-          onAdd = _addPhoto;
-          onNotNow = () => _feed.dismissTreeGap('next:photo');
         } else {
           stepTitle = null;
           stepSubtitle = null;
@@ -1469,6 +1529,9 @@ class _HomeDashboardState extends State<HomeDashboard>
         return HomeGrowTreeCard(
           inviteName: toInvite?.name(usesNepali),
           onInvite: toInvite == null ? null : () => _invite(toInvite),
+          onInviteNotNow: toInvite == null
+              ? null
+              : () => _feed.dismissTreeGap(_inviteStep, hideFor: _inviteEvery),
           stepTitle: stepTitle,
           stepSubtitle: stepSubtitle,
           stepGlyph: stepGlyph,
