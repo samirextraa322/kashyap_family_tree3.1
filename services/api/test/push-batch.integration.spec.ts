@@ -90,16 +90,37 @@ describe('Batched push lane (real PostgreSQL, fictional FCM)', () => {
     }
   });
 
-  it('EVT-04: dispatches 10,000 due event-day reminders in batches of at most 500 with bounded parallelism', async () => {
+  it('EVT-04 / NEXT-51: dispatches 10,000 reminders with bounded parallelism and no recursive branch plan', async () => {
     const { userIds } = await seed(10000);
+    // Profile an actual lane decision with its real 2,000-recipient parameters,
+    // including planning and JIT, rather than timing only executor nodes.
+    const originalQuery = db.query.bind(db);
+    let measured = false;
+    const profile = jest.spyOn(db, 'query').mockImplementation(async (text: string, params?: unknown[]) => {
+      if (!measured && text.includes('AS decision') && text.includes('LEFT JOIN LATERAL')) {
+        measured = true;
+        const result = await originalQuery('EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ' + text, params);
+        const plan = result.rows[0]['QUERY PLAN'][0];
+        const settings = (await originalQuery("SELECT current_setting('jit') AS jit, pg_jit_available() AS available")).rows[0];
+        console.info('NEXT-51 push decision ' + JSON.stringify({ planningMs: plan['Planning Time'],
+          executionMs: plan['Execution Time'], estimatedCost: plan.Plan['Total Cost'],
+          jit: plan.JIT ?? null, jitSetting: settings.jit, jitAvailable: settings.available }));
+        expect(JSON.stringify(plan.Plan).includes('Recursive Union')).toBe(false);
+        expect(plan.Plan['Total Cost']).toBeLessThan(100_000_000);
+      }
+      return originalQuery(text, params);
+    });
     fake.latencyMs = 50;
     const started = Date.now();
     let runs = 0;
-    for (;;) {
-      const run = await dispatcher.runPushBatchLane();
-      if (!run || !run.claimed) break;
-      runs++;
-    }
+    try {
+      for (;;) {
+        const run = await dispatcher.runPushBatchLane();
+        if (!run || !run.claimed) break;
+        runs++;
+      }
+    } finally { profile.mockRestore(); }
+    expect(measured).toBe(true);
     const seconds = (Date.now() - started) / 1000;
     console.info(`E0-6 throughput: 10000 reminders, ${fake.calls.length} FCM calls, ${runs} runs, ${seconds.toFixed(1)} s, max in flight ${fake.maxInFlight}`);
     expect(await statuses(userIds)).toEqual({ SENT: 10000 });

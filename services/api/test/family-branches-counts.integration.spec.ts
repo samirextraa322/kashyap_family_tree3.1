@@ -1,3 +1,4 @@
+import { hiddenEventHostsSql } from '../src/database/repositories/branch-wall';
 import { eventVisibility, eventViewableOrSuperAdmin } from '../src/modules/calendar';
 import { Role } from '@kashyap/contracts';
 import { branchFamily, BranchFamily, Who } from './helpers/branch-family';
@@ -159,13 +160,17 @@ describe('A private branch: nothing outside changes when something is added insi
   });
 
   it('NEXT-51 walks the branch graph once per page or roster and zero times without private branches', async () => {
-    interface Plan { 'Node Type': string; 'Actual Loops': number; Plans?: Plan[] }
+    interface Plan { 'Node Type': string; 'Actual Loops': number; 'Function Name'?: string; Plans?: Plan[] }
     const walks = (plan: Plan): number =>
-      (plan['Node Type'] === 'Recursive Union' ? plan['Actual Loops'] : 0) +
+      (plan['Function Name'] === 'calendar_hidden_event_hosts' ? plan['Actual Loops'] : 0) +
       (plan.Plans ?? []).reduce((sum, child) => sum + walks(child), 0);
     const explain = async (query: string, params: unknown[]) => {
       const answer = await t.db.query(`EXPLAIN (ANALYZE, FORMAT JSON) ${query}`, params);
-      return walks(answer.rows[0]['QUERY PLAN'][0].Plan as Plan);
+      const plan = answer.rows[0]['QUERY PLAN'][0].Plan as Plan;
+      // NEXT-51 performance regression: the graph must not inflate the caller's
+      // plan (and trigger whole-query JIT), even while a branch is private.
+      expect(JSON.stringify(plan).includes('Recursive Union')).toBe(false);
+      return walks(plan);
     };
     const page = `WITH events AS MATERIALIZED (SELECT e.* FROM calendar_events e CROSS JOIN generate_series(1,8))
       SELECT e.id FROM events e JOIN user_accounts u ON u.id=$1 WHERE ${eventVisibility('e','u','$1::uuid')}`;
@@ -182,6 +187,34 @@ describe('A private branch: nothing outside changes when something is added insi
         }
       } finally { await client.query('ROLLBACK TO SAVEPOINT no_private'); }
     });
+  });
+
+
+  it('NEXT-51 uses one snapshot for the private-branch gate and hidden organizers, with no stale cache', async () => {
+    const event = (await t.db.query(`INSERT INTO calendar_events(title,event_type,host_user_id,audience_scope,starts_at)
+      VALUES('Fictional snapshot gathering','GENERAL_EVENT',$1,'COMMUNITY',NOW()) RETURNING id`, [t.who.Prvadmin.userId])).rows[0].id as string;
+    const reader = await t.db.getClient();
+    const writer = await t.db.getClient();
+    const hidden = async () => (await reader.query(
+      `SELECT host_id FROM (${hiddenEventHostsSql('$1::uuid')}) hidden`, [t.who.Poksis.userId],
+    )).rows.map((row: { host_id: string }) => row.host_id);
+    try {
+      await writer.query('UPDATE family_branches SET is_private=FALSE WHERE id=$1', [dharan]);
+      await reader.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
+      expect(await hidden()).toEqual([]); // Establish the snapshot before the change.
+      await writer.query('UPDATE family_branches SET is_private=TRUE WHERE id=$1', [dharan]);
+      expect(await hidden()).toEqual([]); // Same visibility as an already-started statement today.
+      await reader.query('COMMIT');
+      expect(await hidden()).toContain(t.who.Prvadmin.userId); // Next snapshot must see it immediately.
+      await writer.query('UPDATE family_branches SET is_private=FALSE WHERE id=$1', [dharan]);
+      expect(await hidden()).toEqual([]);
+    } finally {
+      await reader.query('ROLLBACK');
+      await writer.query('UPDATE family_branches SET is_private=TRUE WHERE id=$1', [dharan]);
+      reader.release();
+      writer.release();
+      await t.db.query('DELETE FROM calendar_events WHERE id=$1', [event]);
+    }
   });
 
   it('for the owner, the other branch and the platform admin', async () => {

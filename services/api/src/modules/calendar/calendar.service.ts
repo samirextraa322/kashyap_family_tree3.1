@@ -20,7 +20,7 @@ import { CalendarDeliveryService } from './calendar-delivery.service';
 import {
   eventVisibility,
   eventViewableOrSuperAdmin,
-  superAdminSql,
+  eventListVisibility,
   recurrenceVisibility,
   syncLateClaimerCalendarInbox,
   syncLateClaimerReminders,
@@ -899,7 +899,7 @@ export class CalendarService {
     const past=options?.when==='past';
     const over=`COALESCE(CASE WHEN e.starts_at IS NOT NULL THEN e.starts_at<$8::timestamptz ELSE e.date_bs<$9::text END,false)`;
     const matching=`SELECT e.* FROM calendar_events e JOIN user_accounts u ON u.id=$1
-      WHERE ${recurrenceVisibility()} AND (${eventVisibility('e','u','$1::uuid')} OR ${superAdminSql('e','u','$1::uuid')})
+      WHERE ${recurrenceVisibility()} AND ${eventListVisibility('e','u','$1::uuid')}
       AND (($2::int IS NULL OR left(e.date_bs,4)=$2::text OR e.tithi_year_bs=$2)
         AND ($3::int IS NULL OR substring(e.date_bs,6,2)=$3::text OR substring(e.date_bs,6,2)=LPAD($3::text,2,'0') OR e.tithi_month_bs=$3)
         OR (e.date_bs IS NULL AND e.starts_at>=$6::timestamptz AND e.starts_at<$7::timestamptz))
@@ -934,7 +934,7 @@ export class CalendarService {
     await syncLateClaimerCalendarInbox(this.db,actor.id);
     await syncLateClaimerReminders(this.db,actor.id);
     const rows=(await this.db.query(`SELECT e.* FROM calendar_events e JOIN user_accounts u ON u.id=$1
-      WHERE ${recurrenceVisibility()} AND (${eventVisibility('e','u','$1::uuid')} OR ${superAdminSql('e','u','$1::uuid')})
+      WHERE ${recurrenceVisibility()} AND ${eventListVisibility('e','u','$1::uuid')}
       AND (($2::int IS NULL OR left(e.date_bs,4)=$2::text OR e.tithi_year_bs=$2)
         AND ($3::int IS NULL OR substring(e.date_bs,6,2)=$3::text OR substring(e.date_bs,6,2)=LPAD($3::text,2,'0') OR e.tithi_month_bs=$3)
         OR (e.date_bs IS NULL AND e.starts_at>=$8::timestamptz AND e.starts_at<$9::timestamptz))
@@ -957,7 +957,7 @@ export class CalendarService {
     const displayDate=period.source==='AD'?"to_char(e.starts_at AT TIME ZONE 'Asia/Kathmandu','YYYY-MM-DD')":"e.date_bs";
     const eligible=`SELECT e.*,${displayDate} AS display_date FROM calendar_events e JOIN user_accounts u ON u.id=$1
       CROSS JOIN (SELECT $2::text AS period_start,$3::text AS period_end,$4::int AS period_year,$5::int AS period_month) bounds
-      WHERE ${recurrenceVisibility()} AND (${eventVisibility('e','u','$1::uuid')} OR ${superAdminSql('e','u','$1::uuid')}) AND (${dateFilter})`;
+      WHERE ${recurrenceVisibility()} AND ${eventListVisibility('e','u','$1::uuid')} AND (${dateFilter})`;
     const params=[actor.id,period.source==='AD'?period.start:period.view==='DAY'?period.date:period.prefix,period.end,period.year,period.month];
     // A dot promises something to go to; a cancelled event stays in the list, marked, but is not counted.
     const counts=(await this.db.query(`WITH eligible AS (${eligible}) SELECT display_date,count(*) FILTER (WHERE lifecycle_state<>'CANCELLED')::int AS count FROM eligible GROUP BY display_date`,params)).rows;

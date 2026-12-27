@@ -98,16 +98,24 @@ export function hiddenPersonsSql(account: string): string {
   return `SELECT person_id FROM (${hiddenReadersSql(`SELECT ${account} AS id`)}) hidden_reader`;
 }
 
-/** Uncorrelated hidden (viewer, organizer) pairs: one graph per statement, one household
- * expansion per reader. IN lets PostgreSQL hash this once before filtering event rows. */
-export function hiddenEventHostsSql(viewer?: string, event?: string): string {
-  const hosts = event ? `SELECT host_user_id AS id FROM calendar_events WHERE id=${event}` : 'SELECT id FROM user_accounts';
+/** The graph SQL stays here with the other branch rules. All runtime values are
+ * parameters; only this application's SQL is quoted as the function's first arg.
+ * PL/pgSQL prevents the graph's estimates from inflating every caller's plan. */
+function eventHostGraphSql(): string {
+  const hosts = 'SELECT DISTINCT host_user_id AS id FROM calendar_events WHERE $2::uuid IS NULL OR id=$2::uuid';
   return `WITH hosts AS MATERIALIZED (${hosts}), reader_hidden AS MATERIALIZED (${hiddenReadersSql(
-    `SELECT id FROM user_accounts WHERE ${viewer ? `id=${viewer} AND ` : ''}EXISTS(SELECT 1 FROM family_branches WHERE status='ACTIVE' AND is_private)`,
+    `SELECT id FROM user_accounts WHERE ($1::uuid IS NULL OR id=$1::uuid) AND EXISTS(SELECT 1 FROM family_branches WHERE status='ACTIVE' AND is_private)`,
     'SELECT u.person_id FROM user_accounts u JOIN hosts h ON h.id=u.id WHERE u.person_id IS NOT NULL UNION SELECT fm.person_id FROM family_memberships fm JOIN hosts h ON h.id=fm.account_id WHERE fm.person_id IS NOT NULL',
   )})
   SELECT h.viewer_id,host.id FROM reader_hidden h JOIN user_accounts host ON host.person_id=h.person_id JOIN hosts selected ON selected.id=host.id
   UNION SELECT h.viewer_id,fm.account_id FROM reader_hidden h JOIN family_memberships fm ON fm.person_id=h.person_id JOIN hosts selected ON selected.id=fm.account_id`;
+}
+
+/** Uncorrelated: PostgreSQL hashes these pairs once per predicate, in the same
+ * statement snapshot as the event rows. There is no cross-statement cache. */
+export function hiddenEventHostsSql(viewer?: string, event?: string): string {
+  const graph = eventHostGraphSql().replace(/'/g, "''");
+  return `SELECT viewer_id,host_id FROM calendar_hidden_event_hosts('${graph}',${viewer ?? 'NULL::uuid'},${event ?? 'NULL::uuid'})`;
 }
 
 export interface BranchHidden {

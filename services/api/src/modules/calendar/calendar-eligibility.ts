@@ -18,7 +18,11 @@ function eventBranchVisible(e: string, u: string, viewer?: string, event?: strin
 
 // Alias arguments are internal SQL identifiers, never request values.
 export function eventVisibility(e = 'e', u = 'u', viewer?: string, event?: string): string {
-  return `${eventBranchVisible(e,u,viewer,event)} AND ${recurrenceVisibility(e,u)} AND ${u}.is_active=TRUE AND ${u}.is_suspended=FALSE AND ${u}.deleted_at IS NULL AND (
+  return `${eventBranchVisible(e,u,viewer,event)} AND ${eventAudienceVisibility(e,u)}`;
+}
+
+function eventAudienceVisibility(e: string, u: string): string {
+  return `${recurrenceVisibility(e,u)} AND ${u}.is_active=TRUE AND ${u}.is_suspended=FALSE AND ${u}.deleted_at IS NULL AND (
     ${e}.host_user_id=${u}.id OR ${inFamilySql(`${u}.id`, `${e}.family_id`)} AND (${e}.audience_scope='PUBLIC'
     OR (${e}.audience_scope='COMMUNITY' AND EXISTS(SELECT 1 FROM user_roles cr WHERE cr.user_id=${u}.id AND cr.role NOT IN ('GUEST','REGISTERED_USER')))
     OR (${e}.audience_scope='BRANCH' AND EXISTS(SELECT 1 FROM user_roles br WHERE br.user_id=${u}.id
@@ -38,12 +42,21 @@ export function eventVisibility(e = 'e', u = 'u', viewer?: string, event?: strin
 
 /** A Super Admin's reach past an event's audience: in the first family only. */
 export function superAdminSql(e = 'e', u = 'u', viewer?: string, event?: string): string {
-  return `(${eventBranchVisible(e,u,viewer,event)} AND ${firstFamilySql(`${e}.family_id`)} AND EXISTS(SELECT 1 FROM user_roles sr WHERE sr.user_id=${u}.id AND sr.role='SUPER_ADMIN'))`;
+  return `(${eventBranchVisible(e,u,viewer,event)} AND ${superAdminAudienceSql(e,u)})`;
+}
+
+function superAdminAudienceSql(e: string, u: string): string {
+  return `(${firstFamilySql(`${e}.family_id`)} AND EXISTS(SELECT 1 FROM user_roles sr WHERE sr.user_id=${u}.id AND sr.role='SUPER_ADMIN'))`;
+}
+
+/** The branch wall applies once to both audience and Super Admin list access. */
+export function eventListVisibility(e = 'e', u = 'u', viewer?: string, event?: string): string {
+  return `${eventBranchVisible(e,u,viewer,event)} AND (${eventAudienceVisibility(e,u)} OR ${superAdminAudienceSql(e,u)})`;
 }
 
 /** SQL predicate matching accounts that can view a calendar event (including SUPER_ADMIN for non-recurring events). */
 export function eventViewableOrSuperAdmin(e = 'e', u = 'u'): string {
-  return `(${eventVisibility(e, u)} OR (${e}.recurrence_rule_id IS NULL AND ${u}.is_active=TRUE AND ${u}.is_suspended=FALSE AND ${u}.deleted_at IS NULL AND ${superAdminSql(e, u)}))`;
+  return `(${eventBranchVisible(e,u)} AND (${eventAudienceVisibility(e,u)} OR (${e}.recurrence_rule_id IS NULL AND ${u}.is_active=TRUE AND ${u}.is_suspended=FALSE AND ${u}.deleted_at IS NULL AND ${superAdminAudienceSql(e,u)})))`;
 }
 
 /** SQL predicate matching organizers and calendar-recognized event managers for non-recurring events. */
