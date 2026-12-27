@@ -368,15 +368,18 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
       if (_hasText(p.moolGhar))
         _infoRow(copy(ne: 'मूलघर', en: 'Mool Ghar'), p.moolGhar!.trim()),
       if (_hasText(p.gotra))
-        InkWell(
-          key: const Key('person-gotra'),
-          onTap: () => OurRootsScreen.open(context, widget.apiService),
-          child: Row(children: [
-            Expanded(
-                child: _infoRow(copy(ne: 'गोत्र', en: 'Gotra'), p.gotra!.trim())),
-            AppIcon(AppGlyph.next, size: 20, color: context.colors.muted),
-          ]),
-        ),
+        p.fromConnectedFamily
+            ? _infoRow(copy(ne: 'गोत्र', en: 'Gotra'), p.gotra!.trim())
+            : InkWell(
+                key: const Key('person-gotra'),
+                onTap: () => OurRootsScreen.open(context, widget.apiService),
+                child: Row(children: [
+                  Expanded(
+                      child: _infoRow(
+                          copy(ne: 'गोत्र', en: 'Gotra'), p.gotra!.trim())),
+                  AppIcon(AppGlyph.next, size: 20, color: context.colors.muted),
+                ]),
+              ),
       if (_hasText(p.currentAddress))
         _infoRow(
           copy(ne: 'हालको ठेगाना', en: 'Current address'),
@@ -388,7 +391,9 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
       appBar: AppBar(
         title: _barTitle(displayName),
         actions: [
-          if (p.isClaimed && widget.apiService.authToken != null)
+          if (p.isClaimed &&
+              !p.fromConnectedFamily &&
+              widget.apiService.authToken != null)
             IconButton(
               icon: const Icon(Icons.flag_outlined),
               tooltip: copy(
@@ -417,14 +422,14 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
             _header(context, p, displayName),
             const SizedBox(height: 20),
             ..._actions(context, p, displayName),
-            if (isDeceased)
+            if (isDeceased && !p.fromConnectedFamily)
               ShraddhaSection(
                   api: _api,
                   personId: p.id,
                   name: displayName,
                   photoVersion: p.photoVersion,
                   padding: const EdgeInsets.only(top: 16, bottom: 4)),
-            if (_api.authToken != null)
+            if (_api.authToken != null && !p.fromConnectedFamily)
               PersonStoriesSection(api: _api, personId: p.id),
             ..._family(context, p, displayName),
             if (infoRows.isNotEmpty) ...[
@@ -481,7 +486,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
         _heading(context, copy(ne: 'सन्तान', en: 'Children')),
         ..._children(context, p),
       ],
-      if (_api.authToken != null)
+      if (_api.authToken != null && !p.fromConnectedFamily)
         Align(
           alignment: AlignmentDirectional.centerStart,
           child: Padding(
@@ -576,7 +581,10 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
           ),
         ],
         // Further away than the page itself can tell.
-        if (relation == null && !_isSelf(p) && _api.authToken != null)
+        if (!p.fromConnectedFamily &&
+            relation == null &&
+            !_isSelf(p) &&
+            _api.authToken != null)
           AsyncRelationLine(
             api: _api,
             personId: p.id,
@@ -584,6 +592,14 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
             textAlign: TextAlign.center,
             padding: const EdgeInsets.only(top: 4),
           ),
+        if (p.fromConnectedFamily) ...[
+          const SizedBox(height: 8),
+          SoftPill(
+            copy(ne: 'जोडिएको परिवारबाट', en: 'From a connected family'),
+            key: const Key('person-from-connected-family'),
+            background: context.colors.stone,
+          ),
+        ],
         if (deceased) ...[
           const SizedBox(height: 8),
           SoftPill(copy(ne: 'स्मृतिमा', en: 'In loving memory'),
@@ -618,7 +634,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
     final tree = copy(ne: 'वंशवृक्ष हेर्नुहोस्', en: 'View tree');
     final related = copy(ne: 'हाम्रो नाता के हो?', en: 'How are we related?');
     const treeIcon = AppIcon(AppGlyph.tree, size: 20);
-    if (isSelf || !signedIn) {
+    if (isSelf || !signedIn || p.fromConnectedFamily) {
       return [
         FilledButton.icon(
           key: const Key('person-action-tree'),

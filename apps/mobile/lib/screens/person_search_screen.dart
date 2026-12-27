@@ -318,10 +318,14 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
       // A code may have been used elsewhere since this was last asked.
       if (items.isEmpty && normalized.isNotEmpty) unawaited(_loadNeedsCode());
       if (items.isNotEmpty && widget.apiService.authToken != null) {
-        final fetched = await fetchRelationSummaries(
-          widget.apiService,
-          items.map((p) => p.id),
-        );
+        final ownIds =
+            items.where((p) => !p.fromConnectedFamily).map((p) => p.id);
+        final fetched = ownIds.isEmpty
+            ? const <String, RelationSummary>{}
+            : await fetchRelationSummaries(
+                widget.apiService,
+                ownIds,
+              );
         if (mounted &&
             version == _searchVersion &&
             session == widget.apiService.pushSessionGeneration) {
@@ -851,7 +855,19 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                       subtitle: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          if (_relations[person.id] case final relation?)
+                          if (person.fromConnectedFamily)
+                            Text(
+                              copy(
+                                ne: 'जोडिएको परिवारबाट',
+                                en: 'From a connected family',
+                              ),
+                              key: ValueKey('search-connected-${person.id}'),
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodySmall
+                                  ?.copyWith(color: context.colors.muted),
+                            )
+                          else if (_relations[person.id] case final relation?)
                             RelationLine(
                               key: ValueKey('search-relation-${person.id}'),
                               summary: relation,
@@ -897,6 +913,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                               onPressed: () => _openTree(person.id)),
                     ),
                     if (discovery &&
+                        !person.fromConnectedFamily &&
                         person.livingStatus == LivingStatus.living &&
                         !person.isClaimed &&
                         !person.isArchived &&
@@ -913,6 +930,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                       ),
                     // Joined already: no button to claim it, so say what to do.
                     if (discovery &&
+                        !person.fromConnectedFamily &&
                         person.livingStatus == LivingStatus.living &&
                         person.isClaimed)
                       Align(

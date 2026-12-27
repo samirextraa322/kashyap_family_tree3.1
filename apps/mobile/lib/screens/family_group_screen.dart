@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../localization/launch_copy.dart';
 import '../services/families.dart';
+import '../services/family_connections.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
@@ -9,6 +10,10 @@ import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
 import '../widgets/look/quiet_loading.dart';
+import 'connect/connect_answer_screen.dart';
+import 'connect/connect_ask_screen.dart';
+import 'connect/connect_detail_screen.dart';
+import 'connect/connect_shared.dart';
 import 'my_family_screen.dart';
 
 const _buttonSize = Size.fromHeight(52);
@@ -29,6 +34,9 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen> {
   Family? _family;
   bool _loading = true, _busy = false;
   String? _problem;
+  bool _connectOn = false;
+  List<FamilyConnection> _connections = const [];
+  String? _connectionsProblem;
 
   bool get _current => mounted && widget.api.pushSessionGeneration == _session;
 
@@ -47,7 +55,74 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen> {
   }
 
   void _changed() {
-    if (mounted && !_current) setState(() => _family = null);
+    if (mounted && !_current) {
+      setState(() {
+        _family = null;
+        _connectOn = false;
+        _connections = const [];
+      });
+    }
+  }
+
+  Future<void> _loadConnections() async {
+    if (!_current || !_connectOn) return;
+    try {
+      final list = await loadFamilyConnections(widget.api);
+      if (!_current) return;
+      setState(() {
+        _connections = list;
+        _connectionsProblem = null;
+      });
+    } catch (error) {
+      if (!mounted || !_current) return;
+      setState(() {
+        _connectionsProblem =
+            familyConnectionError(error, nepali: context.usesNepali);
+      });
+    }
+  }
+
+  Future<void> _openConnectAsk() async {
+    if (!_current) return;
+    await Navigator.push<bool>(
+      context,
+      MaterialPageRoute<bool>(
+        builder: (_) => ConnectAskScreen(
+          api: widget.api,
+          activeFamily: _family,
+        ),
+      ),
+    );
+    if (_current && _connectOn) await _loadConnections();
+  }
+
+  Future<void> _openConnectAnswer() async {
+    if (!_current) return;
+    await Navigator.push<bool>(
+      context,
+      MaterialPageRoute<bool>(
+        builder: (_) => ConnectAnswerFlowScreen(
+          api: widget.api,
+          activeFamily: _family,
+        ),
+      ),
+    );
+    if (_current && _connectOn) await _loadConnections();
+  }
+
+  Future<void> _openConnectionDetail(FamilyConnection c) async {
+    if (!_current) return;
+    await Navigator.push<bool>(
+      context,
+      MaterialPageRoute<bool>(
+        builder: (_) => ConnectDetailScreen(
+          api: widget.api,
+          initial: c,
+          activeFamily: _family,
+        ),
+      ),
+    );
+    if (_current && _connectOn) await _loadConnections();
   }
 
   Future<void> _load() async {
@@ -62,8 +137,32 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen> {
       final family =
           active == null ? null : await familyRequest(widget.api, active.id);
       if (!_current) return;
+      var connectOn = false;
+      List<FamilyConnection> connections = const [];
+      String? connectionsProblem;
+      if (family != null) {
+        try {
+          connectOn = (await widget.api.capabilities()).familiesConnect;
+        } catch (_) {
+          connectOn = false;
+        }
+        if (!_current) return;
+        if (connectOn) {
+          try {
+            connections = await loadFamilyConnections(widget.api);
+          } catch (error) {
+            if (!mounted || !_current) return;
+            connectionsProblem =
+                familyConnectionError(error, nepali: context.usesNepali);
+          }
+        }
+      }
+      if (!_current) return;
       setState(() {
         _family = family;
+        _connectOn = connectOn;
+        _connections = connections;
+        _connectionsProblem = connectionsProblem;
         _loading = false;
       });
     } catch (error) {
@@ -406,6 +505,105 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen> {
             key: const Key('family-group-read-only'),
             textAlign: TextAlign.center,
             style: theme.bodyMedium?.copyWith(color: colors.muted)),
+      if (_connectOn) ..._connectSection(context),
+    ];
+  }
+
+  List<Widget> _connectSection(BuildContext context) {
+    final copy = context.launchText;
+    final theme = Theme.of(context).textTheme;
+    final colors = context.colors;
+    return [
+      const SizedBox(height: 24),
+      Semantics(
+        header: true,
+        child: Text(
+          copy(ne: 'जोडिएका परिवार', en: 'Connected families'),
+          style: theme.titleMedium,
+        ),
+      ),
+      const SizedBox(height: 8),
+      SoftCard(
+        margin: EdgeInsets.zero,
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
+          key: const Key('family-connect-ask'),
+          leading: Icon(Icons.link, color: colors.accent),
+          title: Text(
+            copy(
+              ne: 'जीवनसाथीको परिवारसँग जोड्नुहोस्',
+              en: "Connect with my spouse's family",
+            ),
+            style: theme.titleMedium,
+          ),
+          trailing: AppIcon(AppGlyph.next, size: 18, color: colors.muted),
+          onTap: _busy ? null : _openConnectAsk,
+        ),
+      ),
+      const SizedBox(height: 8),
+      SoftCard(
+        margin: EdgeInsets.zero,
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
+          key: const Key('family-connect-have-code'),
+          leading: Icon(Icons.qr_code_scanner_outlined, color: colors.accent),
+          title: Text(
+            copy(
+              ne: 'मसँग जीवनसाथीको कोड छ',
+              en: 'I have a code from my spouse',
+            ),
+            style: theme.titleMedium,
+          ),
+          trailing: AppIcon(AppGlyph.next, size: 18, color: colors.muted),
+          onTap: _busy ? null : _openConnectAnswer,
+        ),
+      ),
+      if (_connectionsProblem != null) ...[
+        const SizedBox(height: 10),
+        Text(
+          _connectionsProblem!,
+          key: const Key('family-connect-problem'),
+          style: theme.bodyMedium
+              ?.copyWith(color: Theme.of(context).colorScheme.error),
+        ),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton(
+            key: const Key('family-connect-retry'),
+            onPressed: _loadConnections,
+            child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again')),
+          ),
+        ),
+      ],
+      if (_connections.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        for (final c in _connections)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: SoftCard(
+              margin: EdgeInsets.zero,
+              clipBehavior: Clip.antiAlias,
+              child: ListTile(
+                key: Key('family-connection-${c.connectionId}'),
+                onTap: () => _openConnectionDetail(c),
+                leading: HeritageAvatar(
+                  name: connectTitle(context, c),
+                  size: 40,
+                ),
+                title: Text(
+                  connectTitle(context, c),
+                  style: theme.titleMedium,
+                ),
+                subtitle: Text(
+                  connectStateSentence(context, c),
+                  style: theme.bodySmall,
+                ),
+                trailing:
+                    AppIcon(AppGlyph.next, size: 18, color: colors.muted),
+              ),
+            ),
+          ),
+      ],
     ];
   }
 }
