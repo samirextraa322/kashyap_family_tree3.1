@@ -158,7 +158,10 @@ function writeCollapsedGroups(value: Record<string, boolean>) {
 function isLinkActive(pathname: string, href: string): boolean {
   const baseHref = href.split('?')[0];
   if (baseHref === '/') return pathname === '/';
-  return pathname === baseHref || pathname.startsWith(`${baseHref}/`);
+  if (pathname === baseHref) return true;
+  if (!pathname.startsWith(`${baseHref}/`)) return false;
+  // A page with its own link (such as /family-branches/admins) lights up that link only, not the one above it.
+  return !NAV_GROUPS.some((group) => group.items.some((item) => item.href.split('?')[0] === pathname));
 }
 
 function findActiveGroupId(pathname: string): string | null {

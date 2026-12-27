@@ -593,6 +593,7 @@ test('p6 branch admins warns under two and shows offers for private branch with 
 
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/family-branches/admins');
+  await expect(page.locator('nav a[aria-current="page"]')).toHaveText([/Branch admins/]);
 
   await expect(page.getByText('Only 1 admin is left for Chitwan branch')).toBeVisible();
   await expect(page.getByText('Nirmala Chaudhary')).toBeVisible();
