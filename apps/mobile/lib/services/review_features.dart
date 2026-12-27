@@ -29,6 +29,9 @@ class Capabilities {
   /// Two families can be connected through a marriage.
   final bool familiesConnect;
 
+  /// Family branches from an ancestor (list, create, privacy, history, rescue).
+  final bool familyBranches;
+
   /// Signing in needs an invite, so a member can allow a relative by email.
   /// A server that does not say so has open sign-in.
   final bool accessInvitesEnforced;
@@ -47,6 +50,7 @@ class Capabilities {
     this.qrJoin = false,
     this.familiesStart = false,
     this.familiesConnect = false,
+    this.familyBranches = false,
     this.accessInvitesEnforced = false,
     this.publicHelpEmail,
     this.shraddhaReminders = false,
@@ -67,6 +71,7 @@ class Capabilities {
       qrJoin: body['qrJoin'] == true,
       familiesStart: body['familiesStart'] == true,
       familiesConnect: body['familiesConnect'] == true,
+      familyBranches: body['familyBranches'] == true,
       accessInvitesEnforced: body['accessInvitesEnforced'] == true,
       publicHelpEmail: help,
       shraddhaReminders: body['shraddhaReminders'] == true,
