@@ -453,7 +453,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(
           home: MemberAccountScreen(api: fakeApi(personId: personId))));
       await tester.pumpAndSettle();
-      final family = find.text('My family');
+      final family = find.text('My relatives');
       await tester.scrollUntilVisible(family, 200,
           scrollable: find.byType(Scrollable).first);
       await tester.ensureVisible(family);

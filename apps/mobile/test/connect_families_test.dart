@@ -418,10 +418,11 @@ void main() {
       );
     });
 
-    testWidgets('profile row uses new plain name (point 6)', (tester) async {
+    testWidgets('profile row uses new plain name and subtitle (point 6)', (tester) async {
       final s = _ConnectServer();
       await show(tester, MemberAccountScreen(api: s.api));
-      expect(find.text('My family and connected families'), findsOneWidget);
+      expect(find.text('My family'), findsOneWidget);
+      expect(find.text('Name, admins, connected families'), findsOneWidget);
       expect(find.text('Family name and admins'), findsNothing);
     });
 
@@ -1529,7 +1530,8 @@ void main() {
         scale: 1,
       );
       await tester.pumpAndSettle();
-      expect(find.text('मेरो परिवार र जोडिएका परिवार'), findsOneWidget);
+      expect(find.text('मेरो परिवार'), findsOneWidget);
+      expect(find.text('नाम, व्यवस्थापक, जोडिएका परिवार'), findsOneWidget);
 
       await pumpSmall(
         tester,

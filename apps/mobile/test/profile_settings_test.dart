@@ -67,7 +67,7 @@ void main() {
       'Privacy',
       'Edit profile',
       'Invite family',
-      'My family',
+      'My relatives',
       'My requests',
       'Settings',
     ]) {
@@ -113,7 +113,7 @@ void main() {
     await tester.pumpWidget(_app(MemberAccountScreen(
         api: _api(signedIn: false), onLanguageSelected: (_) {})));
     await tester.pumpAndSettle();
-    for (final label in ['My family', 'My requests', 'Settings', 'Log out']) {
+    for (final label in ['My relatives', 'My requests', 'Settings', 'Log out']) {
       expect(find.text(label), findsNothing, reason: label);
     }
     expect(find.text('English'), findsOneWidget);
