@@ -80,10 +80,11 @@ Map<String, dynamic> _change({
     };
 
 class _Server {
-  _Server({this.claims = const [], this.changes = const [], this.role = 'OWNER'});
+  _Server({this.claims = const [], this.changes = const [], this.role = 'OWNER', this.reviewsRequests = false});
 
   List<Map<String, dynamic>> claims, changes;
   final String role;
+  final bool reviewsRequests;
   final posts = <(String, Map<String, dynamic>)>[];
   final gets = <String>[];
 
@@ -108,6 +109,7 @@ class _Server {
         'nameNepali': 'तामाङ परिवार',
         'nameEnglish': 'Tamang Family',
         'role': role,
+        if (reviewsRequests) 'reviewsRequests': true,
         'isActive': true,
         'personId': 'me',
         'memberCount': 60,
@@ -214,6 +216,15 @@ void main() {
     await _show(tester, _api(server));
     expect(find.byKey(const Key('review-section')), findsNothing);
     expect(server.gets.where((p) => p.endsWith('/to-decide')), isEmpty);
+  });
+
+  testWidgets('a member who looks after a private branch gets the list',
+      (tester) async {
+    final server = _Server(
+        claims: [_claim()], role: 'MEMBER', reviewsRequests: true);
+    await _show(tester, _api(server));
+    expect(server.gets, contains('/claims/to-decide'));
+    expect(find.textContaining('निरज काल्पनिक'), findsWidgets);
   });
 
   testWidgets('a server without the lists, or refusing them, shows nothing',
