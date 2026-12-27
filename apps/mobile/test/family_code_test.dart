@@ -275,9 +275,9 @@ void main() {
         return jsonResponse({'redeemed': true});
       };
       await show(tester, PersonSearchScreen(apiService: server.api));
+      await tester.tap(find.byKey(const ValueKey('home-search-button')));
+      await tester.pumpAndSettle();
       final field = find.byKey(const Key('family-search-query'));
-      await tester.scrollUntilVisible(field, 200,
-          scrollable: find.byType(Scrollable).first);
       await tester.enterText(field, 'Hari');
       await tester.pumpAndSettle(const Duration(seconds: 1));
       await press(tester, 'link-enter-code');

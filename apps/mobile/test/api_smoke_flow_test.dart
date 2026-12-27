@@ -160,6 +160,8 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
+      await tester.tap(find.byKey(const ValueKey('home-search-button')));
+      await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'अधिकारी');
       await tester.pumpAndSettle();
 
@@ -195,6 +197,8 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         home: PersonSearchScreen(apiService: FakeGenealogyApiService()),
       ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('home-search-button')));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'अधिकारी');
       await tester.pumpAndSettle();

@@ -107,8 +107,9 @@ void main() {
       addTearDown(service.dispose);
       await tester.pumpWidget(MaterialApp(home: PersonSearchScreen(apiService: service)));
       await tester.pumpAndSettle();
-      // Home is a lazy list now: the search box is built once it is near the screen.
-      await tester.scrollUntilVisible(find.byType(TextField), 200, scrollable: find.byType(Scrollable).first);
+      // Search opens from the top-right button on Home.
+      await tester.tap(find.byKey(const ValueKey('home-search-button')));
+      await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'हरि');
       await tester.pumpAndSettle();
       await tester.tap(find.text('Hari Prasad Adhikari (Synthetic Test)'));
