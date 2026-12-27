@@ -71,4 +71,40 @@ describe('Family branches: final review items', () => {
     expect((await t.call(t.who.Poksis, 'get', `/genealogy/people/${t.p.Prvuncle}`)).status).toBe(404);
     expect((await t.db.query('SELECT is_private FROM family_branches WHERE id = $1', [dharan])).rows[0].is_private).toBe(true);
   });
+
+  it('2. old admin offers are cleared when a branch is opened again, joined, or archived', async () => {
+    const offerRows = async (branchId: string) =>
+      (await t.db.query<{ id: string }>('SELECT id FROM family_branch_admin_offers WHERE branch_id = $1', [branchId])).rows;
+    const insertOffer = async (branchId: string, accountId: string) =>
+      t.id('INSERT INTO family_branch_admin_offers (branch_id, account_id) VALUES ($1, $2) RETURNING id', [branchId, accountId]);
+
+    // 2a. Opened again: Dharan is currently private with Prvadmin and Prvtwo.
+    const [dharanBranch] = (await t.db.query<{ id: string }>(
+      "SELECT id FROM family_branches WHERE family_id = $1 AND name_english = 'Dharan branch' AND status = 'ACTIVE'", [t.family])).rows;
+    const reopenOffer = await insertOffer(dharanBranch.id, t.who.Prvcousin.userId);
+    await t.db.query("UPDATE family_branches SET privacy_changed_at = NOW() - INTERVAL '2 days' WHERE id = $1", [dharanBranch.id]);
+    await t.must(t.who.Prvadmin, 'post', `/family-branches/${dharanBranch.id}/privacy`, { private: false });
+    expect(await offerRows(dharanBranch.id)).toHaveLength(0);
+
+    // 2b. Joined: create a fresh Narayan branch, give it a stale offer, and join into Pokhara.
+    const [pokharaBranch] = (await t.db.query<{ id: string }>(
+      "SELECT id FROM family_branches WHERE family_id = $1 AND name_english = 'Pokhara branch' AND status = 'ACTIVE'", [t.family])).rows;
+    const narayan = (await t.make('Narayan branch two', 'Narayan', ['Kamal'])).branchId as string;
+    await insertOffer(narayan, t.who.Maina.userId);
+    await t.must(t.who.Pokowner, 'post', `/family-branches/${narayan}/join`, { intoBranchId: pokharaBranch.id });
+    expect(await offerRows(narayan)).toHaveLength(0);
+
+    // 2c. Archived: give Pokhara a stale offer and archive it (Dharan is open so Kamal is not moved into a private branch).
+    await insertOffer(pokharaBranch.id, t.who.Poksis.userId);
+    await t.must(t.who.Pokowner, 'post', `/family-branches/${pokharaBranch.id}/archive`);
+    expect(await offerRows(pokharaBranch.id)).toHaveLength(0);
+
+    // Re-closing Dharan without admins must not resurrect the old offer from 2a for acceptance.
+    await t.db.query("UPDATE family_branches SET privacy_changed_at = NOW() - INTERVAL '2 days' WHERE id = $1", [dharanBranch.id]);
+    await t.must(t.who.Prvadmin, 'post', `/family-branches/${dharanBranch.id}/privacy`, { private: true });
+    await t.must(t.who.Prvadmin, 'delete', `/family-branches/${dharanBranch.id}/admins/${t.p.Prvadmin}`);
+    await t.must(t.who.Prvtwo, 'delete', `/family-branches/${dharanBranch.id}/admins/${t.p.Prvtwo}`);
+    expect((await t.must(t.who.Pokowner, 'get', `/family-branches/${dharanBranch.id}/admin-offers`)).offers).toEqual([]);
+    expect((await t.call(t.who.Pokowner, 'post', `/family-branches/${dharanBranch.id}/admin-offers/${reopenOffer}/accept`)).status).toBe(404);
+  });
 });

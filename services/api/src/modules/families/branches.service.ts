@@ -271,6 +271,7 @@ export class FamilyBranchesService {
         throw branchRefusal(429, 'BRANCH_PRIVACY_TOO_SOON', 'This can be changed once a day. Try again tomorrow.', 'यो दिनमा एक पटक मात्र फेर्न मिल्छ। भोलि प्रयास गर्नुहोस्।');
       }
       await tx.query('UPDATE family_branches SET is_private = $2, privacy_changed_at = NOW(), version = version + 1, updated_at = NOW() WHERE id = $1', [id, wanted]);
+      if (!wanted) await tx.query('DELETE FROM family_branch_admin_offers WHERE branch_id = $1', [id]);
       await this.record(tx, wanted ? 'FAMILY_BRANCH_MADE_PRIVATE' : 'FAMILY_BRANCH_MADE_OPEN', id, accountId, {});
       const members = (await this.members(tx, me.familyId)).get(id) ?? [];
       await this.tell(tx, wanted ? 'FAMILY_BRANCH_PRIVATE' : 'FAMILY_BRANCH_OPEN', id, accountId,
@@ -322,6 +323,7 @@ export class FamilyBranchesService {
         await tx.query('UPDATE family_branch_roots SET branch_id = $2, is_first = FALSE WHERE branch_id = $1', [id, into]);
         await tx.query("UPDATE family_branches SET status = 'JOINED', joined_into = $2, version = version + 1, updated_at = NOW() WHERE id = $1", [id, into]);
         await tx.query('DELETE FROM family_branch_admins WHERE branch_id = $1', [id]);
+        await tx.query('DELETE FROM family_branch_admin_offers WHERE branch_id = $1', [id]);
         if (!keep) return;
         await tx.query('DELETE FROM family_branch_admins WHERE branch_id = $1', [into]);
         for (const admin of both.filter((a) => keep.includes(a.person_id))) {
@@ -339,6 +341,7 @@ export class FamilyBranchesService {
       await this.change(tx, me, 'ARCHIVE', id, null, async () => {
         await tx.query('DELETE FROM family_branch_roots WHERE branch_id = $1', [id]);
         await tx.query('DELETE FROM family_branch_admins WHERE branch_id = $1', [id]);
+        await tx.query('DELETE FROM family_branch_admin_offers WHERE branch_id = $1', [id]);
         await tx.query("UPDATE family_branches SET status = 'ARCHIVED', version = version + 1, updated_at = NOW() WHERE id = $1", [id]);
       });
       return { success: true as const };
