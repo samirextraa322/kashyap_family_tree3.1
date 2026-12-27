@@ -225,13 +225,17 @@ class _Round extends StatelessWidget {
 
 /// A way back on a header.
 class HeaderBack extends StatelessWidget {
-  const HeaderBack({super.key});
+  const HeaderBack({super.key, this.onPressed, this.backKey});
+
+  final VoidCallback? onPressed;
+  final Key? backKey;
 
   @override
   Widget build(BuildContext context) => IconButton(
+      key: backKey,
       tooltip: MaterialLocalizations.of(context).backButtonTooltip,
       constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-      onPressed: () => Navigator.maybeOf(context)?.maybePop(),
+      onPressed: onPressed ?? () => Navigator.maybeOf(context)?.maybePop(),
       icon: const AppIcon(AppGlyph.back, size: 24));
 }
 

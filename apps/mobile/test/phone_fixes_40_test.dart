@@ -6,11 +6,15 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:kashyap_mobile/screens/connect/connect_answer_screen.dart';
+import 'package:kashyap_mobile/screens/connect/connect_ask_screen.dart';
 import 'package:kashyap_mobile/screens/connect/connect_detail_screen.dart';
 import 'package:kashyap_mobile/screens/family_group_screen.dart';
+import 'package:kashyap_mobile/screens/new_family/family_page_parts.dart';
 import 'package:kashyap_mobile/services/family_connections.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'package:kashyap_mobile/theme/app_theme.dart';
+import 'package:kashyap_mobile/widgets/look/page_header.dart';
 
 import 'native_session_test.dart' show jsonResponse;
 import 'start_family_test.dart' show family;
@@ -650,6 +654,32 @@ void main() {
       expect(find.text('This connection was undone.'), findsNothing);
       expect(find.text('Cancelled'), findsOneWidget);
       expect(find.text('Undone'), findsOneWidget);
+    });
+  });
+
+  group('Step 4: connect pages reuse plain HeaderBack', () {
+    testWidgets('connect ask, answer, and detail use HeaderBack without circle',
+        (tester) async {
+      final api = _makeApi((req) async {
+        if (req.url.path == '/family-connections' && req.method == 'GET') {
+          return jsonResponse({'connections': [_connJson()]});
+        }
+        return jsonResponse({}, 404);
+      });
+
+      for (final screen in [
+        ConnectAskScreen(api: api),
+        ConnectAnswerFlowScreen(api: api),
+        ConnectDetailScreen(
+          api: api,
+          initial: FamilyConnection.fromJson(_connJson()),
+        ),
+      ]) {
+        await tester.pumpWidget(_app(screen));
+        await tester.pumpAndSettle();
+        expect(find.byType(HeaderBack), findsOneWidget);
+        expect(find.byType(FamilyPageTopBar), findsNothing);
+      }
     });
   });
 }

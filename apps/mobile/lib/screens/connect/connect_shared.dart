@@ -11,6 +11,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/add_relative.dart';
 import '../../widgets/look/app_icon.dart';
 import '../../widgets/look/look_parts.dart';
+import '../../widgets/look/page_header.dart';
 import '../../widgets/newcomer_question.dart';
 import '../link_request_create_screen.dart';
 import '../link_requests_screen.dart' show linkRequestSentMessage;
@@ -21,6 +22,49 @@ import '../start/start_family_screen.dart';
 
 /// Shared widgets and plain words for the family-connection pages, reusing the
 /// approved look of lib/screens/new_family/connect_families_screen.dart.
+
+/// Plain-arrow top bar for the connect screens, matching the app's usual
+/// back arrow style by reusing [HeaderBack].
+class ConnectPageTopBar extends StatelessWidget {
+  const ConnectPageTopBar({
+    super.key,
+    required this.title,
+    this.onBack,
+    this.backKey,
+  });
+
+  final String title;
+  final VoidCallback? onBack;
+  final Key? backKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final back = onBack == null
+        ? null
+        : HeaderBack(backKey: backKey, onPressed: onBack);
+    final titleWidget = Semantics(
+      header: true,
+      child: Text(title, style: theme.textTheme.headlineSmall),
+    );
+    if (usesLargeFamilyText(context)) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (back != null) ...[back, const SizedBox(height: 4)],
+          titleWidget,
+        ],
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        if (back != null) ...[back, const SizedBox(width: 4)],
+        Expanded(child: titleWidget),
+      ],
+    );
+  }
+}
 
 /// The 3 lines explaining what each side sees once a connection opens.
 class ConnectScopeCard extends StatelessWidget {

@@ -397,7 +397,7 @@ class _ConnectAnswerFlowScreenState extends State<ConnectAnswerFlowScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              FamilyPageTopBar(
+              ConnectPageTopBar(
                 title: copy(
                   ne: 'जीवनसाथीको कोड राख्नुहोस्',
                   en: "Use your spouse's code",
@@ -483,7 +483,7 @@ class _ConnectAnswerFlowScreenState extends State<ConnectAnswerFlowScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              FamilyPageTopBar(
+              ConnectPageTopBar(
                 title: copy(ne: 'QR कोड स्क्यान गर्नुहोस्', en: 'Scan QR code'),
                 onBack: () => setState(() => _step = _Step.enter),
                 backKey: const Key('connect-scan-back'),
@@ -548,7 +548,7 @@ class _ConnectAnswerFlowScreenState extends State<ConnectAnswerFlowScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              FamilyPageTopBar(
+              ConnectPageTopBar(
                 title: title,
                 onBack: () => setState(() => _step = _Step.enter),
               ),
@@ -601,7 +601,7 @@ class _ConnectAnswerFlowScreenState extends State<ConnectAnswerFlowScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                FamilyPageTopBar(
+                ConnectPageTopBar(
                   title: copy(
                     ne: 'परिवार जोड्ने अनुरोध',
                     en: 'Family connection request',

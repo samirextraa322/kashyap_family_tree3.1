@@ -337,7 +337,7 @@ class _ConnectDetailScreenState extends State<ConnectDetailScreen>
             child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              FamilyPageTopBar(
+              ConnectPageTopBar(
                 title: copy(ne: 'परिवार जोड्ने विवरण', en: 'Family connection'),
                 onBack: () => Navigator.pop(context, true),
                 backKey: const Key('connect-detail-back'),
