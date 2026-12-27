@@ -39,6 +39,7 @@ export interface AccountDataExport {
   relationPathDrafts: Row[];
   distantJoins: Row[];
   familyCodeJoinRequests: Row[];
+  aloneDecisions: Row[];
   notificationPreferences: Row | null;
   truncated: string[];
   notes: string[];
@@ -178,6 +179,10 @@ export class ProfileExportService {
          FROM family_code_join_requests WHERE account_id = $1 ORDER BY created_at LIMIT $2`,
       [userId, cap + 1],
     )).rows;
+    // Only the applicant's decision metadata. No admin, other person, or cleanup snapshot ids.
+    const aloneDecisions = (await this.db.query(
+      `SELECT id, decided_at AS "decidedAt", undone_at AS "undoneAt"
+         FROM sole_admin_decisions WHERE account_id = $1 ORDER BY decided_at, id LIMIT $2`, [userId, cap + 1])).rows;
 
     const notificationPreferences = (await this.db.query(
       `SELECT push_enabled AS "pushEnabled", sms_enabled AS "smsEnabled",
@@ -202,6 +207,7 @@ export class ProfileExportService {
       relationPathDrafts: capped('relationPathDrafts', relationPathDrafts),
       distantJoins: capped('distantJoins', distantJoins),
       familyCodeJoinRequests: capped('familyCodeJoinRequests', familyCodeJoinRequests),
+      aloneDecisions: capped('aloneDecisions', aloneDecisions),
       notificationPreferences,
       truncated,
       notes: [
@@ -224,6 +230,7 @@ export class ProfileExportService {
           relationPathDrafts: result.relationPathDrafts.length,
           distantJoins: result.distantJoins.length,
           familyCodeJoinRequests: result.familyCodeJoinRequests.length,
+          aloneDecisions: result.aloneDecisions.length,
         },
         truncated,
       },

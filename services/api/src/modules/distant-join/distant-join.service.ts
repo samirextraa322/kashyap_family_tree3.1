@@ -1,3 +1,5 @@
+import { additionReviewers } from '../../database/repositories/addition-reviewers';
+import { ALONE_NOTE, holdFamilyAdmins, mayDecideAlone, recordAloneDecision, runsFamily } from '../../database/repositories/second-person';
 import {
   BadRequestException,
   ConflictException,
@@ -177,6 +179,7 @@ interface ChatConversationRow {
 }
 
 const VALID_DECISIONS: ReadonlySet<string> = new Set(['YES', 'SOMEONE_ELSE', 'NOT_SURE']);
+const NOBODY = '00000000-0000-0000-0000-000000000000';
 const VALID_UNPLACED_KINDS: ReadonlySet<string> = new Set(['NEEDS_PLACE', 'MIT_FRIEND']);
 
 @Injectable()
@@ -361,6 +364,9 @@ export class DistantJoinService {
         row.inviter_person_id,
         actor.id,
       );
+      if (!secondYesIds.length && (await this.decidesAlone(tx, row.inviter_user_id, { ...row, opened_by: actor.id }))) {
+        secondYesIds.push(row.inviter_user_id);
+      }
       await this.emitFamilyNotice(tx, 'DISTANT_SECOND_YES_NEEDED', 'DISTANT_RELATIVE_JOIN', row.id, actor.id, secondYesIds);
 
       return { id: updated.id, status: updated.status };
@@ -389,7 +395,6 @@ export class DistantJoinService {
            JOIN families f ON f.id = j.family_id
           WHERE j.status = 'WAITING_SECOND'
             AND j.expires_at > CURRENT_TIMESTAMP
-            AND j.inviter_user_id <> $1
             AND (j.opened_by IS NULL OR j.opened_by <> $1)
             AND ${inFamilySql('$1::uuid', 'j.family_id')}
           ORDER BY j.opened_at DESC NULLS LAST, j.created_at DESC
@@ -400,10 +405,10 @@ export class DistantJoinService {
       const result: DistantJoinSummaryDto[] = [];
       for (const row of rows) {
         if (behind.persons.includes(row.target_person_id) || behind.persons.includes(row.inviter_person_id)) continue;
-        if (!(await this.canGiveSecondYes(tx, actor, row.family_id, row.target_person_id, row.inviter_user_id, row.opened_by))) {
-          continue;
-        }
-        result.push(this.toSummaryDto(row, { reviewer: true, hidden: behind.persons }));
+        const own = row.inviter_user_id === actor.id;
+        const alone = own && (await this.decidesAlone(tx, actor.id, row));
+        if (own ? !alone : !(await this.isCloserRelativeOrAdmin(tx, actor, row.family_id, row.target_person_id))) continue;
+        result.push({ ...this.toSummaryDto(row, { reviewer: true, hidden: behind.persons }), ...(alone ? { alone: true } : {}) });
       }
       return result;
     });
@@ -441,11 +446,15 @@ export class DistantJoinService {
       if (!isParticipant && !isReviewer) {
         throw new NotFoundException({ errorCode: 'DISTANT_JOIN_NOT_FOUND', message: 'Request not found' });
       }
-      return this.toSummaryDto(row, {
-        reviewer: isReviewer && actor.id !== row.opened_by,
-        newcomer: actor.id === row.opened_by,
-        hidden: behind.persons,
-      });
+      const alone = row.status === 'WAITING_SECOND' && actor.id === row.inviter_user_id && (await this.decidesAlone(tx, actor.id, row));
+      return {
+        ...this.toSummaryDto(row, {
+          reviewer: isReviewer && actor.id !== row.opened_by,
+          newcomer: actor.id === row.opened_by,
+          hidden: behind.persons,
+        }),
+        ...(alone ? { alone: true } : {}),
+      };
     });
   }
 
@@ -480,7 +489,13 @@ export class DistantJoinService {
         throw new NotFoundException({ errorCode: 'DISTANT_JOIN_NOT_FOUND', message: 'Request not found' });
       }
 
-      if (actor.id === row.inviter_user_id || actor.id === row.opened_by) {
+      // Their own request: only when nobody else in the family can give the second yes.
+      let alone = false;
+      if (actor.id === row.inviter_user_id && actor.id !== row.opened_by) {
+        await holdFamilyAdmins(tx, row.family_id);
+        alone = await this.decidesAlone(tx, actor.id, row);
+      }
+      if ((actor.id === row.inviter_user_id && !alone) || actor.id === row.opened_by) {
         throw new ForbiddenException({
           errorCode: 'SECOND_YES_SELF_NOT_ALLOWED',
           message: 'Neither the inviter nor the newcomer can give the second yes.',
@@ -510,6 +525,9 @@ export class DistantJoinService {
       if (!row.opened_by) {
         throw new ConflictException({ errorCode: 'NO_APPLICANT', message: 'Nobody has answered this invite yet.' });
       }
+
+      // Kept with the row: without it the database refuses the sender as the second person.
+      if (alone) await tx.query('UPDATE distant_relative_joins SET decided_alone = TRUE WHERE id = $1', [id]);
 
       if (decision === 'NOT_SURE') {
         await tx.query(
@@ -594,6 +612,20 @@ export class DistantJoinService {
       }
 
       // decision === 'YES'
+      await this.completeJoin(tx, actor, row, alone);
+      return { id, status: 'JOINED' as const };
+    });
+  }
+
+  /**
+   * Joins the waiting account to the record: on the second yes, or on an admin's own when nobody else could
+   * confirm. The caller holds the request row and has found the actor may decide it.
+   */
+  private async completeJoin(
+    tx: PoolClient, actor: AuthenticatedUser, row: DistantJoinRow, alone: boolean, createdPersonIds: string[] = [],
+  ): Promise<void> {
+      const id = row.id;
+      if (!row.opened_by) throw new ConflictException({ errorCode: 'NO_APPLICANT', message: 'Nobody has answered this invite yet.' });
       await this.graph.acquireGraphMutationLock(tx);
       if (row.source_unplaced_id) {
         const activeSource = (await tx.query<{ status: string }>(
@@ -629,13 +661,24 @@ export class DistantJoinService {
         });
       }
 
+      const waiting = alone ? (await tx.query<{ id: string; status: string }>(
+        `SELECT id, status FROM unplaced_memberships
+          WHERE account_id = $1 AND family_id = $2 AND status IN ('WAITING', 'MIT_FRIEND') FOR UPDATE`,
+        [user.id, row.family_id],
+      )).rows[0] : undefined;
+
       await joinAccountToPerson(tx, this.users, user.id, person, actor.id);
       const claimId = (await tx.query<{ id: string }>(
         `INSERT INTO profile_claims (target_person_id, claimant_user_id, status, via, relationship_description, statement_of_truth, reviewed_by, reviewed_at)
-         VALUES ($1, $2, 'APPROVED', 'invitation', 'Distant relative confirmed by a second relative or admin', TRUE, $3, CURRENT_TIMESTAMP)
+         VALUES ($1, $2, 'APPROVED', 'invitation', $4, TRUE, $3, CURRENT_TIMESTAMP)
          RETURNING id`,
-        [person.id, user.id, actor.id],
+        [person.id, user.id, actor.id, alone ? ALONE_NOTE : 'Distant relative confirmed by a second relative or admin'],
       )).rows[0].id;
+      if (alone) {
+        await recordAloneDecision(tx, {
+          familyId: row.family_id, claimId, accountId: user.id, personId: person.id, decidedBy: actor.id, unplaced: waiting, createdPersonIds,
+        });
+      }
 
       await tx.query(
         `UPDATE distant_relative_joins
@@ -663,6 +706,7 @@ export class DistantJoinService {
             accountId: user.id,
             inviterUserId: row.inviter_user_id,
             claimId,
+            ...(alone ? { appliedWithoutSecondAdmin: true } : {}),
           },
         },
         tx,
@@ -686,9 +730,6 @@ export class DistantJoinService {
           [user.id],
         );
       }
-
-      return { id, status: 'JOINED' as const };
-    });
   }
 
   // ---------------------------------------------------------------------------
@@ -781,11 +822,14 @@ export class DistantJoinService {
         .map((step, index) => ({ step, index }))
         .filter(({ step, index }) => !step.isInTree && index > lastExistingIndex);
 
+      let waiting: UnplacedRow | undefined;
       if (forcedUnplacedId) {
-        const waiting = (await tx.query<{ family_id: string }>(
-          'SELECT family_id FROM unplaced_memberships WHERE id = $1', [forcedUnplacedId],
+        waiting = (await tx.query<UnplacedRow>(
+          'SELECT * FROM unplaced_memberships WHERE id = $1 FOR UPDATE', [forcedUnplacedId],
         )).rows[0];
         if (waiting?.family_id !== inviter.familyId) throw new NotFoundException('Unplaced member not found');
+        await holdFamilyAdmins(tx, inviter.familyId);
+        await this.graph.acquireGraphMutationLock(tx);
       }
       // A brother or sister is a child of the parent, never a child of the person named before.
       if (missingSteps.some(({ step }) => step.relation === 'SELF')) {
@@ -888,7 +932,69 @@ export class DistantJoinService {
         tx,
       );
 
+      // Placing somebody: the last person of the path is who they are. With nobody else to confirm, that is done now.
+      const last = missingSteps[missingSteps.length - 1];
+      if (waiting && last?.index === steps.length - 1 && (waiting.status === 'WAITING' || waiting.status === 'MIT_FRIEND')
+          && (await this.placeAlone(tx, actor, inviter.personId, waiting, changeRequestIds))) {
+        return { ...this.toDraftDto(submitted), joined: true };
+      }
+
       return this.toDraftDto(submitted);
+    });
+  }
+
+  /**
+   * Adds the missing people and gives the waiting account the last of them, when nobody else could check either.
+   * Otherwise nothing is changed and the requests wait as before.
+   */
+  private async placeAlone(
+    tx: PoolClient, actor: AuthenticatedUser, actorPersonId: string, waiting: UnplacedRow, changeRequestIds: string[],
+  ): Promise<boolean> {
+    const reviewers = await additionReviewers(tx, changeRequestIds[0]);
+    const may = (others: string[]) => mayDecideAlone(tx, {
+      actorId: actor.id, applicantId: waiting.account_id, familyId: waiting.family_id, others,
+    });
+    if (!(await may(reviewers))) return false;
+
+    await tx.query('SAVEPOINT place_alone');
+    const made = await this.familyAdd.applyDecidedAlone(tx, changeRequestIds, actor.id, waiting.account_id);
+    const personId = made[made.length - 1];
+    // Somebody close to the new record, who has an account, could still say yes.
+    if (!(await may([...reviewers, ...(await this.secondYesCandidates(tx, waiting.family_id, personId))]))) {
+      await tx.query('ROLLBACK TO SAVEPOINT place_alone');
+      return false;
+    }
+    const join = (await tx.query<DistantJoinRow>(
+      `INSERT INTO distant_relative_joins
+         (family_id, target_person_id, inviter_user_id, inviter_person_id, relation_path, way, token_hash,
+          status, expires_at, opened_by, opened_at, inviter_confirmed_at, source_unplaced_id, decided_alone)
+       VALUES ($1, $2, $3, $4, '[]'::jsonb, 'LINK', $5, 'WAITING_SECOND',
+               CURRENT_TIMESTAMP + make_interval(days => $6), $7, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, $8, TRUE)
+       RETURNING *`,
+      [waiting.family_id, personId, actor.id, actorPersonId, hashToken(randomBytes(32).toString('base64url')),
+        DISTANT_INVITE_DAYS, waiting.account_id, waiting.id],
+    )).rows[0];
+    await this.completeJoin(tx, actor, join, true, made);
+    return true;
+  }
+
+  /**
+   * Said to the admin before the tap: would their yes be enough? With a person, for placing on that record;
+   * without one, for adding with relatives.
+   */
+  async placingAlone(actor: AuthenticatedUser, rawUnplacedId: string, rawPersonId?: string): Promise<{ alone: boolean }> {
+    member(actor);
+    const id = uuid(rawUnplacedId, 'unplaced').toLowerCase();
+    const personId = rawPersonId ? uuid(rawPersonId, 'personId').toLowerCase() : null;
+    return this.db.transaction(async (tx) => {
+      const row = (await tx.query<UnplacedRow>('SELECT * FROM unplaced_memberships WHERE id = $1', [id])).rows[0];
+      if (!row) throw new NotFoundException('Unplaced member not found');
+      await this.assertCanAdminUnplaced(tx, actor, row);
+      if (personId && !(await this.links.visiblePeople(tx, actor.id, [personId])).has(personId)) {
+        throw new NotFoundException('Person not found');
+      }
+      const others = await this.secondYesCandidates(tx, row.family_id, personId ?? NOBODY);
+      return { alone: await mayDecideAlone(tx, { actorId: actor.id, applicantId: row.account_id, familyId: row.family_id, others }) };
     });
   }
 
@@ -1572,7 +1678,7 @@ export class DistantJoinService {
     actor: AuthenticatedUser,
     rawUnplacedId: string,
     body: unknown,
-  ): Promise<{ distantJoinId: string; status: 'WAITING_SECOND' }> {
+  ): Promise<{ distantJoinId: string; status: 'WAITING_SECOND' | 'JOINED' }> {
     member(actor);
     const id = uuid(rawUnplacedId, 'unplaced').toLowerCase();
     allowedFields(body, ['personId']);
@@ -1585,6 +1691,9 @@ export class DistantJoinService {
       )).rows[0];
       if (!row) throw new NotFoundException('Unplaced member not found');
       await this.assertCanAdminUnplaced(tx, actor, row);
+      // Admins first, then the tree: the order in which whoever decides alone takes them.
+      await holdFamilyAdmins(tx, row.family_id);
+      await this.graph.acquireGraphMutationLock(tx);
       if (row.status !== 'WAITING' && row.status !== 'MIT_FRIEND') {
         throw new ConflictException({
           errorCode: 'UNPLACED_ALREADY_HANDLED',
@@ -1637,7 +1746,10 @@ export class DistantJoinService {
       )).rows[0]?.id ?? row.inviter_person_id;
       if (!inviterPersonId) throw new ForbiddenException('A linked member account is required');
 
-      const secondYesIds = await this.secondYesRecipients(
+      const alone = await this.decidesAlone(tx, actor.id, {
+        family_id: row.family_id, target_person_id: personId, inviter_person_id: inviterPersonId, opened_by: row.account_id,
+      });
+      const secondYesIds = alone ? [] : await this.secondYesRecipients(
         tx,
         row.family_id,
         personId,
@@ -1645,7 +1757,7 @@ export class DistantJoinService {
         inviterPersonId,
         row.account_id,
       );
-      if (secondYesIds.length === 0) {
+      if (!alone && secondYesIds.length === 0) {
         throw new ConflictException({
           errorCode: 'NO_SECOND_CONFIRMATION_PERSON',
           message: 'Somebody else must also confirm. Invite a second admin or a closer relative first.',
@@ -1653,13 +1765,13 @@ export class DistantJoinService {
       }
 
       const token = randomBytes(32).toString('base64url');
-      const created = (await tx.query<{ id: string }>(
+      const created = (await tx.query<DistantJoinRow>(
         `INSERT INTO distant_relative_joins
            (family_id, target_person_id, inviter_user_id, inviter_person_id, relation_path, way, token_hash,
-            status, expires_at, opened_by, opened_at, inviter_confirmed_at, source_unplaced_id)
+            status, expires_at, opened_by, opened_at, inviter_confirmed_at, source_unplaced_id, decided_alone)
          VALUES ($1, $2, $3, $4, '[]'::jsonb, 'LINK', $5, 'WAITING_SECOND',
-                 CURRENT_TIMESTAMP + make_interval(days => $6), $7, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, $8)
-         RETURNING id`,
+                 CURRENT_TIMESTAMP + make_interval(days => $6), $7, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, $8, $9)
+         RETURNING *`,
         [
           row.family_id,
           personId,
@@ -1669,6 +1781,7 @@ export class DistantJoinService {
           DISTANT_INVITE_DAYS,
           row.account_id,
           row.id,
+          alone,
         ],
       )).rows[0];
 
@@ -1683,6 +1796,10 @@ export class DistantJoinService {
         tx,
       );
 
+      if (alone) {
+        await this.completeJoin(tx, actor, created, true);
+        return { distantJoinId: created.id, status: 'JOINED' as const };
+      }
       await this.emitFamilyNotice(tx, 'DISTANT_SECOND_YES_NEEDED', 'DISTANT_RELATIVE_JOIN', created.id, actor.id, secondYesIds);
 
       return { distantJoinId: created.id, status: 'WAITING_SECOND' as const };
@@ -1846,26 +1963,7 @@ export class DistantJoinService {
   }
 
   private async isFamilyAdmin(tx: PoolClient, actor: AuthenticatedUser, familyId: string): Promise<boolean> {
-    if (familyId === FIRST_FAMILY_ID && (actor.roles.includes(Role.SUPER_ADMIN) || actor.roles.includes(Role.CENTRAL_ADMIN))) {
-      const live = (await tx.query<{ ok: number }>(
-        `SELECT 1 AS ok FROM user_roles r
-           JOIN user_accounts u ON u.id = r.user_id
-          WHERE r.user_id = $1 AND r.role IN ('SUPER_ADMIN', 'CENTRAL_ADMIN')
-            AND u.is_active = TRUE AND u.is_suspended = FALSE AND u.deleted_at IS NULL
-          LIMIT 1`,
-        [actor.id],
-      )).rows[0];
-      if (live) return true;
-    }
-    const found = (await tx.query<{ ok: number }>(
-      `SELECT 1 AS ok FROM family_memberships fm
-         JOIN user_accounts u ON u.id = fm.account_id
-        WHERE fm.account_id = $1 AND fm.family_id = $2 AND fm.status = 'ACTIVE' AND fm.role IN ('OWNER', 'ADMIN')
-          AND u.is_active = TRUE AND u.is_suspended = FALSE AND u.deleted_at IS NULL
-        LIMIT 1`,
-      [actor.id, familyId],
-    )).rows[0];
-    return Boolean(found);
+    return runsFamily(tx, actor.id, familyId);
   }
 
   private async branchAdminBranchesInFamily(tx: PoolClient, actor: AuthenticatedUser, familyId: string): Promise<string[]> {
@@ -1957,16 +2055,22 @@ export class DistantJoinService {
     return parent;
   }
 
-  private async canGiveSecondYes(
+  /**
+   * Nobody but this account could confirm: no other admin, and no closer relative, who may see the people in the
+   * request. The caller has found the account may see them.
+   */
+  private async decidesAlone(
     tx: PoolClient,
-    actor: AuthenticatedUser,
-    familyId: string,
-    targetPersonId: string,
-    inviterUserId: string,
-    applicantUserId: string | null,
+    actorId: string,
+    request: { family_id: string; target_person_id: string; inviter_person_id: string; opened_by: string | null },
   ): Promise<boolean> {
-    if (actor.id === inviterUserId || (applicantUserId && actor.id === applicantUserId)) return false;
-    return this.isCloserRelativeOrAdmin(tx, actor, familyId, targetPersonId);
+    const others: string[] = [];
+    for (const id of await this.secondYesCandidates(tx, request.family_id, request.target_person_id)) {
+      if (id === actorId) continue;
+      const behind = await branchHidden(tx, id);
+      if (!behind.persons.includes(request.target_person_id) && !behind.persons.includes(request.inviter_person_id)) others.push(id);
+    }
+    return mayDecideAlone(tx, { actorId, applicantId: request.opened_by, familyId: request.family_id, others });
   }
 
   private async assertCanAdminUnplaced(tx: PoolClient, actor: AuthenticatedUser, row: UnplacedRow): Promise<void> {
@@ -2112,6 +2216,22 @@ export class DistantJoinService {
     inviterPersonId: string,
     applicantUserId: string,
   ): Promise<string[]> {
+    const allowed: string[] = [];
+    for (const id of await this.secondYesCandidates(tx, familyId, targetPersonId)) {
+      if (id === inviterUserId || id === applicantUserId) continue;
+      if (await this.isBlocked(tx, id, inviterUserId)) continue;
+      if (await this.isBlocked(tx, id, applicantUserId)) continue;
+      const behind = await branchHidden(tx, id);
+      if (behind.persons.includes(targetPersonId) || behind.persons.includes(inviterPersonId) || behind.accounts.includes(inviterUserId)) {
+        continue;
+      }
+      allowed.push(id);
+    }
+    return allowed;
+  }
+
+  /** Everyone the second-yes rule accepts for this record: its family's admins, its branch's, and closer relatives. */
+  private async secondYesCandidates(tx: PoolClient, familyId: string, targetPersonId: string): Promise<string[]> {
     const rows = (await tx.query<{ id: string }>(
       `WITH admins AS (
          SELECT fm.account_id AS id
@@ -2149,18 +2269,7 @@ export class DistantJoinService {
       if (!rows.some((r) => r.id === c.id) && await this.isAdultMember(tx, c.id, c.person_id)) rows.push({ id: c.id });
     }
 
-    const allowed: string[] = [];
-    for (const r of rows) {
-      if (r.id === inviterUserId || r.id === applicantUserId) continue;
-      if (await this.isBlocked(tx, r.id, inviterUserId)) continue;
-      if (await this.isBlocked(tx, r.id, applicantUserId)) continue;
-      const behind = await branchHidden(tx, r.id);
-      if (behind.persons.includes(targetPersonId) || behind.persons.includes(inviterPersonId) || behind.accounts.includes(inviterUserId)) {
-        continue;
-      }
-      allowed.push(r.id);
-    }
-    return allowed;
+    return rows.map((r) => r.id);
   }
 
   private async unplacedAdminRecipients(

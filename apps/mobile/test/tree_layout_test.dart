@@ -256,4 +256,106 @@ void main() {
     debugPrint('layout of ${sizes.length} people: ${each.toStringAsFixed(2)} ms');
     expect(each, lessThan(8));
   });
+
+  test('every person lies strictly inside its own generation band across 2000 random families', () {
+    Map<String, int> genOf(TreeSpot root) {
+      final out = <String, int>{};
+      void put(TreeSpot s, int g) {
+        out[s.id] = g;
+        for (final m in s.mates) {
+          out[m.id] = g;
+        }
+      }
+      void up(TreeSpot s, int g) {
+        put(s, g);
+        for (final p in s.parents) {
+          up(p, g - 1);
+        }
+      }
+      void down(TreeSpot s, int g) {
+        put(s, g);
+        for (final k in s.kids) {
+          down(k.spot, g + 1);
+        }
+      }
+      down(root, 0);
+      for (final p in root.parents) {
+        up(p, -1);
+      }
+      return out;
+    }
+
+    for (var seed = 0; seed < 2000; seed++) {
+      final random = Random(seed);
+      var next = 0;
+      String id() => 'p${next++}';
+      bool chance(double of) => random.nextDouble() < of;
+      List<TreeMate> mates() => [
+            for (var i = chance(.5) ? 0 : 1 + (chance(.2) ? random.nextInt(4) : 0);
+                i > 0;
+                i--)
+              TreeMate(id(), waiting: chance(.1)),
+          ];
+      TreeSpot up(int more) => TreeSpot(id(),
+          waiting: chance(.1),
+          mates: chance(.2) ? mates() : const [],
+          parents: more == 0
+              ? const []
+              : [for (var i = random.nextInt(chance(.05) ? 5 : 3); i > 0; i--) up(more - 1)]);
+      TreeSpot down(int more, {bool top = false}) {
+        final beside = mates();
+        return TreeSpot(id(),
+            waiting: !top && chance(.1),
+            mates: beside,
+            parents: top
+                ? [for (var i = random.nextInt(3); i > 0; i--) up(random.nextInt(3))]
+                : const [],
+            kids: more == 0 || !top && chance(.4)
+                ? const []
+                : [
+                    for (var i = random.nextInt(chance(.2) ? 13 : 5); i > 0; i--)
+                      TreeKid(down(more - 1),
+                          mate: beside.isEmpty || chance(.3)
+                              ? null
+                              : random.nextInt(beside.length)),
+                  ]);
+      }
+
+      final root = down(random.nextInt(4), top: true);
+      final sizes = {
+        for (final id in treeOrder(root))
+          id: TreeCell(60 + random.nextInt(90).toDouble(),
+              above: chance(.1) ? 56 : 0, below: chance(.1) ? 60 : 0),
+      };
+      final plan = layoutTree(root, sizes, width: 104, gap: 16, bandHead: 34);
+      final gens = genOf(root);
+      final byDelta = {for (final b in plan.bands) b.delta: b};
+
+      for (var i = 1; i < plan.bands.length; i++) {
+        expect(
+          plan.bands[i].start - plan.bands[i - 1].end,
+          greaterThanOrEqualTo(8.0),
+          reason: 'family $seed bands ${plan.bands[i - 1].delta} & ${plan.bands[i].delta} too close/overlap',
+        );
+      }
+
+      for (final entry in plan.cards.entries) {
+        final g = gens[entry.key]!;
+        final cell = sizes[entry.key]!;
+        final top = entry.value.top - cell.above;
+        final bottom = entry.value.bottom + cell.below;
+        final own = byDelta[g]!;
+        expect(top, greaterThanOrEqualTo(own.start + 8.0),
+            reason: 'family $seed ${entry.key} top $top escapes band $g (${own.start}..${own.end})');
+        expect(bottom, lessThanOrEqualTo(own.end - 8.0),
+            reason: 'family $seed ${entry.key} bottom $bottom escapes band $g (${own.start}..${own.end})');
+        for (final other in plan.bands) {
+          if (other.delta == g) continue;
+          final insideOther = bottom > other.start && top < other.end;
+          expect(insideOther, isFalse,
+              reason: 'family $seed ${entry.key} (gen $g) overlaps band ${other.delta}');
+        }
+      }
+    }
+  });
 }

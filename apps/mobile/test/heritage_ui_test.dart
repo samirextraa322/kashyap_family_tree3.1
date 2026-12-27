@@ -219,7 +219,7 @@ void main() {
     await tester.pumpWidget(shell(PersonSearchScreen(apiService: api)));
     await tester.pumpAndSettle();
     await capture(tester, 'dashboard');
-    expect(find.textContaining('Synthetic member'), findsOneWidget);
+    expect(find.text('Bansaj'), findsOneWidget);
     expect(paths.where((p) => p == '/profile/me'), hasLength(1));
     expect(
         find.descendant(
@@ -315,6 +315,11 @@ void main() {
         shell(ReadOnlyTreeScreen(rootPersonId: 'root', apiService: api)));
     await tester.pumpAndSettle();
     await capture(tester, 'tree');
+    final viewer =
+        tester.widget<InteractiveViewer>(find.byType(InteractiveViewer));
+    viewer.transformationController!.value = Matrix4.identity()
+      ..translateByDouble(-600, -600, 0, 1);
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('tree-find-me')));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);

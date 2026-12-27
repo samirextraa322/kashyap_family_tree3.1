@@ -81,6 +81,15 @@ export const RETENTION_CATEGORIES: readonly RetentionCategory[] = [
     set: `relationship_description = '', known_family_members = NULL, review_notes = NULL, personal_data_redacted_at = $1::timestamptz`,
   },
   {
+    // Same two-year payload policy as the claim. Keep the governance row; never touch a live undo or dispute.
+    key: 'closed_alone_decision_payloads', table: 'sole_admin_decisions', pk: 'id',
+    where: `(created_persons <> '[]'::jsonb OR unplaced_id IS NOT NULL OR unplaced_status IS NOT NULL)
+      AND decided_at < $1::timestamptz - interval '2 years'
+      AND EXISTS (SELECT 1 FROM profile_claims c WHERE c.id = sole_admin_decisions.claim_id
+        AND c.${closedClaim} AND c.updated_at < $1::timestamptz - interval '2 years')`,
+    set: `created_persons = '[]'::jsonb, unplaced_id = NULL, unplaced_status = NULL`,
+  },
+  {
     key: 'closed_change_request_payloads', table: 'genealogy_change_requests', pk: 'id',
     where: `personal_data_redacted_at IS NULL AND ${closedClaim}
       AND updated_at < $1::timestamptz - interval '2 years'`,

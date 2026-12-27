@@ -46,6 +46,10 @@ describe('Self-service account data export (PostgreSQL/HTTP)', () => {
     await db.query("INSERT INTO chat_messages(conversation_id,sender_id,message_text,deleted_at) VALUES($1,$2,'Fictional deleted note',now())", [conv, sita.id]);
     await db.query("INSERT INTO community_posts(author_user_id,content,title,status) VALUES($1,'Fictional post by Sita','Fictional title','PUBLISHED'),($2,'Fictional post by Gopal','Other title','PUBLISHED')", [sita.id, gopal.id]);
     await db.query("INSERT INTO profile_claims(target_person_id,claimant_user_id,status,relationship_description,statement_of_truth,review_notes,reviewed_by) VALUES($1,$2,'APPROVED','Fictional self claim',true,'Fictional reviewer note',$3)", [sita.personId, sita.id, gopal.id]);
+    await db.query(`INSERT INTO sole_admin_decisions(family_id,claim_id,account_id,person_id,decided_by,created_persons)
+      SELECT p.family_id,c.id,$1,p.id,$2,jsonb_build_array(jsonb_build_object('id',$3::text,'version',1))
+      FROM profile_claims c JOIN persons p ON p.id=c.target_person_id WHERE c.claimant_user_id=$1`,
+      [sita.id, gopal.id, gopal.personId]);
   }, 90000);
   afterAll(async () => { if (app) await app.close(); if (iso) await iso.drop(); });
 
@@ -66,6 +70,7 @@ describe('Self-service account data export (PostgreSQL/HTTP)', () => {
     expect(body.messages.map((m: { text: string }) => m.text)).toEqual(['Fictional note from Sita']);
     expect(body.communityPosts.map((p: { content: string }) => p.content)).toEqual(['Fictional post by Sita']);
     expect(body.claims).toHaveLength(1);
+    expect(body.aloneDecisions).toEqual([{ id: expect.any(String), decidedAt: expect.any(String), undoneAt: null }]);
     expect(body.claims[0]).not.toHaveProperty('reviewNotes');
     const text = JSON.stringify(body);
     for (const leak of [gopal.id, gopal.personId, 'Gopal', 'Fictional reviewer note', 'Fictional deleted note', 'refresh', 'storage'])
@@ -76,7 +81,7 @@ describe('Self-service account data export (PostgreSQL/HTTP)', () => {
     await request(app.getHttpServer()).get('/me/export').set(bearer(sita)).expect(429);
     const audit = (await db.query("SELECT new_value FROM audit_outbox WHERE action='ACCOUNT_DATA_EXPORTED' AND entity_id=$1", [sita.id])).rows;
     expect(audit).toHaveLength(1);
-    expect(audit[0].new_value.counts).toMatchObject({ messages: 1, communityPosts: 1, claims: 1 });
+    expect(audit[0].new_value.counts).toMatchObject({ messages: 1, communityPosts: 1, claims: 1, aloneDecisions: 1 });
     expect(JSON.stringify(audit[0].new_value)).not.toContain('Fictional');
     // A different member is not affected by Sita's limit.
     await request(app.getHttpServer()).get('/me/export').set(bearer(gopal)).expect(200);

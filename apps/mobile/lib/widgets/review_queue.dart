@@ -29,6 +29,7 @@ class _ReviewSectionState extends State<ReviewSection>
   late final int _session;
   List<ReviewItem> _items = const [];
   List<DistantJoinRequestItem> _secondYes = const [];
+  List<AloneDecision> _decided = const [];
 
   /// The one card being answered; nothing else can be pressed meanwhile.
   String? _busy;
@@ -63,6 +64,7 @@ class _ReviewSectionState extends State<ReviewSection>
       setState(() {
         _items = const [];
         _secondYes = const [];
+        _decided = const [];
         _unsure.clear();
         _said = _loadProblem = _busy = null;
       });
@@ -82,8 +84,10 @@ class _ReviewSectionState extends State<ReviewSection>
       } catch (_) {
         // Keep queue working even if distant join check fails.
       }
+      final decided = await loadAloneDecisions(widget.api, widget.familyId);
       if (!_current) return;
       setState(() {
+        _decided = decided;
         _items = items;
         _secondYes = secondYes;
         _loadProblem = null;
@@ -220,7 +224,8 @@ class _ReviewSectionState extends State<ReviewSection>
         copy(ne: 'तपाईंको ‘होइन’ राखियो।', en: 'Your no is saved.'),
       ReviewAnswer.ask =>
         copy(ne: 'तपाईंको प्रश्न पठाइयो।', en: 'Your question was sent.'),
-      ReviewAnswer.yes when item.isClaim && item.status != 'PENDING_TIER2' =>
+      ReviewAnswer.yes
+          when item.isClaim && item.status != 'PENDING_TIER2' && !item.alone =>
         copy(
             ne: 'तपाईंको ‘हो’ राखियो। अब अर्को व्यवस्थापकको ‘हो’ चाहिन्छ।',
             en: 'Your yes is saved. Now another admin has to say yes.'),
@@ -229,6 +234,50 @@ class _ReviewSectionState extends State<ReviewSection>
       ReviewAnswer.yes =>
         copy(ne: 'वंशवृक्षमा मिलाइयो।', en: 'The tree is updated.'),
     };
+  }
+
+  Future<void> _undo(AloneDecision decided) async {
+    if (_busy != null || !_current) return;
+    final nepali = context.usesNepali;
+    final yes = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+              scrollable: true,
+              content: Text(dialog.launchText(
+                  ne: '${decided.name(nepali)} परिवारबाट अलग हुनुहुन्छ र फेरि प्रतीक्षामा पर्नुहुन्छ। फिर्ता लिने?',
+                  en: '${decided.name(nepali)} is taken out of the family again and waits as before. Undo?')),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(dialog, false),
+                    child: Text(dialog.launchText(
+                        ne: 'रद्द गर्नुहोस्', en: 'Cancel'))),
+                FilledButton(
+                    key: const Key('review-confirm-undo'),
+                    onPressed: () => Navigator.pop(dialog, true),
+                    child: Text(dialog.launchText(
+                        ne: 'फिर्ता लिनुहोस्', en: 'Undo'))),
+              ],
+            ));
+    if (yes != true || !_current) return;
+    setState(() {
+      _busy = decided.id;
+      _said = null;
+    });
+    String? said;
+    try {
+      await undoAloneDecision(widget.api, decided.id);
+      if (!mounted) return;
+      said = context.launchText(ne: 'फिर्ता लिइयो।', en: 'Undone.');
+    } catch (error) {
+      if (!mounted) return;
+      said = friendlyError(error, nepali: context.usesNepali);
+    }
+    if (!_current) return;
+    setState(() {
+      _busy = null;
+      _said = said;
+    });
+    await _load();
   }
 
   Future<bool> _confirm(ReviewItem item) async {
@@ -240,7 +289,7 @@ class _ReviewSectionState extends State<ReviewSection>
         ? copy(
             ne: 'वंशवृक्षमा यो बदलाव तुरुन्तै हुन्छ।',
             en: 'The family tree changes as soon as you say yes.')
-        : item.status == 'PENDING_TIER2'
+        : item.status == 'PENDING_TIER2' || item.alone
             ? copy(
                 ne: '$askerको खाता वंशवृक्षको $personसँग जोडिन्छ, र उहाँले परिवारका कुरा देख्नुहुन्छ। चिन्नुहुन्छ भने मात्र ‘हो’ भन्नुहोस्।',
                 en: '$asker’s account becomes $person in the tree and sees what the family shares. Say yes only if you know them.')
@@ -257,6 +306,11 @@ class _ReviewSectionState extends State<ReviewSection>
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(body),
+                  if (item.isClaim && item.alone) ...[
+                    const SizedBox(height: 12),
+                    Text(dialog.launchText(
+                        ne: aloneNoticeNe, en: aloneNoticeEn)),
+                  ],
                   const SizedBox(height: 20),
                   FilledButton(
                       key: const Key('review-confirm-yes'),
@@ -283,6 +337,7 @@ class _ReviewSectionState extends State<ReviewSection>
     if (!_current ||
         (_items.isEmpty &&
             _secondYes.isEmpty &&
+            _decided.isEmpty &&
             _said == null &&
             _loadProblem == null)) {
       return const SizedBox.shrink();
@@ -323,6 +378,32 @@ class _ReviewSectionState extends State<ReviewSection>
           for (final item in _items) ...[
             const SizedBox(height: 10),
             _card(context, item),
+          ],
+          for (final decided in _decided) ...[
+            const SizedBox(height: 10),
+            SoftCard(
+              key: Key('review-decided-${decided.id}'),
+              margin: EdgeInsets.zero,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                        copy(
+                            ne: 'तपाईंको परिवारमा एक जना व्यवस्थापकको स्वीकृतिले जोडियो: ${decided.name(true)}',
+                            en: 'Joined on one admin’s yes: ${decided.name(false)}'),
+                        style: theme.bodyLarge),
+                    const SizedBox(height: 8),
+                    OutlinedButton(
+                        key: Key('review-undo-${decided.id}'),
+                        onPressed: _busy != null ? null : () => _undo(decided),
+                        child: Text(copy(ne: 'फिर्ता लिनुहोस्', en: 'Undo'),
+                            textAlign: TextAlign.center)),
+                  ],
+                ),
+              ),
+            ),
           ],
           for (final pending in _secondYes) ...[
             const SizedBox(height: 10),
@@ -504,12 +585,15 @@ class _ReviewSectionState extends State<ReviewSection>
                           ne: '${item.firstYesName ?? 'एक व्यवस्थापक'}ले ‘हो’ भन्नुभएको छ।',
                           en: '${item.firstYesName ?? 'An admin'} has said yes.'),
                   style: theme.bodyLarge)
-            else if (item.isClaim && item.mayAnswer)
+            else if (item.isClaim && item.mayAnswer && !item.alone)
               line(
                   copy(
                       ne: 'दुई जना व्यवस्थापकले ‘हो’ भनेपछि मात्र उहाँ जोडिनुहुन्छ।',
                       en: 'They join only after two admins say yes.'),
                   style: muted),
+            if (item.isClaim && item.alone && item.mayAnswer)
+              line(copy(ne: aloneNoticeNe, en: aloneNoticeEn),
+                  style: theme.bodyLarge),
             if (item.forTheWebsite)
               Container(
                 key: Key('review-warning-${item.key}'),
@@ -540,6 +624,7 @@ class _ReviewSectionState extends State<ReviewSection>
                   style: theme.bodyLarge),
             // A yes that no second person could ever follow is worth saying now.
             if (!item.otherReviewer &&
+                !item.alone &&
                 !item.forTheWebsite &&
                 (item.isClaim || item.block != null))
               line(

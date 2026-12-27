@@ -1048,7 +1048,8 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                   ? const HeaderBack()
                   : null,
               actions: _topActions(),
-              child: PageTitle(copy(ne: 'वंशवृक्ष', en: 'Family tree'))),
+              child: PageTitle(copy(ne: 'वंशवृक्ष', en: 'Family tree'),
+                  showLogo: Navigator.maybeOf(below)?.canPop() != true)),
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

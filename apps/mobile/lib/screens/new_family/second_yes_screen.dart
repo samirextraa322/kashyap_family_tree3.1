@@ -5,6 +5,7 @@ import '../../services/friendly_error.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/heritage.dart';
 import '../../widgets/look/look_parts.dart';
+import '../../services/distant_join.dart' show aloneNoticeEn, aloneNoticeNe;
 import 'family_page_parts.dart';
 import 'family_pages_models.dart';
 
@@ -253,6 +254,14 @@ class _SecondYesScreenState extends State<SecondYesScreen> {
                     onRetry: _lastAction == null
                         ? null
                         : () => _run(_lastAction),
+                  ),
+                ],
+                if (info.alone) ...[
+                  const SizedBox(height: 14),
+                  FamilyInfoNote(
+                    key: const Key('second-yes-alone'),
+                    icon: Icons.info_outline,
+                    text: copy(ne: aloneNoticeNe, en: aloneNoticeEn),
                   ),
                 ],
                 const SizedBox(height: 24),

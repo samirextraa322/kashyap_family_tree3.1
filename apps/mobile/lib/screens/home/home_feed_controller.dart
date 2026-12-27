@@ -379,7 +379,14 @@ class HomeFeedController extends ChangeNotifier {
     if (linked) {
       final audience = PostAudienceChoice.of(api);
       if (!audience.known) futures.add(audience.load());
-      futures.add(_loadPostsPage(epoch, userInitiated: userInitiated));
+      // The news shows as soon as it is there; it does not wait for the tree,
+      // the articles or the question.
+      futures.add(_loadPostsPage(epoch, userInitiated: userInitiated)
+          .whenComplete(() {
+        if (!_current || epoch != _requestEpoch || !_feedLoading) return;
+        _feedLoading = false;
+        _notify();
+      }));
       if (myPersonId != null && myPersonId.isNotEmpty) {
         futures.add(_loadTree(epoch, myPersonId));
       }

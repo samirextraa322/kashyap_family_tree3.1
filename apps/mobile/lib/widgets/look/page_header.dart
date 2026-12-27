@@ -10,6 +10,7 @@ import '../../services/family_dates.dart';
 import '../../services/friendly_time.dart';
 import '../../theme/app_theme.dart';
 import 'app_icon.dart';
+import 'app_logo.dart';
 
 /// Status bar icons that can be read on the header and on the page under it.
 SystemUiOverlayStyle pageBars(BuildContext context) =>
@@ -29,10 +30,14 @@ class PageHeader extends StatelessWidget {
       required this.child,
       this.actions = const [],
       this.leading,
-      this.below});
+      this.below,
+      this.compact = false});
 
   /// With the usual size of words; larger words make it taller.
   static const height = 150.0;
+
+  /// Lower header for the tree tab so the drawing gets more room.
+  static const compactHeight = 104.0;
 
   /// The same on every tab: a little lower on a short phone, where the
   /// pages, and above all the tree, need the room.
@@ -51,6 +56,9 @@ class PageHeader extends StatelessWidget {
 
   /// Full-width line directly under the title and buttons, inside the header.
   final Widget? below;
+
+  /// Shorter minHeight while keeping the buttons at the same top offset.
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -121,14 +129,17 @@ class PageHeader extends StatelessWidget {
             Positioned.fill(child: _Mountains(reach: reach)),
             ConstrainedBox(
                 constraints: BoxConstraints(
-                    minHeight: math.max(heightOn(context), top + 72)),
+                    minHeight: compact
+                        ? math.max(PageHeader.compactHeight, top + 64)
+                        : math.max(heightOn(context), top + 72)),
                 child: Padding(
                     // Large words leave no room to spare above the page.
                     // When only a narrow screen stacked 3 buttons, keep the
                     // top offset so those buttons align with the other tabs.
                     padding: textLarge
-                        ? EdgeInsets.fromLTRB(20, top, 14, 0)
-                        : EdgeInsets.fromLTRB(20, top + 10, 14, large ? 0 : 14),
+                        ? EdgeInsets.fromLTRB(20, top, 14, compact ? 4 : 0)
+                        : EdgeInsets.fromLTRB(
+                            20, top + 10, 14, large ? 0 : (compact ? 6 : 14)),
                     child: words)),
           ]);
         }));
@@ -146,14 +157,23 @@ String todayLine(BuildContext context, DateTime? now) {
 
 /// A title and a small line under it.
 class PageTitle extends StatelessWidget {
-  const PageTitle(this.title, {super.key, this.subtitle});
+  const PageTitle(this.title,
+      {super.key, this.subtitle, this.showLogo = false, this.compact = false});
 
   final String title;
   final String? subtitle;
+  final bool showLogo;
+  final bool compact;
 
   /// Large to begin with; words the phone already enlarges start a step down.
-  static TextStyle? style(BuildContext context) {
+  static TextStyle? style(BuildContext context, {bool compact = false}) {
     final theme = Theme.of(context).textTheme;
+    if (compact) {
+      return (MediaQuery.textScalerOf(context).scale(10) > 12
+              ? theme.titleMedium
+              : theme.titleLarge)
+          ?.copyWith(fontSize: 21, fontWeight: FontWeight.w700, height: 1.15);
+    }
     return MediaQuery.textScalerOf(context).scale(10) > 12
         ? theme.headlineSmall
         : theme.headlineMedium;
@@ -162,18 +182,32 @@ class PageTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context).textTheme;
-    return Column(
+    final words = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
           Semantics(
               header: true,
-              child: Text(title, style: PageTitle.style(context))),
+              child: Text(title,
+                  style: PageTitle.style(context, compact: compact))),
           if (subtitle != null)
             Text(subtitle!,
                 style: theme.bodySmall?.copyWith(
-                    color: context.colors.text, fontWeight: FontWeight.w600)),
+                    color: compact
+                        ? context.colors.muted
+                        : context.colors.text,
+                    fontWeight:
+                        compact ? FontWeight.w500 : FontWeight.w600)),
         ]);
+    if (!showLogo) return words;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const AppLogo(size: 40),
+        const SizedBox(width: 10),
+        Expanded(child: words),
+      ],
+    );
   }
 }
 

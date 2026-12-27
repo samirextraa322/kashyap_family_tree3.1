@@ -168,8 +168,11 @@ class SecondYesInfo {
     this.isViaQr = true,
     this.isExpired = false,
     this.alreadyAnswered = false,
+    this.alone = false,
   }) : pathSteps = List.unmodifiable(pathSteps);
 
+  /// Nobody else can confirm: this viewer's yes is enough.
+  final bool alone;
   final String personName;
   final String inviterName;
   final String? fatherName;

@@ -83,6 +83,7 @@ class _Server {
   _Server({this.claims = const [], this.changes = const [], this.role = 'OWNER', this.reviewsRequests = false});
 
   List<Map<String, dynamic>> claims, changes;
+  List<Map<String, dynamic>> decided = const [];
   final String role;
   final bool reviewsRequests;
   final posts = <(String, Map<String, dynamic>)>[];
@@ -103,6 +104,7 @@ class _Server {
     }
     gets.add(path);
     if (path == '/capabilities') return jsonResponse({'familiesStart': true});
+    if (path == '/claims/alone-decisions') return jsonResponse(decided);
     if (path == '/families/mine' || path == '/families/family-1') {
       final family = {
         'familyId': 'family-1',
@@ -278,6 +280,45 @@ void main() {
     expect(server.posts.single.$1, '/claims/c1/tier2-review');
     expect(server.posts.single.$2['decision'], 'APPROVED');
     expect(_said(tester), 'They have joined the family.');
+  });
+
+  testWidgets('with nobody else to confirm, one yes is said plainly and joins',
+      (tester) async {
+    final server = _Server(claims: [
+      {..._claim(otherReviewer: false), 'alone': true}
+    ]);
+    await _show(tester, _api(server));
+    const notice =
+        'Nobody else can confirm yet, so your yes is enough. You can undo it for 7 days.';
+    expect(find.text(notice), findsOneWidget);
+    expect(find.text('They join only after two admins say yes.'), findsNothing);
+    expect(find.textContaining('There is no other admin'), findsNothing);
+    await _tap(tester, 'review-yes-claim-c1');
+    expect(find.text(notice), findsNWidgets(2));
+    await _tap(tester, 'review-confirm-yes');
+    expect(server.posts.single.$1, '/claims/c1/tier2-review');
+    expect(server.posts.single.$2['decision'], 'APPROVED');
+    expect(_said(tester), 'They have joined the family.');
+  });
+
+  testWidgets('what was decided alone can be undone, after asking',
+      (tester) async {
+    final server = _Server()
+      ..decided = [
+        {
+          'id': 'd1',
+          'personName': {'ne': 'निरज तामाङ', 'en': 'Niraj Tamang'},
+        }
+      ];
+    await _show(tester, _api(server), size: const Size(320, 2000), scale: 2);
+    expect(find.text('Joined on one admin’s yes: Niraj Tamang'), findsOneWidget);
+    await _tap(tester, 'review-undo-d1');
+    expect(server.posts, isEmpty);
+    server.decided = const [];
+    await _tap(tester, 'review-confirm-undo');
+    expect(server.posts.single.$1, '/claims/alone-decisions/d1/undo');
+    expect(_said(tester), 'Undone.');
+    expect(find.byKey(const Key('review-undo-d1')), findsNothing);
   });
 
   testWidgets('cancelling the question sends nothing', (tester) async {

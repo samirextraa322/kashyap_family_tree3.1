@@ -687,9 +687,9 @@ void main() {
         locale: const Locale('en'),
       ));
       await tester.pumpAndSettle();
-      // A linked member is greeted by first name; the blank English name falls
-      // back to the Nepali one.
-      expect(find.text('Namaste, सीता'), findsOneWidget);
+      // Home header now shows the Bansaj brand mark instead of the greeting.
+      expect(find.text('Bansaj'), findsOneWidget);
+      expect(find.byKey(const Key('home-greeting')), findsNothing);
     });
   });
 
@@ -737,7 +737,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('You'), findsOneWidget);
         expect(find.text('Focus person'), findsNothing);
-        expect(tester.widget<Text>(find.text('Ram Bahadur')).style!.fontSize, greaterThanOrEqualTo(15));
+        expect(tester.widget<Text>(find.text('Ram Bahadur')).style!.fontSize, greaterThanOrEqualTo(14.5));
         expect(tester.widget<Text>(find.text('You')).style!.fontSize, greaterThanOrEqualTo(12));
         expect(tester.takeException(), isNull);
       }

@@ -253,12 +253,13 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
     ]);
   }
 
-  Widget _buildHeader(BuildContext context, String title) => PageHeader(
-      leading: Navigator.maybeOf(context)?.canPop() == true
-          ? const HeaderBack()
-          : null,
-      actions: [if (widget.noticesAction != null) widget.noticesAction!],
-      child: PageTitle(title));
+  Widget _buildHeader(BuildContext context, String title) {
+    final canPop = Navigator.maybeOf(context)?.canPop() == true;
+    return PageHeader(
+        leading: canPop ? const HeaderBack() : null,
+        actions: [if (widget.noticesAction != null) widget.noticesAction!],
+        child: PageTitle(title, showLogo: !canPop));
+  }
 
   void _edit([String? field]) => _open(ProfilePrivacyScreen(
       apiService: widget.api, editDetails: true, focusField: field));
