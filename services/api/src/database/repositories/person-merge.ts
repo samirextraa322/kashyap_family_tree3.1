@@ -66,6 +66,7 @@ export const PERSON_REFERENCES: Readonly<Record<string, 'MOVE' | 'HISTORY'>> = {
   'shraddha_days.person_id': 'MOVE',
   'shraddha_notice_recipients.person_id': 'MOVE',
   'shraddha_people.person_id': 'MOVE',
+  'sole_admin_decisions.person_id': 'MOVE',
   'spouse_links.person_id': 'MOVE',
   'spouse_links.spouse_id': 'MOVE',
   'unplaced_invites.inviter_person_id': 'MOVE',
@@ -249,6 +250,10 @@ export async function moveRecordsForMerge(
   await run(`UPDATE distant_relative_joins SET status = 'CANCELLED' WHERE target_person_id = $1 AND status IN ('OPEN', 'WAITING_SECOND')`, [m.from]);
   await move('distant_relative_joins', 'target_person_id');
   await move('distant_relative_joins', 'inviter_person_id');
+  // Undo follows the claim and account to the survivor. created_persons is HISTORY, not a set of live
+  // references: keep its original ids AND versions. Undo stops at an archived/changed record, so neither
+  // a merged-away record nor a survivor that absorbed another record can be removed as an unused creation.
+  await move('sole_admin_decisions', 'person_id');
   await move('relation_path_drafts', 'author_person_id');
   await move('unplaced_invites', 'inviter_person_id');
   await move('unplaced_memberships', 'inviter_person_id');

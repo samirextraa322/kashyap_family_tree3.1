@@ -496,6 +496,10 @@ void paintTreeLines(
           (line.points[0].dy - line.points[1].dy).abs() < .5) {
         line = _touchFaces(line, plan);
       } else if (line.kind == TreeLineKind.descent &&
+          line.points.length >= 2 &&
+          _leavesSideways(line, plan)) {
+        line = touchFacesSideways(line, plan);
+      } else if (line.kind == TreeLineKind.descent &&
           line.from.length == 1 &&
           line.points.length >= 2) {
         line = _touchBottomWords(line, plan);
@@ -562,6 +566,62 @@ TreeLine _touchFaces(TreeLine line, TreePlan plan) {
     ],
     waiting: line.waiting,
   );
+}
+
+bool _onSide(Offset at, Offset next, Rect? card) =>
+    card != null &&
+    (at.dy - next.dy).abs() < .5 &&
+    ((at.dx - card.left).abs() < 1 || (at.dx - card.right).abs() < 1);
+
+Rect? _parentCard(TreeLine line, TreePlan plan) =>
+    line.from.length == 1 ? plan.cards[line.from.single] : null;
+
+bool _leavesSideways(TreeLine line, TreePlan plan) =>
+    _onSide(line.points.first, line.points[1], _parentCard(line, plan)) ||
+    _onSide(line.points.last, line.points[line.points.length - 2],
+        plan.cards[line.to]);
+
+/// In the sideways tree a line to a child runs from the middle of one round
+/// face to the middle of the next, not from card edge to card edge, which left
+/// it hanging in the air beside the words. An end on a couple ring stays.
+@visibleForTesting
+TreeLine touchFacesSideways(TreeLine line, TreePlan plan) {
+  Offset? face(Offset at, Offset next, String id) {
+    final card = plan.cards[id];
+    final size = plan.cells[id]?.face ?? 0;
+    if (size <= 0 || !_onSide(at, next, card)) return null;
+    final onLeft = (at.dx - card!.left).abs() < 1;
+    return Offset(card.center.dx + (onLeft ? -size : size) / 2,
+        card.top + size / 2);
+  }
+
+  final points = line.points;
+  final first = line.from.length == 1
+      ? face(points.first, points[1], line.from.single)
+      : null;
+  final last = face(points.last, points[points.length - 2], line.to);
+  if (first == null && last == null) return line;
+  final start = first ?? points.first, end = last ?? points.last;
+  final List<Offset> path;
+  if (points.length >= 4) {
+    path = [
+      start,
+      Offset(points[1].dx, start.dy),
+      ...points.sublist(2, points.length - 2),
+      Offset(points[points.length - 2].dx, end.dy),
+      end,
+    ];
+  } else {
+    // It ran straight across; the faces may now stand at two heights.
+    final middle = (points.first.dx + points.last.dx) / 2;
+    path = [start, Offset(middle, start.dy), Offset(middle, end.dy), end];
+  }
+  // No piece without length: a corner needs two directions.
+  final clean = <Offset>[path.first];
+  for (final at in path.skip(1)) {
+    if ((at - clean.last).distance > .5) clean.add(at);
+  }
+  return TreeLine(line.kind, line.from, line.to, clean, waiting: line.waiting);
 }
 
 /// Extends a single-parent vertical descent line up from the row's bottom edge

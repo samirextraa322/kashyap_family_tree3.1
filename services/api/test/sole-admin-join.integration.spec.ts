@@ -334,7 +334,7 @@ describe('SOLO-50: a single admin decides alone', () => {
       expect(await t.must(f.owner, 'get', `/claims/alone-decisions?familyId=${f.family}`)).toEqual([]);
 
       // The undone account reads no more than one that is only waiting.
-      const surface = readSurface(() => ({ ...t, A: { father: f.owner.personId, grandfather: f.spot, branch: f.branch,
+      const surface = readSurface(() => ({ ...t, A: { family: f.family, father: f.owner.personId, grandfather: f.spot, branch: f.branch,
         asha: f.owner, bina: f.owner, open: f.owner, ids: {} } }) as never, UNKNOWN);
       const leaked: string[] = [];
       for (const route of surface.readRoutes()) {
@@ -370,6 +370,51 @@ describe('SOLO-50: a single admin decides alone', () => {
       await t.must(g.owner, 'post', `/claims/alone-decisions/${(await decisions(g.family))[0].id}/undo`);
       expect((await one('SELECT is_archived, is_claimed FROM persons WHERE id = $1', [used]))).toEqual({ is_archived: false, is_claimed: false });
       expect((await account(v.who)).person_id).toBeNull();
+    });
+
+    it.each(['created-goes', 'created-stays', 'created-goes-new-claimant'] as const)('SOLO-50: merge after an alone decision then undo (%s)', async (direction) => {
+      const f = await soloFamily();
+      const w = await f.waiting();
+      const placed = await path(f.owner, w.id, f.owner.personId);
+      expect(placed.body.joined).toBe(true);
+      const made: string = (await account(w.who)).person_id;
+      const other = await f.person('Duplicate');
+      await t.db.query('UPDATE persons SET (generation, gender)=(SELECT generation, gender FROM persons WHERE id=$1) WHERE id=$2', [made, other]);
+      const [stays, goes] = direction.startsWith('created-goes') ? [other, made] : [made, other];
+      const [before] = await decisions(f.family);
+      expect(before.created_persons.some((p: { id: string }) => p.id === made)).toBe(true);
+      await t.db.query(`INSERT INTO duplicate_candidates(person_a_id,person_b_id,confidence_score,detection_signals)
+        VALUES(LEAST($1::uuid,$2::uuid),GREATEST($1::uuid,$2::uuid),0.9,'{}')`, [stays, goes]);
+      const merged = await t.call(f.owner, 'post', '/genealogy/duplicates/merge', {
+        survivingPersonId: stays, mergedPersonId: goes, justificationReason: 'Fictional duplicate',
+        survivingPersonVersion: (await one('SELECT version FROM persons WHERE id=$1', [stays])).version,
+        mergedPersonVersion: (await one('SELECT version FROM persons WHERE id=$1', [goes])).version,
+      });
+      expect([merged.status, merged.body.message]).toEqual([201, undefined]);
+      const [after] = await decisions(f.family);
+      expect(after.person_id).toBe(stays);
+      expect(after.created_persons).toEqual(before.created_persons);
+      expect((await account(w.who)).person_id).toBe(stays);
+      expect((await one('SELECT target_person_id FROM profile_claims WHERE id=$1', [after.claim_id])).target_person_id).toBe(stays);
+      const listed = await t.must(f.owner, 'get', `/claims/alone-decisions?familyId=${f.family}`);
+      expect(listed.map((d: { personId: string }) => d.personId)).toContain(stays);
+      // A later identity correction must not make undo detach the new account on the survivor.
+      let replacement: Who | undefined;
+      if (direction === 'created-goes-new-claimant') {
+        await t.db.query('UPDATE user_accounts SET person_id=NULL WHERE id=$1', [w.who.userId]);
+        await t.db.query('UPDATE persons SET claimed_user_id=NULL,is_claimed=FALSE,version=version+1 WHERE id=$1', [stays]);
+        replacement = await f.member('Replacement', 'MEMBER', stays);
+      }
+      expect((await undo(f.owner, after.id)).status).toBe(201);
+      expect((await account(w.who)).person_id).toBeNull();
+      expect((await account(f.owner)).person_id).toBe(f.owner.personId);
+      expect(await one('SELECT is_archived, is_claimed, claimed_user_id FROM persons WHERE id=$1', [stays]))
+        .toEqual({ is_archived: false, is_claimed: !!replacement, claimed_user_id: replacement?.userId ?? null });
+      if (replacement) expect((await account(replacement)).person_id).toBe(stays);
+      expect(await one('SELECT is_archived, archive_reason FROM persons WHERE id=$1', [goes]))
+        .toEqual({ is_archived: true, archive_reason: `MERGED_INTO:${stays}` });
+      expect(await unplaced(w.id)).toBe('WAITING');
+      expect((await undo(f.owner, after.id)).status).toBe(409);
     });
 
     it('is refused after 7 days, and a second admin named later may undo', async () => {

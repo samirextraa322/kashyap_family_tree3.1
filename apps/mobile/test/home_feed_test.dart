@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -47,6 +48,15 @@ class _NoSocketApi extends GenealogyApiService {
   @override
   Future<ChatConnection> openChatConnection() async =>
       throw StateError('No live chat socket in tests');
+}
+
+class _SlowElderQuestionSource implements ElderQuestionSource {
+  _SlowElderQuestionSource(this.answer);
+  final Future<ElderQuestion?> answer;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      invocation.memberName == #fetchWeeklyQuestion ? answer : null;
 }
 
 class _FakeElderQuestionSource implements ElderQuestionSource {
@@ -675,6 +685,29 @@ void main() {
       // No culture articles, no elder question invented.
       expect(find.text('Culture'), findsNothing);
       expect(find.text('Ask an elder'), findsNothing);
+    });
+
+    testWidgets('the news does not wait for the slowest thing on Home',
+        (tester) async {
+      final backend = _FakeBackend();
+      final api = backend.api();
+      addTearDown(api.dispose);
+      final slow = Completer<ElderQuestion?>();
+      final controller = HomeFeedController(
+          api: api,
+          elderQuestionSource: _SlowElderQuestionSource(slow.future),
+          treeGapStore: MemoryTreeGapDismissalStore(),
+          now: () => _now);
+      addTearDown(controller.dispose);
+      final all = controller.loadFeed(linked: true, myPersonId: 'p-maya');
+      expect(controller.feedLoading, isTrue);
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 200)));
+      await tester.pump(const Duration(seconds: 1));
+      expect(controller.feedLoading, isFalse);
+      slow.complete(null);
+      await all;
+      expect(controller.feedLoading, isFalse);
     });
 
     testWidgets('pulling to refresh brings in a new family request', (tester) async {

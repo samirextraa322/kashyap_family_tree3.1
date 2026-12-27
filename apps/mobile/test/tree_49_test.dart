@@ -47,6 +47,46 @@ TreeNode _node(
     );
 
 void main() {
+  test('sideways, every line to a child touches the round faces', () {
+    const root = TreeSpot('me', kids: [
+      TreeKid(TreeSpot('tall')),
+      TreeKid(TreeSpot('short')),
+      TreeKid(TreeSpot('memory')),
+    ], parents: [
+      TreeSpot('father')
+    ]);
+    // Words under a face make cards of different heights.
+    const cells = {
+      'me': TreeCell(150, face: 88),
+      'father': TreeCell(120, face: 80),
+      'tall': TreeCell(170, face: 72),
+      'short': TreeCell(110, face: 72),
+      'memory': TreeCell(140, face: 72),
+    };
+    final plan = layoutTreeSideways(root, cells);
+    final down =
+        plan.lines.where((l) => l.kind == TreeLineKind.descent).toList();
+    expect(down, isNotEmpty);
+    for (final line in down) {
+      final drawn = touchFacesSideways(line, plan);
+      for (final (at, id) in [
+        (drawn.points.first, line.from.single),
+        (drawn.points.last, line.to),
+      ]) {
+        final card = plan.cards[id]!;
+        final face = cells[id]!.face;
+        final middle = Offset(card.center.dx, card.top + face / 2);
+        expect((at - middle).distance, closeTo(face / 2, .01),
+            reason: '${line.from} to ${line.to} at $id');
+      }
+      for (var i = 1; i < drawn.points.length; i++) {
+        final piece = drawn.points[i] - drawn.points[i - 1];
+        expect(piece.distance, greaterThan(0));
+        expect(piece.dx.abs() < .01 || piece.dy.abs() < .51, isTrue);
+      }
+    }
+  });
+
   setUpAll(loadFonts);
 
   group('Generation band labels', () {
