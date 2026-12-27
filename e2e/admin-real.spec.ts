@@ -10,6 +10,7 @@ async function signIn(page: Page, role = 'SUPER_ADMIN') {
   );
   await page.route('**/auth/refresh', (route) => route.fulfill({ json: { accessToken: 'mock-token', user } }));
   await page.route('**/auth/mfa/status', (route) => route.fulfill({ json: { required: false, verified: true } }));
+  await page.route('**/families/mine', (route) => route.fulfill({ json: { families: [], canStartFamily: false } }));
   return user;
 }
 
