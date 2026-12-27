@@ -9,6 +9,7 @@ import 'genealogy_api_service.dart';
 class PersonPhotoCache {
   PersonPhotoCache._(this._api) {
     _api.sessionChanges.addListener(_clear);
+    _api.localDataCleared.addListener(_clear);
   }
 
   static final _caches = Expando<PersonPhotoCache>();

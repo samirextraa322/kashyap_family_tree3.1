@@ -24,7 +24,7 @@ import 'temp_sweep.dart';
 
 class ApiRequestException implements Exception {
   const ApiRequestException(this.statusCode, this.message,
-      {this.errorCode, this.rowKey, this.after});
+      {this.errorCode, this.rowKey, this.after, this.retryAfterSeconds});
 
   final int statusCode;
   final String message;
@@ -35,6 +35,9 @@ class ApiRequestException implements Exception {
 
   /// ISO time from when a refused action (such as a reminder) may be tried again.
   final String? after;
+
+  /// Parsed Retry-After header (seconds), when present on 429 responses.
+  final int? retryAfterSeconds;
 
   @override
   String toString() => 'Exception: $message';
@@ -102,6 +105,7 @@ class GenealogyApiService {
   Future<bool>? _refreshing;
   int _sessionGeneration = 0;
   final ValueNotifier<int> _sessionChanges = ValueNotifier<int>(0);
+  final ValueNotifier<int> _localDataCleared = ValueNotifier<int>(0);
   bool _disposed = false;
   bool _pushRemovalPending = false;
   Map<String,dynamic>? _pendingCalendarCreate;
@@ -206,6 +210,10 @@ class GenealogyApiService {
   bool get hasSession => _authToken != null && _refreshToken != null;
   int get pushSessionGeneration => _sessionGeneration;
   Listenable get sessionChanges => _sessionChanges;
+
+  /// Fires whenever cached family data (including in-memory photo caches) must
+  /// be dropped without signing out (e.g. half-approved access ended).
+  Listenable get localDataCleared => _localDataCleared;
 
   /// Goes up when the server has noted that this member read chat messages.
   final ValueNotifier<int> chatReads = ValueNotifier<int>(0);
@@ -432,13 +440,11 @@ class GenealogyApiService {
     _refreshToken = null;
     _nextRefreshToken = null;
     _pushRemovalPending = false;
-    final wiped = lastSeen.clear();
-    final wipedPhotos = photoDiskCache.clear();
-    final wipedRsvps = eventRsvpOutbox.clear();
+    final wiped = clearLocalFamilyData();
     final swept = sweepTemporaryCopies();
     try {
       await _serializeSessionStorage(() => _sessionStore.clear());
-      await Future.wait([wiped, wipedPhotos, wipedRsvps, swept]);
+      await Future.wait([wiped, swept]);
       await draft;
     }
     finally {
@@ -447,6 +453,21 @@ class GenealogyApiService {
         finally { if (generation == _sessionGeneration) { onSessionExpired?.call(); } }
       }
     }
+  }
+
+  /// Clears every locally cached copy of family content (last seen, photos,
+  /// RSVPs, queued chat messages, and temporary files) without signing out.
+  Future<void> clearLocalFamilyData() async {
+    if (!_disposed) {
+      _localDataCleared.value++;
+    }
+    await Future.wait([
+      lastSeen.clear(),
+      photoDiskCache.clear(),
+      eventRsvpOutbox.clear(),
+      sweepTemporaryCopies(),
+      chatOutbox.clear().catchError((Object _) {}),
+    ]);
   }
 
   Future<bool> _refreshSession() async {
@@ -670,6 +691,7 @@ class GenealogyApiService {
     _disposed = true;
     _advanceSessionGeneration(); // Fence requests without notifying unmounting widgets.
     _sessionChanges.dispose();
+    _localDataCleared.dispose();
     chatReads.dispose();
     joinInvitation.dispose();
     _chatOutbox?.dispose();
@@ -929,6 +951,8 @@ class GenealogyApiService {
   dynamic _decodeJson(http.Response response) {
     final decoded = response.body.isEmpty ? null : json.decode(response.body);
     if (response.statusCode < 200 || response.statusCode >= 300) {
+      final rawRetry = response.headers['retry-after'];
+      final retryAfter = rawRetry == null ? null : int.tryParse(rawRetry.trim());
       throw ApiRequestException(
         response.statusCode,
         (decoded is Map ? decoded['message'] : null)?.toString() ??
@@ -940,6 +964,7 @@ class GenealogyApiService {
         after: decoded is Map && decoded['after'] is String
             ? decoded['after'] as String
             : null,
+        retryAfterSeconds: retryAfter,
       );
     }
     return decoded;

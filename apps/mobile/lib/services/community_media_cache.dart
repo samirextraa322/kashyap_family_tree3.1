@@ -10,6 +10,7 @@ import 'genealogy_api_service.dart';
 class CommunityPostMediaCache {
   CommunityPostMediaCache._(this._api) {
     _api.sessionChanges.addListener(_clear);
+    _api.localDataCleared.addListener(_clear);
     _api.droppedPostPhotos.listen(forget);
   }
 

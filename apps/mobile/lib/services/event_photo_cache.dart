@@ -12,6 +12,7 @@ import 'genealogy_api_service.dart';
 class EventPhotoCache {
   EventPhotoCache._(this._api, this._kind, this._fetch) {
     _api.sessionChanges.addListener(_clear);
+    _api.localDataCleared.addListener(_clear);
   }
 
   static final _caches = Expando<EventPhotoCache>();
