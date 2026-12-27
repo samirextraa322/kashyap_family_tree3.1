@@ -580,7 +580,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
               if (!_listView && _canFold(node))
                 ListTile(
                   key: ValueKey('tree-fold-${node.id}'),
-                  leading: const Icon(Icons.unfold_less),
+                  leading: const Icon(Icons.expand_less),
                   title: Text(_folded.contains(node.id)
                       ? copy(ne: 'सन्तान फेरि देखाउनुहोस्', en: 'Open this family')
                       : copy(ne: 'सन्तान लुकाउनुहोस्', en: 'Fold this family')),
@@ -1245,7 +1245,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
             child: InteractiveViewer(
               transformationController: _transform,
               constrained: false,
-              boundaryMargin: const EdgeInsets.all(240),
+              boundaryMargin: _margin(),
               minScale: _lowestScale,
               maxScale: _highestScale,
               onInteractionStart: (_) {
@@ -1475,7 +1475,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
           textStyle: _chipWords,
         ),
         onPressed: () => _fold(node.id),
-        icon: const Icon(Icons.unfold_more, size: 20),
+        icon: const Icon(Icons.expand_more, size: 20),
         label: Text(copy(
             ne: '+$number जना',
             en: '+$count ${count == 1 ? 'person' : 'people'}')),
@@ -1575,6 +1575,23 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
           _viewportSize().center(Offset.zero) - card.center * scale, scale);
       super.setState(() {});
     });
+  }
+
+  /// Room to move past the edge. The viewer will not go farther off than the
+  /// drawing with this room fills the screen, so a long narrow family needs
+  /// more of it to be seen whole.
+  EdgeInsets _margin() {
+    final plan = _plan;
+    const usual = 240.0;
+    if (plan == null || plan.cards.length < 20) {
+      return const EdgeInsets.all(usual);
+    }
+    final screen = _viewportSize(), lowest = _lowestScale;
+    double room(double view, double full) =>
+        math.max(usual, (view / lowest - full) / 2);
+    return EdgeInsets.symmetric(
+        horizontal: room(screen.width, plan.size.width),
+        vertical: room(screen.height, plan.size.height));
   }
 
   /// Opens with every name readable, around the person in focus.
@@ -1719,14 +1736,19 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
 
   static const _highestScale = 2.5;
 
-  /// A large family can be held far enough off to be seen as a whole.
+  /// A family of some size can be held far enough off to be seen whole.
   double get _lowestScale {
-    final drawn = _sheet?.drawn;
+    final plan = _plan;
     final viewport =
         _viewportKey.currentContext?.findRenderObject() as RenderBox?;
-    if (drawn == null || viewport == null || !viewport.hasSize) return .35;
-    final all = math.min(viewport.size.width / drawn.plan.size.width,
-        viewport.size.height / drawn.plan.size.height);
+    if (plan == null ||
+        plan.cards.length < 20 ||
+        viewport == null ||
+        !viewport.hasSize) {
+      return .35;
+    }
+    final all = math.min(viewport.size.width / plan.size.width,
+        viewport.size.height / plan.size.height);
     return all.clamp(.04, .35).toDouble();
   }
 
@@ -1876,7 +1898,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         above: _foldedUp(context, node, cutUp ? node.ancestors.length : 0),
         below: [
           if (folded && _canFold(node))
-            _unfoldChip(context, node)
+            if (!_forPicture) _unfoldChip(context, node) else ...const <Widget>[]
           else
             ..._foldedDown(context, node, cutDown ? node.children.length : 0),
           if (elsewhere.isNotEmpty)

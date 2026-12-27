@@ -1,3 +1,4 @@
+// ignore_for_file: depend_on_referenced_packages
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -6,7 +7,6 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kashyap_mobile/screens/read_only_tree_screen.dart';
 import 'package:kashyap_mobile/screens/tree_graph.dart';
-import 'package:kashyap_mobile/screens/tree_layout.dart';
 import 'package:kashyap_mobile/screens/tree_zoom.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'package:kashyap_mobile/theme/app_theme.dart';
@@ -227,6 +227,46 @@ void main() {
       expect(key('tree-detail-me'), findsOneWidget);
     });
   }
+
+  testWidgets('two fingers take a large tree all the way out and back',
+      (tester) async {
+    await open(tester, crowd(60));
+    final middle = tester.getCenter(find.byType(InteractiveViewer));
+    Future<void> pinch(double from, double to) async {
+      final a = await tester.startGesture(middle - Offset(from, 0), pointer: 1);
+      final b = await tester.startGesture(middle + Offset(from, 0), pointer: 2);
+      for (var i = 1; i <= 8; i++) {
+        final half = from + (to - from) * i / 8;
+        await a.moveTo(middle - Offset(half, 0));
+        await b.moveTo(middle + Offset(half, 0));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await a.up();
+      await b.up();
+      await tester.pumpAndSettle();
+    }
+
+    for (var i = 0; i < 3; i++) {
+      await pinch(160, 40);
+    }
+    expect(key('tree-far'), findsOneWidget);
+    for (var i = 0; i < 3; i++) {
+      await pinch(40, 160);
+    }
+    expect(key('tree-far'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a large tree is shared as it is on the screen, without buttons',
+      (tester) async {
+    await open(tester, Ready(500));
+    await menu(tester, 'tree-share');
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pumpAndSettle();
+    expect(key('tree-picture-share'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('a family is folded and opened while that person stays put',
       (tester) async {

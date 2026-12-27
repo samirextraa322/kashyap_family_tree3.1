@@ -274,12 +274,12 @@ class TreeFace extends StatelessWidget {
               onTap: person.onTap,
               child: FittedBox(
                 child: DecoratedBox(
+                  // A soft ring of colour marks me and the one in the middle.
                   decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: colors.background,
-                      border: person.focus || person.you != null
-                          ? Border.all(color: colors.accent, width: 3)
-                          : null),
+                      color: person.focus || person.you != null
+                          ? colors.accent
+                          : colors.background),
                   child: Padding(
                     padding: const EdgeInsets.all(3),
                     child: person.avatar,
