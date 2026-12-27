@@ -67,4 +67,29 @@ describe('Family branches: made from an ancestor, kept up to date by themselves'
       expect((await t.call(t.who.Pokowner, 'get', `/family-branches/${dharan}`)).status).toBe(404);
     } finally { process.env.FAMILY_BRANCHES_ENABLED = 'true'; }
   });
+
+  const told = async (action: string) => t.names((await t.db.query(
+    `SELECT m.person_id FROM audit_outbox o CROSS JOIN LATERAL jsonb_array_elements_text(o.new_value->'recipientIds') AS r(id)
+       JOIN family_memberships m ON m.account_id = r.id::uuid WHERE o.action = $1`, [action])).rows.map((r) => r.person_id));
+
+  it('the owner chooses admins among the branch’s own people, and two are wished for', async () => {
+    const admins = `/family-branches/${dharan}/admins`;
+    expect((await t.must(t.who.Pokowner, 'post', admins, { personId: t.p.Prvadmin })).needsSecondAdmin).toBe(true);
+    expect((await t.call(t.who.Pokowner, 'post', admins, { personId: t.p.Poksis })).body.errorCode).toBe('NOT_A_BRANCH_MEMBER');
+    expect((await t.call(t.who.Pokowner, 'post', admins, { personId: t.p.Prvuncle })).body.errorCode).toBe('NOT_A_BRANCH_MEMBER');
+    expect((await t.call(t.who.Poksis, 'post', admins, { personId: t.p.Prvtwo })).status).toBe(403);
+    expect((await t.call(t.who.Prvadmin, 'post', admins, { personId: t.p.Prvtwo })).status).toBe(403);
+    const two = await t.must(t.who.Pokowner, 'post', admins, { personId: t.p.Prvtwo });
+    expect(two).toMatchObject({ needsSecondAdmin: false, isAdmin: false });
+    expect(two.admins).toHaveLength(2);
+    expect((await t.must(t.who.Prvadmin, 'get', `/family-branches/${dharan}`)).isAdmin).toBe(true);
+    expect(await told('FAMILY_BRANCH_ADMIN_ADDED')).toEqual(['Prvadmin', 'Prvtwo']);
+  });
+
+  it('an admin can step down; nobody else’s place is theirs to take', async () => {
+    const url = `/family-branches/${dharan}/admins/`;
+    expect((await t.call(t.who.Prvadmin, 'delete', url + t.p.Prvtwo)).status).toBe(403);
+    expect((await t.must(t.who.Prvtwo, 'delete', url + t.p.Prvtwo)).needsSecondAdmin).toBe(true);
+    await t.must(t.who.Pokowner, 'post', `/family-branches/${dharan}/admins`, { personId: t.p.Prvtwo });
+  });
 });

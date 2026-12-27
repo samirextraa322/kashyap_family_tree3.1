@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, HttpCode, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, HttpCode, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { assertFamilyBranchesEnabled } from '../../platform/config/family-branches';
@@ -53,5 +53,20 @@ export class FamilyBranchesController {
   @Header('Cache-Control', 'private, no-store')
   rename(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: unknown) {
     return this.branches.rename(user.id, id, body);
+  }
+
+  @Post('family-branches/:id/admins')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
+  @Header('Cache-Control', 'private, no-store')
+  addAdmin(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: unknown) {
+    return this.branches.addAdmin(user.id, id, body);
+  }
+
+  @Delete('family-branches/:id/admins/:personId')
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
+  @Header('Cache-Control', 'private, no-store')
+  removeAdmin(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Param('personId') personId: string) {
+    return this.branches.removeAdmin(user.id, id, personId);
   }
 }

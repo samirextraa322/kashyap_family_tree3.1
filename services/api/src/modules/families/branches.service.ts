@@ -3,18 +3,23 @@ import type { PoolClient } from 'pg';
 import type {
   FamilyBranchDetailDto, FamilyBranchDto, FamilyBranchesDto, FamilyBranchPreviewDto,
 } from '@kashyap/contracts';
+import { livingMinorSql } from '../../common/privacy/known-minor';
 import { allowedFields, uuid } from '../../common/validation/request-fields';
 import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import { branchHidden, branchMembershipCtes } from '../../database/repositories/branch-wall';
+import { isMinor, loadAccountBirthDate, todayInNepal } from '../profile';
 
 export const BRANCH_NAME_LENGTH = 60;
 const BRANCHES_PER_FAMILY = 40;
+const ADMINS_PER_BRANCH = 4;
 
 const notFound = () => new NotFoundException({ errorCode: 'FAMILY_BRANCH_NOT_FOUND', message: 'Branch not found' });
 export const branchRefusal = (status: number, errorCode: string, message: string, messageNepali: string) =>
   new HttpException({ statusCode: status, code: errorCode, errorCode, message, messageNepali }, status);
 const ownerOnly = () => new ForbiddenException({ errorCode: 'FAMILY_OWNER_REQUIRED', message: 'Only the family owner can do this' });
+const adminsDecide = () => branchRefusal(403, 'BRANCH_ADMINS_DECIDE',
+  'This branch is private. Only its own admins choose its admins.', 'यो निजी शाखा हो। यसका व्यवस्थापक यसकै व्यवस्थापकले मात्र छान्छन्।');
 const privateInTheWay = () => branchRefusal(409, 'BRANCH_PRIVATE',
   'A private branch is in the way. Its admins have to open it first.',
   'निजी शाखाका कारण यो मिल्दैन। पहिले त्यस शाखाका व्यवस्थापकले खुला गर्नुपर्छ।');
@@ -105,10 +110,12 @@ export class FamilyBranchesService {
     const input = body as Record<string, unknown>;
     const personId = uuid(input.personId, 'personId').toLowerCase();
     const [ne, en] = this.namePair(input);
+    const admins = this.personIds(input.adminPersonIds, 2);
     return this.db.transaction(async (tx) => {
       const me = await this.owner(tx, accountId, id);
       const branchId = await this.make(tx, me, personId, ne, en);
       await this.record(tx, 'FAMILY_BRANCH_MADE', branchId, accountId, {});
+      for (const admin of admins) await this.appoint(tx, me, branchId, admin);
       return this.detail(tx, me, branchId);
     });
   }
@@ -128,6 +135,97 @@ export class FamilyBranchesService {
       await this.record(tx, 'FAMILY_BRANCH_RENAMED', id, accountId, {});
       return this.detail(tx, me, id);
     });
+  }
+
+  // ---- Admins. The owner chooses them while the branch is open; while it is private only its own admins do.
+
+  async addAdmin(accountId: string, branchId: string, body: unknown): Promise<FamilyBranchDetailDto> {
+    const id = uuid(branchId, 'branch');
+    allowedFields(body, ['personId']);
+    const personId = uuid((body as { personId?: unknown }).personId, 'personId').toLowerCase();
+    return this.db.transaction(async (tx) => {
+      const { me, branch } = await this.branch(tx, accountId, id);
+      if (branch.is_private) {
+        if (!(await this.isAdmin(tx, me, id))) throw adminsDecide();
+      } else if (me.role !== 'OWNER') throw ownerOnly();
+      await this.appoint(tx, me, id, personId);
+      return this.detail(tx, me, id);
+    });
+  }
+
+  /** An admin may always step down. The owner removes others, but not from a private branch. */
+  async removeAdmin(accountId: string, branchId: string, personId: string): Promise<FamilyBranchDetailDto> {
+    const id = uuid(branchId, 'branch');
+    const person = uuid(personId, 'person').toLowerCase();
+    return this.db.transaction(async (tx) => {
+      const { me, branch } = await this.branch(tx, accountId, id);
+      const self = me.personId === person;
+      if (!self) {
+        if (me.role !== 'OWNER') throw ownerOnly();
+        if (branch.is_private) throw adminsDecide();
+      }
+      const gone = (await tx.query(
+        `DELETE FROM family_branch_admins a USING family_memberships m WHERE a.branch_id = $1 AND m.account_id = a.account_id
+            AND m.family_id = $2 AND m.person_id = $3 RETURNING a.account_id`, [id, me.familyId, person])).rows[0];
+      if (gone) {
+        const left = await this.admins(tx, id, (await this.members(tx, me.familyId)).get(id) ?? []);
+        await this.tell(tx, 'FAMILY_BRANCH_ADMIN_REMOVED', id, accountId, self ? [...left.map((a) => a.account_id), await this.ownerAccount(tx, me.familyId)] : [gone.account_id]);
+        if (!left.length) await this.tell(tx, 'FAMILY_BRANCH_NEEDS_ADMIN', id, accountId, [...(await this.memberAccounts(tx, id, me.familyId)), await this.ownerAccount(tx, me.familyId)]);
+      }
+      return this.detail(tx, me, id);
+    });
+  }
+
+  /** Makes this member of the branch one of its admins. The caller has decided that the actor may. */
+  private async appoint(tx: PoolClient, me: Me, branchId: string, personId: string): Promise<void> {
+    const members = (await this.members(tx, me.familyId)).get(branchId) ?? [];
+    const found = members.includes(personId) ? (await tx.query<{ account_id: string }>(
+      `SELECT m.account_id FROM family_memberships m JOIN user_accounts u ON u.id = m.account_id JOIN persons p ON p.id = m.person_id
+        WHERE m.family_id = $1 AND m.person_id = $2 AND m.status = 'ACTIVE' AND u.is_active AND NOT u.is_suspended AND u.deleted_at IS NULL
+          AND u.deletion_effective_at IS NULL AND p.living_status = 'LIVING' AND p.is_archived = FALSE FOR SHARE OF m`, [me.familyId, personId])).rows[0] : undefined;
+    if (!found) {
+      throw branchRefusal(409, 'NOT_A_BRANCH_MEMBER', 'Only somebody of this branch who has joined with their own account can look after it.',
+        'आफ्नै खाताबाट जोडिएका यस शाखाका व्यक्तिले मात्र यसको हेरचाह गर्न सक्छन्।');
+    }
+    // Whoever looks after a branch decides for others, so only somebody known to be an adult does.
+    if (isMinor((await loadAccountBirthDate(tx, found.account_id)).birthDate, todayInNepal()) !== false ||
+        (await tx.query(`SELECT 1 FROM persons p WHERE p.id = $1 AND ${livingMinorSql('p')}`, [personId])).rows.length) {
+      throw branchRefusal(403, 'MINOR_NOT_ALLOWED', 'This action is available from age 18.', 'यो काम १८ वर्ष पुगेपछि मात्र गर्न सकिन्छ।');
+    }
+    if ((await this.admins(tx, branchId, members)).length >= ADMINS_PER_BRANCH) {
+      throw branchRefusal(409, 'TOO_MANY_ADMINS', 'This branch has enough admins.', 'यस शाखामा पर्याप्त व्यवस्थापक छन्।');
+    }
+    const added = (await tx.query('INSERT INTO family_branch_admins (branch_id, account_id) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING account_id',
+      [branchId, found.account_id])).rows[0];
+    if (added) await this.tell(tx, 'FAMILY_BRANCH_ADMIN_ADDED', branchId, me.accountId, [found.account_id]);
+  }
+
+  private personIds(value: unknown, most: number): string[] {
+    if (value === undefined || value === null) return [];
+    if (!Array.isArray(value) || value.length > most) throw branchRefusal(400, 'TOO_MANY_ADMINS', `Choose at most ${most} admins.`, 'व्यवस्थापक धेरै भए।');
+    return [...new Set(value.map((v) => uuid(v, 'adminPersonIds').toLowerCase()))];
+  }
+
+  /** The caller is an admin of this branch and still one of its people. */
+  async isAdmin(tx: PoolClient, me: Me, branchId: string): Promise<boolean> {
+    return (await this.admins(tx, branchId, (await this.members(tx, me.familyId)).get(branchId) ?? [])).some((a) => a.account_id === me.accountId);
+  }
+
+  async ownerAccount(tx: PoolClient, familyId: string): Promise<string> {
+    return (await tx.query("SELECT account_id FROM family_memberships WHERE family_id = $1 AND role = 'OWNER' AND status = 'ACTIVE' LIMIT 1", [familyId])).rows[0]?.account_id;
+  }
+
+  /** The accounts of the branch's own people. */
+  async memberAccounts(tx: PoolClient, branchId: string, familyId: string): Promise<string[]> {
+    return (await tx.query<{ account_id: string }>(
+      "SELECT account_id FROM family_memberships WHERE family_id = $1 AND status = 'ACTIVE' AND person_id = ANY($2::uuid[])",
+      [familyId, (await this.members(tx, familyId)).get(branchId) ?? []])).rows.map((r) => r.account_id);
+  }
+
+  /** A notice in both languages (family-notices.ts), without names; never to the one who acted. */
+  async tell(tx: PoolClient, action: string, branchId: string, actorId: string, recipients: Array<string | undefined>): Promise<void> {
+    const recipientIds = [...new Set(recipients.filter((r): r is string => !!r && r !== actorId))];
+    if (recipientIds.length) await this.record(tx, action, branchId, actorId, { recipientIds });
   }
 
   private namePair(input: Record<string, unknown>): [string | null, string | null] {

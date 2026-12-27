@@ -9,6 +9,14 @@ export const FAMILY_NOTICES: Record<string, { ne: string; en: string }> = {
   FAMILY_CONNECTION_OBJECTED: { ne: 'परिवार जोड्ने कुरामा आपत्ति जनाइएको छ।', en: 'There is an objection to connecting the families.' },
   FAMILY_CONNECTION_OBJECTION_WITHDRAWN: { ne: 'परिवार जोड्ने अनुरोधमाथिको आपत्ति फिर्ता लिइएको छ।', en: 'An objection to connecting the families was taken back.' },
   FAMILY_CONNECTION_OPENED: { ne: 'दुई परिवार जोडिएका छन्।', en: 'The two families are now connected.' },
+  FAMILY_BRANCH_ADMIN_ADDED: { ne: 'तपाईं अब एउटा शाखाको व्यवस्थापक हुनुहुन्छ।', en: 'You now look after a branch of your family.' },
+  FAMILY_BRANCH_ADMIN_REMOVED: { ne: 'शाखाका व्यवस्थापकमा परिवर्तन भएको छ।', en: 'The admins of a branch have changed.' },
+  FAMILY_BRANCH_PRIVATE: { ne: 'एउटा शाखा अब निजी छ। अरू शाखाले यसका मानिस देख्दैनन्।', en: 'A branch is now private. Other branches do not see its people.' },
+  FAMILY_BRANCH_OPEN: { ne: 'एउटा शाखा अब सबै परिवारका लागि खुला छ।', en: 'A branch is open to the whole family again.' },
+  FAMILY_BRANCH_MOVED: { ne: 'परिवारका शाखामा फेरबदल भएको छ। ७ दिनभित्र फिर्ता गर्न सकिन्छ।', en: 'The branches of your family were changed. It can be undone for 7 days.' },
+  FAMILY_BRANCH_MOVE_UNDONE: { ne: 'शाखाको फेरबदल फिर्ता गरिएको छ।', en: 'A change of branches was undone.' },
+  FAMILY_BRANCH_NEEDS_ADMIN: { ne: 'एउटा शाखामा व्यवस्थापक छैन। नयाँ व्यवस्थापक चाहिएको छ।', en: 'A branch has no admin. It needs a new one.' },
+  FAMILY_BRANCH_ADMIN_OFFERED: { ne: 'शाखा हेरचाह गर्न कसैले तयारी देखाउनुभएको छ।', en: 'Somebody has offered to look after a branch.' },
   FAMILY_CONNECTION_ENDED: { ne: 'दुई परिवारको सम्बन्ध हटाइएको छ।', en: 'A connection between two families was ended.' },
 };
 
