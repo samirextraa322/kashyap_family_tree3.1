@@ -29,6 +29,8 @@ import 'memorial/memorial_page.dart';
 import 'person_detail_screen.dart';
 import 'tree_graph.dart';
 import 'tree_layout.dart';
+import 'tree_path.dart';
+import 'tree_zoom.dart';
 import 'tree_picture_sheet.dart';
 import '../widgets/look/quiet_loading.dart';
 import '../widgets/look/page_header.dart';
@@ -90,6 +92,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   final List<String> _history = [];
   final _graphKey = GlobalKey();
   final _pictureKey = GlobalKey();
+  final _windowKey = GlobalKey();
   final _viewportKey = GlobalKey();
   Timer? _sessionWatch;
   final TransformationController _transform = TransformationController();
@@ -123,6 +126,29 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   bool _hints = false;
   Offset _tapped = Offset.zero;
 
+  /// Sideways is the second way of drawing; the choice is kept on the phone.
+  bool _sideways = false;
+  bool _mapOpen = true;
+
+  /// People whose children the member has put away.
+  final Set<String> _folded = {};
+
+  /// The way to somebody that is being shown.
+  LocalTreePath? _way;
+
+  /// How close the tree is held, and the step of that for names.
+  TreeLevel _level = TreeLevel.near;
+
+  /// A large family's drawing, kept until something it was made from changes.
+  _Sheet? _sheet;
+  int _revision = 0;
+
+  @override
+  void setState(VoidCallback fn) {
+    _revision++;
+    super.setState(fn);
+  }
+
   /// The recorded children of a spouse who is drawn. A tree names the children
   /// of one parent only; this tells which of them are the couple's.
   final Map<String, Set<String>> _childrenOf = {};
@@ -139,14 +165,26 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     _session = widget.apiService.pushSessionGeneration;
     _sessionWatch =
         Timer.periodic(const Duration(milliseconds: 500), (_) => _current());
+    _transform.addListener(_zoomed);
     _start();
+  }
+
+  /// Cards near, round pictures farther off, soft shapes farthest.
+  void _zoomed() {
+    if (_openPending || !mounted) return;
+    final level = TreeLevel.at(_transform.value.getMaxScaleOnAxis());
+    if (level != _level) super.setState(() => _level = level);
   }
 
   Future<void> _start() async {
     final request = _request;
     _readHints();
     final depth = await TreeDepth.read();
+    final layout = await TreeViewPrefs.readLayout();
+    final map = await TreeViewPrefs.readMinimapOpen();
     if (!mounted || request != _request) return;
+    _sideways = layout == TreeLayoutChoice.sideways;
+    _mapOpen = map;
     _depth = depth;
     _ownDepth = depth != TreeDepth.usual;
     await _loadTree();
@@ -159,7 +197,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
       final prefs = SharedPreferencesAsync();
       if (await prefs.getBool(_hintsKey) ?? false) return;
       await prefs.setBool(_hintsKey, true);
-      if (mounted) setState(() => _hints = true);
+      // Nothing in the drawing changes.
+      if (mounted) super.setState(() => _hints = true);
     } catch (_) {}
   }
 
@@ -180,6 +219,9 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         _treeRoot = null;
         _waiting = WaitingAdditions.none;
         _childrenOf.clear();
+        _folded.clear();
+        _way = null;
+        _sheet = null;
         _staleAt = null;
         _history.clear();
         _isLoading = false;
@@ -213,6 +255,10 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         _treeRoot = null;
       }
       _staleAt = null;
+      if (target != previous) {
+        _folded.clear();
+        _way = null;
+      }
       _focusId = target;
     });
     final key = _copyKey(target);
@@ -227,16 +273,32 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   String _copyKey(String id) =>
       '/genealogy/people/$id/tree?ancestorGenerations=$_depth&descendantGenerations=$_depth';
 
+  /// A large family is worked out after the loading picture has been shown.
+  bool _preparing = false;
+
+  static int _count(TreeNode node) => [
+        ...node.spouses,
+        ...node.children,
+        ...node.ancestors,
+      ].fold(1, (all, next) => all + _count(next));
+
   void _show(TreeNode root) {
+    _preparing = _count(root) > treeLargeAbove;
     setState(() {
       _treeRoot = root;
       _isLoading = false;
       _transform.value = Matrix4.identity();
       _openPending = true;
+      _level = TreeLevel.near;
       _moved = false;
       _drawn = _depth;
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) => _fit());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_preparing) return _fit();
+      if (!mounted) return;
+      setState(() => _preparing = false);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _fit());
+    });
   }
 
   /// Asks the server; a tree already drawn keeps its place and zoom.
@@ -256,7 +318,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         WidgetsBinding.instance.addPostFrameCallback((_) => _settle(before));
         unawaited(_readBothParents());
       }
-      setState(() => _staleAt = null);
+      if (_staleAt != null) setState(() => _staleAt = null);
     } catch (_) {
       final saved = await widget.apiService.lastSeen.get(_copyKey(target));
       if (!_current() || request != _request) return;
@@ -334,6 +396,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   }
 
   TreePlan? get _plan {
+    final large = _sheet?.drawn;
+    if (large != null) return large.plan;
     final canvas = _canvasKey.currentContext?.findRenderObject();
     return canvas is RenderTreeCanvas && canvas.hasSize ? canvas.plan : null;
   }
@@ -406,6 +470,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
       _expired = false;
       _waiting = WaitingAdditions.none;
       _childrenOf.clear();
+      _folded.clear();
+      _way = null;
       _history.clear();
       _focusId = widget.rootPersonId;
       _loadTree();
@@ -499,6 +565,30 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                 ],
               ),
               const Divider(height: 20),
+              if (!_isMe(node) && _wayTo(node) != null)
+                ListTile(
+                  key: ValueKey('tree-related-${node.id}'),
+                  leading: const Icon(Icons.route_outlined),
+                  title: Text(copy(
+                      ne: 'हामी कसरी जोडिएका छौं',
+                      en: 'Show how we are related')),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    _showWay(node);
+                  },
+                ),
+              if (!_listView && _canFold(node))
+                ListTile(
+                  key: ValueKey('tree-fold-${node.id}'),
+                  leading: const Icon(Icons.expand_less),
+                  title: Text(_folded.contains(node.id)
+                      ? copy(ne: 'सन्तान फेरि देखाउनुहोस्', en: 'Open this family')
+                      : copy(ne: 'सन्तान लुकाउनुहोस्', en: 'Fold this family')),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    _fold(node.id);
+                  },
+                ),
               if (node.nameOnly)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
@@ -727,7 +817,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
 
   Widget _body(BuildContext context, String? errorMessage) {
     final copy = context.launchText;
-    if (_isLoading) {
+    if (_isLoading || _preparing && !_listView) {
       return const LoadingTree();
     }
     if (errorMessage != null) {
@@ -965,6 +1055,16 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                 ? copy(ne: 'वंशवृक्षमा हेर्नुहोस्', en: 'See as a tree')
                 : copy(ne: 'सूचीमा हेर्नुहोस्', en: 'See as a list'),
             _switchView),
+        if (!_listView)
+          item(
+              const ValueKey('tree-layout'),
+              RotatedBox(
+                  quarterTurns: _sideways ? 0 : 3,
+                  child: const AppIcon(AppGlyph.tree)),
+              _sideways
+                  ? copy(ne: 'माथिदेखि तल', en: 'Top to bottom')
+                  : copy(ne: 'बायाँदेखि दायाँ', en: 'Sideways'),
+              _turn),
         item(
             const ValueKey('tree-show'),
             const AppIcon(AppGlyph.people),
@@ -1136,14 +1236,16 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
       child: Stack(children: [
         Positioned.fill(
           key: _viewportKey,
-          child: GestureDetector(
+          child: RepaintBoundary(
+            key: _windowKey,
+            child: GestureDetector(
             key: const ValueKey('tree-double-tap'),
             onDoubleTapDown: (details) => _tapped = details.localPosition,
             onDoubleTap: _toggleZoom,
             child: InteractiveViewer(
               transformationController: _transform,
               constrained: false,
-              boundaryMargin: const EdgeInsets.all(240),
+              boundaryMargin: _margin(),
               minScale: _lowestScale,
               maxScale: _highestScale,
               onInteractionStart: (_) {
@@ -1168,24 +1270,328 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                 ),
               ),
             ),
+            ),
           ),
         ),
         if (!_openPending)
           Positioned.fill(child: TreeEdges(view: _transform, plan: () => _plan)),
+        if (!_openPending && !_forPicture)
+          Positioned.fill(
+              child: TreeOverview(
+            view: _transform,
+            plan: () => _plan,
+            open: _mapOpen,
+            onOpen: (open) {
+              TreeViewPrefs.writeMinimapOpen(open);
+              super.setState(() => _mapOpen = open);
+            },
+            onGo: _goTo,
+          )),
+        if (_way != null) Positioned(left: 8, right: 8, bottom: 4, child: _wayWords(context)),
       ]),
     );
   }
 
+  /// Under this the drawing is made of widgets all at once, as it always
+  /// was; above it only what is near the screen is built.
   Widget _drawing(BuildContext context) {
-    final drawing = _Drawing();
-    final root = _spot(context, _treeRoot!, drawing, path: _me, level: 0);
+    final made = (
+      _revision,
+      context.usesNepali,
+      Theme.of(context).brightness,
+      MediaQuery.textScalerOf(context),
+    );
+    var sheet = _sheet;
+    if (sheet == null || sheet.made != made) {
+      final drawing = _Drawing();
+      final root = _spot(context, _treeRoot!, drawing, path: _me, level: 0);
+      _places = {
+        for (final entry in drawing.people.entries)
+          entry.key: entry.value.personId,
+      };
+      if (drawing.length > treeLargeAbove) {
+        sheet = _Sheet(made, drawing.large(context, root, _sideways));
+        _sheet = sheet;
+      } else {
+        _sheet = null;
+        return _small(context, drawing, root);
+      }
+    }
+    return TreeWindow(
+      drawn: sheet.drawn!,
+      view: _transform,
+      viewport: _viewportSize,
+      level: _forPicture ? TreeLevel.near : _level,
+      lit: _forPicture ? null : _way?.idSet,
+      onFar: _comeTo,
+    );
+  }
+
+  Widget _small(BuildContext context, _Drawing drawing, TreeSpot root) {
     drawing.alikeInRows(context, root);
-    return TreeCanvas(
+    final people = drawing.people;
+    final way = _forPicture ? null : _way?.idSet;
+    final level = _forPicture ? TreeLevel.near : _level;
+    final canvas = TreeCanvas(
       key: _canvasKey,
       root: root,
       line: treeGold(context),
-      slots: drawing.inOrder(root),
+      sideways: _sideways,
+      accent: context.colors.accent,
+      lit: way == null ? null : (line) => treeLineLit(line, way, people),
+      slots: drawing.inOrder(root, way),
     );
+    // Farther off the same places hold round pictures: the cards keep their
+    // room, so nothing moves when one takes over from the other.
+    final plan = _plan;
+    final far = level != TreeLevel.near && plan != null;
+    final still = MediaQuery.disableAnimationsOf(context);
+    return Stack(children: [
+      Visibility(
+          visible: !far,
+          maintainState: true,
+          maintainAnimation: true,
+          maintainSize: true,
+          child: canvas),
+      if (far)
+        TweenAnimationBuilder<double>(
+          key: ValueKey(level),
+          tween: Tween(begin: still ? 1 : 0, end: 1),
+          duration: Duration(milliseconds: still ? 0 : 180),
+          builder: (context, value, child) =>
+              Opacity(opacity: value, child: child),
+          child: TreeWindow(
+            drawn: TreeDrawn(
+                plan: plan,
+                people: people,
+                order: drawing.order(root)),
+            view: _transform,
+            viewport: _viewportSize,
+            level: level,
+            lit: way,
+            onFar: _comeTo,
+          ),
+        ),
+    ]);
+  }
+
+  Size _viewportSize() {
+    final viewport =
+        _viewportKey.currentContext?.findRenderObject() as RenderBox?;
+    return viewport != null && viewport.hasSize
+        ? viewport.size
+        : MediaQuery.sizeOf(context);
+  }
+
+  /// The place [path] in the middle, close enough to read.
+  void _comeTo(String path) {
+    final card = _plan?.cards[path];
+    if (card == null) return;
+    _moved = true;
+    final scale = math.max(_readableScale, .9);
+    _glide(_transform.value.clone(),
+        _matrix(_viewportSize().center(Offset.zero) - card.center * scale, scale));
+  }
+
+  /// This point of the drawing in the middle, at the same size.
+  void _goTo(Offset point) {
+    _moved = true;
+    _motion.stop();
+    final scale = _transform.value.getMaxScaleOnAxis();
+    _transform.value =
+        _matrix(_viewportSize().center(Offset.zero) - point * scale, scale);
+  }
+
+  /// The place of each person who is drawn.
+  String? _pathOf(String personId) {
+    final plan = _plan;
+    if (plan == null) return null;
+    for (final path in plan.cards.keys) {
+      if (_places[path] == personId) return path;
+    }
+    return null;
+  }
+
+  /// Who stands at each place of the last drawing.
+  Map<String, String> _places = const {};
+
+  bool _canFold(TreeNode node) =>
+      node.children.isNotEmpty && _direction != 'Ancestors';
+
+  /// Puts the children of [personId] away or back; that person stays where
+  /// they are on the screen.
+  void _fold(String personId) {
+    final before = _plan?.cards[_pathOf(personId)]?.topLeft;
+    _motion.stop();
+    _moved = true;
+    setState(() {
+      if (!_folded.remove(personId)) _folded.add(personId);
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final after = _plan?.cards[_pathOf(personId)]?.topLeft;
+      if (!mounted || before == null || after == null) return;
+      final now = _transform.value;
+      final scale = now.getMaxScaleOnAxis();
+      final move = now.getTranslation();
+      _transform.value =
+          _matrix(Offset(move.x, move.y) - (after - before) * scale, scale);
+      super.setState(() {});
+    });
+  }
+
+  /// Everybody below [node] as loaded, with their spouses, each once.
+  static int _below(TreeNode node) {
+    final seen = <String>{};
+    void walk(TreeNode node) {
+      for (final child in node.children) {
+        seen.add(child.id);
+        seen.addAll(child.spouses.map((spouse) => spouse.id));
+        walk(child);
+      }
+    }
+
+    walk(node);
+    return seen.length;
+  }
+
+  Widget _unfoldChip(BuildContext context, TreeNode node) {
+    final copy = context.launchText;
+    final count = _below(node);
+    final number = context.bsNumber(count);
+    return Semantics(
+      button: true,
+      onTap: () => _fold(node.id),
+      label: copy(
+          ne: '${_nodeName(context, node)} मुनिका $number जना देखाउनुहोस्',
+          en: 'Show $count ${count == 1 ? 'person' : 'people'} under ${_nodeName(context, node)}'),
+      excludeSemantics: true,
+      child: TextButton.icon(
+        key: ValueKey('tree-unfold-${node.id}'),
+        style: TextButton.styleFrom(
+          backgroundColor: context.colors.field,
+          foregroundColor: context.colors.text,
+          minimumSize: const Size(48, 48),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          textStyle: _chipWords,
+        ),
+        onPressed: () => _fold(node.id),
+        icon: const Icon(Icons.expand_more, size: 20),
+        label: Text(copy(
+            ne: '+$number जना',
+            en: '+$count ${count == 1 ? 'person' : 'people'}')),
+      ),
+    );
+  }
+
+  /// The confirmed way from the member to [node] through what is loaded.
+  LocalTreePath? _wayTo(TreeNode node) {
+    final me = widget.myPersonId, root = _treeRoot;
+    if (me == null || root == null) return null;
+    return findTreePath(root, me, node.id);
+  }
+
+  void _showWay(TreeNode node) {
+    final way = _wayTo(node);
+    if (way == null || !_current()) return;
+    // Only an opened family or the list changes the drawing itself.
+    final opened = _listView || way.personIds.any(_folded.contains);
+    (opened ? setState : super.setState)(() {
+      _listView = false;
+      _folded.removeAll(way.personIds);
+      _way = way;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final path = _pathOf(node.id);
+      if (path != null && mounted) _comeTo(path);
+    });
+  }
+
+  /// The way in words, one step on each line.
+  Widget _wayWords(BuildContext context) {
+    final steps = _way!
+        .describe(
+            nepali: context.usesNepali,
+            nameOf: (node) => _nodeName(context, node))
+        .split(' → ');
+    return Material(
+      key: const ValueKey('tree-way'),
+      color: context.colors.surface,
+      elevation: 3,
+      borderRadius: BorderRadius.circular(20),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+            maxHeight: math.min(220, MediaQuery.sizeOf(context).height * .3)),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(
+            child: Semantics(
+              liveRegion: true,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 10, 0, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final (i, step) in steps.indexed)
+                      Text(i == 0 ? step : '${context.bsNumber(i)}. $step',
+                          style: Theme.of(context).textTheme.bodyMedium),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          IconButton(
+            key: const ValueKey('tree-way-close'),
+            tooltip: context.launchText(ne: 'बन्द गर्नुहोस्', en: 'Close'),
+            onPressed: () => super.setState(() => _way = null),
+            icon: const AppIcon(AppGlyph.close, size: 20),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  /// Top to bottom or sideways, with the same person in the middle.
+  void _turn() {
+    final plan = _plan;
+    String? middle;
+    if (plan != null && !_listView) {
+      final centre = _transform.toScene(_viewportSize().center(Offset.zero));
+      var nearest = double.infinity;
+      for (final MapEntry(key: path, value: card) in plan.cards.entries) {
+        final away = (card.center - centre).distanceSquared;
+        if (away < nearest) (middle, nearest) = (path, away);
+      }
+    }
+    _motion.stop();
+    TreeViewPrefs.writeLayout(_sideways
+        ? TreeLayoutChoice.topToBottom
+        : TreeLayoutChoice.sideways);
+    _moved = true;
+    setState(() => _sideways = !_sideways);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final card = _plan?.cards[middle];
+      if (!mounted || card == null) return;
+      final scale = _transform.value.getMaxScaleOnAxis();
+      _transform.value = _matrix(
+          _viewportSize().center(Offset.zero) - card.center * scale, scale);
+      super.setState(() {});
+    });
+  }
+
+  /// Room to move past the edge. The viewer will not go farther off than the
+  /// drawing with this room fills the screen, so a long narrow family needs
+  /// more of it to be seen whole.
+  EdgeInsets _margin() {
+    final plan = _plan;
+    const usual = 240.0;
+    if (plan == null || plan.cards.length < 20) {
+      return const EdgeInsets.all(usual);
+    }
+    final screen = _viewportSize(), lowest = _lowestScale;
+    double room(double view, double full) =>
+        math.max(usual, (view / lowest - full) / 2);
+    return EdgeInsets.symmetric(
+        horizontal: room(screen.width, plan.size.width),
+        vertical: room(screen.height, plan.size.height));
   }
 
   /// Opens with every name readable, around the person in focus.
@@ -1214,6 +1620,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     // Rather fewer generations than small names or half cards.
     if (open &&
         !_ownDepth &&
+        _sheet == null &&
         fit(graph.size) < _readableScale &&
         _drawn > 1) {
       setState(() => _drawn--);
@@ -1221,7 +1628,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
       return;
     }
     if (open) {
-      setState(() => _openPending = false);
+      // The drawing itself has not changed.
+      super.setState(() => _openPending = false);
       unawaited(_readBothParents());
     }
     final plan = _plan!;
@@ -1230,7 +1638,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     // As much as can be read at once: everybody, or the person in focus with
     // parents, spouses and children, or fewer of them.
     var shown = bounds;
-    final fitClose = showClose && fit(shown.size) < _readableScale;
+    var fitClose = showClose && fit(shown.size) < _readableScale;
     if (fit(shown.size) < _readableScale) {
       final beside = plan.cards.keys.where((id) => _besides.hasMatch(id));
       final parents = plan.cards.keys.where((id) => _parents.hasMatch(id));
@@ -1241,7 +1649,10 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
       final closeWithKids = plan.around(closeWithKidsIds)!;
       final closeParts = plan.aroundWithParts(closeIds)!;
       final close = plan.around(closeIds)!;
-      if (showClose) {
+      // Hundreds of children are not brought in all at once: then the
+      // person and those beside them, at a size that is read.
+      fitClose = showClose && fit(closeWithKidsParts.size) >= .3;
+      if (fitClose) {
         // Bring the whole close family into view, measured from real cards.
         shown = closeWithKidsParts.inflate(6).intersect(bounds);
       } else {
@@ -1262,7 +1673,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     // Rather a little smaller than cards cut off at the side.
     final wide = viewport.size.width / graph.size.width;
     final scale = _fittedScale = (fitClose
-            ? fit(shown.size).clamp(_lowestScale, 1.0)
+            ? fit(shown.size).clamp(.35, 1.0)
             : math
                 .min(fit(shown.size), wide < _readableScale ? 1.0 : wide)
                 .clamp(_readableScale, 1.0))
@@ -1323,7 +1734,23 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   /// How close the tree was when it opened.
   double _fittedScale = 1;
 
-  static const _lowestScale = .35, _highestScale = 2.5;
+  static const _highestScale = 2.5;
+
+  /// A family of some size can be held far enough off to be seen whole.
+  double get _lowestScale {
+    final plan = _plan;
+    final viewport =
+        _viewportKey.currentContext?.findRenderObject() as RenderBox?;
+    if (plan == null ||
+        plan.cards.length < 20 ||
+        viewport == null ||
+        !viewport.hasSize) {
+      return .35;
+    }
+    final all = math.min(viewport.size.width / plan.size.width,
+        viewport.size.height / plan.size.height);
+    return all.clamp(.04, .35).toDouble();
+  }
 
   /// Names are never drawn below 14 on opening. Large text stays larger than
   /// that, but gives way a little to whole cards.
@@ -1377,7 +1804,10 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   bool _forPicture = false;
 
   Future<void> _sharePicture() async {
-    final drawn = _pictureKey.currentContext?.findRenderObject();
+    // A whole large family would be too small to read: what is on the screen.
+    final drawn = (_sheet == null ? _pictureKey : _windowKey)
+        .currentContext
+        ?.findRenderObject();
     final root = _treeRoot;
     if (_picturing ||
         _expired ||
@@ -1442,7 +1872,9 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   }) {
     final room = '.'.allMatches(path).length < _drawn;
     final up = _direction != 'Descendants' && node.ancestors.isNotEmpty;
-    final down = _direction != 'Ancestors' && node.children.isNotEmpty;
+    final folded = _folded.contains(node.id);
+    final down =
+        _direction != 'Ancestors' && node.children.isNotEmpty && !folded;
     // Someone reached from below has their parents to show, not the way back.
     final cutUp = up && !room && !path.contains('.c');
     final cutDown = down && !room && !path.contains('.a');
@@ -1465,7 +1897,10 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     drawing.put(path, _person(context, node, level: level),
         above: _foldedUp(context, node, cutUp ? node.ancestors.length : 0),
         below: [
-          ..._foldedDown(context, node, cutDown ? node.children.length : 0),
+          if (folded && _canFold(node))
+            if (!_forPicture) _unfoldChip(context, node) else ...const <Widget>[]
+          else
+            ..._foldedDown(context, node, cutDown ? node.children.length : 0),
           if (elsewhere.isNotEmpty)
             _waitingChip(
                 context, elsewhere, node.id, _nodeName(context, node)),
@@ -1597,6 +2032,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     drawing.put(
         path,
         TreePerson(
+          personId: item.id,
           name: name,
           avatar: WaitingFace(name: name, size: TreePerson.face),
           lines: [relation, line],
@@ -1777,6 +2213,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         : null;
     final name = _nodeName(context, node);
     return TreePerson(
+      personId: node.id,
+      branch: node.branchDisplayName(context.usesNepali),
       name: name,
       focus: focus,
       avatar: PersonAvatar(
@@ -2064,8 +2502,51 @@ class _Drawing {
     ];
   }
 
+  int get length => _places.length;
+
+  Map<String, TreePerson> get people =>
+      {for (final entry in _places.entries) entry.key: entry.value.card};
+
+  Map<String, int> order(TreeSpot root) =>
+      {for (final (i, id) in treeOrder(root).indexed) id: i};
+
+  /// A large family is laid out from measured-ahead heights: every card gets
+  /// the same room, so none has to be built to be placed.
+  TreeDrawn large(BuildContext context, TreeSpot root, bool sideways) {
+    final scaler = MediaQuery.textScalerOf(context);
+    final stacked = scaler.scale(10) > 12;
+    final words = 2 * scaler.scale(TreePerson.nameSize) * 1.35 +
+        scaler.scale(15) * 1.3 +
+        scaler.scale(14) * 1.4 +
+        4;
+    final double card = 26 +
+        (stacked
+            ? TreePerson.face + 6 + words
+            : math.max<double>(TreePerson.face, words));
+    final cells = {
+      for (final MapEntry(key: id, value: place) in _places.entries)
+        id: TreeCell(card,
+            above: place.above.length * 60,
+            below: place.below.length * 60),
+    };
+    return TreeDrawn(
+      plan: (sideways ? layoutTreeSideways : layoutTree)(root, cells,
+          width: treeCardWidth),
+      people: people,
+      order: order(root),
+      above: {
+        for (final e in _places.entries)
+          if (e.value.above.isNotEmpty) e.key: e.value.above,
+      },
+      below: {
+        for (final e in _places.entries)
+          if (e.value.below.isNotEmpty) e.key: e.value.below,
+      },
+    );
+  }
+
   /// As a screen reader reads them, whatever stands to the left or right.
-  List<TreeSlot> inOrder(TreeSpot root) {
+  List<TreeSlot> inOrder(TreeSpot root, Set<String>? way) {
     var order = 0;
     return [
       for (final id in treeOrder(root))
@@ -2076,9 +2557,21 @@ class _Drawing {
               part: slot.part,
               child: Semantics(
                   sortKey: OrdinalSortKey((order++).toDouble()),
-                  child: slot.child)),
+                  child: Opacity(
+                      opacity: way == null ||
+                              way.contains(_places[id]!.card.personId)
+                          ? 1
+                          : .28,
+                      child: slot.child))),
     ];
   }
+}
+
+/// A large family's drawing and what it was made from.
+class _Sheet {
+  _Sheet(this.made, this.drawn);
+  final Object made;
+  final TreeDrawn? drawn;
 }
 
 /// How the drawing moves.
