@@ -44,11 +44,6 @@ class HomeFeedController extends ChangeNotifier {
   bool _disposed = false;
 
   bool _feedLoading = false;
-  bool _loadingOlder = false;
-  bool _showingOlder = false;
-
-  /// Older pages were added to the list since it was last pulled to refresh.
-  bool _olderLoaded = false;
   bool _hasPendingUpdates = false;
   bool _postsFailed = false;
   bool _stale = false;
@@ -59,7 +54,6 @@ class HomeFeedController extends ChangeNotifier {
   Map<String, Map<String, dynamic>> _rawLinks = const {};
   List<Map<String, dynamic>> _posts = const [];
   String? _postsNextCursor;
-  List<HomeNotice> _notices = const [];
   List<CultureArticle> _cultureArticles = const [];
   ElderQuestion? _elderQuestion;
   TreeNode? _tree;
@@ -74,7 +68,6 @@ class HomeFeedController extends ChangeNotifier {
   // Buffered background update while user is scrolled down.
   List<Map<String, dynamic>>? _bufferedPosts;
   String? _bufferedNextCursor;
-  List<HomeNotice>? _bufferedNotices;
   List<CultureArticle>? _bufferedCulture;
   final _waitingTop = <String, void Function()>{};
 
@@ -85,8 +78,6 @@ class HomeFeedController extends ChangeNotifier {
 
   bool get _current => !_disposed && api.pushSessionGeneration == _session;
   bool get feedLoading => _feedLoading;
-  bool get loadingOlder => _loadingOlder;
-  bool get showingOlder => _showingOlder;
   bool get hasPendingUpdates => _hasPendingUpdates;
   bool get postsFailed => _postsFailed;
   bool get isStale => _stale;
@@ -142,7 +133,6 @@ class HomeFeedController extends ChangeNotifier {
     _toConfirm = const [];
     _posts = const [];
     _postsNextCursor = null;
-    _notices = const [];
     _cultureArticles = const [];
     _elderQuestion = null;
     _tree = null;
@@ -150,7 +140,6 @@ class HomeFeedController extends ChangeNotifier {
     _joined = const [];
     _bufferedPosts = null;
     _bufferedNextCursor = null;
-    _bufferedNotices = null;
     _bufferedCulture = null;
     _waitingTop.clear();
     _hasPendingUpdates = false;
@@ -374,7 +363,6 @@ class HomeFeedController extends ChangeNotifier {
       _hasPendingUpdates = false;
       _bufferedPosts = null;
       _bufferedNextCursor = null;
-      _bufferedNotices = null;
       _bufferedCulture = null;
     }
     _notify();
@@ -392,7 +380,6 @@ class HomeFeedController extends ChangeNotifier {
       final audience = PostAudienceChoice.of(api);
       if (!audience.known) futures.add(audience.load());
       futures.add(_loadPostsPage(epoch, userInitiated: userInitiated));
-      futures.add(_loadNotices(epoch, userInitiated: userInitiated));
       if (myPersonId != null && myPersonId.isNotEmpty) {
         futures.add(_loadTree(epoch, myPersonId));
       }
@@ -400,7 +387,6 @@ class HomeFeedController extends ChangeNotifier {
       // Unlinked members never keep or display family posts.
       _posts = const [];
       _postsNextCursor = null;
-      _notices = const [];
       _tree = null;
     }
 
@@ -421,10 +407,6 @@ class HomeFeedController extends ChangeNotifier {
       _postsNextCursor = _bufferedNextCursor;
       _bufferedPosts = null;
       _bufferedNextCursor = null;
-    }
-    if (_bufferedNotices != null) {
-      _notices = _bufferedNotices!;
-      _bufferedNotices = null;
     }
     if (_bufferedCulture != null) {
       _cultureArticles = _bufferedCulture!;
@@ -448,7 +430,7 @@ class HomeFeedController extends ChangeNotifier {
     int epoch, {
     required bool userInitiated,
   }) async {
-    const path = '/community/posts?limit=10';
+    const path = '/community/posts?limit=2';
     try {
       final asked = api.requestJson(path, boundAccountId: api.chatAccountId)
         ..ignore();
@@ -464,27 +446,7 @@ class HomeFeedController extends ChangeNotifier {
       }
       final raw = await asked;
       if (!_current || epoch != _requestEpoch) return;
-      var parsed = parseCommunityPostsPage(raw);
-      // Somebody reading further down keeps those older posts, but only the
-      // ones the server still shows them.
-      if (!userInitiated && (_olderLoaded || _shouldBuffer)) {
-        final waiting = {for (final post in _posts) post['id']};
-        for (var pages = 0; pages < 4; pages++) {
-          waiting.removeAll([for (final post in parsed.items) post['id']]);
-          final cursor = parsed.nextCursor;
-          if (waiting.isEmpty || cursor == null) break;
-          final next = parseCommunityPostsPage(await api.requestJson(
-            '/community/posts?cursor=${Uri.encodeQueryComponent(cursor)}&limit=50',
-            boundAccountId: api.chatAccountId,
-          ));
-          if (!_current || epoch != _requestEpoch) return;
-          parsed = (
-            items: [...parsed.items, ...next.items],
-            nextCursor: next.nextCursor,
-          );
-        }
-      }
-      if (userInitiated) _olderLoaded = false;
+      final parsed = parseCommunityPostsPage(raw);
       _postsFailed = false;
       _stale = false;
       _staleAt = null;
@@ -518,44 +480,6 @@ class HomeFeedController extends ChangeNotifier {
         _markStale(saved.at);
       } else if (_posts.isEmpty) {
         _postsFailed = true;
-      }
-    }
-  }
-
-  Future<void> _loadNotices(
-    int epoch, {
-    required bool userInitiated,
-  }) async {
-    const path = '/notifications/broadcasts';
-    try {
-      final asked = api.requestJson(path, boundAccountId: api.chatAccountId)
-        ..ignore();
-      if (_notices.isEmpty) {
-        final saved = await api.lastSeen.get(path);
-        if (!_current || epoch != _requestEpoch) return;
-        if (saved != null) {
-          _notices = parseBroadcasts(saved.value);
-          _notify();
-        }
-      }
-      final raw = await asked;
-      if (!_current || epoch != _requestEpoch) return;
-      final parsed = parseBroadcasts(raw);
-      if (!userInitiated &&
-          _shouldBuffer &&
-          parsed.length != _notices.length) {
-        _bufferedNotices = parsed;
-        _hasPendingUpdates = true;
-      } else {
-        _notices = parsed;
-      }
-    } catch (_) {
-      if (!_current || epoch != _requestEpoch) return;
-      final saved = await api.lastSeen.get(path);
-      if (!_current || epoch != _requestEpoch) return;
-      if (saved != null) {
-        if (_notices.isEmpty) _notices = parseBroadcasts(saved.value);
-        _markStale(saved.at);
       }
     }
   }
@@ -627,44 +551,6 @@ class HomeFeedController extends ChangeNotifier {
     } catch (_) {
       if (!_current || epoch != _requestEpoch) return;
       _elderQuestion = null;
-    }
-  }
-
-  /// Reveals older news and fetches the next cursor page if available.
-  Future<void> showOlderNews() async {
-    if (!_current || _loadingOlder) return;
-    _showingOlder = true;
-    final cursor = _postsNextCursor;
-    if (cursor == null || api.authToken == null) {
-      _notify();
-      return;
-    }
-    _loadingOlder = true;
-    _inlineError = null;
-    _notify();
-    try {
-      final raw = await api.requestJson(
-        '/community/posts?cursor=${Uri.encodeQueryComponent(cursor)}&limit=10',
-        boundAccountId: api.chatAccountId,
-      );
-      if (!_current) return;
-      final parsed = parseCommunityPostsPage(raw);
-      final existingIds = {for (final p in _posts) p['id']};
-      _posts = [
-        ..._posts,
-        for (final p in parsed.items)
-          if (existingIds.add(p['id'])) p,
-      ];
-      _postsNextCursor = parsed.nextCursor;
-      _olderLoaded = true;
-    } catch (_) {
-      if (!_current) return;
-      _inlineError = 'older_failed';
-    } finally {
-      if (_current) {
-        _loadingOlder = false;
-        _notify();
-      }
     }
   }
 
@@ -785,44 +671,6 @@ class HomeFeedController extends ChangeNotifier {
           answeredHereIds: answeredHereIds,
         ),
       ];
-
-  /// Derives the grouped, joined, paced feed from current state.
-  BuiltHomeFeed buildFeed({
-    required List<FamilyDateItem> upcomingDates,
-    required List<PersonSummary> closeFamily,
-    required bool nepali,
-    Set<String> excludeEventIds = const {},
-  }) {
-    final confirmedLinks = buildConfirmedLinks(
-      incoming: _incomingLinks,
-      outgoing: _outgoingLinks,
-      rawById: _rawLinks,
-      closeFamily: closeFamily,
-      nepali: nepali,
-    );
-    final gap = findTreeGap(
-      tree: _tree,
-      // My own missing parents are Home's "next step", not a second prompt.
-      dismissedUntilMs: {
-        ..._dismissedGaps,
-        if (_tree != null) 'parents:${_tree!.id}': 8640000000000000,
-      },
-      now: _now,
-    );
-    return buildHomeFeed(
-      viewerId: api.chatAccountId,
-      posts: _posts,
-      upcomingDates: upcomingDates,
-      notices: _notices,
-      confirmedLinks: confirmedLinks,
-      cultureArticles: _cultureArticles,
-      elderQuestion: _elderQuestion,
-      treeGap: gap,
-      closeFamily: closeFamily,
-      now: _now,
-      excludeEventIds: excludeEventIds,
-    );
-  }
 
   @override
   void dispose() {

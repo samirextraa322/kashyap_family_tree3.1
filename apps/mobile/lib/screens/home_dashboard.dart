@@ -1781,6 +1781,7 @@ class _HomeDashboardState extends State<HomeDashboard>
     final asks = linked && _asksMe(item);
     return HomeHeroCard(
       key: const ValueKey('home-next-card'),
+      onTap: item.isBirthday ? null : () => _openEvent(item),
       label: item.isBirthday
           ? '${item.relativeDayLabel(context)} · ${copy(ne: 'जन्मदिन', en: 'Birthday')}'
           : item.relativeDayLabel(context),

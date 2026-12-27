@@ -3,19 +3,8 @@ import '../../services/family_dates.dart';
 import '../../services/relative_invitations.dart';
 import '../link_requests_screen.dart';
 
-/// Day bucket used to group Home feed entries in Nepal time.
-enum HomeDayBucket { today, yesterday, thisWeek, older }
-
-/// Kind of item shown inside the Home "Family news" feed.
+/// Kind of item shown inside the Home "Family news" feed or card of the day.
 enum HomeFeedItemKind {
-  post,
-  newEvent,
-  notice,
-  noticeGroup,
-  confirmedLink,
-  confirmedLinkGroup,
-  treeGap,
-  culture,
   elderQuestion,
 }
 
@@ -144,21 +133,6 @@ class NewlyJoinedRelative {
   }
 }
 
-/// One family notice broadcast returned by `/notifications/broadcasts`.
-class HomeNotice {
-  const HomeNotice({
-    required this.id,
-    required this.title,
-    this.body,
-    required this.createdAt,
-  });
-
-  final String id;
-  final String title;
-  final String? body;
-  final DateTime? createdAt;
-}
-
 /// A prompt asking who someone's parents were when missing from the tree.
 class TreeGapPrompt {
   const TreeGapPrompt({
@@ -181,47 +155,12 @@ class TreeGapPrompt {
   }
 }
 
-/// A confirmed parent/child link derived from `/genealogy/link-requests`.
-class ConfirmedLinkItem {
-  const ConfirmedLinkItem({
-    required this.id,
-    required this.linkRequest,
-    required this.otherNameEnglish,
-    required this.otherNameNepali,
-    required this.confirmedAt,
-    required this.isCloseFamily,
-  });
-
-  final String id;
-  final LinkRequest linkRequest;
-  final String otherNameEnglish;
-  final String otherNameNepali;
-  final DateTime? confirmedAt;
-  final bool isCloseFamily;
-
-  String displayName({required bool nepali}) {
-    final en = otherNameEnglish.trim();
-    final ne = otherNameNepali.trim();
-    if (nepali) return ne.isNotEmpty ? ne : en;
-    return en.isNotEmpty ? en : ne;
-  }
-}
-
-/// One rendered entry in the mixed Home feed.
+/// One entry used by the Home card-of-the-day elder question action.
 class HomeFeedItem {
   const HomeFeedItem({
     required this.id,
     required this.kind,
     required this.timestamp,
-    this.isCloseFamily = false,
-    this.post,
-    this.event,
-    this.notice,
-    this.notices,
-    this.confirmedLink,
-    this.confirmedLinks,
-    this.treeGap,
-    this.cultureArticle,
     this.elderQuestionId,
     this.elderQuestionEn,
     this.elderQuestionNe,
@@ -233,15 +172,6 @@ class HomeFeedItem {
   final String id;
   final HomeFeedItemKind kind;
   final DateTime? timestamp;
-  final bool isCloseFamily;
-  final Map<String, dynamic>? post;
-  final FamilyDateItem? event;
-  final HomeNotice? notice;
-  final List<HomeNotice>? notices;
-  final ConfirmedLinkItem? confirmedLink;
-  final List<ConfirmedLinkItem>? confirmedLinks;
-  final TreeGapPrompt? treeGap;
-  final CultureArticle? cultureArticle;
   final String? elderQuestionId;
   final String? elderQuestionEn;
   final String? elderQuestionNe;
@@ -258,49 +188,4 @@ class HomeFeedItem {
 
   /// Who the question goes to; null when there is nobody to name.
   ElderChoice? get elder => elderChoices?.elders.firstOrNull;
-
-  /// Culture and elder question items obey the anti-bunching / 1-per-4 rule.
-  bool get isExtra =>
-      kind == HomeFeedItemKind.culture ||
-      kind == HomeFeedItemKind.elderQuestion;
-
-  bool get isFamilyItem => !isExtra && kind != HomeFeedItemKind.treeGap;
-
-  String get keyId => '${kind.name}:$id';
-}
-
-/// One day heading and its items.
-class HomeDayGroup {
-  const HomeDayGroup({
-    required this.bucket,
-    required this.nepalDateYmd,
-    required this.items,
-  });
-
-  final HomeDayBucket bucket;
-  final String nepalDateYmd;
-  final List<HomeFeedItem> items;
-}
-
-/// Result of running the feed builder for the current data snapshot.
-class BuiltHomeFeed {
-  const BuiltHomeFeed({
-    required this.thisWeekGroups,
-    required this.olderGroups,
-    required this.nothingHappening,
-  });
-
-  final List<HomeDayGroup> thisWeekGroups;
-  final List<HomeDayGroup> olderGroups;
-  final bool nothingHappening;
-
-  List<HomeFeedItem> get allThisWeekItems => [
-        for (final group in thisWeekGroups) ...group.items,
-      ];
-
-  List<HomeFeedItem> get allOlderItems => [
-        for (final group in olderGroups) ...group.items,
-      ];
-
-  bool get isEmpty => thisWeekGroups.isEmpty && olderGroups.isEmpty;
 }
