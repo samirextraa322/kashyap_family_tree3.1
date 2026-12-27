@@ -1,5 +1,6 @@
 import { ThrottlerStorage } from '@nestjs/throttler';
 import { randomUUID } from 'crypto';
+import { readSurface } from './helpers/read-surface';
 import { Reader, twoFamilies, TwoFamilies } from './helpers/two-families';
 
 /**
@@ -35,48 +36,7 @@ describe('Two families that are not connected', () => {
   }, 180000);
   afterAll(async () => { await t?.close(); });
 
-  /** Every address that can be read, from the running app: a new one is asked without anybody adding it here. */
-  const readRoutes = (): string[] => {
-    const stack = t.app.getHttpAdapter().getInstance().router.stack as Array<{ route?: { path: string; methods: Record<string, boolean> } }>;
-    // "/me" is a second name for "/profile".
-    return [...new Set(stack.filter((layer) => layer.route?.methods.get).map((layer) => layer.route!.path))].filter((path) => !/^\/me(\/|$)/.test(path)).sort();
-  };
-  /** The things of family A to ask an address for. Anything not listed is asked with an unknown id. */
-  const targets = (route: string): string[][] => {
-    const { A } = t, i = A.ids, count = (route.match(/:\w+/g) ?? []).length;
-    const each = (...values: string[]) => values.map((value) => [value]);
-    const known: Array<[RegExp, string[][]]> = [
-      [/^\/community\/posts\/:id\/media\/:/, [[i.ZalPostEveryone, i.ZalPostPicture]]],
-      [/^\/community\/(posts|reels)\/:id/, each(i.ZalPostEveryone, i.ZalPostRelatives, i.ZalPostBranch)],
-      [/^\/calendar\/events\/:id\/photos\/:/, [[i.ZalEventEveryone, i.ZalEventPicture]]],
-      [/^\/calendar\/events\/:id/, each(i.ZalEventPublic, i.ZalEventEveryone, i.ZalEventBranch, i.ZalEventFamily, i.ZalEventInvited)],
-      [/^\/chat\/conversations\/:id\/messages\/:/, [[i.ZalChatGroup, i.ZalChatPicture]]],
-      [/^\/chat\/conversations\/:id/, each(i.ZalChatDirect, i.ZalChatGroup)],
-      [/^\/cultural\/content\/(documents|published)\/:id/, each(i.ZalArticle, i.ZalTextBranch, i.ZalTextGotra)],
-      [/^\/elder-answers\/:id/, each(i.ZalStory)],
-      [/^\/notifications\/broadcasts\/:id/, each(i.ZalNoticeAll, i.ZalNoticeGeneration, i.ZalNoticeBranch)],
-      [/^\/admin\/branches\/:id\/generations\/:/, [[A.branch, '3']]],
-      [/^\/admin\/branches\/:id/, each(A.branch)],
-      [/^\/admin\/members\/:id/, each(A.asha.userId)],
-      [/^\/change-requests\/:id\/evidence\/:/, [[i.ZalAsked, UNKNOWN]]],
-      [/^\/change-requests\/:id/, each(i.ZalAsked)],
-      [/^\/claims\/:id/, each(i.ZalClaim)],
-      [/:personId|\/people\/:id|\/person\/:/, each(A.father, A.asha.personId, A.bina.personId, A.grandfather, A.open.personId)],
-    ];
-    return !count ? [[]] : known.find(([pattern]) => pattern.test(route))?.[1] ?? [Array(count).fill(UNKNOWN)];
-  };
-  const queries = (route: string): string => ({
-    '/admin/lookup': `type=PERSON&id=${t.A.father}`,
-    '/calendar/invitees': 'q=Zal',
-    '/calendar/period': `source=AD&view=MONTH&date=${new Date(Date.now() + 5 * 86_400_000 + 20_700_000 /* the day in Nepal */).toISOString().slice(0, 10)}`,
-    '/calendar/recurrences/:id/preview': 'year=2027',
-    '/chat/conversations/:id/messages/search': 'q=Zal',
-    '/cultural/marriage/eligibility': 'gotra1=ZalGotra&gotra2=ZalGotra',
-    '/genealogy/duplicates/compare': `personAId=${t.A.father}&personBId=${t.A.grandfather}`,
-    '/genealogy/family-suggestions': 'query=Zal&role=father',
-    '/genealogy/search': 'query=Zal',
-    '/notifications/broadcasts/eligible-members': 'query=000',
-  } as Record<string, string>)[route] ?? '';
+  const { readRoutes, targets, queries } = readSurface(() => t, UNKNOWN);
 
   /** What an answer tells about family A; `none` is the answer about something that does not exist. */
   const told = (answer: Answer, asked: string, none?: Answer): { tell: string; seen: string[] } => {
