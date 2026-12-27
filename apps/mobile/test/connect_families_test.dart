@@ -5,10 +5,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:kashyap_mobile/screens/access_invite_screen.dart'
+    show inviteShareChannel;
 import 'package:kashyap_mobile/screens/connect/connect_answer_screen.dart';
 import 'package:kashyap_mobile/screens/connect/connect_ask_screen.dart';
 import 'package:kashyap_mobile/screens/connect/connect_detail_screen.dart';
+import 'package:kashyap_mobile/screens/connect/connect_shared.dart';
 import 'package:kashyap_mobile/screens/family_group_screen.dart';
+import 'package:kashyap_mobile/screens/member_account_screen.dart';
+import 'package:kashyap_mobile/screens/new_family/start_choice_screen.dart';
 import 'package:kashyap_mobile/screens/person_detail_screen.dart';
 import 'package:kashyap_mobile/screens/person_search_screen.dart';
 import 'package:kashyap_mobile/services/families.dart';
@@ -208,6 +213,10 @@ class _ConnectServer {
     if (path == '/profile/me') {
       return jsonResponse({
         'personId': 'me',
+        'person': {
+          'primaryNameEnglish': 'Lakpa Tamang',
+          'primaryNameNepali': 'लाक्पा तामाङ',
+        },
         'personalProfile': {'fullName': 'Lakpa Tamang'},
       });
     }
@@ -237,8 +246,9 @@ void main() {
     ConnectAnswerFlowScreen.testCamera = null;
   });
 
-  group('QR prefix separation', () {
-    test('connect QR and join QR are strictly isolated', () {
+  group('QR prefix separation and WhatsApp paste parsing', () {
+    test('connect QR and join QR are strictly isolated and single candidate extracted', () {
+      const otherCode = 'ZyXwVuTsRqPoNmLkJiHgFeDcBa9876543210_-zyxwv';
       final connectLink = connectQrLink(_testCode);
       expect(connectLink, 'kashyapfamily://connect#$_testCode');
       expect(qrTokenIn(connectLink), isNull);
@@ -248,7 +258,36 @@ void main() {
       expect(connectCodeFromPaste('kashyapfamily://qr#$_testCode'), isNull);
       expect(connectCodeFromPaste('  $_testCode  '), _testCode);
       expect(connectCodeFromPaste(connectLink), _testCode);
+      expect(
+        connectCodeFromPaste(
+          'Namaste! Use this code in the app:\n$_testCode\nOnly for you.',
+        ),
+        _testCode,
+      );
+      expect(
+        connectCodeFromPaste('Open $connectLink when you have a minute.'),
+        _testCode,
+      );
+      // Join QR token alongside a valid connect code does not cause ambiguity.
+      expect(
+        connectCodeFromPaste(
+          'Old join kashyapfamily://qr#$otherCode new $_testCode',
+        ),
+        _testCode,
+      );
+      // Two distinct candidates are rejected.
+      expect(connectCodeFromPaste('$_testCode or $otherCode'), isNull);
+      // 44-character token is rejected.
+      expect(connectCodeFromPaste('${_testCode}X'), isNull);
       expect(connectCodeFromPaste('short'), isNull);
+      expect(
+        formatConnectCodeGroups(_testCode).join(),
+        _testCode,
+      );
+      expect(
+        formatConnectCodeGroups(_testCode).length,
+        11,
+      );
       expect(const FamilyConnectionCode(
         connectionId: 'c1',
         code: _testCode,
@@ -299,6 +338,11 @@ void main() {
       );
       expect(find.text('Gurung Family'), findsOneWidget);
       expect(find.text('Connected.'), findsOneWidget);
+      // Badges appear on rows (point 12).
+      expect(find.text('Waiting'), findsOneWidget);
+      expect(find.text('Connected'), findsOneWidget);
+      // No action-needed connections here so the card is hidden.
+      expect(key('family-connect-needs-answer'), findsNothing);
 
       await tester.scrollUntilVisible(
         key('family-connection-c-open'),
@@ -308,22 +352,119 @@ void main() {
       await press(tester, key('family-connection-c-open'));
       expect(find.byType(ConnectDetailScreen), findsOneWidget);
     });
+
+    testWidgets('connections needing this person stand above admins (points 3 & 6)',
+        (tester) async {
+      final s = _ConnectServer(connections: [
+        _connectionJson(
+          id: 'c-confirm',
+          state: 'WAITING_CONFIRMATION',
+          otherFamilyEn: null,
+          canConfirm: true,
+        ),
+        _connectionJson(
+          id: 'c-object-wait',
+          state: 'WAITING_PERIOD',
+          otherFamilyEn: 'Shrestha Family',
+          opensAt: '2027-01-03T06:00:00.000Z',
+          canObject: true,
+        ),
+        _connectionJson(
+          id: 'c-obj',
+          state: 'OBJECTED',
+          otherFamilyEn: 'Rai Family',
+          objectedByOtherSide: true,
+        ),
+        _connectionJson(
+          id: 'c-open',
+          state: 'OPEN',
+          otherFamilyEn: 'Gurung Family',
+        ),
+      ]);
+      await show(tester, FamilyGroupScreen(api: s.api));
+      expect(key('family-connect-needs-answer'), findsOneWidget);
+      expect(find.text('Needs your answer'), findsOneWidget);
+      expect(find.text('Your check'), findsOneWidget);
+      expect(find.text('Opening soon'), findsOneWidget);
+      expect(find.text('Objected'), findsOneWidget);
+
+      final needsTop = tester.getTopLeft(key('family-connect-needs-answer')).dy;
+      final adminsTop = tester.getTopLeft(find.text('Admins')).dy;
+      expect(needsTop, lessThan(adminsTop));
+
+      for (final id in ['c-confirm', 'c-object-wait', 'c-obj']) {
+        expect(
+          find.descendant(
+            of: key('family-connect-needs-answer'),
+            matching: key('family-connection-$id'),
+          ),
+          findsOneWidget,
+        );
+      }
+      // OPEN connection stays below Admins, not in Needs your answer.
+      expect(
+        find.descendant(
+          of: key('family-connect-needs-answer'),
+          matching: key('family-connection-c-open'),
+        ),
+        findsNothing,
+      );
+    });
+
+    testWidgets('profile row uses new plain name (point 6)', (tester) async {
+      final s = _ConnectServer();
+      await show(tester, MemberAccountScreen(api: s.api));
+      expect(find.text('My family and connected families'), findsOneWidget);
+      expect(find.text('Family name and admins'), findsNothing);
+    });
+
+    testWidgets('no family offers start page instead of add spouse (point 1)',
+        (tester) async {
+      final s = _ConnectServer()..families = [];
+      s.onRequest = (req) {
+        if (req.url.path == '/families/mine') {
+          return jsonResponse({'families': [], 'canStartFamily': true});
+        }
+        return null;
+      };
+      await show(tester, FamilyGroupScreen(api: s.api));
+      expect(key('connect-no-family'), findsOneWidget);
+      expect(
+        find.text(
+          'Before using this code, join your family or start a new family first.',
+        ),
+        findsOneWidget,
+      );
+      expect(key('connect-add-spouse'), findsNothing);
+      await press(tester, key('connect-go-start'));
+      expect(find.byType(StartChoiceScreen), findsOneWidget);
+    });
   });
 
   group('Ask & Code pages', () {
-    testWidgets('explains scope with no family list, creates code, hides from screen reader and never stores',
+    testWidgets('explains scope with no family list, creates code, shares/copies, hides from screen reader and never stores',
         (tester) async {
       String? copied;
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      Map<dynamic, dynamic>? shared;
+      final messenger = TestDefaultBinaryMessengerBinding
+          .instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
         if (call.method == 'Clipboard.setData') {
           copied = (call.arguments as Map)['text'] as String?;
         }
         return null;
       });
-      addTearDown(() => TestDefaultBinaryMessengerBinding
-          .instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(SystemChannels.platform, null));
+      messenger.setMockMethodCallHandler(inviteShareChannel, (call) async {
+        if (call.method == 'shareText') {
+          shared = call.arguments as Map<dynamic, dynamic>;
+          return true;
+        }
+        return null;
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+        messenger.setMockMethodCallHandler(inviteShareChannel, null);
+      });
 
       final s = _ConnectServer();
       final semHandle = tester.ensureSemantics();
@@ -339,6 +480,14 @@ void main() {
         find.text('Posts, events, chats, and other relatives are never shared.'),
         findsOneWidget,
       );
+      // Point 1 + 8 joined precondition line.
+      expect(key('connect-ask-precondition'), findsOneWidget);
+      expect(
+        find.text(
+          "Your spouse must already be in this family's tree as your spouse, and they need the app and a family of their own to answer.",
+        ),
+        findsOneWidget,
+      );
       expect(find.byType(TextField), findsNothing);
 
       await press(tester, key('connect-make-code'));
@@ -352,11 +501,44 @@ void main() {
         findsOneWidget,
       );
 
+      // Share is the main button, Copy is secondary (point 2).
+      expect(
+        tester.widget(key('connect-share-code')),
+        isA<FilledButton>(),
+      );
+      final shareTop = tester.getTopLeft(key('connect-share-code')).dy;
+      final copyTop = tester.getTopLeft(key('connect-copy-code')).dy;
+      expect(shareTop, lessThan(copyTop));
+      expect(
+        find.descendant(
+          of: key('connect-copy-code'),
+          matching: find.byIcon(Icons.copy_outlined),
+        ),
+        findsOneWidget,
+      );
+      // Grouped code text instead of one long unbroken 43-char string.
+      expect(find.text(_testCode), findsNothing);
+      expect(find.text('AbCd'), findsOneWidget);
+
       // Screen reader must not read the 43 characters out.
       final semantics = tester.getSemantics(key('connect-code-text'));
       expect(semantics.label, isNot(contains(_testCode)));
       expect(semantics.label, contains('One-time code'));
 
+      // Leaving before copying or sharing asks first (point 2).
+      await tester.ensureVisible(key('connect-code-done'));
+      await press(tester, key('connect-code-done'));
+      expect(find.text('Did you copy or share the code?'), findsOneWidget);
+      await press(tester, find.text('Stay here'));
+      expect(key('connect-qr-picture'), findsOneWidget);
+
+      // Share sends warning + code through inviteShareChannel.
+      await tester.ensureVisible(key('connect-share-code'));
+      await press(tester, key('connect-share-code'));
+      expect(shared?['text'], contains('Only for you; do not pass it on.'));
+      expect(shared?['text'], contains(_testCode));
+
+      await tester.ensureVisible(key('connect-copy-code'));
       await press(tester, key('connect-copy-code'));
       expect(copied, _testCode);
 
@@ -368,12 +550,83 @@ void main() {
       final other = base64Url.encode(utf8.encode(jsonEncode({'sub': 'u-2'})));
       s.api.setAuthToken('x.$other.y');
       await tester.pumpAndSettle();
-      expect(find.text(_testCode), findsNothing);
+      expect(find.text('AbCd'), findsNothing);
       expect(key('connect-qr-picture'), findsNothing);
       expect(find.text('Your sign-in changed.'), findsOneWidget);
     });
 
-    testWidgets('CONNECT_NO_MARRIAGE explains and opens Add Spouse sheet',
+    testWidgets('after sharing, leaving code page does not ask again; failed share still asks (point 2)',
+        (tester) async {
+      var failShare = true;
+      final messenger = TestDefaultBinaryMessengerBinding
+          .instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(inviteShareChannel, (call) async {
+        if (failShare) throw PlatformException(code: 'FAILED');
+        return true;
+      });
+      addTearDown(() =>
+          messenger.setMockMethodCallHandler(inviteShareChannel, null));
+
+      final s = _ConnectServer();
+      await show(
+        tester,
+        Navigator(
+          onGenerateRoute: (_) => MaterialPageRoute<void>(
+            builder: (ctx) => Scaffold(
+              body: TextButton(
+                onPressed: () => Navigator.push(
+                  ctx,
+                  MaterialPageRoute<void>(
+                    builder: (_) => ConnectAskScreen(
+                      api: s.api,
+                      activeFamily: Family.fromJson(family()),
+                    ),
+                  ),
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await press(tester, find.text('Open'));
+      await press(tester, key('connect-make-code'));
+      await tester.ensureVisible(key('connect-share-code'));
+      await press(tester, key('connect-share-code'));
+      await tester.ensureVisible(key('connect-code-done'));
+      await press(tester, key('connect-code-done'));
+      expect(find.text('Did you copy or share the code?'), findsOneWidget);
+      await press(tester, find.text('Stay here'));
+
+      failShare = false;
+      await tester.ensureVisible(key('connect-share-code'));
+      await press(tester, key('connect-share-code'));
+      await tester.ensureVisible(key('connect-code-done'));
+      await press(tester, key('connect-code-done'));
+      expect(find.text('Did you copy or share the code?'), findsNothing);
+      expect(find.text('Open'), findsOneWidget);
+    });
+
+    testWidgets('lost answer on make code shows Check My family and locks main button (point 13)',
+        (tester) async {
+      final s = _ConnectServer();
+      s.onRequest = (req) => req.url.path == '/family-connections' &&
+              req.method == 'POST'
+          ? throw http.ClientException('lost')
+          : null;
+      await show(
+        tester,
+        ConnectAskScreen(api: s.api, activeFamily: Family.fromJson(family())),
+      );
+      await press(tester, key('connect-make-code'));
+      expect(key('connect-check-my-family'), findsOneWidget);
+      expect(
+        tester.widget<FilledButton>(key('connect-make-code')).onPressed,
+        isNull,
+      );
+    });
+
+    testWidgets('CONNECT_NO_MARRIAGE explains, passes personName, clears stale error on return (point 8)',
         (tester) async {
       final s = _ConnectServer();
       s.onRequest = (req) => req.url.path == '/family-connections' &&
@@ -385,15 +638,28 @@ void main() {
           : null;
       await show(
         tester,
-        ConnectAskScreen(api: s.api, activeFamily: Family.fromJson(family())),
+        ConnectAskScreen(
+          api: s.api,
+          activeFamily: Family.fromJson(family(admins: const [])),
+        ),
       );
       await press(tester, key('connect-make-code'));
       expect(key('connect-no-marriage'), findsOneWidget);
       expect(find.textContaining('Raw server'), findsNothing);
       await tester.ensureVisible(key('connect-add-spouse'));
       await press(tester, key('connect-add-spouse'));
+      // Profile was fetched so personName can be passed even when personId is set.
+      expect(
+        s.requests.where((r) => r.$2 == '/profile/me'),
+        isNotEmpty,
+      );
       // showAddRelative sheet locked to ADD_SPOUSE opens directly asking if on app.
       expect(find.byType(BottomSheet), findsOneWidget);
+      // Dismiss bottom sheet: stale error clears and neutral note appears.
+      Navigator.of(tester.element(find.byType(BottomSheet))).pop();
+      await tester.pumpAndSettle();
+      expect(key('connect-no-marriage'), findsNothing);
+      expect(key('connect-returned-add-spouse'), findsOneWidget);
     });
 
     testWidgets('CONNECT_CHOOSE_FAMILY lets caller pick one of their own families',
@@ -547,6 +813,88 @@ void main() {
       expect(find.text('You said no.'), findsOneWidget);
     });
 
+    testWidgets('Paste button reads clipboard only when pressed and extracts single code (point 9)',
+        (tester) async {
+      var clipboardReads = 0;
+      String clipboardText = 'Here is my code: $_testCode\nOnly for you.';
+      final messenger = TestDefaultBinaryMessengerBinding
+          .instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.getData') {
+          clipboardReads++;
+          return {'text': clipboardText};
+        }
+        return null;
+      });
+      addTearDown(() =>
+          messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+
+      final s = _ConnectServer();
+      await show(
+        tester,
+        ConnectAnswerFlowScreen(
+          api: s.api,
+          activeFamily: Family.fromJson(family()),
+        ),
+      );
+      // Never reads clipboard by itself on open.
+      expect(clipboardReads, 0);
+
+      // Two candidates -> friendly error, no server call.
+      clipboardText =
+          '$_testCode ZyXwVuTsRqPoNmLkJiHgFeDcBa9876543210_-zyxwv';
+      await press(tester, key('connect-code-paste'));
+      expect(clipboardReads, 1);
+      expect(key('connect-enter-error'), findsOneWidget);
+      expect(
+        s.requests.where((r) => r.$2 == '/family-connections/look'),
+        isEmpty,
+      );
+
+      // Single valid candidate inside WhatsApp text fills the input cleanly.
+      clipboardText = 'Here is my code: $_testCode\nOnly for you.';
+      await press(tester, key('connect-code-paste'));
+      expect(clipboardReads, 2);
+      expect(key('connect-enter-error'), findsNothing);
+      final field = tester.widget<TextField>(key('connect-code-input'));
+      expect(field.controller?.text, _testCode);
+
+      await press(tester, key('connect-code-look'));
+      expect(key('connect-preview-family'), findsOneWidget);
+      // Preview back returns to enter step instead of popping (point 14).
+      await press(tester, key('connect-answer-back'));
+      expect(key('connect-code-input'), findsOneWidget);
+      expect(field.controller?.text, _testCode);
+    });
+
+    testWidgets('CONNECT_NO_MARRIAGE on answer with no family leads to start page and keeps code in memory (point 1)',
+        (tester) async {
+      final s = _ConnectServer()..families = [];
+      s.onRequest = (req) {
+        if (req.url.path == '/families/mine') {
+          return jsonResponse({'families': [], 'canStartFamily': true});
+        }
+        if (req.url.path == '/family-connections/answer') {
+          return jsonResponse({'errorCode': 'CONNECT_NO_MARRIAGE'}, 409);
+        }
+        return null;
+      };
+      await show(tester, ConnectAnswerFlowScreen(api: s.api));
+      await tester.enterText(key('connect-code-input'), _testCode);
+      await press(tester, key('connect-code-look'));
+      await tester.ensureVisible(key('connect-answer-yes'));
+      await press(tester, key('connect-answer-yes'));
+      expect(key('connect-no-family'), findsOneWidget);
+      expect(key('connect-add-spouse'), findsNothing);
+      await tester.ensureVisible(key('connect-go-start'));
+      await press(tester, key('connect-go-start'));
+      expect(find.byType(StartChoiceScreen), findsOneWidget);
+      await press(tester, key('start-choice-later'));
+      // Still on preview with code only in memory (not in lastSeen).
+      expect(key('connect-preview-family'), findsOneWidget);
+      expect(await s.api.lastSeen.get('/family-connections'), isNull);
+    });
+
     testWidgets('CONNECT_NO_MARRIAGE on answer shows add spouse help',
         (tester) async {
       final s = _ConnectServer();
@@ -587,6 +935,8 @@ void main() {
         state: 'WAITING_CONFIRMATION',
         otherFamilyEn: null,
         otherFamilyNe: null,
+        answeredAt: '2026-12-21T06:00:00.000Z',
+        expiresAt: '2026-12-24T06:00:00.000Z',
         canConfirm: true,
         otherSideSays: {
           'personNameEnglish': 'Pema Test',
@@ -595,15 +945,22 @@ void main() {
         canUndo: true,
       ));
       await show(tester, ConnectDetailScreen(api: s.api, initial: conn));
+      // Duplicate header sentence is suppressed when asking "Is this your spouse?" (point 10).
+      expect(key('connect-detail-sentence'), findsNothing);
       expect(find.text('Is this your spouse?'), findsOneWidget);
       expect(find.text('Pema Test'), findsOneWidget);
       expect(find.text('Gurung Test'), findsOneWidget);
+      expect(find.text('Answered on 21 Dec 2026'), findsOneWidget);
+      expect(find.text('Confirm by 24 Dec 2026'), findsOneWidget);
       expect(
         find.text(
           'This is what the other side wrote. If you are not sure, call them first.',
         ),
         findsOneWidget,
       );
+      // Before OPEN, undo button says Cancel request (point 11).
+      expect(find.text('Cancel request'), findsOneWidget);
+      expect(find.text('Undo connection'), findsNothing);
 
       // Equal weight: both buttons have the same height and style class.
       final yesSize = tester.getSize(key('connect-confirm-yes'));
@@ -640,7 +997,31 @@ void main() {
       );
     });
 
-    testWidgets('WAITING_PERIOD shows date, admin Approve (no dialog) and Object (asks once)',
+    testWidgets('WAITING_ANSWER shows sent date and Make a new code dialog (point 14)',
+        (tester) async {
+      final s = _ConnectServer();
+      final conn = FamilyConnection.fromJson(_connectionJson(
+        state: 'WAITING_ANSWER',
+        askedAt: '2026-12-20T06:00:00.000Z',
+        expiresAt: '2026-12-23T06:00:00.000Z',
+        canUndo: true,
+      ));
+      await show(tester, ConnectDetailScreen(api: s.api, initial: conn));
+      expect(find.text('Sent on 20 Dec 2026'), findsOneWidget);
+      await press(tester, key('connect-make-new-code'));
+      expect(find.text('Make a new code?'), findsOneWidget);
+      expect(
+        find.text('If you make a new code, the old code will stop working.'),
+        findsOneWidget,
+      );
+      await press(tester, find.text('Cancel'));
+      expect(find.byType(ConnectAskScreen), findsNothing);
+      await press(tester, key('connect-make-new-code'));
+      await press(tester, key('connect-dialog-yes'));
+      expect(find.byType(ConnectAskScreen), findsOneWidget);
+    });
+
+    testWidgets('WAITING_PERIOD shows scope reminder, auto-open line, equal Approve (asks first) and Object (points 4, 5, 11)',
         (tester) async {
       final s = _ConnectServer();
       final conn = FamilyConnection.fromJson(_connectionJson(
@@ -653,30 +1034,130 @@ void main() {
       await show(tester, ConnectDetailScreen(api: s.api, initial: conn));
       expect(find.text('Opens on 3 Jan 2027'), findsOneWidget);
       expect(
+        find.text('It opens by itself after this date.'),
+        findsOneWidget,
+      );
+      expect(
         find.text('An admin of either family can object until then.'),
         findsOneWidget,
       );
+      // Reminder of who will be seen (point 4).
+      expect(find.byType(ConnectScopeCard), findsOneWidget);
+      expect(find.text('Only these people will be seen'), findsOneWidget);
+      // Equal weight for Approve early and Object (same secondary style and height).
+      final approveBtn = tester.widget<FilledButton>(key('connect-approve'));
+      final objectBtn = tester.widget<FilledButton>(key('connect-object'));
+      expect(
+        approveBtn.style?.backgroundColor?.resolve({}),
+        objectBtn.style?.backgroundColor?.resolve({}),
+      );
+      expect(
+        tester.getSize(key('connect-approve')).height,
+        tester.getSize(key('connect-object')).height,
+      );
+      // Before OPEN, cancel button says Cancel request (point 11).
+      expect(find.text('Cancel request'), findsOneWidget);
 
       // Object asks once more before sending.
+      await tester.ensureVisible(key('connect-object'));
       await press(tester, key('connect-object'));
       expect(find.byType(AlertDialog), findsOneWidget);
       await press(tester, find.text('Cancel'));
       expect(s.requests.where((r) => r.$2.endsWith('/object')), isEmpty);
 
+      await tester.ensureVisible(key('connect-object'));
       await press(tester, key('connect-object'));
       await press(tester, key('connect-dialog-yes'));
       expect(s.requests.where((r) => r.$2.endsWith('/object')), hasLength(1));
       expect(find.text('Your family objected.'), findsWidgets);
 
-      // Withdraw objection returns to WAITING_PERIOD, then Approve acts immediately.
+      // Withdraw objection returns to WAITING_PERIOD, then Approve asks first.
+      await tester.ensureVisible(key('connect-withdraw-objection'));
       await press(tester, key('connect-withdraw-objection'));
       expect(
         s.requests.where((r) => r.$2.endsWith('/withdraw-objection')),
         hasLength(1),
       );
+      await tester.ensureVisible(key('connect-approve'));
       await press(tester, key('connect-approve'));
-      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.text('Open early before 7 days?'), findsOneWidget);
+      await press(tester, find.text('Cancel'));
+      expect(s.requests.where((r) => r.$2.endsWith('/approve')), isEmpty);
+
+      await tester.ensureVisible(key('connect-approve'));
+      await press(tester, key('connect-approve'));
+      await press(tester, key('connect-dialog-yes'));
       expect(s.requests.where((r) => r.$2.endsWith('/approve')), hasLength(1));
+    });
+
+    testWidgets('lost answer on WAITING_PERIOD locks Approve, Object, and Cancel request (point 13)',
+        (tester) async {
+      final s = _ConnectServer();
+      s.onRequest = (req) {
+        if (req.url.path.endsWith('/approve')) {
+          throw http.ClientException('lost');
+        }
+        return null;
+      };
+      final conn = FamilyConnection.fromJson(_connectionJson(
+        state: 'WAITING_PERIOD',
+        opensAt: '2027-01-03T06:00:00.000Z',
+        canApprove: true,
+        canObject: true,
+        canUndo: true,
+      ));
+      await show(tester, ConnectDetailScreen(api: s.api, initial: conn));
+      await tester.ensureVisible(key('connect-approve'));
+      await press(tester, key('connect-approve'));
+      await press(tester, key('connect-dialog-yes'));
+      expect(key('connect-detail-retry'), findsOneWidget);
+      expect(
+        tester.widget<FilledButton>(key('connect-approve')).onPressed,
+        isNull,
+      );
+      expect(
+        tester.widget<FilledButton>(key('connect-object')).onPressed,
+        isNull,
+      );
+      expect(
+        tester.widget<TextButton>(key('connect-undo')).onPressed,
+        isNull,
+      );
+    });
+
+    testWidgets('lost answer on OBJECTED locks Withdraw, Object, and Cancel request (point 13)',
+        (tester) async {
+      final s = _ConnectServer();
+      s.onRequest = (req) {
+        if (req.url.path.endsWith('/withdraw-objection')) {
+          throw http.ClientException('lost');
+        }
+        return null;
+      };
+      final conn = FamilyConnection.fromJson(_connectionJson(
+        state: 'OBJECTED',
+        objectedByMySide: true,
+        canWithdrawObjection: true,
+        canObject: true,
+        canUndo: true,
+      ));
+      await show(tester, ConnectDetailScreen(api: s.api, initial: conn));
+      await tester.ensureVisible(key('connect-withdraw-objection'));
+      await press(tester, key('connect-withdraw-objection'));
+      expect(key('connect-detail-retry'), findsOneWidget);
+      expect(
+        tester.widget<FilledButton>(key('connect-withdraw-objection')).onPressed,
+        isNull,
+      );
+      expect(
+        tester.widget<FilledButton>(key('connect-object')).onPressed,
+        isNull,
+      );
+      expect(
+        tester.widget<TextButton>(key('connect-undo')).onPressed,
+        isNull,
+      );
     });
 
     testWidgets('OBJECTED shows which side objected', (tester) async {
@@ -735,7 +1216,7 @@ void main() {
       expect(find.text('Brother or sister'), findsOneWidget);
       expect(
         find.text(
-          'Someone missing? Anyone under 18 stays hidden, and a brother or sister may stay hidden until their own family adds a birth year.',
+          'Someone missing? Anyone under 18 or kept private stays hidden. So may a brother or sister whose birth year is not recorded.',
         ),
         findsOneWidget,
       );
@@ -763,7 +1244,7 @@ void main() {
       expect(find.text('No people are shown here right now.'), findsOneWidget);
       expect(
         find.text(
-          'Someone missing? Anyone under 18 stays hidden, and a brother or sister may stay hidden until their own family adds a birth year.',
+          'Someone missing? Anyone under 18 or kept private stays hidden. So may a brother or sister whose birth year is not recorded.',
         ),
         findsOneWidget,
       );
@@ -778,19 +1259,22 @@ void main() {
       await press(tester, key('connect-undo'));
       expect(
           find.text(
-              'Nobody sees anything yet. Both families stay as they are.'),
+              'Nothing has been seen yet. Both families stay as they are.'),
           findsOneWidget);
       expect(find.textContaining('stop seeing'), findsNothing);
     });
 
-    testWidgets('Undo asks once with required warning', (tester) async {
+    testWidgets('Disconnect families on OPEN asks once with required warning (point 11)',
+        (tester) async {
       final s = _ConnectServer();
       final conn = FamilyConnection.fromJson(_connectionJson(
         state: 'OPEN',
         canUndo: true,
       ));
       await show(tester, ConnectDetailScreen(api: s.api, initial: conn));
+      expect(find.text('Disconnect families'), findsOneWidget);
       await press(tester, key('connect-undo'));
+      expect(find.text('Disconnect these families?'), findsOneWidget);
       expect(
         find.text(
           'Both sides will stop seeing each other at once. Both families stay as they are.',
@@ -873,6 +1357,8 @@ void main() {
         final s = _ConnectServer();
         final confirm = FamilyConnection.fromJson(_connectionJson(
           state: 'WAITING_CONFIRMATION',
+          answeredAt: '2026-12-21T06:00:00.000Z',
+          expiresAt: '2026-12-23T06:00:00.000Z',
           canConfirm: true,
           otherSideSays: {
             'personNameEnglish': 'Pema Gurung',
@@ -893,6 +1379,13 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
+        if (lang == 'ne') {
+          expect(find.textContaining('जवाफ आएको:'), findsOneWidget);
+          expect(find.textContaining('पक्का गर्ने अन्तिम मिति:'), findsOneWidget);
+        } else {
+          expect(find.text('Answered on 21 Dec 2026'), findsOneWidget);
+          expect(find.text('Confirm by 23 Dec 2026'), findsOneWidget);
+        }
 
         final waiting = FamilyConnection.fromJson(_connectionJson(
           id: 'conn-waiting',
@@ -915,8 +1408,13 @@ void main() {
         expect(tester.takeException(), isNull);
         if (lang == 'ne') {
           expect(find.textContaining('मा खुल्छ'), findsWidgets);
+          expect(find.text('यो मितिपछि आफैँ खुल्छ।'), findsOneWidget);
         } else {
           expect(find.text('Opens on 3 Jan 2027'), findsOneWidget);
+          expect(
+            find.text('It opens by itself after this date.'),
+            findsOneWidget,
+          );
         }
       });
 
@@ -929,8 +1427,8 @@ void main() {
               ? '१८ वर्षभन्दा कम उमेरका कोही पनि देखिँदैनन्।'
               : 'Anyone under 18 stays hidden.';
           final openNote = lang == 'ne'
-              ? 'कोही नदेखिनुभएको हो? १८ वर्षभन्दा कम उमेरका कोही पनि देखिँदैनन्, र दाजुभाइ वा दिदीबहिनीको आफ्नै परिवारले जन्म वर्ष नथप्दासम्म उहाँ नदेखिन सक्नुहुन्छ।'
-              : 'Someone missing? Anyone under 18 stays hidden, and a brother or sister may stay hidden until their own family adds a birth year.';
+              ? 'कोही नदेखिनुभएको हो? १८ वर्षभन्दा कम उमेरका वा गोप्य राखिएका व्यक्ति देखिँदैनन्। जन्म वर्ष नलेखिएका दाजुभाइ वा दिदीबहिनी पनि नदेखिन सक्नुहुन्छ।'
+              : 'Someone missing? Anyone under 18 or kept private stays hidden. So may a brother or sister whose birth year is not recorded.';
           final emptyText = lang == 'ne'
               ? 'अहिले यहाँ देखाउने कोही छैन।'
               : 'No people are shown here right now.';
@@ -991,5 +1489,87 @@ void main() {
         });
       }
     }
+
+    testWidgets('Nepali share text, Needs your answer, and profile row wording match decisions',
+        (tester) async {
+      Map<dynamic, dynamic>? shared;
+      final messenger = TestDefaultBinaryMessengerBinding
+          .instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(inviteShareChannel, (call) async {
+        if (call.method == 'shareText') {
+          shared = call.arguments as Map<dynamic, dynamic>;
+          return true;
+        }
+        return null;
+      });
+      addTearDown(() =>
+          messenger.setMockMethodCallHandler(inviteShareChannel, null));
+
+      final s = _ConnectServer(connections: [
+        _connectionJson(
+          id: 'c-ne',
+          state: 'WAITING_CONFIRMATION',
+          canConfirm: true,
+        ),
+      ]);
+      await pumpSmall(
+        tester,
+        MemberAccountScreen(api: s.api),
+        language: 'ne',
+        dark: false,
+        width: 390,
+        height: 844,
+        scale: 1,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('मेरो परिवार र जोडिएका परिवार'), findsOneWidget);
+
+      await pumpSmall(
+        tester,
+        FamilyGroupScreen(api: s.api),
+        language: 'ne',
+        dark: false,
+        width: 320,
+        height: 640,
+        scale: 2,
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('तपाईंको जवाफ चाहिएको'), findsOneWidget);
+
+      await pumpSmall(
+        tester,
+        ConnectAskScreen(api: s.api, activeFamily: Family.fromJson(family())),
+        language: 'ne',
+        dark: false,
+        width: 390,
+        height: 844,
+        scale: 1,
+      );
+      await tester.pumpAndSettle();
+      await press(tester, key('connect-make-code'));
+      await tester.ensureVisible(key('connect-share-code'));
+      await press(tester, key('connect-share-code'));
+      expect(shared?['text'], contains('तपाईंको लागि मात्र; अरूलाई नपठाउनुहोला।'));
+      expect(shared?['text'], contains(_testCode));
+
+      await pumpSmall(
+        tester,
+        ConnectDetailScreen(
+          api: s.api,
+          initial: FamilyConnection.fromJson(_connectionJson(
+            state: 'OPEN',
+            canUndo: true,
+          )),
+        ),
+        language: 'ne',
+        dark: false,
+        width: 390,
+        height: 844,
+        scale: 1,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('परिवारको सम्बन्ध हटाउनुहोस्'), findsOneWidget);
+    });
   });
 }

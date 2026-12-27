@@ -232,6 +232,12 @@ void main() {
 
   final pages = <String,
       (Widget Function(), Future<void> Function(WidgetTester)?)>{
+    'group-needs-answer': (
+      () => FamilyGroupScreen(api: _makeServer().api()),
+      (tester) async {
+        await tester.drag(find.byType(ListView), const Offset(0, -180));
+      }
+    ),
     'group-connect': (
       () => FamilyGroupScreen(api: _makeServer().api()),
       (tester) async {
@@ -243,14 +249,32 @@ void main() {
             api: _makeServer().api(),
             activeFamily: Family.fromJson(family()),
           ),
-      null
+      (tester) async {
+        await tester.drag(
+          find.byType(SingleChildScrollView),
+          const Offset(0, -600),
+        );
+      }
     ),
     'code': (
       () => ConnectAskScreen(
             api: _makeServer().api(),
             activeFamily: Family.fromJson(family()),
           ),
-      (tester) => press(tester, key('connect-make-code'))
+      (tester) async {
+        await press(tester, key('connect-make-code'));
+        await tester.drag(
+          find.byType(SingleChildScrollView),
+          const Offset(0, -280),
+        );
+      }
+    ),
+    'answer-enter': (
+      () => ConnectAnswerFlowScreen(
+            api: _makeServer().api(),
+            activeFamily: Family.fromJson(family()),
+          ),
+      null
     ),
     'answer-preview': (
       () => ConnectAnswerFlowScreen(
@@ -267,20 +291,61 @@ void main() {
             api: _makeServer().api(),
             initial: _sampleConn('WAITING_CONFIRMATION', canConfirm: true),
           ),
-      null
+      (tester) async {
+        await tester.drag(
+          find.byType(SingleChildScrollView),
+          const Offset(0, -240),
+        );
+      }
     ),
     'waiting': (
       () => ConnectDetailScreen(
             api: _makeServer().api(),
             initial: _sampleConn('WAITING_PERIOD'),
           ),
-      null
+      (tester) async {
+        await tester.drag(
+          find.byType(SingleChildScrollView),
+          const Offset(0, -320),
+        );
+      }
+    ),
+    'waiting-answer': (
+      () => ConnectDetailScreen(
+            api: _makeServer().api(),
+            initial: _sampleConn('WAITING_ANSWER'),
+          ),
+      (tester) async {
+        await tester.drag(
+          find.byType(SingleChildScrollView),
+          const Offset(0, -200),
+        );
+      }
     ),
     'open': (
       () => ConnectDetailScreen(
             api: _makeServer().api(),
             initial: _sampleConn('OPEN'),
           ),
+      (tester) async {
+        await tester.drag(
+          find.byType(SingleChildScrollView),
+          const Offset(0, -600),
+        );
+      }
+    ),
+    'no-family': (
+      () {
+        final server = _makeServer();
+        final baseOn = server.on;
+        server.on = (req) {
+          if (req.url.path == '/families/mine') {
+            return jsonResponse({'families': [], 'canStartFamily': true});
+          }
+          return baseOn?.call(req);
+        };
+        return FamilyGroupScreen(api: server.api());
+      },
       null
     ),
     'person-connected': (
