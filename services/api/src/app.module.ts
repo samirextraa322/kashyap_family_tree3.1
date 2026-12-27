@@ -31,6 +31,7 @@ import { AnalyticsExceptionFilter, AnalyticsModule } from './modules/analytics';
 import { RetentionModule } from './modules/retention';
 import { FamiliesModule } from './modules/families/families.module';
 import { DistantJoinModule } from './modules/distant-join/distant-join.module';
+import { FamilyCodeJoinModule } from './modules/family-code-join/family-code-join.module';
 import { PrivacyRequestsModule } from './modules/privacy-requests';
 
 @Module({
@@ -74,6 +75,7 @@ import { PrivacyRequestsModule } from './modules/privacy-requests';
     CapabilitiesModule,
     FamiliesModule,
     DistantJoinModule,
+    FamilyCodeJoinModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: AppThrottlerGuard },

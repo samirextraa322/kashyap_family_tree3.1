@@ -24,3 +24,10 @@ export { nptDayWindow } from './family-suggestions.service';
 export { gotraConfirmedSql } from './gotra-confirmed';
 export { familyInviterPersonId } from './family-inviter';
 export { reconsiderMinorMark } from './minor-mark';
+export {
+  FAMILY_CODE_HASH_KEY_MIN_LENGTH,
+  FAMILY_CODE_MAX_WRONG_TRIES,
+  FAMILY_CODE_TRY_WINDOW_SECONDS,
+  familyCodeDigest,
+  normalizeFamilyCode,
+} from './family-code.policy';
