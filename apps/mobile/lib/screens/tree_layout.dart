@@ -211,6 +211,11 @@ const _drop = 16.0, _rise = 18.0;
 const _rowGap = 30.0;
 const _edge = 8.0;
 
+/// Padding inside every generation band (top clearance is bandHead, bottom is
+/// _bandPad) and minimum gap between neighbouring bands.
+const _bandPad = 10.0;
+const _bandGap = 10.0;
+
 /// Pure: the same family and heights always give the same drawing.
 TreePlan layoutTree(
   TreeSpot root,
@@ -333,6 +338,7 @@ class _Group {
 class _Level {
   double card = 0, above = 0, below = 0, top = 0, face = 0;
   int arches = 0, lanes = 0;
+  final shelves = <_Shelf>[];
 }
 
 class _Layout {
@@ -345,6 +351,9 @@ class _Layout {
   final bands = <TreeBand>[];
   final _down = <_Level>[];
   final _sibAnchors = <(TreeSibling, double)>[];
+  final _genOf = <String, int>{};
+  final _archesOf = <String, int>{};
+  final _chipBelowOf = <String, double>{};
 
   TreeCell _cell(String id) => cells[id] ?? const TreeCell(0);
 
@@ -370,17 +379,53 @@ class _Layout {
     final sibFamilies = <(TreeSibling, _Family)>[
       for (final sib in root.siblings) (sib, _family(sib.spot, 0)),
     ];
+    if (bandHead > 0) {
+      // Ensure every generation's bottom clears all multi-row shelves (and
+      // any chips attached to shelf members) so bands never overlap.
+      for (final level in _down) {
+        for (final shelf in level.shelves) {
+          var used = 0.0;
+          for (var r = 0; r < shelf.rows.length; r++) {
+            final row = shelf.rows[r];
+            var rAbove = 0.0, rCard = 0.0, rBelow = 0.0, rArches = 0;
+            for (final (_, kid) in row) {
+              rArches = math.max(rArches, kid.row.arches);
+              for (final cell in _people(kid.row)) {
+                rAbove = math.max(rAbove, cell.above);
+                rCard = math.max(rCard, cell.card);
+                rBelow = math.max(rBelow, cell.below);
+              }
+            }
+            if (r == 0) {
+              used = level.card + rBelow;
+            } else {
+              used += _rowGap + rAbove + rArches * _lane + rCard + rBelow;
+            }
+          }
+          level.below = math.max(level.below, math.max(0.0, used - level.card));
+        }
+      }
+    }
     for (var i = 1; i < _down.length; i++) {
       final over = _down[i - 1], level = _down[i];
-      level.top = over.top +
-          over.card +
-          over.below +
-          _drop +
-          over.lanes * _lane +
-          _rise +
-          bandHead +
-          level.arches * _lane +
-          level.above;
+      level.top = bandHead > 0
+          ? over.top +
+              over.card +
+              over.below +
+              _bandPad +
+              _bandGap +
+              over.lanes * _lane +
+              bandHead +
+              level.arches * _lane +
+              level.above
+          : over.top +
+              over.card +
+              over.below +
+              _drop +
+              over.lanes * _lane +
+              _rise +
+              level.arches * _lane +
+              level.above;
     }
     _placeFamily(family, 0);
     // Place root's siblings cleanly to the left of root's family in gen 0.
@@ -396,13 +441,25 @@ class _Layout {
     _placeAbove(family.row, family.rowX,
         spanLeft: rootSpanLeft, spanRight: family.width);
     if (bandHead > 0) {
-      for (var i = 0; i < _down.length; i++) {
-        final level = _down[i];
-        bands.add(TreeBand(
-          i,
-          level.top - level.above - bandHead,
-          level.top + level.card + level.below + 10,
-        ));
+      // Compute every generation band from its actual placed cards, chips,
+      // arches, and shelf rows so every person lies strictly inside their own
+      // band and no other.
+      final ranges = <int, (double top, double bottom)>{};
+      for (final entry in cards.entries) {
+        final gen = _genOf[entry.key]!;
+        final cell = _cell(entry.key);
+        final top = entry.value.top - cell.above - (_archesOf[entry.key] ?? 0) * _lane;
+        final below = _chipBelowOf[entry.key] ?? cell.below;
+        final bottom = entry.value.bottom + below;
+        final old = ranges[gen];
+        ranges[gen] = old == null
+            ? (top, bottom)
+            : (math.min(old.$1, top), math.max(old.$2, bottom));
+      }
+      final sortedGens = ranges.keys.toList()..sort();
+      for (final gen in sortedGens) {
+        final r = ranges[gen]!;
+        bands.add(TreeBand(gen, r.$1 - bandHead, r.$2 + _bandPad));
       }
     }
     return _finish();
@@ -467,7 +524,8 @@ class _Layout {
     var run = <_Family>[];
     void add(_Family kid) {
       parts.add(kid);
-      _measure(_down[level], kid.row, below: kid.groups.isNotEmpty);
+      _measure(_down[level], kid.row,
+          below: bandHead > 0 || kid.groups.isNotEmpty);
     }
 
     void close() {
@@ -508,8 +566,9 @@ class _Layout {
     }
     // The first row stands with the whole generation, the others by themselves.
     for (final (_, kid) in shelf.rows.first) {
-      _measure(_down[level], kid.row, below: false);
+      _measure(_down[level], kid.row, below: bandHead > 0);
     }
+    _down[level].shelves.add(shelf);
     if (singles) {
       shelf.width = 2 * w + gap;
       shelf.anchor = shelf.width / 2;
@@ -528,7 +587,7 @@ class _Layout {
   void _placeFamily(_Family family, double x) {
     final level = _down[family.level];
     _placeRow(family.row, x + family.rowX, level.top, level.card, level.above,
-        level.face);
+        level.face, family.level);
     for (final group in family.groups) {
       final seat = group.mate == null ? null : family.row.seat(group.mate!);
       final start = Offset(
@@ -536,8 +595,11 @@ class _Layout {
           seat == null
               ? level.top + level.card
               : _marriageY(seat, level.top, level.card, level.above, level.face));
-      final across =
-          level.top + level.card + level.below + _drop + group.lane * _lane;
+      final across = level.top +
+          level.card +
+          level.below +
+          (bandHead > 0 ? _bandPad + _bandGap / 2 : _drop) +
+          group.lane * _lane;
       final from = [
         family.row.spot.id,
         if (seat != null) family.row.spot.mates[seat.mate].id,
@@ -585,7 +647,7 @@ class _Layout {
         final chips = _people(own).map((cell) => cell.above).reduce(math.max);
         final rowFace =
             _people(own).map((cell) => cell.face).reduce(math.max);
-        _placeRow(own, x + at, top, height, chips, rowFace);
+        _placeRow(own, x + at, top, height, chips, rowFace, shelf.level);
         final face = x + at + own.face;
         _hang(from, kid, [
           ...stem,
@@ -617,9 +679,12 @@ class _Layout {
           : top - above - seat.place * _lane;
 
   void _placeRow(_Row row, double x, double top, double card, double above,
-      double rowFace) {
+      double rowFace, int genDelta) {
     void put(String id, double middle) {
       cards[id] = Rect.fromLTWH(middle - w / 2, top, w, card);
+      _genOf[id] = genDelta;
+      _archesOf[id] = row.arches;
+      _chipBelowOf[id] = _cell(id).below;
     }
     final face = x + row.face;
     put(row.spot.id, face);
@@ -706,11 +771,11 @@ class _Layout {
           ]),
       ]);
       final first = bandHead > 0
-          ? top - under.above - under.arches * _lane - 10.0
+          ? top - under.above - under.arches * _lane - bandHead - _bandGap / 2
           : top - under.above - under.arches * _lane - _rise;
       level.top = first -
           lanes.reduce(math.max) * _lane -
-          _drop -
+          (bandHead > 0 ? _bandGap / 2 + _bandPad : _drop) -
           level.below -
           level.card;
       final next = <(TreeSpot, double)>[];
@@ -726,7 +791,7 @@ class _Layout {
         for (var j = 0; j < group.rows.length; j++) {
           final (at, row) = group.rows[j];
           _placeRow(row, group.x + at, level.top, level.card, level.above,
-              level.face);
+              level.face, genDelta);
           final face = group.x + at + row.face;
           if (!pair || j > 1) {
             lines.add(TreeLine(
@@ -751,21 +816,41 @@ class _Layout {
           final y = level.face > 0
               ? level.top + level.face / 2
               : level.top + level.card / 2;
-          final coupleWaiting = row0.spot.waiting || row1.spot.waiting;
-          lines.add(TreeLine(
-            TreeLineKind.couple,
-            [row0.spot.id],
-            row1.spot.id,
-            [Offset(c0.right, y), Offset(c1.left, y)],
-            waiting: coupleWaiting,
-          ));
+          final w0 = row0.spot.waiting;
+          final w1 = row1.spot.waiting;
+          final bothWaiting = w0 && w1;
           pairDrop = (c0.right + c1.left) / 2;
           pairRing = Offset(pairDrop, y);
+          // Only empty/waiting halves are dotted; recorded links stay solid.
+          if (w0 == w1) {
+            lines.add(TreeLine(
+              TreeLineKind.couple,
+              [row0.spot.id],
+              row1.spot.id,
+              [Offset(c0.right, y), Offset(c1.left, y)],
+              waiting: bothWaiting,
+            ));
+          } else {
+            lines.add(TreeLine(
+              TreeLineKind.couple,
+              [row0.spot.id],
+              row1.spot.id,
+              [Offset(c0.right, y), pairRing],
+              waiting: w0,
+            ));
+            lines.add(TreeLine(
+              TreeLineKind.couple,
+              [row0.spot.id],
+              row1.spot.id,
+              [pairRing, Offset(c1.left, y)],
+              waiting: w1,
+            ));
+          }
           rings.add(TreeCoupleRing(
             pairRing,
             row0.spot.id,
             row1.spot.id,
-            waiting: coupleWaiting,
+            waiting: bothWaiting,
           ));
           // Avoid unused local warning.
           assert(at0 <= at1);
@@ -779,7 +864,7 @@ class _Layout {
               Offset(group.child, across),
               Offset(group.child, top),
             ]),
-            waiting: coupleWaiting,
+            waiting: (spot.waiting) || bothWaiting,
           ));
         }
         // Connect siblings of root from their real recorded parent(s).
@@ -790,11 +875,11 @@ class _Layout {
                 .toList();
             final fromBoth = pair && idx.contains(0) && idx.contains(1);
             if (fromBoth && pairRing != null && pairDrop != null) {
-              final r0 = group.rows[0].$2.spot.id;
-              final r1 = group.rows[1].$2.spot.id;
+              final r0 = group.rows[0].$2.spot;
+              final r1 = group.rows[1].$2.spot;
               lines.add(TreeLine(
                 TreeLineKind.descent,
-                [r0, r1],
+                [r0.id, r1.id],
                 sib.spot.id,
                 _plain([
                   pairRing,
@@ -802,7 +887,7 @@ class _Layout {
                   Offset(sibX, across),
                   Offset(sibX, top),
                 ]),
-                waiting: sib.waiting || sib.spot.waiting,
+                waiting: sib.waiting || sib.spot.waiting || (r0.waiting && r1.waiting),
               ));
             } else {
               for (final k in idx) {
@@ -824,13 +909,6 @@ class _Layout {
             }
           }
         }
-      }
-      if (bandHead > 0) {
-        bands.add(TreeBand(
-          genDelta,
-          level.top - level.above - bandHead,
-          level.top + level.card + level.below + 10,
-        ));
       }
       below = next;
       under = level;
@@ -1294,21 +1372,39 @@ class _SidewaysLayout {
           final c0 = cards[group.cols[0].$2.spot.id]!;
           final c1 = cards[group.cols[1].$2.spot.id]!;
           final rx = level.left + w / 2;
-          final coupleWaiting =
-              group.cols[0].$2.spot.waiting || group.cols[1].$2.spot.waiting;
-          lines.add(TreeLine(
-            TreeLineKind.couple,
-            [group.cols[0].$2.spot.id],
-            group.cols[1].$2.spot.id,
-            [Offset(rx, c0.bottom), Offset(rx, c1.top)],
-            waiting: coupleWaiting,
-          ));
+          final w0 = group.cols[0].$2.spot.waiting;
+          final w1 = group.cols[1].$2.spot.waiting;
+          final bothWaiting = w0 && w1;
           pairRing = Offset(rx, (c0.bottom + c1.top) / 2);
+          if (w0 == w1) {
+            lines.add(TreeLine(
+              TreeLineKind.couple,
+              [group.cols[0].$2.spot.id],
+              group.cols[1].$2.spot.id,
+              [Offset(rx, c0.bottom), Offset(rx, c1.top)],
+              waiting: bothWaiting,
+            ));
+          } else {
+            lines.add(TreeLine(
+              TreeLineKind.couple,
+              [group.cols[0].$2.spot.id],
+              group.cols[1].$2.spot.id,
+              [Offset(rx, c0.bottom), pairRing],
+              waiting: w0,
+            ));
+            lines.add(TreeLine(
+              TreeLineKind.couple,
+              [group.cols[0].$2.spot.id],
+              group.cols[1].$2.spot.id,
+              [pairRing, Offset(rx, c1.top)],
+              waiting: w1,
+            ));
+          }
           rings.add(TreeCoupleRing(
             pairRing,
             group.cols[0].$2.spot.id,
             group.cols[1].$2.spot.id,
-            waiting: coupleWaiting,
+            waiting: bothWaiting,
           ));
           lines.add(TreeLine(
             TreeLineKind.descent,
@@ -1320,7 +1416,7 @@ class _SidewaysLayout {
               Offset(acrossX, group.childY),
               Offset(left, group.childY),
             ]),
-            waiting: coupleWaiting,
+            waiting: (spot.waiting) || bothWaiting,
           ));
         }
         if (spot == root.spot && _sibAnchors.isNotEmpty) {

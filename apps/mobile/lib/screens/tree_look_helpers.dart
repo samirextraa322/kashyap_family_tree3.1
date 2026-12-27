@@ -263,5 +263,5 @@ String formatTreeNumber(int n, {required bool nepali}) =>
     nepali ? toNepaliDigits('$n') : '$n';
 
 /// Space reserved at the top of each generation band for its gold label
-/// plus the horizontal branch line below the label.
-const treeBandLabelHeight = 28.0;
+/// plus clear breathing room above cards and chips.
+const treeBandLabelHeight = 34.0;

@@ -285,10 +285,10 @@ class TreeFace extends StatelessWidget {
       excludeSemantics: true,
       child: LayoutBuilder(builder: (context, box) {
         final name = words / scale * 1.25;
-        // The circle may stand a little above the card and the name end a
-        // little below it, short of the lines that run across under the row.
-        final double across = math.max<double>(40, box.maxHeight + 22 - name);
-        const top = -10.0;
+        // Keep circle and first name strictly inside the card slot so middle
+        // zoom never overflows into neighbouring generation bands.
+        final double across = math.max<double>(36, box.maxHeight - name);
+        const top = 0.0;
         return Stack(clipBehavior: Clip.none, children: [
           Positioned(
             left: (box.maxWidth - across) / 2,
@@ -402,24 +402,72 @@ class TreeLinesPainter extends CustomPainter {
       ringStroke: accent,
       ringRadius: ringRadius,
     );
+    if (!join && (drawn.above.isNotEmpty || drawn.below.isNotEmpty)) {
+      final stem = Paint()
+        ..color = lit == null ? color : color.withValues(alpha: .25)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = width
+        ..strokeCap = StrokeCap.round;
+      for (final id in drawn.grid.cardsIn(area)) {
+        final card = drawn.plan.cards[id];
+        if (card == null) continue;
+        final actual = drawn.plan.cells[id]?.card ?? card.height;
+        final below = drawn.below[id];
+        if (below != null && below.isNotEmpty) {
+          var fromY = math.min(card.bottom, card.top + actual + 3);
+          for (var i = 0; i < below.length; i++) {
+            final toY = card.bottom + 12 + 60 * i + 5;
+            if (toY > fromY) {
+              canvas.drawLine(
+                Offset(card.center.dx, fromY),
+                Offset(card.center.dx, toY),
+                stem,
+              );
+            }
+            fromY = card.bottom + 12 + 60 * i + 43;
+          }
+        }
+        final above = drawn.above[id];
+        if (above != null && above.isNotEmpty) {
+          var toY = card.top - 2;
+          for (var i = above.length - 1; i >= 0; i--) {
+            final top = card.top - 60 * (above.length - i);
+            final fromY = top + 43;
+            if (toY > fromY) {
+              canvas.drawLine(
+                Offset(card.center.dx, fromY),
+                Offset(card.center.dx, toY),
+                stem,
+              );
+            }
+            toY = top + 5;
+          }
+        }
+      }
+    }
   }
 
   TreeLine _joined(TreeLine line) {
     final cards = drawn.plan.cards;
     final from = cards[line.from.first]!, to = cards[line.to]!;
-    // From a couple the line starts on their marriage, not on a card.
+    // From a couple or split couple segment, keep endpoints on the ring.
     final alone = line.from.length == 1;
+    final startOnEdge = alone && _onEdge(line.points.first, from);
+    final endOnEdge = _onEdge(line.points.last, to);
     return TreeLine(
         line.kind,
         line.from,
         line.to,
         [
-          if (alone) _inwards(line.points.first, from),
+          if (startOnEdge) _inwards(line.points.first, from),
           ...line.points,
-          _inwards(line.points.last, to),
+          if (endOnEdge) _inwards(line.points.last, to),
         ],
         waiting: line.waiting);
   }
+
+  static bool _onEdge(Offset p, Rect card) =>
+      card.inflate(1).contains(p) && !card.deflate(1).contains(p);
 
   /// Straight in from the card's edge as far as its middle.
   static Offset _inwards(Offset edge, Rect card) =>

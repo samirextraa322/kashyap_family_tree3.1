@@ -58,6 +58,38 @@ class _SlotData extends ContainerBoxParentData<RenderBox> {
   TreePart part = TreePart.card;
 }
 
+/// Style options for painting generation bands behind [TreeCanvas].
+class TreeBandStyle {
+  const TreeBandStyle({
+    required this.sideways,
+    required this.dark,
+    required this.nepali,
+    required this.isSelf,
+    required this.focusName,
+    this.labelStyle,
+    this.forPicture = false,
+  });
+
+  final bool sideways, dark, nepali, isSelf, forPicture;
+  final String focusName;
+  final TextStyle? labelStyle;
+
+  @override
+  bool operator ==(Object other) =>
+      other is TreeBandStyle &&
+      other.sideways == sideways &&
+      other.dark == dark &&
+      other.nepali == nepali &&
+      other.isSelf == isSelf &&
+      other.focusName == focusName &&
+      other.labelStyle == labelStyle &&
+      other.forPicture == forPicture;
+
+  @override
+  int get hashCode => Object.hash(
+      sideways, dark, nepali, isSelf, focusName, labelStyle, forPicture);
+}
+
 /// Measures the cards, asks [layoutTree] where they stand, and draws the lines
 /// behind them from the same numbers: a line cannot miss its card.
 class TreeCanvas extends MultiChildRenderObjectWidget {
@@ -73,6 +105,10 @@ class TreeCanvas extends MultiChildRenderObjectWidget {
       this.gap = treeFaceGap,
       this.bandHead = treeBandLabelHeight,
       this.faces = const {},
+      this.bandStyle,
+      this.view,
+      this.viewMatrix,
+      this.viewport,
       this.lit})
       : super(children: slots);
 
@@ -86,12 +122,31 @@ class TreeCanvas extends MultiChildRenderObjectWidget {
   /// Left to right instead of top to bottom.
   final bool sideways;
 
+  /// Optional live generation bands painted directly from the current plan.
+  final TreeBandStyle? bandStyle;
+  final Listenable? view;
+  final Matrix4 Function()? viewMatrix;
+  final Size Function()? viewport;
+
   /// The lines of the way being shown; the rest are faded. Null for none.
   final bool Function(TreeLine line)? lit;
 
   @override
   RenderTreeCanvas createRenderObject(BuildContext context) => RenderTreeCanvas(
-      root, line, sideways, accent, ringGround, ringStroke, gap, bandHead, faces, lit);
+      root,
+      line,
+      sideways,
+      accent,
+      ringGround,
+      ringStroke,
+      gap,
+      bandHead,
+      faces,
+      bandStyle,
+      view,
+      viewMatrix,
+      viewport,
+      lit);
 
   @override
   void updateRenderObject(
@@ -101,6 +156,7 @@ class TreeCanvas extends MultiChildRenderObjectWidget {
         ..line = line
         ..style(ringGround, ringStroke)
         ..layoutParams(gap, bandHead, faces)
+        ..bands(bandStyle, view, viewMatrix, viewport)
         ..way(sideways, accent, lit);
 }
 
@@ -118,6 +174,10 @@ class RenderTreeCanvas extends RenderBox
     this._gap,
     this._bandHead,
     this._faces,
+    this._bandStyle,
+    this._view,
+    this._viewMatrix,
+    this._viewport,
     this._lit,
   );
 
@@ -125,7 +185,44 @@ class RenderTreeCanvas extends RenderBox
   Color _accent, _ringGround, _ringStroke;
   double _gap, _bandHead;
   Map<String, double> _faces;
+  TreeBandStyle? _bandStyle;
+  Listenable? _view;
+  Matrix4 Function()? _viewMatrix;
+  Size Function()? _viewport;
   bool Function(TreeLine line)? _lit;
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _view?.addListener(markNeedsPaint);
+  }
+
+  @override
+  void detach() {
+    _view?.removeListener(markNeedsPaint);
+    super.detach();
+  }
+
+  void bands(
+    TreeBandStyle? style,
+    Listenable? view,
+    Matrix4 Function()? viewMatrix,
+    Size Function()? viewport,
+  ) {
+    final viewChanged = view != _view;
+    if (viewChanged && attached) {
+      _view?.removeListener(markNeedsPaint);
+    }
+    final dirty = viewChanged || style != _bandStyle;
+    _bandStyle = style;
+    _view = view;
+    _viewMatrix = viewMatrix;
+    _viewport = viewport;
+    if (viewChanged && attached) {
+      _view?.addListener(markNeedsPaint);
+    }
+    if (dirty) markNeedsPaint();
+  }
 
   void way(
       bool sideways, Color accent, bool Function(TreeLine line)? lit) {
@@ -234,6 +331,25 @@ class RenderTreeCanvas extends RenderBox
 
   @override
   void paint(PaintingContext context, Offset offset) {
+    final bandStyle = _bandStyle;
+    if (bandStyle != null && plan.bands.isNotEmpty) {
+      context.canvas
+        ..save()
+        ..translate(offset.dx, offset.dy);
+      TreeBandsPainter(
+        plan: plan,
+        view: _viewMatrix?.call() ?? Matrix4.identity(),
+        viewport: _viewport?.call() ?? size,
+        sideways: bandStyle.sideways,
+        dark: bandStyle.dark,
+        nepali: bandStyle.nepali,
+        isSelf: bandStyle.isSelf,
+        focusName: bandStyle.focusName,
+        labelStyle: bandStyle.labelStyle,
+        forPicture: bandStyle.forPicture,
+      ).paint(context.canvas, size);
+      context.canvas.restore();
+    }
     final cutouts = <Rect>[];
     var child = firstChild;
     while (child != null) {
@@ -282,6 +398,65 @@ class RenderTreeCanvas extends RenderBox
       );
     }
     context.canvas.restore();
+    // Draw short connecting stems from each person to their folded/more pills
+    // so it is clear whose family a "+N people" pill belongs to.
+    final stemPaint = Paint()
+      ..color = lit == null ? _line : _line.withValues(alpha: .25)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = lineWidth
+      ..strokeCap = StrokeCap.round;
+    final belowById = <String, List<Rect>>{};
+    final aboveById = <String, List<Rect>>{};
+    child = firstChild;
+    while (child != null) {
+      final data = child.parentData! as _SlotData;
+      if (data.part == TreePart.below) {
+        belowById.putIfAbsent(data.id, () => []).add(data.offset & child.size);
+      } else if (data.part == TreePart.above) {
+        aboveById.putIfAbsent(data.id, () => []).add(data.offset & child.size);
+      }
+      child = data.nextSibling;
+    }
+    context.canvas
+      ..save()
+      ..translate(offset.dx, offset.dy);
+    const pillInset = 5.0; // Matches visual 38px pill inside 48px tap target.
+    for (final entry in belowById.entries) {
+      final card = plan.cards[entry.key];
+      if (card == null) continue;
+      final actual = plan.cells[entry.key]?.card ?? card.height;
+      final rects = entry.value..sort((a, b) => a.top.compareTo(b.top));
+      var fromY = math.min(card.bottom, card.top + actual + 3);
+      for (final rect in rects) {
+        final toY = rect.top + pillInset;
+        if (toY > fromY) {
+          context.canvas.drawLine(
+            Offset(card.center.dx, fromY),
+            Offset(card.center.dx, toY),
+            stemPaint,
+          );
+        }
+        fromY = rect.bottom - pillInset;
+      }
+    }
+    for (final entry in aboveById.entries) {
+      final card = plan.cards[entry.key];
+      if (card == null) continue;
+      final rects = entry.value..sort((a, b) => b.top.compareTo(a.top));
+      var toY = card.top - 2;
+      for (final rect in rects) {
+        final fromY = rect.bottom - pillInset;
+        if (toY > fromY) {
+          context.canvas.drawLine(
+            Offset(card.center.dx, fromY),
+            Offset(card.center.dx, toY),
+            stemPaint,
+          );
+        }
+        toY = rect.top + pillInset;
+      }
+    }
+    context.canvas.restore();
     defaultPaint(context, offset);
   }
 
@@ -315,11 +490,16 @@ void paintTreeLines(
 }) {
   final solid = Path(), dots = Path();
   for (var line in lines) {
-    if (plan != null &&
-        line.kind == TreeLineKind.couple &&
-        line.points.length == 2 &&
-        (line.points[0].dy - line.points[1].dy).abs() < .5) {
-      line = _touchFaces(line, plan);
+    if (plan != null) {
+      if (line.kind == TreeLineKind.couple &&
+          line.points.length == 2 &&
+          (line.points[0].dy - line.points[1].dy).abs() < .5) {
+        line = _touchFaces(line, plan);
+      } else if (line.kind == TreeLineKind.descent &&
+          line.from.length == 1 &&
+          line.points.length >= 2) {
+        line = _touchBottomWords(line, plan);
+      }
     }
     final path = _rounded(line.points);
     if (line.waiting) {
@@ -358,7 +538,8 @@ void paintTreeLines(
 }
 
 /// Extends an adjacent horizontal couple line inward from the slot edges to
-/// the edges of the round faces centered inside those slots.
+/// the edges of the round faces centered inside those slots. Endpoints sitting
+/// on a split couple ring are left untouched.
 TreeLine _touchFaces(TreeLine line, TreePlan plan) {
   final a = plan.cards[line.from.single];
   final b = plan.cards[line.to];
@@ -369,14 +550,40 @@ TreeLine _touchFaces(TreeLine line, TreePlan plan) {
   final right = p1.dx >= p0.dx;
   final padA = (a.width - fa) / 2;
   final padB = (b.width - fb) / 2;
+  final p0OnEdge = (p0.dx - a.left).abs() < 1 || (p0.dx - a.right).abs() < 1;
+  final p1OnEdge = (p1.dx - b.left).abs() < 1 || (p1.dx - b.right).abs() < 1;
   return TreeLine(
     line.kind,
     line.from,
     line.to,
     [
-      Offset(right ? p0.dx - padA : p0.dx + padA, p0.dy),
-      Offset(right ? p1.dx + padB : p1.dx - padB, p1.dy),
+      p0OnEdge ? Offset(right ? p0.dx - padA : p0.dx + padA, p0.dy) : p0,
+      p1OnEdge ? Offset(right ? p1.dx + padB : p1.dx - padB, p1.dy) : p1,
     ],
+    waiting: line.waiting,
+  );
+}
+
+/// Extends a single-parent vertical descent line up from the row's bottom edge
+/// to right below that person's own words when a taller neighbour (such as an
+/// "In memory" or "You" badge) stretched the row height.
+TreeLine _touchBottomWords(TreeLine line, TreePlan plan) {
+  final from = plan.cards[line.from.single];
+  final actual = plan.cells[line.from.single]?.card ?? 0;
+  if (from == null || actual <= 0 || actual >= from.height - 1) return line;
+  final p0 = line.points.first;
+  final p1 = line.points[1];
+  // Only top-to-bottom descent lines leaving the bottom center of a card.
+  if ((p0.dy - from.bottom).abs() > 1 || (p0.dx - p1.dx).abs() > 1) {
+    return line;
+  }
+  final wordsBottom = math.min(from.bottom, from.top + actual + 3);
+  if (wordsBottom >= p0.dy) return line;
+  return TreeLine(
+    line.kind,
+    line.from,
+    line.to,
+    [Offset(p0.dx, wordsBottom), ...line.points.skip(1)],
     waiting: line.waiting,
   );
 }
@@ -771,7 +978,7 @@ class TreeBandsPainter extends CustomPainter {
         ? (Offset.zero & size)
         : MatrixUtils.inverseTransformRect(view, Offset.zero & viewport);
     const pad = 10.0;
-    final labelFontSize = forPicture ? 13.0 : (13.0 / scale).clamp(13.0, 22.0);
+    final labelFontSize = forPicture ? 13.0 : (13.0 / scale).clamp(13.0, 20.0);
     final radius = Radius.circular(sideways ? 20 : 24);
     for (final band in plan.bands) {
       final tones = generationBandColors(band.delta, dark: dark);
@@ -818,7 +1025,7 @@ class TreeBandsPainter extends CustomPainter {
           bg,
           labelFontSize,
           right: math.max(rect.left + 80, pinnedRight),
-          top: rect.top + 5,
+          top: rect.top + 7,
         );
       }
     }
