@@ -58,4 +58,11 @@ describe('A private branch: cards, names and numbers', () => {
     expect(inbox).not.toContain('Prvcousin');
     await t.db.query('DELETE FROM spouse_links WHERE person_id = $1', [t.p.Poksis]);
   });
+
+  it('a download of one\'s own data keeps the answer but not the title of an event of somebody now hidden', async () => {
+    await close();
+    const mine = await t.must(t.who.Poksis, 'get', '/profile/export');
+    expect(mine.rsvps).toHaveLength(1);
+    expect(JSON.stringify(mine)).not.toContain('PrvFeast');
+  });
 });

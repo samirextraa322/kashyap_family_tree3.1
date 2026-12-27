@@ -2,6 +2,7 @@ import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
+import { branchHidden } from '../../database/repositories/branch-wall';
 
 /**
  * R1-1 self-service export (doc 19 §3, "Access / export").
@@ -109,12 +110,16 @@ export class ProfileExportService {
               created_at AS "createdAt", reviewed_at AS "decidedAt"
          FROM profile_claims WHERE claimant_user_id = $1 ORDER BY created_at LIMIT $2`, [userId, cap + 1])).rows;
 
+    // The member's own answer is theirs to take; the event is not, once its host is behind a private branch.
+    const behind = (await branchHidden(this.db, userId)).accounts;
     const rsvps = (await this.db.query(
-      `SELECT i.event_id AS "eventId", e.title AS "eventTitle", e.starts_at AS "eventStartsAt",
+      `SELECT i.event_id AS "eventId",
+              CASE WHEN e.host_user_id = ANY($3::uuid[]) THEN NULL ELSE e.title END AS "eventTitle",
+              CASE WHEN e.host_user_id = ANY($3::uuid[]) THEN NULL ELSE e.starts_at END AS "eventStartsAt",
               i.rsvp_status AS "rsvpStatus", i.notes, i.updated_at AS "updatedAt"
          FROM event_invitations i JOIN calendar_events e ON e.id = i.event_id
         WHERE i.invited_user_id = $1 AND i.revoked_at IS NULL
-        ORDER BY i.updated_at LIMIT $2`, [userId, cap + 1])).rows;
+        ORDER BY i.updated_at LIMIT $2`, [userId, cap + 1, behind])).rows;
 
     const messages = (await this.db.query(
       `SELECT id, conversation_id AS "conversationId", message_text AS "text", event_id AS "eventId",
