@@ -549,4 +549,107 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+
+  group('Step 3: no doubled state words on connection rows', () {
+    GenealogyApiService listApi(List<Map<String, dynamic>> connections) =>
+        _makeApi((req) async {
+          final path = req.url.path;
+          if (path == '/capabilities') {
+            return jsonResponse({
+              'familiesStart': true,
+              'familiesConnect': true,
+            });
+          }
+          if (path == '/families/mine') {
+            return jsonResponse({
+              'families': [
+                family(
+                  ne: 'तामाङ परिवार',
+                  en: 'Tamang Family',
+                  place: 'Lamjung',
+                  members: 2,
+                  people: 5,
+                ),
+              ],
+            });
+          }
+          if (path.startsWith('/families/')) {
+            return jsonResponse(family(
+              ne: 'तामाङ परिवार',
+              en: 'Tamang Family',
+              place: 'Lamjung',
+              members: 2,
+              people: 5,
+            ));
+          }
+          if (path == '/family-connections' && req.method == 'GET') {
+            return jsonResponse({'connections': connections});
+          }
+          return jsonResponse({'items': []});
+        });
+
+    testWidgets('connected row shows pill once and couple line instead',
+        (tester) async {
+      final api = listApi([
+        _connJson(id: 'open-1', state: 'OPEN', otherEn: 'Gurung Family'),
+        _connJson(
+          id: 'open-2',
+          state: 'OPEN',
+          otherEn: 'Rai Family',
+          personEn: null,
+          personNe: null,
+          spouseEn: null,
+          spouseNe: null,
+        ),
+        _connJson(
+          id: 'end-1',
+          state: 'WITHDRAWN',
+          otherEn: 'Lama Family',
+          endedAt: '2026-12-22T06:00:00.000Z',
+        ),
+        _connJson(
+          id: 'end-2',
+          state: 'UNDONE',
+          otherEn: 'Sherpa Family',
+          endedAt: null,
+        ),
+      ]);
+
+      await tester.pumpWidget(_app(FamilyGroupScreen(api: api)));
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('family-connection-open-1')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Connected.'), findsNothing);
+      expect(find.text('Connected'), findsNWidgets(2));
+      expect(
+        find.text('Through Maya Example and Arjun Example'),
+        findsOneWidget,
+      );
+
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('family-connect-earlier-toggle')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.byKey(const Key('family-connect-earlier-toggle')));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('family-connection-end-2')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('This request was cancelled.'), findsNothing);
+      expect(find.text('This connection was undone.'), findsNothing);
+      expect(find.text('Cancelled'), findsOneWidget);
+      expect(find.text('Undone'), findsOneWidget);
+    });
+  });
 }

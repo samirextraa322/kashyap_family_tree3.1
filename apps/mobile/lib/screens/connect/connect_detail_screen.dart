@@ -317,14 +317,7 @@ class _ConnectDetailScreenState extends State<ConnectDetailScreen>
     final colors = context.colors;
     final theme = Theme.of(context);
     final title = connectTitle(context, c);
-    final personName = c.personName(nepali);
-    final spouseName = c.spouseName(nepali);
-    final coupleLine = personName != null && spouseName != null
-        ? copy(
-            ne: '$personName र $spouseNameको विवाहबाट',
-            en: 'Through $personName and $spouseName',
-          )
-        : null;
+    final coupleLine = connectCoupleLine(context, c);
     final ended = c.state == FamilyConnectionState.expired ||
         c.state == FamilyConnectionState.declined ||
         c.state == FamilyConnectionState.withdrawn ||

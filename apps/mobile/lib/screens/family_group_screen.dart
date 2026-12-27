@@ -785,12 +785,15 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
               ? colors.green
               : colors.text,
     );
+    final subtitle = connectRowSubtitle(context, c);
     final details = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(title, style: theme.titleMedium),
-        const SizedBox(height: 2),
-        Text(connectStateSentence(context, c), style: theme.bodySmall),
+        if (subtitle != null) ...[
+          const SizedBox(height: 2),
+          Text(subtitle, style: theme.bodySmall),
+        ],
         const SizedBox(height: 6),
         badge,
       ],

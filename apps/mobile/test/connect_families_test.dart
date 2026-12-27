@@ -344,7 +344,8 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Gurung Family'), findsOneWidget);
-      expect(find.text('Connected.'), findsOneWidget);
+      expect(find.text('Connected.'), findsNothing);
+      expect(find.text('Through Lakpa Tamang and Pema Gurung'), findsOneWidget);
       // Badges appear on rows (point 12).
       expect(find.text('Waiting'), findsOneWidget);
       expect(find.text('Connected'), findsOneWidget);

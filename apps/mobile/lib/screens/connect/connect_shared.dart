@@ -305,6 +305,33 @@ String connectStateSentence(BuildContext context, FamilyConnection c) {
   };
 }
 
+/// Couple line ("Through A and B") when both names are available.
+String? connectCoupleLine(BuildContext context, FamilyConnection c) {
+  final nepali = context.usesNepali;
+  final personName = c.personName(nepali);
+  final spouseName = c.spouseName(nepali);
+  if (personName == null || spouseName == null) return null;
+  return context.launchText(
+    ne: '$personName र $spouseNameको विवाहबाट',
+    en: 'Through $personName and $spouseName',
+  );
+}
+
+/// Secondary line for a connection row in "My family", keeping the state pill
+/// without repeating the same status word right above it.
+String? connectRowSubtitle(BuildContext context, FamilyConnection c) {
+  return switch (c.state) {
+    FamilyConnectionState.open => connectCoupleLine(context, c),
+    FamilyConnectionState.expired ||
+    FamilyConnectionState.declined ||
+    FamilyConnectionState.withdrawn ||
+    FamilyConnectionState.undone =>
+      connectDateText(context, c.endedAt) ?? connectCoupleLine(context, c),
+    FamilyConnectionState.unknown => connectCoupleLine(context, c),
+    _ => connectStateSentence(context, c),
+  };
+}
+
 /// True when a connection has ended (declined, undone, withdrawn, or expired).
 bool connectionEnded(FamilyConnection c) =>
     c.state == FamilyConnectionState.declined ||
