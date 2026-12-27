@@ -747,7 +747,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
               : PageHeader(
                   leading: back,
                   actions: [_menu(context), ...widget.actions],
-                  child: PageTitle(title)),
+                  child: PageTitle(title, showLogo: back == null)),
           Expanded(
               child: MediaQuery.removePadding(
                   context: context,

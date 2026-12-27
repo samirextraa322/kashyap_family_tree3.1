@@ -687,9 +687,9 @@ void main() {
         locale: const Locale('en'),
       ));
       await tester.pumpAndSettle();
-      // A linked member is greeted by first name; the blank English name falls
-      // back to the Nepali one.
-      expect(find.text('Namaste, सीता'), findsOneWidget);
+      // Home header now shows the Bansaj brand mark instead of the greeting.
+      expect(find.text('Bansaj'), findsOneWidget);
+      expect(find.byKey(const Key('home-greeting')), findsNothing);
     });
   });
 

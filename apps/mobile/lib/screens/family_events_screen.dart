@@ -267,7 +267,8 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
                   if (widget.messagesAction != null) widget.messagesAction!
                 ],
                 child: PageTitle(copy(ne: 'कार्यक्रम', en: 'Events'),
-                    subtitle: todayLine(context, widget.now?.call()))),
+                    subtitle: todayLine(context, widget.now?.call()),
+                    showLogo: !widget.showBackButton)),
             ...[
             _clear(_switch(context)),
             if (signedIn && _staleAt != null)

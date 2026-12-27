@@ -148,7 +148,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
         find.text('OFFLINE SYNTHETIC PREVIEW · नमूना मात्र'), findsOneWidget);
-    expect(find.text('Namaste, Synthetic'), findsOneWidget);
+    expect(find.text('Bansaj'), findsOneWidget);
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(320, 740);
     tester.platformDispatcher.textScaleFactorTestValue = 1.3;

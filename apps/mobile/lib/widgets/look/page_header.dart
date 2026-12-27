@@ -10,6 +10,7 @@ import '../../services/family_dates.dart';
 import '../../services/friendly_time.dart';
 import '../../theme/app_theme.dart';
 import 'app_icon.dart';
+import 'app_logo.dart';
 
 /// Status bar icons that can be read on the header and on the page under it.
 SystemUiOverlayStyle pageBars(BuildContext context) =>
@@ -146,10 +147,12 @@ String todayLine(BuildContext context, DateTime? now) {
 
 /// A title and a small line under it.
 class PageTitle extends StatelessWidget {
-  const PageTitle(this.title, {super.key, this.subtitle});
+  const PageTitle(this.title,
+      {super.key, this.subtitle, this.showLogo = false});
 
   final String title;
   final String? subtitle;
+  final bool showLogo;
 
   /// Large to begin with; words the phone already enlarges start a step down.
   static TextStyle? style(BuildContext context) {
@@ -162,7 +165,7 @@ class PageTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context).textTheme;
-    return Column(
+    final words = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -174,6 +177,15 @@ class PageTitle extends StatelessWidget {
                 style: theme.bodySmall?.copyWith(
                     color: context.colors.text, fontWeight: FontWeight.w600)),
         ]);
+    if (!showLogo) return words;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const AppLogo(size: 40),
+        const SizedBox(width: 10),
+        Expanded(child: words),
+      ],
+    );
   }
 }
 

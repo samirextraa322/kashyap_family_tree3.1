@@ -575,11 +575,12 @@ void main() {
   });
 
   group('Home', () {
-    testWidgets('greets a linked member by first name without the guidance card',
+    testWidgets('shows the Bansaj mark without the guidance card when linked',
         (tester) async {
       await tester.pumpWidget(_home(_Backend().api()));
       await tester.pumpAndSettle();
-      expect(find.text('Namaste, Sita'), findsOneWidget);
+      expect(find.text('Bansaj'), findsOneWidget);
+      expect(find.byKey(const Key('home-greeting')), findsNothing);
       expect(find.text('9 Poush'), findsOneWidget);
       expect(find.text('Thu, 24 Dec'), findsOneWidget);
       expect(find.text('2083 BS'), findsOneWidget);
@@ -589,7 +590,7 @@ void main() {
       expect(find.text('Messages'), findsNothing);
     });
 
-    testWidgets('a long name stays on one greeting line on a narrow phone',
+    testWidgets('keeps the brand mark on one line on a narrow phone',
         (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(320, 700);
@@ -598,10 +599,9 @@ void main() {
       await tester.pumpWidget(_home(
           (_Backend()..name = 'Bishweshwarprasadnarayan Sharma').api()));
       await tester.pumpAndSettle();
-      final greeting = find.byKey(const Key('home-greeting'));
-      expect(greeting, findsOneWidget);
-      // One line of the heading style.
-      expect(tester.getSize(greeting).height, lessThan(48));
+      final brand = find.byKey(const Key('home-brand'));
+      expect(brand, findsOneWidget);
+      expect(tester.getSize(brand).height, lessThan(48));
       expect(tester.takeException(), isNull);
     });
 

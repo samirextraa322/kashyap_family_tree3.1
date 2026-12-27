@@ -5,6 +5,7 @@ import 'package:kashyap_mobile/screens/events/event_summary.dart';
 import 'package:kashyap_mobile/screens/home/home_feed_cards.dart';
 import 'package:kashyap_mobile/screens/person_search_screen.dart';
 import 'package:kashyap_mobile/theme/app_theme.dart';
+import 'package:kashyap_mobile/widgets/look/app_logo.dart';
 import 'package:kashyap_mobile/widgets/look/page_header.dart';
 
 import 'support/gallery_api.dart';
@@ -160,6 +161,10 @@ void main() {
         final topButtons = tester.widgetList<IconButton>(
             find.descendant(of: header, matching: find.byType(IconButton)));
         expect(topButtons, isNotEmpty, reason: tab.name);
+        expect(
+            find.descendant(of: header, matching: find.byType(AppLogo)),
+            findsOneWidget,
+            reason: '${tab.name} shows the app logo');
         for (final btn in topButtons) {
           final rect = tester.getRect(find.byWidget(btn));
           buttons.add(rect.center.dy);

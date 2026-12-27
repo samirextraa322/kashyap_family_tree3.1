@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kashyap_mobile/theme/app_theme.dart';
+import 'package:kashyap_mobile/widgets/look/app_logo.dart';
 import 'package:kashyap_mobile/widgets/look/page_header.dart';
 
 import 'support/pictures.dart';
@@ -160,5 +161,100 @@ void main() {
     await tester.drag(find.byType(ListView), const Offset(0, -400));
     await tester.pumpAndSettle();
     expect(shade().a, 1);
+  });
+
+  group('AppLogo in headers', () {
+    for (final (lang, dark, word) in [
+      ('en', false, 'Bansaj'),
+      ('ne', false, 'वंशज'),
+      ('en', true, 'Bansaj'),
+      ('ne', true, 'वंशज'),
+    ]) {
+      testWidgets('Home brand mark ($lang dark=$dark) says $word once at 320px 2x',
+          (tester) async {
+        tester.view.padding = const FakeViewPadding(top: 32);
+        addTearDown(tester.view.resetPadding);
+        final semantics = tester.ensureSemantics();
+        try {
+          await pumpSmall(
+              tester,
+              const Scaffold(
+                  body: Column(children: [
+                PageHeader(
+                    actions: [IconButton(onPressed: null, icon: Icon(Icons.circle))],
+                    child: AppLogo.brand()),
+              ])),
+              language: lang,
+              dark: dark,
+              width: 320,
+              height: 700,
+              scale: 2);
+          await tester.pumpAndSettle();
+          expect(find.text(word), findsOneWidget);
+          expect(
+              tester
+                  .getSize(find.descendant(
+                      of: find.byType(AppLogo), matching: find.byType(Image)))
+                  .width,
+              36);
+          expect(find.bySemanticsLabel(word), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        } finally {
+          semantics.dispose();
+        }
+      });
+    }
+
+    testWidgets('Tab logo is 40px decoration hidden from screen reader',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        await pumpSmall(
+            tester,
+            const Scaffold(
+                body: Column(children: [
+              PageHeader(
+                  child: PageTitle('Events',
+                      subtitle: 'Today', showLogo: true)),
+            ])),
+            language: 'en',
+            dark: false,
+            width: 320,
+            height: 700,
+            scale: 2);
+        await tester.pumpAndSettle();
+        final logo = find.byType(AppLogo);
+        expect(logo, findsOneWidget);
+        expect(tester.getSize(find.descendant(
+            of: logo, matching: find.byType(Image))).width, 40);
+        // The logo itself is excluded from semantics.
+        final exclude = tester.widget<ExcludeSemantics>(find
+            .descendant(of: logo, matching: find.byType(ExcludeSemantics))
+            .first);
+        expect(exclude.excluding, isTrue);
+        expect(tester.takeException(), isNull);
+      } finally {
+        semantics.dispose();
+      }
+    });
+
+    testWidgets('Inner page header with back button omits the logo',
+        (tester) async {
+      await pumpSmall(
+          tester,
+          const Scaffold(
+              body: Column(children: [
+            PageHeader(
+                leading: HeaderBack(),
+                child: PageTitle('Events')),
+          ])),
+          language: 'en',
+          dark: false,
+          width: 390,
+          height: 700,
+          scale: 1);
+      await tester.pumpAndSettle();
+      expect(find.byType(AppLogo), findsNothing);
+    });
   });
 }
