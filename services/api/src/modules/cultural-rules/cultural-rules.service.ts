@@ -484,7 +484,7 @@ export class CulturalRulesService {
           version: '0.2',
           status: RuleSetStatus.DRAFT,
           title: 'Nata/Saino Desk Validated Kinship Draft',
-          description: '71 canonical relationship mappings for Kashyap Adhikari lineage',
+          description: '71 canonical relationship mappings',
           rulesData: {
             nataSaino: CANONICAL_NATA_SAINO_RULES.map((r) => ({
               pathCode: r.pathCode,
