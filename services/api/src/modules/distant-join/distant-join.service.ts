@@ -27,7 +27,7 @@ import {
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
 import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
-import { branchHidden } from '../../database/repositories/branch-wall';
+import { branchHidden, branchMembershipCtes } from '../../database/repositories/branch-wall';
 import { FIRST_FAMILY_ID } from '../../database/repositories/families';
 import { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
 import { UserRepository } from '../../database/repositories/user.repository';
@@ -279,6 +279,12 @@ export class DistantJoinService {
       if (row.inviter_user_id === actor.id) {
         throw new ForbiddenException({ errorCode: 'CANNOT_ACCEPT_OWN_INVITE', message: 'You cannot accept your own invitation.' });
       }
+      if (!(await this.isInviterActiveInFamily(tx, row.inviter_user_id, row.family_id))) {
+        throw new NotFoundException({ errorCode: 'DISTANT_INVITE_UNAVAILABLE', message: 'This invitation does not work any more.' });
+      }
+      if (await this.isBlocked(tx, actor.id, row.inviter_user_id)) {
+        throw new NotFoundException({ errorCode: 'DISTANT_INVITE_UNAVAILABLE', message: 'This invitation does not work any more.' });
+      }
 
       const account = await this.loadAccountStatus(tx, actor.id, true);
       if (!account?.is_active || account.is_suspended || account.deleted_at) {
@@ -289,6 +295,14 @@ export class DistantJoinService {
       }
       if (account.person_id) {
         throw new ConflictException({ errorCode: 'ALREADY_IN_FAMILY', message: 'You already have a place in a family tree.' });
+      }
+      const otherUnplaced = (await tx.query<{ family_id: string }>(
+        `SELECT family_id FROM unplaced_memberships
+          WHERE account_id = $1 AND status IN ('WAITING', 'MIT_FRIEND') LIMIT 1`,
+        [actor.id],
+      )).rows[0];
+      if (otherUnplaced && otherUnplaced.family_id !== row.family_id) {
+        throw new ConflictException({ errorCode: 'ALREADY_UNPLACED', message: 'You are already waiting for a place in another family.' });
       }
       const target = (await tx.query<JoiningPerson>(
         'SELECT *, birth_date_ad::text AS birth_date_ad_text FROM persons WHERE id = $1 FOR UPDATE',
@@ -318,6 +332,16 @@ export class DistantJoinService {
         },
         tx,
       );
+
+      const secondYesIds = await this.secondYesRecipients(
+        tx,
+        row.family_id,
+        row.target_person_id,
+        row.inviter_user_id,
+        row.inviter_person_id,
+        actor.id,
+      );
+      await this.emitFamilyNotice(tx, 'DISTANT_SECOND_YES_NEEDED', 'DISTANT_RELATIVE_JOIN', row.id, actor.id, secondYesIds);
 
       return { id: updated.id, status: updated.status };
     });
@@ -476,6 +500,14 @@ export class DistantJoinService {
           },
           tx,
         );
+        await this.emitFamilyNotice(
+          tx,
+          'DISTANT_SECOND_YES_ANSWERED',
+          'DISTANT_RELATIVE_JOIN',
+          id,
+          actor.id,
+          [row.inviter_user_id, row.opened_by],
+        );
         return { id, status: 'NOT_SURE' as const };
       }
 
@@ -490,17 +522,21 @@ export class DistantJoinService {
         if (moveToUnplaced && !row.source_unplaced_id) {
           const existingUnplaced = (await tx.query<{ id: string }>(
             `SELECT id FROM unplaced_memberships
-              WHERE account_id = $1 AND family_id = $2 AND status IN ('WAITING', 'MIT_FRIEND')`,
-            [row.opened_by, row.family_id],
+              WHERE account_id = $1 AND status IN ('WAITING', 'MIT_FRIEND')`,
+            [row.opened_by],
           )).rows[0];
           if (!existingUnplaced) {
             const minor = isMinor((await loadAccountBirthDate(tx, row.opened_by)).birthDate, todayInNepal());
             if (minor === false) {
-              unplacedId = (await tx.query<{ id: string }>(
-                `INSERT INTO unplaced_memberships (family_id, account_id, inviter_user_id, inviter_person_id, status)
-                 VALUES ($1, $2, $3, $4, 'WAITING') RETURNING id`,
-                [row.family_id, row.opened_by, row.inviter_user_id, row.inviter_person_id],
-              )).rows[0].id;
+              try {
+                unplacedId = (await tx.query<{ id: string }>(
+                  `INSERT INTO unplaced_memberships (family_id, account_id, inviter_user_id, inviter_person_id, status)
+                   VALUES ($1, $2, $3, $4, 'WAITING') RETURNING id`,
+                  [row.family_id, row.opened_by, row.inviter_user_id, row.inviter_person_id],
+                )).rows[0].id;
+              } catch (err) {
+                if ((err as { code?: string })?.code !== '23505') throw err;
+              }
             }
           }
         }
@@ -514,11 +550,35 @@ export class DistantJoinService {
           },
           tx,
         );
+        await this.emitFamilyNotice(
+          tx,
+          'DISTANT_SECOND_YES_ANSWERED',
+          'DISTANT_RELATIVE_JOIN',
+          id,
+          actor.id,
+          [row.inviter_user_id, row.opened_by],
+        );
+        if (unplacedId) {
+          const admins = await this.unplacedAdminRecipients(tx, row.family_id, row.inviter_user_id, row.inviter_person_id, row.opened_by);
+          await this.emitFamilyNotice(tx, 'UNPLACED_MEMBER_WAITING', 'UNPLACED_MEMBERSHIP', unplacedId, actor.id, admins);
+        }
         return { id, status: 'SOMEONE_ELSE' as const, ...(unplacedId ? { unplacedId } : {}) };
       }
 
       // decision === 'YES'
       await this.graph.acquireGraphMutationLock(tx);
+      if (row.source_unplaced_id) {
+        const activeSource = (await tx.query<{ status: string }>(
+          'SELECT status FROM unplaced_memberships WHERE id = $1 FOR UPDATE',
+          [row.source_unplaced_id],
+        )).rows[0];
+        if (!activeSource || (activeSource.status !== 'WAITING' && activeSource.status !== 'MIT_FRIEND')) {
+          throw new ConflictException({
+            errorCode: 'UNPLACED_ALREADY_HANDLED',
+            message: 'This person is no longer waiting for a place.',
+          });
+        }
+      }
       const { user, person } = await lockAccountAndPerson(tx, row.opened_by, row.target_person_id);
       if (!user?.is_active || user.is_suspended || user.deleted_at) {
         throw new ConflictException({ errorCode: 'ACCOUNT_UNAVAILABLE', message: 'This account cannot join now.' });
@@ -550,13 +610,15 @@ export class DistantJoinService {
         [id, actor.id, claimId],
       );
 
+      let placedFromUnplaced = false;
       if (row.source_unplaced_id) {
-        await tx.query(
+        const res = await tx.query(
           `UPDATE unplaced_memberships
               SET status = 'PLACED', placed_person_id = $2, placed_by = $3, ended_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
             WHERE id = $1 AND status IN ('WAITING', 'MIT_FRIEND')`,
           [row.source_unplaced_id, person.id, actor.id],
         );
+        placedFromUnplaced = (res.rowCount ?? 0) > 0;
       }
 
       await this.audit.recordAuditIntent(
@@ -575,6 +637,25 @@ export class DistantJoinService {
         },
         tx,
       );
+
+      await this.emitFamilyNotice(
+        tx,
+        'DISTANT_SECOND_YES_ANSWERED',
+        'DISTANT_RELATIVE_JOIN',
+        id,
+        actor.id,
+        [row.inviter_user_id, user.id],
+      );
+      if (placedFromUnplaced && row.source_unplaced_id) {
+        await this.emitFamilyNotice(
+          tx,
+          'UNPLACED_MEMBER_PLACED',
+          'UNPLACED_MEMBERSHIP',
+          row.source_unplaced_id,
+          actor.id,
+          [user.id],
+        );
+      }
 
       return { id, status: 'JOINED' as const };
     });
@@ -690,7 +771,13 @@ export class DistantJoinService {
         )).rows[0];
       }
 
+      const anchorVersion = (await tx.query<{ version: number }>(
+        'SELECT version FROM persons WHERE id = $1',
+        [anchorPersonId],
+      )).rows[0]?.version ?? 1;
+
       const changeRequestIds: string[] = [];
+      let previousRequestId: string | null = null;
       for (const { step, index } of missingSteps) {
         const nameUnknown = !step.name || step.name.trim().length === 0;
         const requestType = changeRequestTypeForStep(step.relation);
@@ -709,14 +796,25 @@ export class DistantJoinService {
           ? 'Step-by-step relation path: name not known yet (fill in later)'
           : `Step-by-step relation path: step ${index + 1} of ${steps.length}`;
 
+        const isFirst = previousRequestId === null;
         const crId = (await tx.query<{ id: string }>(
           `INSERT INTO genealogy_change_requests
-             (target_person_id, requester_user_id, request_type, status, base_version, version, proposed_changes, reason)
-           VALUES ($1, $2, $3, 'PENDING', 1, 1, $4::jsonb, $5)
+             (target_person_id, requester_user_id, request_type, status, waits_for_id, base_version, version, proposed_changes, reason)
+           VALUES ($1, $2, $3, $4, $5, $6, 1, $7::jsonb, $8)
            RETURNING id`,
-          [anchorPersonId, actor.id, requestType, JSON.stringify(proposedChanges), reason],
+          [
+            isFirst ? anchorPersonId : null,
+            actor.id,
+            requestType,
+            isFirst ? 'PENDING' : 'ON_HOLD',
+            previousRequestId,
+            isFirst ? anchorVersion : 0,
+            JSON.stringify(proposedChanges),
+            reason,
+          ],
         )).rows[0].id;
         changeRequestIds.push(crId);
+        previousRequestId = crId;
       }
 
       const submitted = (await tx.query<DraftRow>(
@@ -827,6 +925,12 @@ export class DistantJoinService {
       if (invite.inviter_user_id === actor.id) {
         throw new ForbiddenException({ errorCode: 'CANNOT_ACCEPT_OWN_INVITE', message: 'You cannot accept your own invitation.' });
       }
+      if (!(await this.isInviterActiveInFamily(tx, invite.inviter_user_id, invite.family_id))) {
+        throw new NotFoundException({ errorCode: 'UNPLACED_INVITE_UNAVAILABLE', message: 'This invitation does not work any more.' });
+      }
+      if (await this.isBlocked(tx, actor.id, invite.inviter_user_id)) {
+        throw new NotFoundException({ errorCode: 'UNPLACED_INVITE_UNAVAILABLE', message: 'This invitation does not work any more.' });
+      }
 
       await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('unplaced-invite:' || $1, 0))", [invite.inviter_user_id]);
 
@@ -880,11 +984,19 @@ export class DistantJoinService {
         }
       }
 
-      const inserted = (await tx.query<{ id: string }>(
-        `INSERT INTO unplaced_memberships (family_id, account_id, inviter_user_id, inviter_person_id, status, note)
-         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-        [invite.family_id, actor.id, invite.inviter_user_id, invite.inviter_person_id, status, note],
-      )).rows[0];
+      let inserted: { id: string };
+      try {
+        inserted = (await tx.query<{ id: string }>(
+          `INSERT INTO unplaced_memberships (family_id, account_id, inviter_user_id, inviter_person_id, status, note)
+           VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+          [invite.family_id, actor.id, invite.inviter_user_id, invite.inviter_person_id, status, note],
+        )).rows[0];
+      } catch (err) {
+        if ((err as { code?: string })?.code === '23505') {
+          throw new ConflictException({ errorCode: 'ALREADY_UNPLACED', message: 'You are already waiting for a place.' });
+        }
+        throw err;
+      }
 
       await tx.query(
         `UPDATE unplaced_invites SET status = 'USED', used_by = $2, used_at = CURRENT_TIMESTAMP WHERE id = $1`,
@@ -901,6 +1013,9 @@ export class DistantJoinService {
         },
         tx,
       );
+
+      const admins = await this.unplacedAdminRecipients(tx, invite.family_id, invite.inviter_user_id, invite.inviter_person_id, actor.id);
+      await this.emitFamilyNotice(tx, 'UNPLACED_MEMBER_WAITING', 'UNPLACED_MEMBERSHIP', inserted.id, actor.id, admins);
 
       return inserted.id;
     });
@@ -949,6 +1064,7 @@ export class DistantJoinService {
 
       if (!row) throw new NotFoundException({ errorCode: 'UNPLACED_NOT_FOUND', message: 'Not waiting for a place.' });
 
+      const inviterBlocked = await this.isBlocked(tx, actor.id, row.inviter_user_id);
       const invites = await this.loadInvitedItems(tx, actor.id, row.family_id);
       return {
         id: row.id,
@@ -959,7 +1075,7 @@ export class DistantJoinService {
         inviterUserId: row.inviter_user_id,
         inviterNameNe: row.inviter_name_ne,
         inviterNameEn: row.inviter_name_en,
-        inviterAvailable: row.inviter_available,
+        inviterAvailable: row.inviter_available && !inviterBlocked,
         status: row.status,
         inviteCount: invites.length,
         createdAt: iso(row.created_at),
@@ -999,15 +1115,18 @@ export class DistantJoinService {
       if (behind.accounts.includes(post.author_user_id)) {
         throw new NotFoundException('Post not found');
       }
-      const target = (await tx.query<{ id: string; account_id: string }>(
+      const target = (await tx.query<{ id: string; account_id: string; inviter_user_id: string; inviter_person_id: string | null }>(
         unplacedId
-          ? `SELECT id, account_id FROM unplaced_memberships
+          ? `SELECT id, account_id, inviter_user_id, inviter_person_id FROM unplaced_memberships
               WHERE id = $1 AND family_id = $2 AND status IN ('WAITING', 'MIT_FRIEND')`
-          : `SELECT id, account_id FROM unplaced_memberships
+          : `SELECT id, account_id, inviter_user_id, inviter_person_id FROM unplaced_memberships
               WHERE account_id = $1 AND family_id = $2 AND status IN ('WAITING', 'MIT_FRIEND')`,
         [unplacedId ?? accountId, post.family_id],
       )).rows[0];
       if (!target) {
+        throw new NotFoundException('Member not found');
+      }
+      if ((target.inviter_person_id && behind.persons.includes(target.inviter_person_id)) || behind.accounts.includes(target.inviter_user_id)) {
         throw new NotFoundException('Member not found');
       }
       const isAuthor = post.author_user_id === actor.id;
@@ -1066,6 +1185,8 @@ export class DistantJoinService {
       const inserted = (await tx.query<{ id: string; sender_id: string; message_text: string; created_at: Date }>(
         `INSERT INTO chat_messages (conversation_id, sender_id, message_text, client_message_id)
          VALUES ($1, $2, $3, COALESCE($4::uuid, uuid_generate_v4()))
+         ON CONFLICT (conversation_id, sender_id, client_message_id) WHERE client_message_id IS NOT NULL
+         DO UPDATE SET message_text = chat_messages.message_text
          RETURNING id, sender_id, message_text, created_at`,
         [conversationId, actor.id, text, clientMessageId],
       )).rows[0];
@@ -1102,6 +1223,12 @@ export class DistantJoinService {
             SET status = 'LEFT', ended_by = $2, ended_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
           WHERE id = $1`,
         [row.id, actor.id],
+      );
+      await tx.query(
+        `UPDATE distant_relative_joins
+            SET status = 'CANCELLED'
+          WHERE source_unplaced_id = $1 AND status IN ('OPEN', 'WAITING_SECOND')`,
+        [row.id],
       );
       await this.audit.recordAuditIntent(
         {
@@ -1253,6 +1380,9 @@ export class DistantJoinService {
       if (!person || person.family_id !== row.family_id) {
         throw new NotFoundException('Person not found');
       }
+      if (!(await this.links.visiblePeople(tx, actor.id, [personId])).has(personId)) {
+        throw new NotFoundException('Person not found');
+      }
       if (person.is_claimed || person.claimed_user_id) {
         throw new ConflictException({
           errorCode: 'PERSON_ALREADY_CLAIMED',
@@ -1293,6 +1423,16 @@ export class DistantJoinService {
         },
         tx,
       );
+
+      const secondYesIds = await this.secondYesRecipients(
+        tx,
+        row.family_id,
+        personId,
+        row.inviter_user_id,
+        inviterPersonId,
+        row.account_id,
+      );
+      await this.emitFamilyNotice(tx, 'DISTANT_SECOND_YES_NEEDED', 'DISTANT_RELATIVE_JOIN', created.id, actor.id, secondYesIds);
 
       return { distantJoinId: created.id, status: 'WAITING_SECOND' as const };
     });
@@ -1363,6 +1503,12 @@ export class DistantJoinService {
             SET status = 'ENDED', ended_by = $2, ended_reason = $3, ended_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
           WHERE id = $1`,
         [id, actor.id, reason],
+      );
+      await tx.query(
+        `UPDATE distant_relative_joins
+            SET status = 'CANCELLED'
+          WHERE source_unplaced_id = $1 AND status IN ('OPEN', 'WAITING_SECOND')`,
+        [id],
       );
       await this.audit.recordAuditIntent(
         {
@@ -1440,11 +1586,22 @@ export class DistantJoinService {
 
   private async isFamilyAdmin(tx: PoolClient, actor: AuthenticatedUser, familyId: string): Promise<boolean> {
     if (familyId === FIRST_FAMILY_ID && (actor.roles.includes(Role.SUPER_ADMIN) || actor.roles.includes(Role.CENTRAL_ADMIN))) {
-      return true;
+      const live = (await tx.query<{ ok: number }>(
+        `SELECT 1 AS ok FROM user_roles r
+           JOIN user_accounts u ON u.id = r.user_id
+          WHERE r.user_id = $1 AND r.role IN ('SUPER_ADMIN', 'CENTRAL_ADMIN')
+            AND u.is_active = TRUE AND u.is_suspended = FALSE AND u.deleted_at IS NULL
+          LIMIT 1`,
+        [actor.id],
+      )).rows[0];
+      if (live) return true;
     }
     const found = (await tx.query<{ ok: number }>(
-      `SELECT 1 AS ok FROM family_memberships
-        WHERE account_id = $1 AND family_id = $2 AND status = 'ACTIVE' AND role IN ('OWNER', 'ADMIN') LIMIT 1`,
+      `SELECT 1 AS ok FROM family_memberships fm
+         JOIN user_accounts u ON u.id = fm.account_id
+        WHERE fm.account_id = $1 AND fm.family_id = $2 AND fm.status = 'ACTIVE' AND fm.role IN ('OWNER', 'ADMIN')
+          AND u.is_active = TRUE AND u.is_suspended = FALSE AND u.deleted_at IS NULL
+        LIMIT 1`,
       [actor.id, familyId],
     )).rows[0];
     return Boolean(found);
@@ -1500,6 +1657,10 @@ export class DistantJoinService {
   }
 
   private async assertCanAdminUnplaced(tx: PoolClient, actor: AuthenticatedUser, row: UnplacedRow): Promise<void> {
+    const behind = await branchHidden(tx, actor.id);
+    if ((row.inviter_person_id && behind.persons.includes(row.inviter_person_id)) || behind.accounts.includes(row.inviter_user_id)) {
+      throw new NotFoundException('Unplaced member not found');
+    }
     if (await this.isFamilyAdmin(tx, actor, row.family_id)) return;
     if (row.inviter_person_id) {
       const inviterBranch = (await tx.query<{ branch_id: string | null }>(
@@ -1512,6 +1673,206 @@ export class DistantJoinService {
       }
     }
     throw new ForbiddenException({ errorCode: 'ADMIN_REQUIRED', message: 'Only a family or branch admin can do this.' });
+  }
+
+  private async isInviterActiveInFamily(tx: PoolClient, inviterUserId: string, familyId: string): Promise<boolean> {
+    const row = (await tx.query<{ ok: number }>(
+      `SELECT 1 AS ok
+         FROM user_accounts u
+         JOIN family_memberships fm ON fm.account_id = u.id
+        WHERE u.id = $1 AND u.is_active = TRUE AND u.is_suspended = FALSE AND u.deleted_at IS NULL
+          AND fm.family_id = $2 AND fm.status = 'ACTIVE'
+        LIMIT 1`,
+      [inviterUserId, familyId],
+    )).rows[0];
+    return Boolean(row);
+  }
+
+  private async isBlocked(tx: PoolClient, a: string, b: string): Promise<boolean> {
+    if (a === b) return false;
+    const row = (await tx.query<{ ok: number }>(
+      `SELECT 1 AS ok FROM chat_blocks
+        WHERE (blocker_id = $1 AND blocked_id = $2) OR (blocker_id = $2 AND blocked_id = $1)
+        LIMIT 1`,
+      [a, b],
+    )).rows[0];
+    return Boolean(row);
+  }
+
+  private async emitFamilyNotice(
+    tx: PoolClient,
+    action: string,
+    entityType: string,
+    entityId: string,
+    actorId: string,
+    candidates: readonly (string | null | undefined)[],
+  ): Promise<void> {
+    const recipientIds = [...new Set(candidates.filter((id): id is string => Boolean(id) && id !== actorId))];
+    if (!recipientIds.length) return;
+    await this.audit.recordAuditIntent(
+      {
+        action,
+        entityType,
+        entityId,
+        actorId,
+        newValue: { recipientIds },
+      },
+      tx,
+    );
+  }
+
+  private async secondYesRecipients(
+    tx: PoolClient,
+    familyId: string,
+    targetPersonId: string,
+    inviterUserId: string,
+    inviterPersonId: string,
+    applicantUserId: string,
+  ): Promise<string[]> {
+    const rows = (await tx.query<{ id: string }>(
+      `WITH admins AS (
+         SELECT fm.account_id AS id
+           FROM family_memberships fm
+           JOIN user_accounts u ON u.id = fm.account_id
+          WHERE fm.family_id = $1 AND fm.status = 'ACTIVE' AND fm.role IN ('OWNER', 'ADMIN')
+            AND u.is_active = TRUE AND NOT u.is_suspended AND u.deleted_at IS NULL
+         UNION
+         SELECT r.user_id AS id
+           FROM user_roles r
+           JOIN user_accounts u ON u.id = r.user_id
+          WHERE $1 = $3::uuid AND r.role IN ('SUPER_ADMIN', 'CENTRAL_ADMIN')
+            AND u.is_active = TRUE AND NOT u.is_suspended AND u.deleted_at IS NULL
+         UNION
+         SELECT r.user_id AS id
+           FROM user_roles r
+           JOIN persons tp ON tp.id = $2 AND tp.branch_id = r.branch_id
+           JOIN branches b ON b.id = r.branch_id AND b.family_id = $1
+           JOIN user_accounts u ON u.id = r.user_id
+          WHERE r.role = 'BRANCH_ADMIN'
+            AND u.is_active = TRUE AND NOT u.is_suspended AND u.deleted_at IS NULL
+       ),
+       near_people AS (
+         SELECT parent_id AS person_id FROM parent_links WHERE child_id = $2 AND confidence = 'VERIFIED'
+         UNION
+         SELECT child_id AS person_id FROM parent_links WHERE parent_id = $2 AND confidence = 'VERIFIED'
+         UNION
+         SELECT CASE WHEN person_id = $2 THEN spouse_id ELSE person_id END AS person_id
+           FROM spouse_links WHERE (person_id = $2 OR spouse_id = $2) AND confidence = 'VERIFIED'
+         UNION
+         SELECT pl2.child_id AS person_id
+           FROM parent_links pl1
+           JOIN parent_links pl2 ON pl2.parent_id = pl1.parent_id AND pl2.child_id <> $2
+          WHERE pl1.child_id = $2 AND pl1.confidence = 'VERIFIED' AND pl2.confidence = 'VERIFIED'
+       ),
+       closers AS (
+         SELECT u.id
+           FROM near_people np
+           JOIN persons p ON p.id = np.person_id AND p.is_archived = FALSE AND p.family_id = $1
+           JOIN user_accounts u ON u.id = p.claimed_user_id AND u.person_id = p.id
+          WHERE u.is_active = TRUE AND NOT u.is_suspended AND u.deleted_at IS NULL
+       )
+       SELECT id FROM admins
+       UNION
+       SELECT id FROM closers`,
+      [familyId, targetPersonId, FIRST_FAMILY_ID],
+    )).rows;
+
+    const allowed: string[] = [];
+    for (const r of rows) {
+      if (r.id === inviterUserId || r.id === applicantUserId) continue;
+      if (await this.isBlocked(tx, r.id, inviterUserId)) continue;
+      if (await this.isBlocked(tx, r.id, applicantUserId)) continue;
+      const behind = await branchHidden(tx, r.id);
+      if (behind.persons.includes(targetPersonId) || behind.persons.includes(inviterPersonId) || behind.accounts.includes(inviterUserId)) {
+        continue;
+      }
+      allowed.push(r.id);
+    }
+    return allowed;
+  }
+
+  private async unplacedAdminRecipients(
+    tx: PoolClient,
+    familyId: string,
+    inviterUserId: string,
+    inviterPersonId: string | null,
+    unplacedAccountId: string,
+  ): Promise<string[]> {
+    const rows = (await tx.query<{ id: string }>(
+      `SELECT fm.account_id AS id
+         FROM family_memberships fm
+         JOIN user_accounts u ON u.id = fm.account_id
+        WHERE fm.family_id = $1 AND fm.status = 'ACTIVE' AND fm.role IN ('OWNER', 'ADMIN')
+          AND u.is_active = TRUE AND NOT u.is_suspended AND u.deleted_at IS NULL
+       UNION
+       SELECT r.user_id AS id
+         FROM user_roles r
+         JOIN user_accounts u ON u.id = r.user_id
+        WHERE $1 = $2::uuid AND r.role IN ('SUPER_ADMIN', 'CENTRAL_ADMIN')
+          AND u.is_active = TRUE AND NOT u.is_suspended AND u.deleted_at IS NULL
+       UNION
+       SELECT r.user_id AS id
+         FROM user_roles r
+         JOIN persons ip ON ip.id = $3::uuid AND ip.branch_id = r.branch_id
+         JOIN branches b ON b.id = r.branch_id AND b.family_id = $1
+         JOIN user_accounts u ON u.id = r.user_id
+        WHERE $3::uuid IS NOT NULL AND r.role = 'BRANCH_ADMIN'
+          AND u.is_active = TRUE AND NOT u.is_suspended AND u.deleted_at IS NULL`,
+      [familyId, FIRST_FAMILY_ID, inviterPersonId],
+    )).rows;
+
+    const allowed: string[] = [];
+    for (const r of rows) {
+      if (r.id === unplacedAccountId) continue;
+      if (await this.isBlocked(tx, r.id, unplacedAccountId)) continue;
+      const behind = await branchHidden(tx, r.id);
+      if ((inviterPersonId && behind.persons.includes(inviterPersonId)) || behind.accounts.includes(inviterUserId)) {
+        continue;
+      }
+      allowed.push(r.id);
+    }
+    return allowed;
+  }
+
+  private async pickFallbackAdmin(tx: PoolClient, row: UnplacedRow): Promise<string | null> {
+    const behindViewer = await branchHidden(tx, row.account_id);
+    const inviterIsPrivate = row.inviter_person_id
+      ? Boolean((await tx.query<{ ok: number }>(
+          `WITH RECURSIVE
+             ${branchMembershipCtes('$2::uuid')}
+           SELECT 1 AS ok FROM bmembers WHERE person_id = $1 AND private = TRUE LIMIT 1`,
+          [row.inviter_person_id, row.family_id],
+        )).rows[0])
+      : false;
+
+    const candidates = (await tx.query<{ account_id: string; person_id: string | null }>(
+      `WITH RECURSIVE
+         ${branchMembershipCtes('$1::uuid')}
+       SELECT fm.account_id, u.person_id
+         FROM family_memberships fm
+         JOIN user_accounts u ON u.id = fm.account_id
+        WHERE fm.family_id = $1 AND fm.status = 'ACTIVE' AND fm.role IN ('OWNER', 'ADMIN')
+          AND fm.account_id <> $2
+          AND u.is_active = TRUE AND NOT u.is_suspended AND u.deleted_at IS NULL
+          AND (u.person_id IS NULL OR NOT EXISTS (
+                SELECT 1 FROM bmembers m WHERE m.person_id = u.person_id AND m.private = TRUE))
+        ORDER BY (fm.role = 'OWNER') DESC, fm.created_at ASC, fm.account_id ASC`,
+      [row.family_id, row.account_id],
+    )).rows;
+
+    for (const c of candidates) {
+      if (behindViewer.accounts.includes(c.account_id)) continue;
+      if (c.person_id && behindViewer.persons.includes(c.person_id)) continue;
+      if (await this.isBlocked(tx, row.account_id, c.account_id)) continue;
+      if (inviterIsPrivate && row.inviter_person_id) {
+        const behindAdmin = await branchHidden(tx, c.account_id);
+        if (behindAdmin.persons.includes(row.inviter_person_id) || behindAdmin.accounts.includes(row.inviter_user_id)) {
+          continue;
+        }
+      }
+      return c.account_id;
+    }
+    return null;
   }
 
   private async requireActiveUnplaced(tx: PoolClient, accountId: string): Promise<UnplacedRow> {
@@ -1568,11 +1929,27 @@ export class DistantJoinService {
       if (actor.id !== found.inviter_user_id) {
         await this.assertCanAdminUnplaced(tx, actor, found);
       }
+      if (await this.isBlocked(tx, actor.id, found.account_id)) {
+        throw new ForbiddenException({ errorCode: 'CHAT_BLOCKED', message: 'You cannot message this person.' });
+      }
       row = found;
       otherUserId = found.account_id;
     } else {
       row = await this.requireActiveUnplaced(tx, actor.id);
-      otherUserId = row.inviter_user_id;
+      const inviterReady = (await this.isInviterActiveInFamily(tx, row.inviter_user_id, row.family_id))
+        && !(await this.isBlocked(tx, actor.id, row.inviter_user_id));
+      if (inviterReady) {
+        otherUserId = row.inviter_user_id;
+      } else {
+        const fallback = await this.pickFallbackAdmin(tx, row);
+        if (!fallback) {
+          throw new ConflictException({
+            errorCode: 'NO_ADMIN_AVAILABLE',
+            message: 'No family admin is available to chat right now.',
+          });
+        }
+        otherUserId = fallback;
+      }
     }
 
     const pair = [actor.id, otherUserId].sort();

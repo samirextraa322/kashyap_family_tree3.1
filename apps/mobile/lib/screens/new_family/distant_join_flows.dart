@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../localization/launch_copy.dart';
+import '../../models/person.dart';
 import '../../services/distant_join.dart';
 import '../../services/friendly_error.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/look/look_parts.dart';
+import '../../widgets/person_finder.dart';
 import 'family_page_parts.dart';
 import 'family_pages_models.dart';
 import 'find_their_place_screen.dart';
@@ -31,6 +33,47 @@ class _DistantInviteChoiceScreenState extends State<DistantInviteChoiceScreen> {
   bool _busy = false;
   String? _error;
   String? _createdToken;
+
+  Future<void> _inviteExistingPerson() async {
+    if (_busy) return;
+    final picked = await Navigator.push<PersonSummary>(
+      context,
+      MaterialPageRoute<PersonSummary>(
+        builder: (_) => _ExistingPersonPickerScreen(
+          api: widget.api,
+          title: context.launchText(
+            ne: 'वृक्षमा भएका आफन्त छान्नुहोस्',
+            en: 'Choose a relative in the tree',
+          ),
+          subtitle: context.launchText(
+            ne: 'टाढाका आफन्त जो वृक्षमा हुनुहुन्छ। दोस्रो सहमति पछि मात्र जोडिन सक्नुहुन्छ।',
+            en: 'For a distant relative already in the tree. A second yes is needed before they join.',
+          ),
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+      _createdToken = null;
+    });
+    try {
+      final res = await issueDistantInvite(
+        widget.api,
+        targetPersonId: picked.id,
+      );
+      if (!mounted) return;
+      setState(() => _createdToken = res['token'] as String?);
+    } catch (error) {
+      if (!mounted) return;
+      setState(
+        () => _error = friendlyError(error, nepali: context.usesNepali),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   Future<void> _createUnplaced({required bool mitOrFriend}) async {
     if (_busy) return;
@@ -85,6 +128,44 @@ class _DistantInviteChoiceScreenState extends State<DistantInviteChoiceScreen> {
                 style: theme.textTheme.bodyMedium?.copyWith(color: colors.muted),
               ),
               const SizedBox(height: 18),
+              SoftCard(
+                margin: EdgeInsets.zero,
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        copy(
+                          ne: 'वृक्षमा हुनुहुन्छ — टाढाका आफन्त',
+                          en: 'Already in tree — distant relative',
+                        ),
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        copy(
+                          ne: 'नाम खोजेर छान्नुहोस्। अर्को नजिकको आफन्त वा व्यवस्थापकको दोस्रो सहमति चाहिन्छ।',
+                          en: 'Search and pick them. A closer relative or admin must give a second yes.',
+                        ),
+                        style: theme.textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: 14),
+                      FamilySecondaryButton(
+                        buttonKey: const Key('distant-choice-existing'),
+                        label: copy(
+                          ne: 'वृक्षबाट आफन्त छान्नुहोस्',
+                          en: 'Choose person in tree',
+                        ),
+                        onPressed: _busy ? null : _inviteExistingPerson,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
               SoftCard(
                 margin: EdgeInsets.zero,
                 child: Padding(
@@ -236,9 +317,14 @@ class _DistantInviteChoiceScreenState extends State<DistantInviteChoiceScreen> {
 /// Interactive container for Page 16: traces missing people step by step and
 /// submits only normal change requests (never writes to the tree directly).
 class HowRelatedPathFlowScreen extends StatefulWidget {
-  const HowRelatedPathFlowScreen({super.key, required this.api});
+  const HowRelatedPathFlowScreen({
+    super.key,
+    required this.api,
+    this.unplacedId,
+  });
 
   final GenealogyApiService api;
+  final String? unplacedId;
 
   @override
   State<HowRelatedPathFlowScreen> createState() =>
@@ -402,11 +488,21 @@ class _HowRelatedPathFlowScreenState extends State<HowRelatedPathFlowScreen> {
       onBack: () => Navigator.maybePop(context),
       onNextRelative: _addStepDialog,
       onAddMissingPeople: () async {
-        await submitRelationPath(
-          widget.api,
-          targetName: _targetName,
-          steps: _steps,
-        );
+        final unplacedId = widget.unplacedId;
+        if (unplacedId != null) {
+          await placeUnplacedPath(
+            widget.api,
+            unplacedId,
+            targetName: _targetName,
+            steps: _steps,
+          );
+        } else {
+          await submitRelationPath(
+            widget.api,
+            targetName: _targetName,
+            steps: _steps,
+          );
+        }
         if (mounted) setState(() => _submitted = true);
       },
       onSaveForLater: () async {
@@ -675,6 +771,18 @@ class _FindTheirPlaceFlowScreenState extends State<FindTheirPlaceFlowScreen> {
               Text(member.name, style: Theme.of(sheet).textTheme.titleMedium),
               const SizedBox(height: 12),
               FilledButton(
+                key: const Key('find-place-action-existing'),
+                onPressed: () => Navigator.pop(sheet, 'existing'),
+                child: Text(
+                  copy(
+                    ne: 'यो पहिले नै भएको व्यक्ति हो',
+                    en: 'This is an existing person',
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                key: const Key('find-place-action-path'),
                 onPressed: () => Navigator.pop(sheet, 'path'),
                 child: Text(
                   copy(
@@ -703,11 +811,45 @@ class _FindTheirPlaceFlowScreenState extends State<FindTheirPlaceFlowScreen> {
       ),
     );
     if (!mounted || action == null) return;
-    if (action == 'path') {
+    if (action == 'existing') {
+      final picked = await Navigator.push<PersonSummary>(
+        context,
+        MaterialPageRoute<PersonSummary>(
+          builder: (_) => _ExistingPersonPickerScreen(
+            api: widget.api,
+            title: copy(
+              ne: 'यो पहिले नै भएको व्यक्ति हो',
+              en: 'This is an existing person',
+            ),
+            subtitle: copy(
+              ne: 'तपाईंले देख्न सक्ने व्यक्तिमध्येबाट छान्नुहोस्। दोस्रो सहमति पछि मात्र जोडिनेछ।',
+              en: 'Choose from people you can see. A second yes is needed before they are linked.',
+            ),
+          ),
+        ),
+      );
+      if (picked == null || !mounted) return;
+      await placeExistingMember(widget.api, member.id, picked.id);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            copy(
+              ne: 'दोस्रो सहमतिका लागि पठाइयो।',
+              en: 'Sent for a second yes.',
+            ),
+          ),
+        ),
+      );
+      await _load();
+    } else if (action == 'path') {
       await Navigator.push<void>(
         context,
         MaterialPageRoute<void>(
-          builder: (_) => HowRelatedPathFlowScreen(api: widget.api),
+          builder: (_) => HowRelatedPathFlowScreen(
+            api: widget.api,
+            unplacedId: member.id,
+          ),
         ),
       );
       await _load();
@@ -748,6 +890,61 @@ class _FindTheirPlaceFlowScreenState extends State<FindTheirPlaceFlowScreen> {
           ),
         );
       },
+    );
+  }
+}
+
+class _ExistingPersonPickerScreen extends StatelessWidget {
+  const _ExistingPersonPickerScreen({
+    required this.api,
+    required this.title,
+    this.subtitle,
+  });
+
+  final GenealogyApiService api;
+  final String title;
+  final String? subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final colors = context.colors;
+    return Scaffold(
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: pageInsets(context, const EdgeInsets.fromLTRB(20, 8, 20, 24)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              FamilyPageTopBar(
+                title: title,
+                onBack: () => Navigator.maybePop(context),
+                backKey: const Key('existing-picker-back'),
+              ),
+              if (subtitle != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  subtitle!,
+                  style: Theme.of(context)
+                      .textTheme
+                      .bodyMedium
+                      ?.copyWith(color: colors.muted),
+                ),
+              ],
+              const SizedBox(height: 16),
+              PersonFinder(
+                api: api,
+                label: copy(ne: 'नाम खोज्नुहोस्', en: 'Search by name'),
+                onTap: (person) => Navigator.pop(context, person),
+                trailing: (_) => Icon(
+                  Icons.chevron_right_rounded,
+                  color: colors.muted,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

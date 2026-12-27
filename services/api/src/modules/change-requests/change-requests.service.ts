@@ -741,6 +741,21 @@ export class ChangeRequestsService {
         return { status: 'ALREADY_APPROVED', gcr };
       }
 
+      // Dependency guard: a missing relative hanging on an earlier addition cannot be approved until the earlier one is approved.
+      if (gcr.waits_for_id) {
+        const parentReq = (await client.query<{ status: string }>(
+          'SELECT status FROM genealogy_change_requests WHERE id = $1',
+          [gcr.waits_for_id],
+        )).rows[0];
+        if (!parentReq || parentReq.status !== ChangeRequestStatus.APPROVED) {
+          throw new ConflictException({
+            errorCode: 'WAITS_FOR_EARLIER_RELATIVE',
+            message: 'Approve the earlier relative first before approving this one.',
+            messageNepali: 'यो अनुमोदन गर्नुअघि अघिल्लो आफन्तलाई अनुमोदन गर्नुहोस्।',
+          });
+        }
+      }
+
       // Check reviewable states: PENDING, RESUBMITTED, ESCALATED
       const reviewableStates = [
         ChangeRequestStatus.PENDING,

@@ -103,6 +103,7 @@ export class AccountDeletionService implements OnModuleInit, OnModuleDestroy {
       await this.releaseMedia(client, userId);
       await this.removeMessages(client, userId);
       await this.removeUncheckedFamilyTexts(client, userId);
+      await this.cleanupDistantJoin(client, userId);
       const content = await this.removeCommunityContent(client, userId);
 
       await client.query("UPDATE household_locations SET map_consent=false,approx_latitude=NULL,approx_longitude=NULL,status='WITHDRAWN',version=version+1,updated_at=now() WHERE owner_user_id=$1", [userId]);
@@ -239,6 +240,33 @@ export class AccountDeletionService implements OnModuleInit, OnModuleDestroy {
         WHERE c.is_group AND p.group_role = 'OWNER' AND p.left_at IS NULL ORDER BY c.id FOR UPDATE OF c`, [userId])).rows;
     await client.query("UPDATE chat_participants SET left_at = COALESCE(left_at, NOW()), group_role = 'MEMBER' WHERE user_id = $1", [userId]);
     for (const { id } of owned) await handOverGroup(client, id);
+  }
+
+  private async cleanupDistantJoin(client: PoolClient, userId: string): Promise<void> {
+    await client.query(
+      `UPDATE unplaced_memberships
+          SET status = 'LEFT', note = NULL, ended_by = $1, ended_at = COALESCE(ended_at, NOW()), updated_at = NOW()
+        WHERE account_id = $1 AND status IN ('WAITING', 'MIT_FRIEND')`,
+      [userId],
+    );
+    await client.query(
+      `UPDATE unplaced_invites SET status = 'CANCELLED'
+        WHERE inviter_user_id = $1 AND status = 'OPEN'`,
+      [userId],
+    );
+    await client.query(
+      `UPDATE distant_relative_joins SET status = 'CANCELLED'
+        WHERE (inviter_user_id = $1 OR opened_by = $1) AND status IN ('OPEN', 'WAITING_SECOND')`,
+      [userId],
+    );
+    await client.query(
+      `DELETE FROM relation_path_drafts WHERE author_user_id = $1 AND status = 'DRAFT'`,
+      [userId],
+    );
+    await client.query(
+      `DELETE FROM post_direct_invites WHERE invited_user_id = $1`,
+      [userId],
+    );
   }
 
   private async removeCommunityContent(client: PoolClient, userId: string): Promise<{ postsRemoved: number; commentsRemoved: number }> {

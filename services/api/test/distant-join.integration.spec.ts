@@ -2,6 +2,8 @@ import { randomUUID } from 'crypto';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { Role } from '@kashyap/contracts';
+import { NotificationInboxService } from '../src/modules/notifications/notification-inbox.service';
+import { AccountDeletionService } from '../src/modules/profile/account-deletion.service';
 import { branchFamily, BranchFamily, Who } from './helpers/branch-family';
 import { readSurface } from './helpers/read-surface';
 
@@ -404,6 +406,316 @@ describe('PLACE-46: distant relatives and place not known yet (PostgreSQL)', () 
           WHERE table_name IN ('unplaced_memberships', 'unplaced_invites', 'distant_relative_joins', 'relation_path_drafts', 'post_direct_invites')`,
       );
       expect(back.rows[0].n).toBe(5);
+    });
+  });
+
+  describe('PLACE-46 completion & attacker audit', () => {
+    it('chains missing path relatives with waits_for_id, refuses out-of-order approval in EN/NE, and closes descendants on refusal', async () => {
+      const anchor = await t.person('PathAnchor');
+      await t.parent('Narayan', 'PathAnchor');
+      const author = await t.signIn('PathAnchor');
+
+      const submitted = await t.must(author, 'post', '/distant-join/paths/submit', {
+        targetName: 'ChainEnd Fictional',
+        steps: [
+          { name: 'PathAnchor', relation: 'SELF', personId: anchor, isInTree: true },
+          { name: 'ChainStep1 Fictional', relation: 'CHILD', isInTree: false },
+          { name: 'ChainStep2 Fictional', relation: 'CHILD', isInTree: false },
+          { name: 'ChainEnd Fictional', relation: 'CHILD', isInTree: false },
+        ],
+      });
+      expect(submitted.changeRequestIds).toHaveLength(3);
+      const [cr1, cr2, cr3] = submitted.changeRequestIds as string[];
+
+      const states = (await t.db.query<{ id: string; status: string; waits_for_id: string | null }>(
+        'SELECT id, status, waits_for_id FROM genealogy_change_requests WHERE id = ANY($1::uuid[])',
+        [[cr1, cr2, cr3]],
+      )).rows;
+      const byId = new Map(states.map((s) => [s.id, s]));
+      expect(byId.get(cr1)?.status).toBe('PENDING');
+      expect(byId.get(cr1)?.waits_for_id).toBeNull();
+      expect(byId.get(cr2)?.status).toBe('ON_HOLD');
+      expect(byId.get(cr2)?.waits_for_id).toBe(cr1);
+      expect(byId.get(cr3)?.status).toBe('ON_HOLD');
+      expect(byId.get(cr3)?.waits_for_id).toBe(cr2);
+
+      // Approving step 2 before step 1 fails cleanly in both languages and leaves DB unchanged.
+      const early = await t.call(t.who.Pokowner, 'post', `/change-requests/${cr2}/review`, { status: 'APPROVED' });
+      expect(early.status).toBe(409);
+      expect(early.body.errorCode).toBe('WAITS_FOR_EARLIER_RELATIVE');
+      expect(early.body.message).toMatch(/earlier relative/i);
+      expect(early.body.messageNepali).toMatch(/अघिल्लो/);
+      const stillHold = (await t.db.query('SELECT status FROM genealogy_change_requests WHERE id = $1', [cr2])).rows[0].status;
+      expect(stillHold).toBe('ON_HOLD');
+
+      // Refusing step 1 closes step 2 and step 3 with FIRST_REFUSED.
+      await t.must(t.who.Pokowner, 'post', `/change-requests/${cr1}/review`, { status: 'REJECTED', reviewNotes: 'Not right' });
+      const closed = (await t.db.query<{ id: string; status: string; closed_because: string | null }>(
+        'SELECT id, status, closed_because FROM genealogy_change_requests WHERE id = ANY($1::uuid[])',
+        [[cr2, cr3]],
+      )).rows;
+      expect(closed.every((r) => r.status === 'WITHDRAWN' && r.closed_because === 'FIRST_REFUSED')).toBe(true);
+    });
+
+    it('enforces one active unplaced membership per account across all families via unique partial index', async () => {
+      const otherFam = (await t.db.query<{ id: string }>(
+        `INSERT INTO families (name_nepali, name_english, status) VALUES ('अर्को परिवार', 'Other Family', 'ACTIVE') RETURNING id`,
+      )).rows[0].id;
+      const otherInviterPerson = (await t.db.query<{ id: string }>(
+        `INSERT INTO persons (gender, living_status, family_id) VALUES ('MALE', 'LIVING', $1) RETURNING id`,
+        [otherFam],
+      )).rows[0].id;
+      const otherInviter = await t.f.account({}, Role.VERIFIED_MEMBER);
+      await t.db.query(
+        `UPDATE user_accounts SET person_id = $2 WHERE id = $1`,
+        [otherInviter, otherInviterPerson],
+      );
+      await t.db.query(
+        `UPDATE persons SET is_claimed = TRUE, claimed_user_id = $2 WHERE id = $1`,
+        [otherInviterPerson, otherInviter],
+      );
+      await t.db.query(
+        `INSERT INTO family_memberships (family_id, account_id, person_id, role, status) VALUES ($1, $2, $3, 'OWNER', 'ACTIVE')`,
+        [otherFam, otherInviter, otherInviterPerson],
+      );
+
+      const inv = await t.must(t.who.Pokowner, 'post', '/distant-join/unplaced/invites', { kind: 'NEEDS_PLACE' });
+      const guest = await adultAccount('GlobalUniq Fictional');
+      await t.must(guest, 'post', '/distant-join/unplaced/accept', { token: inv.token });
+
+      // Unique partial index rejects a second active row in another family directly in PostgreSQL.
+      await expect(
+        t.db.query(
+          `INSERT INTO unplaced_memberships (family_id, account_id, inviter_user_id, inviter_person_id, status)
+           VALUES ($1, $2, $3, $4, 'WAITING')`,
+          [otherFam, guest.userId, otherInviter, otherInviterPerson],
+        ),
+      ).rejects.toMatchObject({ code: '23505' });
+
+      // API also refuses accepting an unplaced invite in a second family.
+      const inv2 = await t.must({ userId: otherInviter, personId: otherInviterPerson, token: await t.f.token(otherInviter) },
+        'post', '/distant-join/unplaced/invites', { kind: 'NEEDS_PLACE' });
+      const second = await t.call(guest, 'post', '/distant-join/unplaced/accept', { token: inv2.token });
+      expect(second.status).toBe(409);
+      expect(second.body.errorCode).toBe('ALREADY_UNPLACED');
+    });
+
+    it('falls back to a safe non-private family admin when inviter is suspended, never exposing a private branch admin', async () => {
+      await t.person('SuspendedInv');
+      const suspendedInv = await t.signIn('SuspendedInv');
+      const inv = await t.must(suspendedInv, 'post', '/distant-join/unplaced/invites', { kind: 'NEEDS_PLACE' });
+      const waiter = await adultAccount('FallbackWaiter Fictional');
+      const me = await t.must(waiter, 'post', '/distant-join/unplaced/accept', { token: inv.token });
+
+      // Suspend the inviter and make sure a private-branch admin exists before checking fallback.
+      await t.db.query('UPDATE user_accounts SET is_suspended = TRUE WHERE id = $1', [suspendedInv.userId]);
+      await t.must(t.who.Prvadmin, 'post', `/family-branches/${dharan}/privacy`, { private: true });
+      await t.db.query(
+        `UPDATE family_memberships SET role = 'ADMIN' WHERE account_id = $1 AND family_id = $2`,
+        [t.who.Prvadmin.userId, t.family],
+      );
+      try {
+        const sent = await t.must(waiter, 'post', '/distant-join/unplaced/me/chat', { text: 'Need help' });
+        expect(sent.text).toBe('Need help');
+        const otherPart = (await t.db.query<{ user_id: string }>(
+          `SELECT p.user_id FROM chat_participants p
+             JOIN chat_messages m ON m.conversation_id = p.conversation_id
+            WHERE m.id = $1 AND p.user_id <> $2`,
+          [sent.id, waiter.userId],
+        )).rows[0];
+        expect(otherPart.user_id).not.toBe(suspendedInv.userId);
+        expect(otherPart.user_id).not.toBe(t.who.Prvadmin.userId);
+        expect(otherPart.user_id).toBe(t.who.Pokowner.userId);
+
+        const meAfter = await t.must(waiter, 'get', '/distant-join/unplaced/me');
+        expect(meAfter.inviterAvailable).toBe(false);
+        expect(meAfter.id).toBe(me.id);
+      } finally {
+        await t.db.query("UPDATE family_branches SET privacy_changed_at = NOW() - INTERVAL '25 hours' WHERE id = $1", [dharan]);
+        await t.must(t.who.Prvadmin, 'post', `/family-branches/${dharan}/privacy`, { private: false });
+        await t.db.query(
+          `UPDATE family_memberships SET role = 'MEMBER' WHERE account_id = $1 AND family_id = $2`,
+          [t.who.Prvadmin.userId, t.family],
+        );
+      }
+    });
+
+    it('writes quiet bilingual family notices with allowed destinations and exact recipients', async () => {
+      const target = await t.person('NoticeTarget');
+      const closer = await t.person('NoticeCloser');
+      await t.parent('NoticeTarget', 'NoticeCloser');
+      const closerWho = await t.signIn('NoticeCloser');
+
+      const distInv = await t.must(t.who.Pokowner, 'post', '/distant-join/invites', { targetPersonId: target });
+      const joiner = await adultAccount('NoticeJoiner Fictional');
+      const asked = await t.must(joiner, 'post', '/distant-join/invites/accept', { token: distInv.token });
+
+      const askedNotice = (await t.db.query<{ new_value: { recipientIds?: string[] } }>(
+        `SELECT new_value FROM audit_outbox WHERE action = 'DISTANT_SECOND_YES_NEEDED' AND entity_id = $1 ORDER BY created_at DESC LIMIT 1`,
+        [asked.id],
+      )).rows[0];
+      expect(askedNotice?.new_value?.recipientIds).toBeDefined();
+      expect(askedNotice.new_value.recipientIds).toContain(closerWho.userId);
+      expect(askedNotice.new_value.recipientIds).not.toContain(t.who.Pokowner.userId);
+      expect(askedNotice.new_value.recipientIds).not.toContain(joiner.userId);
+
+      // Verify DB destination constraint allows '/distant-join'.
+      const outboxRow = (await t.db.query<{ id: string }>(
+        `SELECT id FROM audit_outbox WHERE action = 'DISTANT_SECOND_YES_NEEDED' AND entity_id = $1 LIMIT 1`,
+        [asked.id],
+      )).rows[0];
+      await t.db.query(
+        `INSERT INTO notification_inbox (outbox_id, recipient_user_id, category, action, message, destination)
+         VALUES ($1, $2, 'WORKFLOW', 'DISTANT_SECOND_YES_NEEDED', 'नेपाली (English)', '/distant-join')`,
+        [outboxRow.id, closerWho.userId],
+      );
+
+      // Answering emits DISTANT_SECOND_YES_ANSWERED to inviter and newcomer.
+      await t.must(closerWho, 'post', `/distant-join/second-yes/${asked.id}/answer`, { decision: 'NOT_SURE' });
+      const ansNotice = (await t.db.query<{ new_value: { recipientIds?: string[] } }>(
+        `SELECT new_value FROM audit_outbox WHERE action = 'DISTANT_SECOND_YES_ANSWERED' AND entity_id = $1 ORDER BY created_at DESC LIMIT 1`,
+        [asked.id],
+      )).rows[0];
+      expect(ansNotice.new_value.recipientIds).toContain(t.who.Pokowner.userId);
+      expect(ansNotice.new_value.recipientIds).toContain(joiner.userId);
+
+      // Unplaced join emits UNPLACED_MEMBER_WAITING to admins only (not newcomer).
+      const uInv = await t.must(t.who.Pokowner, 'post', '/distant-join/unplaced/invites', { kind: 'NEEDS_PLACE' });
+      const uJoiner = await adultAccount('NoticeUnplaced Fictional');
+      const uRow = await t.must(uJoiner, 'post', '/distant-join/unplaced/accept', { token: uInv.token });
+      const waitNotice = (await t.db.query<{ new_value: { recipientIds?: string[] } }>(
+        `SELECT new_value FROM audit_outbox WHERE action = 'UNPLACED_MEMBER_WAITING' AND entity_id = $1 ORDER BY created_at DESC LIMIT 1`,
+        [uRow.id],
+      )).rows[0];
+      expect(waitNotice.new_value.recipientIds).toContain(t.who.Pokowner.userId);
+      expect(waitNotice.new_value.recipientIds).not.toContain(uJoiner.userId);
+    });
+
+    it('blocks attacker scenarios: self-invite, leaving cancels open placement, blocks, removed admin, repeated calls, private chat, group/media, and export/deletion', async () => {
+      // 1. Inviter = newcomer
+      const selfUInv = await t.must(t.who.Pokowner, 'post', '/distant-join/unplaced/invites', { kind: 'NEEDS_PLACE' });
+      expect((await t.call(t.who.Pokowner, 'post', '/distant-join/unplaced/accept', { token: selfUInv.token })).status).toBe(403);
+      const far = await t.person('FarTarget');
+      const selfDInv = await t.must(t.who.Pokowner, 'post', '/distant-join/invites', { targetPersonId: far });
+      expect((await t.call(t.who.Pokowner, 'post', '/distant-join/invites/accept', { token: selfDInv.token })).status).toBe(403);
+
+      // 2. Unplaced account cannot access group chats, media download links, or distant-join admin routes by id
+      const guest = await adultAccount('AttackerGuest Fictional');
+      const u = await t.must(guest, 'post', '/distant-join/unplaced/accept', { token: selfUInv.token });
+      expect((await t.call(guest, 'get', '/chat/conversations')).status).toBe(403);
+      expect((await t.call(guest, 'post', '/chat/groups', { title: 'EvilGroup', memberIds: [] })).status).toBe(403);
+      expect((await t.call(guest, 'get', `/chat/conversations/${UNKNOWN}/messages/${UNKNOWN}/attachment`)).status).toBe(403);
+      expect((await t.call(guest, 'get', `/chat/conversations/${UNKNOWN}/messages/${UNKNOWN}/attachment-url`)).status).toBe(403);
+      expect((await t.call(guest, 'get', `/distant-join/families/${t.family}/unplaced`)).status).toBe(403);
+      expect((await t.call(guest, 'get', `/distant-join/unplaced/${u.id}/chat`)).status).toBe(403);
+      expect((await t.call(guest, 'get', `/distant-join/second-yes/${UNKNOWN}`)).status).toBe(404);
+
+      // 3. Repeated sendUnplacedChat with same clientMessageId is idempotent
+      const cmid = randomUUID();
+      const m1 = await t.must(guest, 'post', '/distant-join/unplaced/me/chat', { text: 'Once', clientMessageId: cmid });
+      const m2 = await t.must(guest, 'post', '/distant-join/unplaced/me/chat', { text: 'Once', clientMessageId: cmid });
+      expect(m2.id).toBe(m1.id);
+
+      // 4. Propose placement, then guest leaves -> open distant_relative_joins is cancelled & old chat/invites return 404
+      const proposed = await t.must(t.who.Pokowner, 'post', `/distant-join/unplaced/${u.id}/place-existing`, { personId: far });
+      await t.must(guest, 'post', '/distant-join/unplaced/me/leave');
+      expect((await t.call(guest, 'post', '/distant-join/unplaced/me/leave')).status).toBe(200); // idempotent
+      expect((await t.call(guest, 'get', '/distant-join/unplaced/me/chat')).status).toBe(404);
+      expect((await t.call(guest, 'get', '/distant-join/unplaced/me/invites')).status).toBe(404);
+      expect((await t.call(t.who.Pokowner, 'get', `/distant-join/unplaced/${u.id}/chat`)).status).toBe(404);
+      const joinStatus = (await t.db.query<{ status: string }>(
+        'SELECT status FROM distant_relative_joins WHERE id = $1',
+        [proposed.distantJoinId],
+      )).rows[0].status;
+      expect(joinStatus).toBe('CANCELLED');
+      // Re-using the consumed invite token fails
+      expect((await t.call(guest, 'post', '/distant-join/unplaced/accept', { token: selfUInv.token })).status).toBe(404);
+
+      // 5. Blocked inviter cannot chat with unplaced member via admin endpoint, and invite is unavailable
+      const blkInv = await t.must(t.who.Pokowner, 'post', '/distant-join/unplaced/invites', { kind: 'NEEDS_PLACE' });
+      const blkGuest = await adultAccount('BlockedGuest Fictional');
+      const blkRow = await t.must(blkGuest, 'post', '/distant-join/unplaced/accept', { token: blkInv.token });
+      await t.db.query('INSERT INTO chat_blocks (blocker_id, blocked_id) VALUES ($1, $2)', [blkGuest.userId, t.who.Pokowner.userId]);
+      expect((await t.call(t.who.Pokowner, 'get', `/distant-join/unplaced/${blkRow.id}/chat`)).status).toBe(403);
+      await t.db.query('DELETE FROM chat_blocks WHERE blocker_id = $1 AND blocked_id = $2', [blkGuest.userId, t.who.Pokowner.userId]);
+
+      // 6. Admin removed between queue load and action fails with 403
+      await t.person('TempAdmin');
+      const tempAdmin = await t.signIn('TempAdmin');
+      await t.db.query(
+        `UPDATE family_memberships SET role = 'ADMIN' WHERE account_id = $1 AND family_id = $2`,
+        [tempAdmin.userId, t.family],
+      );
+      await t.must(tempAdmin, 'get', `/distant-join/families/${t.family}/unplaced`);
+      await t.db.query(
+        `UPDATE family_memberships SET role = 'MEMBER' WHERE account_id = $1 AND family_id = $2`,
+        [tempAdmin.userId, t.family],
+      );
+      expect((await t.call(tempAdmin, 'post', `/distant-join/unplaced/${blkRow.id}/end`, {})).status).toBe(403);
+
+      // 7. Data export includes requester's own unplacedMemberships without tokens
+      const exported = await t.must(blkGuest, 'get', '/profile/export');
+      expect(Array.isArray(exported.unplacedMemberships)).toBe(true);
+      expect(exported.unplacedMemberships.some((r: { id: string }) => r.id === blkRow.id)).toBe(true);
+      expect(JSON.stringify(exported)).not.toContain(blkInv.token);
+
+      // 8. Private-branch inviter chat is 404 to outside admin
+      await t.must(t.who.Prvadmin, 'post', `/family-branches/${dharan}/privacy`, { private: true });
+      try {
+        const prvInv = await t.must(t.who.Prvadmin, 'post', '/distant-join/unplaced/invites', { kind: 'NEEDS_PLACE' });
+        const prvGuest = await adultAccount('PrvChatGuest Fictional');
+        const prvRow = await t.must(prvGuest, 'post', '/distant-join/unplaced/accept', { token: prvInv.token });
+        expect((await t.call(t.who.Pokowner, 'get', `/distant-join/unplaced/${prvRow.id}/chat`)).status).toBe(404);
+        expect((await t.call(t.who.Pokowner, 'post', `/distant-join/unplaced/${prvRow.id}/end`, {})).status).toBe(404);
+      } finally {
+        await t.db.query("UPDATE family_branches SET privacy_changed_at = NOW() - INTERVAL '25 hours' WHERE id = $1", [dharan]);
+        await t.must(t.who.Prvadmin, 'post', `/family-branches/${dharan}/privacy`, { private: false });
+      }
+
+      // 9. Account deletion cleans up unplaced memberships, open invites, joins, drafts, and post invites
+      const delInv = await t.must(t.who.Pokowner, 'post', '/distant-join/unplaced/invites', { kind: 'NEEDS_PLACE' });
+      const delGuest = await adultAccount('DeleteMe Fictional');
+      const delRow = await t.must(delGuest, 'post', '/distant-join/unplaced/accept', { token: delInv.token });
+      const post = (await t.must(t.who.Pokowner, 'post', '/community/posts', { title: 'DelPost', content: 'Body', category: 'DISCUSSION' })).id;
+      await t.db.query("UPDATE community_posts SET status='PUBLISHED' WHERE id = $1", [post]);
+      await t.must(t.who.Pokowner, 'post', `/distant-join/posts/${post}/invite`, { unplacedId: delRow.id });
+      const delDraft = (await t.db.query<{ id: string }>(
+        `INSERT INTO relation_path_drafts (family_id, author_user_id, target_name, steps, status)
+         VALUES ($1, $2, 'DraftTarget', '[]'::jsonb, 'DRAFT') RETURNING id`,
+        [t.family, delGuest.userId],
+      )).rows[0].id;
+      const openDelJoin = await t.must(t.who.Pokowner, 'post', `/distant-join/unplaced/${delRow.id}/place-existing`, { personId: far });
+      await t.db.query(
+        `UPDATE user_accounts SET deletion_requested_at = NOW() - INTERVAL '31 days', deletion_effective_at = NOW() - INTERVAL '1 day' WHERE id = $1`,
+        [delGuest.userId],
+      );
+      const deletionSvc = t.f.moduleRef.get(AccountDeletionService, { strict: false });
+      await deletionSvc.runDue();
+      expect((await t.db.query('SELECT status FROM unplaced_memberships WHERE id = $1', [delRow.id])).rows[0].status).toBe('LEFT');
+      expect((await t.db.query('SELECT status FROM distant_relative_joins WHERE id = $1', [openDelJoin.distantJoinId])).rows[0].status).toBe('CANCELLED');
+      expect((await t.db.query('SELECT count(*)::int AS n FROM relation_path_drafts WHERE id = $1', [delDraft])).rows[0].n).toBe(0);
+      expect((await t.db.query('SELECT count(*)::int AS n FROM post_direct_invites WHERE invited_user_id = $1', [delGuest.userId])).rows[0].n).toBe(0);
+
+      // 10. Push delivery targets resolve to the exact screens for the new notices
+      const inboxSvc = t.f.moduleRef.get(NotificationInboxService, { strict: false });
+      for (const [action, expectedKind] of [
+        ['DISTANT_SECOND_YES_NEEDED', 'secondYes'],
+        ['UNPLACED_MEMBER_WAITING', 'waitingForPlace'],
+        ['DISTANT_SECOND_YES_ANSWERED', 'family'],
+        ['UNPLACED_MEMBER_PLACED', 'family'],
+      ] as const) {
+        const oid = (await t.db.query<{ id: string }>(
+          `INSERT INTO audit_outbox (action, entity_type, entity_id, actor_id, new_value)
+           VALUES ($1, 'DISTANT_RELATIVE_JOIN', $2, $3, '{}'::jsonb) RETURNING id`,
+          [action, randomUUID(), t.who.Pokowner.userId],
+        )).rows[0].id;
+        const did = (await t.db.query<{ id: string }>(
+          `INSERT INTO notification_dispatches (outbox_id, recipient_user_id, channel, event_type, payload, delivery_status)
+           VALUES ($1, $2, 'PUSH', $3, '{}'::jsonb, 'SENT') RETURNING id`,
+          [oid, t.who.Poksis.userId, action],
+        )).rows[0].id;
+        expect(await inboxSvc.resolveDeliveryTarget(t.who.Poksis.userId, did)).toEqual({ kind: expectedKind });
+      }
     });
   });
 });

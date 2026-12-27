@@ -35,9 +35,7 @@ CREATE TABLE unplaced_memberships (
     (status IN ('WAITING', 'MIT_FRIEND') AND ended_at IS NULL)
     OR (status IN ('PLACED', 'ENDED', 'LEFT') AND ended_at IS NOT NULL))
 );
-CREATE UNIQUE INDEX unplaced_memberships_active_account_family_uidx
-  ON unplaced_memberships (account_id, family_id) WHERE status IN ('WAITING', 'MIT_FRIEND');
-CREATE INDEX unplaced_memberships_active_account_idx
+CREATE UNIQUE INDEX unplaced_memberships_active_account_uidx
   ON unplaced_memberships (account_id) WHERE status IN ('WAITING', 'MIT_FRIEND');
 CREATE INDEX unplaced_memberships_family_status_idx
   ON unplaced_memberships (family_id, status, created_at DESC);
@@ -139,3 +137,8 @@ CREATE TABLE post_direct_invites (
   PRIMARY KEY (post_id, invited_user_id)
 );
 CREATE INDEX post_direct_invites_user_idx ON post_direct_invites (invited_user_id, created_at DESC);
+
+-- Allow quiet distant-join notices to open their dedicated destination in the app.
+ALTER TABLE notification_inbox DROP CONSTRAINT IF EXISTS notification_inbox_destination_check;
+ALTER TABLE notification_inbox ADD CONSTRAINT notification_inbox_destination_check
+  CHECK (destination IN ('/claims', '/change-requests', '/chat', '/calendar', '/broadcasts', '/community', '/link-requests', '/family', '/distant-join'));

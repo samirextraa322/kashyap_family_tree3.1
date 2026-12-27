@@ -312,6 +312,57 @@ Future<Map<String, dynamic>> issueUnplacedInvite(
   return answer is Map ? Map<String, dynamic>.from(answer) : const {};
 }
 
+Future<Map<String, dynamic>> issueDistantInvite(
+  GenealogyApiService api, {
+  required String targetPersonId,
+  String way = 'LINK',
+  List<Map<String, dynamic>>? relationPath,
+}) async {
+  final answer = await api.requestJson(
+    '/distant-join/invites',
+    method: 'POST',
+    boundAccountId: api.chatAccountId,
+    data: {
+      'targetPersonId': targetPersonId,
+      'way': way,
+      if (relationPath != null) 'relationPath': relationPath,
+    },
+  );
+  return answer is Map ? Map<String, dynamic>.from(answer) : const {};
+}
+
+Future<Map<String, dynamic>> placeExistingMember(
+  GenealogyApiService api,
+  String unplacedId,
+  String personId,
+) async {
+  final answer = await api.requestJson(
+    '/distant-join/unplaced/${Uri.encodeComponent(unplacedId)}/place-existing',
+    method: 'POST',
+    boundAccountId: api.chatAccountId,
+    data: {'personId': personId},
+  );
+  return answer is Map ? Map<String, dynamic>.from(answer) : const {};
+}
+
+Future<void> placeUnplacedPath(
+  GenealogyApiService api,
+  String unplacedId, {
+  String? targetName,
+  required List<Map<String, dynamic>> steps,
+}) async {
+  await api.requestJson(
+    '/distant-join/unplaced/${Uri.encodeComponent(unplacedId)}/place-path',
+    method: 'POST',
+    boundAccountId: api.chatAccountId,
+    data: {
+      if (targetName != null && targetName.trim().isNotEmpty)
+        'targetName': targetName.trim(),
+      'steps': steps,
+    },
+  );
+}
+
 Future<void> submitRelationPath(
   GenealogyApiService api, {
   String? targetName,

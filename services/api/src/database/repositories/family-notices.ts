@@ -19,6 +19,10 @@ export const FAMILY_NOTICES: Record<string, { ne: string; en: string }> = {
   FAMILY_BRANCH_NEW_ADMIN: { ne: 'शाखामा नयाँ व्यवस्थापक तोकिएको छ।', en: 'A branch has a new admin.' },
   FAMILY_BRANCH_ADMIN_OFFERED: { ne: 'शाखा हेरचाह गर्न कसैले तयारी देखाउनुभएको छ।', en: 'Somebody has offered to look after a branch.' },
   FAMILY_CONNECTION_ENDED: { ne: 'दुई परिवारको सम्बन्ध हटाइएको छ।', en: 'A connection between two families was ended.' },
+  DISTANT_SECOND_YES_NEEDED: { ne: 'टाढाको आफन्तको परिचय पुष्टि गर्न तपाईंको सहमति चाहिएको छ। कृपया हेर्नुहोस्।', en: 'A second yes is needed for a distant relative. Please look.' },
+  DISTANT_SECOND_YES_ANSWERED: { ne: 'टाढाको आफन्तको अनुरोधको जवाफ आएको छ। कृपया हेर्नुहोस्।', en: 'A distant relative request was answered. Please check.' },
+  UNPLACED_MEMBER_WAITING: { ne: 'एक जना सदस्य वृक्षमा स्थानको पर्खाइमा हुनुहुन्छ। कृपया हेर्नुहोस्।', en: 'Someone is waiting for a place in the family tree. Please look.' },
+  UNPLACED_MEMBER_PLACED: { ne: 'वृक्षमा तपाईंको स्थान भेटिएको छ। स्वागत छ!', en: 'Your place in the family tree has been found. Welcome!' },
 };
 
 export const isFamilyNotice = (action: string): boolean => action in FAMILY_NOTICES;

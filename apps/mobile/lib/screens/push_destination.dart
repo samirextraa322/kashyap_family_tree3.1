@@ -9,6 +9,7 @@ import 'family_events_screen.dart';
 import 'family_group_screen.dart';
 import 'link_requests_screen.dart';
 import 'my_change_requests_screen.dart';
+import 'new_family/distant_join_flows.dart';
 import 'official_notices_screen.dart';
 import 'person_detail_screen.dart';
 
@@ -43,8 +44,13 @@ Future<WidgetBuilder?> pushDestination(
         if (targetKind == 'familyConnections') {
           return (_) => LinkRequestsScreen(api: api);
         }
-        // "To review" is on My family.
-        if (targetKind == 'family' || targetKind == 'toReview') {
+        if (targetKind == 'secondYes') {
+          return (_) => SecondYesFlowScreen(api: api);
+        }
+        // "To review" and "Waiting for a place" are on My family.
+        if (targetKind == 'family' ||
+            targetKind == 'toReview' ||
+            targetKind == 'waitingForPlace') {
           return (_) => FamilyGroupScreen(api: api);
         }
         if (targetKind == 'myRequests') {

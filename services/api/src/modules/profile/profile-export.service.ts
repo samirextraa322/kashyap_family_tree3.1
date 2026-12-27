@@ -35,6 +35,9 @@ export interface AccountDataExport {
   communityComments: Row[];
   familyTexts: Row[];
   mediaUploads: Row[];
+  unplacedMemberships: Row[];
+  relationPathDrafts: Row[];
+  distantJoins: Row[];
   notificationPreferences: Row | null;
   truncated: string[];
   notes: string[];
@@ -111,7 +114,9 @@ export class ProfileExportService {
          FROM profile_claims WHERE claimant_user_id = $1 ORDER BY created_at LIMIT $2`, [userId, cap + 1])).rows;
 
     // The member's own answer is theirs to take; the event is not, once its host is behind a private branch.
-    const behind = (await branchHidden(this.db, userId)).accounts;
+    const hidden = await branchHidden(this.db, userId);
+    const behind = hidden.accounts;
+    const hiddenPersons = new Set(hidden.persons);
     const rsvps = (await this.db.query(
       `SELECT i.event_id AS "eventId",
               CASE WHEN e.host_user_id = ANY($3::uuid[]) THEN NULL ELSE e.title END AS "eventTitle",
@@ -147,6 +152,23 @@ export class ProfileExportService {
               created_at AS "createdAt"
          FROM media_assets WHERE uploader_user_id = $1 ORDER BY created_at LIMIT $2`, [userId, cap + 1])).rows;
 
+    const unplacedMemberships = (await this.db.query(
+      `SELECT id, family_id AS "familyId", status, note, created_at AS "createdAt", ended_at AS "endedAt"
+         FROM unplaced_memberships WHERE account_id = $1 ORDER BY created_at LIMIT $2`, [userId, cap + 1])).rows;
+
+    const relationPathDrafts = (await this.db.query(
+      `SELECT id, family_id AS "familyId", target_name AS "targetName", steps, status,
+              created_at AS "createdAt", updated_at AS "updatedAt"
+         FROM relation_path_drafts WHERE author_user_id = $1 ORDER BY created_at LIMIT $2`, [userId, cap + 1])).rows
+      .filter((row) => !Array.isArray(row.steps) || !row.steps.some((step: unknown) =>
+        Boolean(step && typeof step === 'object' && typeof (step as { personId?: unknown }).personId === 'string'
+          && hiddenPersons.has((step as { personId: string }).personId))));
+
+    const distantJoins = (await this.db.query(
+      `SELECT id, family_id AS "familyId", way, status, created_at AS "createdAt",
+              opened_at AS "openedAt", second_decided_at AS "decidedAt"
+         FROM distant_relative_joins WHERE opened_by = $1 ORDER BY created_at LIMIT $2`, [userId, cap + 1])).rows;
+
     const notificationPreferences = (await this.db.query(
       `SELECT push_enabled AS "pushEnabled", sms_enabled AS "smsEnabled",
               family_events_enabled AS "familyEventsEnabled", community_posts_enabled AS "communityPostsEnabled"
@@ -166,6 +188,9 @@ export class ProfileExportService {
       communityComments: capped('communityComments', communityComments),
       familyTexts: capped('familyTexts', familyTexts),
       mediaUploads: capped('mediaUploads', mediaUploads),
+      unplacedMemberships: capped('unplacedMemberships', unplacedMemberships),
+      relationPathDrafts: capped('relationPathDrafts', relationPathDrafts),
+      distantJoins: capped('distantJoins', distantJoins),
       notificationPreferences,
       truncated,
       notes: [
@@ -184,6 +209,9 @@ export class ProfileExportService {
           claims: result.claims.length, rsvps: result.rsvps.length, messages: result.messages.length,
           communityPosts: result.communityPosts.length, communityComments: result.communityComments.length,
           familyTexts: result.familyTexts.length, mediaUploads: result.mediaUploads.length,
+          unplacedMemberships: result.unplacedMemberships.length,
+          relationPathDrafts: result.relationPathDrafts.length,
+          distantJoins: result.distantJoins.length,
         },
         truncated,
       },

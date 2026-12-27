@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kashyap_mobile/screens/new_family/distant_join_flows.dart';
 import 'package:kashyap_mobile/screens/new_family/family_pages_models.dart';
 import 'package:kashyap_mobile/screens/new_family/find_their_place_screen.dart';
 import 'package:kashyap_mobile/screens/new_family/how_related_path_screen.dart';
 import 'package:kashyap_mobile/screens/new_family/place_not_known_screen.dart';
 import 'package:kashyap_mobile/screens/new_family/second_yes_screen.dart';
+import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'package:kashyap_mobile/services/review_features.dart';
 import 'package:kashyap_mobile/theme/app_theme.dart';
 
@@ -197,4 +199,17 @@ void main() {
       );
     }
   }
+
+  testWidgets('DistantInviteChoiceScreen exposes existing-person distant invite option', (tester) async {
+    final api = GenealogyApiService(baseUrl: 'http://127.0.0.1:0');
+    await _pumpSmall2x(
+      tester,
+      _wrap(DistantInviteChoiceScreen(api: api), language: 'en', textScale: 1.0),
+    );
+    expect(find.byKey(const Key('distant-choice-existing')), findsOneWidget);
+    expect(find.byKey(const Key('distant-choice-path')), findsOneWidget);
+    expect(find.byKey(const Key('distant-choice-unplaced')), findsOneWidget);
+    expect(find.byKey(const Key('distant-choice-mit')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
