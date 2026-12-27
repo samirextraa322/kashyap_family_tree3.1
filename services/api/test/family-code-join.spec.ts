@@ -108,6 +108,7 @@ describe('family-code-join policy & safety units', () => {
 
   it('push text for all family-code-join notices is neutral with no member names', () => {
     const actions = [
+      'FAMILY_CODE_JOIN_UNDONE',
       'FAMILY_CODE_JOIN_WAITING',
       'FAMILY_CODE_JOIN_APPROVED',
       'FAMILY_CODE_JOIN_DECLINED',

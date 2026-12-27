@@ -245,6 +245,8 @@ export class AccountDeletionService implements OnModuleInit, OnModuleDestroy {
   private async cleanupDistantJoin(client: PoolClient, userId: string): Promise<void> {
     // The account row is scrubbed, not deleted, so FK CASCADE / SET NULL would never run here.
     // Its approved claims have already been revoked; no undo payload is needed for a deleted applicant.
+    await client.query(`UPDATE family_code_join_requests SET first_approval_by = NULL, first_approval_at = NULL, first_approval_key = NULL, first_approval_target_person_id = NULL, first_approval_relative_person_id = NULL, first_approval_details = NULL
+      WHERE first_approval_by = $1 OR account_id = $1`, [userId]);
     await client.query('DELETE FROM sole_admin_decisions WHERE account_id = $1', [userId]);
     await client.query('UPDATE sole_admin_decisions SET decided_by = NULL WHERE decided_by = $1', [userId]);
     await client.query('UPDATE sole_admin_decisions SET undone_by = NULL WHERE undone_by = $1', [userId]);

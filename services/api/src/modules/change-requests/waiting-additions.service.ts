@@ -1,3 +1,4 @@
+import { inFamilySql, requestFamilySql } from '../../database/repositories/families';
 import { BadRequestException, ConflictException, HttpException, Injectable, Logger, NotFoundException, Inject, forwardRef } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import {
@@ -140,8 +141,8 @@ export class WaitingAdditionsService {
   async mine(userId: string): Promise<MyWaitingAdditionDto[]> {
     return this.db.transaction(async (client) => {
       const rows = (await client.query<ChangeRequestRecord>(
-        `SELECT * FROM genealogy_change_requests
-          WHERE requester_user_id = $1 AND request_type = ANY($2::text[]) AND status = ANY($3::text[])
+        `SELECT r.* FROM genealogy_change_requests r
+          WHERE requester_user_id = $1 AND ${inFamilySql('$1::uuid', requestFamilySql('r'))} AND request_type = ANY($2::text[]) AND status = ANY($3::text[])
           ORDER BY created_at, id LIMIT 100`,
         [userId, NEW_PERSON_TYPES, WAITING],
       )).rows.filter((row) => !EXISTING_RELATIVE_KEYS.some((key) => row.proposed_changes?.[key]));

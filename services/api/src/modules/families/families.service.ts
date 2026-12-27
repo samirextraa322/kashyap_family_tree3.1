@@ -1,3 +1,4 @@
+import { LIVE_FAMILY_CODE_WAITING } from '../../database/repositories/family-code-waiting';
 import {
   BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException,
 } from '@nestjs/common';
@@ -92,6 +93,9 @@ export class FamiliesService {
 
       // The account row is held, so joining a family cannot happen at the same moment.
       await tx.query('SELECT 1 FROM user_accounts WHERE id = $1 FOR UPDATE', [accountId]);
+      if ((await tx.query(LIVE_FAMILY_CODE_WAITING, [accountId])).rows.length) {
+        throw new ConflictException({ errorCode: 'WITHDRAW_FAMILY_CODE_REQUEST_FIRST', message: 'Withdraw your waiting family-code request before starting a family.' });
+      }
       const refused = await this.refusalFor(tx, accountId);
       if (refused) throw refusal(refused);
 

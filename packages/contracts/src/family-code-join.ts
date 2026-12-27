@@ -74,6 +74,9 @@ export interface SubmitFamilyCodeJoinRequestDto {
 }
 
 export interface FamilyCodeJoinRequestDto {
+  reviewState?: 'WAITING_FIRST_APPROVAL' | 'ONE_MORE_ADMIN_NEEDED' | 'COMPLETED';
+  firstApprovalAt?: string | null;
+  firstApprovalPlacement?: FamilyCodeJoinAdminDecisionDto | null;
   id: string;
   familyId: string;
   familyNameNepali: string | null;

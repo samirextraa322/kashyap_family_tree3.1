@@ -1,3 +1,4 @@
+import { LIVE_FAMILY_CODE_WAITING } from '../../database/repositories/family-code-waiting';
 import { closeQrAccount, endSessions } from '../../database/repositories/end-sessions';
 import { clearAfterSeparation } from '../../database/repositories/separate-account';
 import { familyCodeJoinEnabled } from '../../platform/config/family-code-join';
@@ -91,7 +92,18 @@ export function assertAccountCanJoin(user: JoiningAccount): void {
 }
 
 /** The caller holds both rows and has made every check. Grants member access in this branch, never an authority role. */
-export async function joinAccountToPerson(tx: PoolClient, users: UserRepository, userId: string, person: { id: string; branch_id: string | null }, grantedBy: string): Promise<void> {
+export async function joinAccountToPerson(tx: PoolClient, users: UserRepository, userId: string, person: { id: string; branch_id: string | null }, grantedBy: string, familyCodeRequestId?: string): Promise<void> {
+  // A disabled entry-point switch must not bypass an existing waiting review.
+  const pending = await tx.query(
+    `${LIVE_FAMILY_CODE_WAITING}
+        AND r.family_id = (SELECT family_id FROM persons WHERE id = $2)
+        AND ($3::uuid IS NULL OR r.id <> $3::uuid)
+      LIMIT 1 FOR UPDATE OF r`,
+    [userId, person.id, familyCodeRequestId ?? null],
+  );
+  if (pending.rows.length) {
+    throw new ConflictException({ errorCode: 'FAMILY_CODE_REVIEW_REQUIRED', message: 'A family admin must decide the waiting family-code request' });
+  }
   await tx.query('UPDATE user_accounts SET person_id=$1,updated_at=NOW() WHERE id=$2', [person.id, userId]);
   await tx.query('UPDATE persons SET claimed_user_id=$1,is_claimed=true,version=version+1,updated_at=NOW() WHERE id=$2', [userId, person.id]);
   await startMembership(tx, userId, person.id);

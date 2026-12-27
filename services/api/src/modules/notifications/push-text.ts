@@ -26,6 +26,7 @@ const TEXT: ReadonlyArray<readonly [prefix: string, body: string]> = [
   ['RELATIVE_INVITE_DECLINED', 'तपाईंको निम्तोबारे जानकारी आएको छ। / There is news about your invitation.'],
   ['RELATIVE_INVITE_REMINDER', 'निम्तो खोल्ने व्यक्तिले अझै तपाईंको जवाफ पर्खिरहनुभएको छ। / Someone is still waiting for you to confirm your invitation.'],
   ['LINK_REQUEST_REMINDER', 'एक आफन्तले अझै तपाईंको जवाफ पर्खिरहनुभएको छ। / A relative is still waiting for your answer.'],
+  ['FAMILY_CODE_JOIN_UNDONE', 'तपाईंको अनुरोध फेरि पर्खाइमा छ। / Your approval was undone. Your request is waiting again.'],
   ['FAMILY_CODE_JOIN_WAITING', 'परिवारको कोडबाट जोडिन अनुरोध आएको छ। / Someone asked to join with a family code.'],
   ['FAMILY_CODE_JOIN_APPROVED', 'तपाईंको अनुरोध स्वीकृत भएको छ। / Your request to join has been approved.'],
   ['FAMILY_CODE_JOIN_DECLINED', 'तपाईंको अनुरोधबारे जानकारी आएको छ। / There is news about your request.'],

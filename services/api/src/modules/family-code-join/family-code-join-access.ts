@@ -1,6 +1,6 @@
 import { ForbiddenException } from '@nestjs/common';
 import type { PoolClient } from 'pg';
-import { branchHidden, requestBranch } from '../../database/repositories/branch-wall';
+import { branchHidden, branchMembershipCtes, requestBranch } from '../../database/repositories/branch-wall';
 import { endSessions } from '../../database/repositories/end-sessions';
 import { FIRST_FAMILY_ID } from '../../database/repositories/families';
 
@@ -14,6 +14,13 @@ export interface ActiveCodeUseRow {
 
 export interface JoinRequestRow {
   id: string;
+  first_approval_by: string | null;
+  first_approval_at: Date | null;
+  first_approval_key: string | null;
+  first_approval_target_person_id: string | null;
+  first_approval_relative_person_id: string | null;
+  first_approval_details: { decision: 'APPROVE' | 'OTHER_PLACE'; relationToRelative: 'CHILD' | 'PARENT' | 'SIBLING' | 'SPOUSE' | null;
+    proposedName: string | null; proposedNameLanguage: 'en' | 'ne' | null } | null;
   family_id: string;
   code_id: string;
   account_id: string;
@@ -86,7 +93,8 @@ export async function findActiveCodeUse(
         AND ($2::uuid IS NULL OR ip.family_id = $2::uuid)
         AND ($3::uuid IS NULL OR c.id = $3::uuid)
       ORDER BY u.used_at DESC, c.created_at DESC
-      LIMIT 1`,
+      LIMIT 1
+      FOR SHARE OF c, u, me, i, ip, f`,
     [accountId, familyId ?? null, codeId ?? null],
   );
   return res.rows[0] ?? null;
@@ -136,14 +144,15 @@ export async function activeFamilyAdmins(
 
     // Check private branch admins for this person if any branch is private.
     const pb = await tx.query<{ account_id: string }>(
-      `SELECT DISTINCT a.account_id
+      `WITH RECURSIVE ${branchMembershipCtes('$1::uuid')}
+       SELECT DISTINCT a.account_id
          FROM family_branch_admins a
          JOIN family_branches b ON b.id = a.branch_id AND b.family_id = $1 AND b.status = 'ACTIVE'
          JOIN family_memberships m ON m.account_id = a.account_id AND m.family_id = $1 AND m.status = 'ACTIVE'
          JOIN user_accounts u ON u.id = a.account_id AND u.is_active = TRUE AND u.is_suspended = FALSE AND u.deleted_at IS NULL
         WHERE EXISTS (
-          SELECT 1 FROM family_branch_roots r WHERE r.branch_id = b.id AND r.person_id = $2
-        ) OR b.is_private = FALSE`,
+          SELECT 1 FROM bmembers m WHERE m.branch_id = b.id AND m.person_id = $2 AND m.sure = TRUE
+        )`,
       [familyId, options.targetPersonId],
     );
     privateBranchAdmins = pb.rows.map((r) => r.account_id);
