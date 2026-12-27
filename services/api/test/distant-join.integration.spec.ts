@@ -428,6 +428,9 @@ describe('PLACE-46: distant relatives and place not known yet (PostgreSQL)', () 
       const root = join(__dirname, '../../../database/migrations');
       const downSql = readFileSync(join(root, '160_distant_join.down.sql'), 'utf8');
       const upSql = readFileSync(join(root, '160_distant_join.sql'), 'utf8');
+      // 161 builds on these tables, so it comes off first and goes back last.
+      const later = (name: string) => readFileSync(join(root, name), 'utf8');
+      await t.db.query(later('161_sole_admin_decisions.down.sql'));
       await t.db.query(downSql);
       const gone = await t.db.query(
         `SELECT count(*)::int AS n FROM information_schema.tables
@@ -440,6 +443,7 @@ describe('PLACE-46: distant relatives and place not known yet (PostgreSQL)', () 
           WHERE table_name IN ('unplaced_memberships', 'unplaced_invites', 'distant_relative_joins', 'relation_path_drafts', 'post_direct_invites')`,
       );
       expect(back.rows[0].n).toBe(5);
+      await t.db.query(later('161_sole_admin_decisions.sql'));
     });
   });
 

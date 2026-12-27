@@ -4,6 +4,29 @@ import 'genealogy_api_service.dart';
 /// Client helpers for PLACE-46 (`/distant-join/*`).
 /// Every call is gated behind the `familyDistantJoin` capability.
 
+/// Said before the tap when a single admin decides alone.
+const aloneNoticeNe =
+    'अहिले पुष्टि गर्ने अर्को व्यक्ति छैन, त्यसैले तपाईंको स्वीकृति पुग्छ। ७ दिनभित्र फिर्ता लिन सकिन्छ।';
+const aloneNoticeEn =
+    'Nobody else can confirm yet, so your yes is enough. You can undo it for 7 days.';
+
+/// Would this admin's yes be enough to place the waiting person? With
+/// [personId], for that record; without, for adding with relatives. False
+/// where the server cannot say: it decides again on the tap.
+Future<bool> placingAlone(GenealogyApiService api, String unplacedId,
+    [String? personId]) async {
+  try {
+    final answer = await api.requestJson(
+      '/distant-join/unplaced/${Uri.encodeComponent(unplacedId)}/alone'
+      '${personId == null ? '' : '?personId=${Uri.encodeQueryComponent(personId)}'}',
+      boundAccountId: api.chatAccountId,
+    );
+    return answer is Map && answer['alone'] == true;
+  } catch (_) {
+    return false;
+  }
+}
+
 String _pickName(String? ne, String? en, {required bool nepali}) {
   final a = (nepali ? ne : en)?.trim() ?? '';
   final b = (nepali ? en : ne)?.trim() ?? '';
@@ -30,6 +53,7 @@ class DistantJoinRequestItem {
     this.pathSteps = const [],
     this.isExpired = false,
     this.alreadyAnswered = false,
+    this.alone = false,
   });
 
   factory DistantJoinRequestItem.fromJson(Map<dynamic, dynamic> json) {
@@ -52,6 +76,7 @@ class DistantJoinRequestItem {
       status: '${json['status'] ?? 'WAITING_SECOND'}',
       isExpired: json['isExpired'] == true,
       alreadyAnswered: json['alreadyAnswered'] == true,
+      alone: json['alone'] == true,
       pathSteps: [
         for (final step in rawSteps)
           if (step is Map)
@@ -85,6 +110,7 @@ class DistantJoinRequestItem {
   final List<RelationPathStep> pathSteps;
   final bool isExpired;
   final bool alreadyAnswered;
+  final bool alone;
 
   SecondYesInfo toSecondYesInfo({required bool nepali}) {
     final personName = _pickName(personNameNe, personNameEn, nepali: nepali);
@@ -105,6 +131,7 @@ class DistantJoinRequestItem {
       isViaQr: way == 'QR',
       isExpired: isExpired,
       alreadyAnswered: alreadyAnswered,
+      alone: alone,
     );
   }
 }
@@ -464,13 +491,14 @@ Future<Map<String, dynamic>> placeExistingMember(
   return answer is Map ? Map<String, dynamic>.from(answer) : const {};
 }
 
-Future<void> placeUnplacedPath(
+/// The answer's `joined` says the people were added and the place given.
+Future<Map<String, dynamic>> placeUnplacedPath(
   GenealogyApiService api,
   String unplacedId, {
   String? targetName,
   required List<Map<String, dynamic>> steps,
 }) async {
-  await api.requestJson(
+  final answer = await api.requestJson(
     '/distant-join/unplaced/${Uri.encodeComponent(unplacedId)}/place-path',
     method: 'POST',
     boundAccountId: api.chatAccountId,
@@ -480,6 +508,7 @@ Future<void> placeUnplacedPath(
       'steps': steps,
     },
   );
+  return answer is Map ? Map<String, dynamic>.from(answer) : const {};
 }
 
 Future<void> submitRelationPath(

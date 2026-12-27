@@ -337,6 +337,7 @@ class _HowRelatedPathFlowScreenState extends State<HowRelatedPathFlowScreen> {
   final List<Map<String, dynamic>> _steps = [];
   String? _targetName;
   bool _submitted = false;
+  bool _joined = false;
 
   Future<void> _addStepDialog() async {
     final nameCtrl = TextEditingController();
@@ -468,10 +469,15 @@ class _HowRelatedPathFlowScreenState extends State<HowRelatedPathFlowScreen> {
                 ),
                 const SizedBox(height: 20),
                 Text(
-                  copy(
-                    ne: 'छुटेका सदस्यहरू सामान्य स्वीकृतिका लागि पठाइएका छन्। स्वीकृत भएपछि मात्र वृक्षमा थपिन्छन्।',
-                    en: 'Missing people were sent for normal approval. They are added to the tree only after approval.',
-                  ),
+                  _joined
+                      ? copy(
+                          ne: 'वंशवृक्षमा थपियो र उहाँ परिवारमा जोडिनुभयो। ७ दिनभित्र फिर्ता लिन सकिन्छ।',
+                          en: 'Added to the tree, and they have joined the family. You can undo it for 7 days.',
+                        )
+                      : copy(
+                          ne: 'छुटेका सदस्यहरू सामान्य स्वीकृतिका लागि पठाइएका छन्। स्वीकृत भएपछि मात्र वृक्षमा थपिन्छन्।',
+                          en: 'Missing people were sent for normal approval. They are added to the tree only after approval.',
+                        ),
                 ),
                 const SizedBox(height: 20),
                 FamilyPrimaryButton(
@@ -492,12 +498,25 @@ class _HowRelatedPathFlowScreenState extends State<HowRelatedPathFlowScreen> {
       onAddMissingPeople: () async {
         final unplacedId = widget.unplacedId;
         if (unplacedId != null) {
-          await placeUnplacedPath(
+          if (await placingAlone(widget.api, unplacedId)) {
+            if (!context.mounted ||
+                !await _confirmAlone(
+                  context,
+                  copy(
+                    ne: 'सूचीको अन्तिम व्यक्ति प्रतीक्षा गरिरहनुभएको व्यक्ति हुनुहुन्छ। $aloneNoticeNe',
+                    en: 'The last person in the list is the one who is waiting. $aloneNoticeEn',
+                  ),
+                )) {
+              return;
+            }
+          }
+          final answer = await placeUnplacedPath(
             widget.api,
             unplacedId,
             targetName: _targetName,
             steps: _steps,
           );
+          _joined = answer['joined'] == true;
         } else {
           await submitRelationPath(
             widget.api,
@@ -860,15 +879,29 @@ class _FindTheirPlaceFlowScreenState extends State<FindTheirPlaceFlowScreen> {
         ),
       );
       if (picked == null || !mounted) return;
-      await placeExistingMember(widget.api, member.id, picked.id);
+      if (await placingAlone(widget.api, member.id, picked.id)) {
+        if (!mounted ||
+            !await _confirmAlone(
+                context, copy(ne: aloneNoticeNe, en: aloneNoticeEn))) {
+          return;
+        }
+      }
+      if (!mounted) return;
+      final answer =
+          await placeExistingMember(widget.api, member.id, picked.id);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            copy(
-              ne: 'दोस्रो सहमतिका लागि पठाइयो।',
-              en: 'Sent for a second yes.',
-            ),
+            answer['status'] == 'JOINED'
+                ? copy(
+                    ne: 'उहाँ परिवारमा जोडिनुभयो।',
+                    en: 'They have joined the family.',
+                  )
+                : copy(
+                    ne: 'दोस्रो सहमतिका लागि पठाइयो।',
+                    en: 'Sent for a second yes.',
+                  ),
           ),
         ),
       );
@@ -1456,4 +1489,36 @@ class _UnplacedChatScreenState extends State<UnplacedChatScreen> {
       ),
     );
   }
+}
+
+/// The admin reads that their yes alone is enough, and then decides.
+Future<bool> _confirmAlone(BuildContext context, String words) async {
+  final yes = await showDialog<bool>(
+    context: context,
+    builder: (dialog) => AlertDialog(
+      scrollable: true,
+      content: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(words, key: const Key('alone-notice')),
+          const SizedBox(height: 20),
+          FilledButton(
+            key: const Key('alone-confirm'),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(dialog.launchText(ne: 'हो', en: 'Yes'),
+                textAlign: TextAlign.center),
+          ),
+          const SizedBox(height: 4),
+          TextButton(
+            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+            onPressed: () => Navigator.pop(dialog, false),
+            child: Text(
+                dialog.launchText(ne: 'रद्द गर्नुहोस्', en: 'Cancel')),
+          ),
+        ],
+      ),
+    ),
+  );
+  return yes == true;
 }

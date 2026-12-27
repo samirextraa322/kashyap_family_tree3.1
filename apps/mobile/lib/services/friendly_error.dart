@@ -100,6 +100,10 @@ const Map<String, ({String ne, String en})> _errorCodeMessages = {
     ne: 'यो निम्तो कसैले अझै स्वीकार गर्नुभएको छैन।',
     en: 'Nobody has accepted this invitation yet.',
   ),
+  'UNDO_NOT_POSSIBLE': (
+    ne: 'यो अब फिर्ता लिन मिल्दैन।',
+    en: 'This can no longer be undone.',
+  ),
   'NO_SECOND_CONFIRMATION_PERSON': (
     ne: 'अरू कसैले पनि पुष्टि गर्नुपर्छ। पहिले अर्को व्यवस्थापक वा नजिकको आफन्तलाई निम्तो पठाउनुहोस्।',
     en: 'Somebody else must also confirm. Invite a second admin or a closer relative first.',
