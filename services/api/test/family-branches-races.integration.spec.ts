@@ -88,4 +88,31 @@ describe('A private branch: changes that meet, and admins who have gone', () => 
     expect((await t.must(t.who.Prvadmin, 'get', `/family-branches/${dharan}`)).isAdmin).toBe(false);
     expect((await t.must(t.who.Prvtwo, 'get', `/family-branches/${dharan}`)).isAdmin).toBe(true);
   });
+
+  /** A private branch whose admins have stepped down, and one of its members offering. */
+  const offered = async () => {
+    await t.must(...close());
+    for (const name of ['Prvtwo', 'Prvadmin'] as const) await t.must(t.who[name], 'delete', `/family-branches/${dharan}/admins/${t.p[name]}`);
+    await t.must(t.who.Prvcousin, 'post', `/family-branches/${dharan}/admin-offers`);
+    const { offers } = await t.must(t.who.Pokowner, 'get', `/family-branches/${dharan}/admin-offers`);
+    return offers[0].offerId as string;
+  };
+  const admins = async () => (await t.db.query('SELECT account_id FROM family_branch_admins WHERE branch_id = $1', [dharan])).rows.map((r) => r.account_id);
+
+  it('an offer accepted twice at once makes one admin, once', async () => {
+    const offer = await offered();
+    const accept: Ask = [t.who.Pokowner, 'post', `/family-branches/${dharan}/admin-offers/${offer}/accept`];
+    expect(await inTurn(accept, accept)).toEqual([200, 409]);
+    expect(await admins()).toEqual([t.who.Prvcousin.userId]);
+  });
+
+  it('an offer accepted while ownership is being handed over is decided by who owns the family then', async () => {
+    const offer = await offered();
+    process.env.FAMILIES_START_ENABLED = 'true';
+    try {
+      const hand: Ask = [t.who.Pokowner, 'post', `/families/${t.family}/owner`, { personId: t.p.Poksis }];
+      expect(await inTurn(hand, [t.who.Pokowner, 'post', `/family-branches/${dharan}/admin-offers/${offer}/accept`])).toEqual([200, 403]);
+    } finally { delete process.env.FAMILIES_START_ENABLED; }
+    expect(await admins()).toEqual([]);
+  });
 });
