@@ -6,6 +6,7 @@ import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import { allowedFields, uuid } from '../../common/validation/request-fields';
 import { EventAudienceScope, GenealogyAudienceSelection, PrivacyVisibility, Role } from '@kashyap/contracts';
+import type { PoolClient } from 'pg';
 import { livingMinorSql } from '../../common/privacy/known-minor';
 import { survivorsOf } from '../../database/repositories/person-merge';
 import { FamilyCirclesService, PrivacyEngineService, type ViewerContext } from '../genealogy';
