@@ -5,6 +5,7 @@ import '../../services/family_dates.dart';
 import '../../services/friendly_time.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/look/app_icon.dart';
 import '../home_cards.dart';
 import 'home_feed_cards.dart';
 import 'home_feed_controller.dart';
@@ -231,6 +232,8 @@ class HomeFeedTopBlock extends StatelessWidget {
     required this.controller,
     required this.onCompose,
     required this.onRetry,
+    this.showComposer = true,
+    this.showShareButton = false,
   });
 
   final String authorName;
@@ -239,32 +242,52 @@ class HomeFeedTopBlock extends StatelessWidget {
   final HomeFeedController controller;
   final VoidCallback onCompose;
   final VoidCallback onRetry;
+  final bool showComposer;
+  final bool showShareButton;
 
   @override
   Widget build(BuildContext context) {
     final copy = context.launchText;
     final theme = Theme.of(context);
+    final colors = context.colors;
     final inlineError = controller.inlineError;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         HomeSectionTitle(
           copy(ne: 'पारिवारिक समाचार', en: 'Family news'),
+          action: showShareButton
+              ? TextButton.icon(
+                  key: const ValueKey('home-news-share'),
+                  style: TextButton.styleFrom(
+                    backgroundColor: colors.softPeach,
+                    foregroundColor: colors.accent,
+                    minimumSize: const Size(48, 48),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    shape: const StadiumBorder(),
+                  ),
+                  onPressed: onCompose,
+                  icon: AppIcon(AppGlyph.plus, size: 16, color: colors.accent),
+                  label: Text(copy(ne: 'साझा गर्नुहोस्', en: 'Share')),
+                )
+              : null,
         ),
-        const SizedBox(height: 10),
-        HomeComposerBar(
-          authorName: authorName,
-          personId: personId,
-          photoVersion: photoVersion,
-          onCompose: onCompose,
-          api: controller.api,
-        ),
+        if (showComposer) ...[
+          const SizedBox(height: 8),
+          HomeComposerBar(
+            authorName: authorName,
+            personId: personId,
+            photoVersion: photoVersion,
+            onCompose: onCompose,
+            api: controller.api,
+          ),
+        ],
         if (inlineError != null) ...[
           const SizedBox(height: 10),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
-              color: context.colors.softPeach,
+              color: colors.softPeach,
               borderRadius: BorderRadius.circular(16),
             ),
             child: Semantics(
@@ -285,7 +308,7 @@ class HomeFeedTopBlock extends StatelessWidget {
                     ),
                 },
                 style: theme.textTheme.bodySmall?.copyWith(
-                  color: context.colors.accent,
+                  color: colors.accent,
                 ),
               ),
             ),

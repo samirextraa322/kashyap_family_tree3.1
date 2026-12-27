@@ -33,7 +33,7 @@ class HomeHeroCard extends StatelessWidget {
   final Widget? photo;
 
   /// Small enough for the name to lead the card, with one thin ring.
-  static const faceSize = 80.0;
+  static const faceSize = 68.0;
 
   @override
   Widget build(BuildContext context) {

@@ -71,6 +71,8 @@ class PersonSearchScreen extends StatefulWidget {
 class _PersonSearchScreenState extends State<PersonSearchScreen>
     with WidgetsBindingObserver {
   final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
+  bool _homeSearchOpen = false;
   List<PersonSummary> _results = [];
   List<PersonSummary> _directory = [];
   Map<String, RelationSummary> _relations = const {};
@@ -377,6 +379,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     widget.apiService.chatReads.removeListener(_chatRead);
     widget.apiService.treeTabRequests.removeListener(_onTreeTabRequested);
     _searchController.dispose();
+    _searchFocusNode.dispose();
     super.dispose();
   }
 
@@ -426,6 +429,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
       // Home always opens as Home, not as an old search.
       if (tab == AppTab.home) {
         _searchController.clear();
+        _homeSearchOpen = false;
         ++_searchVersion;
         _isLoading = false;
         _error = null;
@@ -525,6 +529,28 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
         icon: const Icon(Icons.login));
   }
 
+  Widget _homeSearchButton() {
+    final copy = context.launchText;
+    return IconButton(
+      key: const ValueKey('home-search-button'),
+      tooltip: copy(ne: 'खोज्नुहोस्', en: 'Search'),
+      style: roundIconStyle(context),
+      icon: AppIcon(AppGlyph.search, size: 22, color: context.colors.text),
+      onPressed: () {
+        setState(() => _homeSearchOpen = !_homeSearchOpen);
+        if (_homeSearchOpen) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _searchFocusNode.requestFocus();
+          });
+        } else {
+          _searchController.clear();
+          _searchFocusNode.unfocus();
+          _performSearch('');
+        }
+      },
+    );
+  }
+
   /// The round buttons of a header: notices, then messages.
   List<Widget> _topActions() {
     final account = _accountButton();
@@ -533,6 +559,12 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
       _messagesButton(),
     ];
   }
+
+  /// Home's top-right actions: Search, Bell, Chat.
+  List<Widget> _homeTopActions() => [
+        _homeSearchButton(),
+        ..._topActions(),
+      ];
 
   @override
   Widget build(BuildContext context) {
@@ -772,17 +804,19 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     }
     final discovery = _tab == AppTab.tree && _canFindFamily;
     final hasQuery = _searchController.text.trim().isNotEmpty;
-    final searching = hasQuery || (_tab == AppTab.tree && !discovery);
     final home = _tab == AppTab.home;
+    final searching =
+        hasQuery || (home && _homeSearchOpen) || (_tab == AppTab.tree && !discovery);
     final searchField = TextField(
         key: const Key('family-search-query'),
         controller: _searchController,
+        focusNode: _searchFocusNode,
         onChanged: _performSearch,
         decoration: InputDecoration(
             hintText: context.launchText(
                 ne: 'परिवारका सदस्य खोज्नुहोस्…', en: 'Search family members…'),
             prefixIcon: const AppIcon(AppGlyph.search, size: 20),
-            suffixIcon: _searchController.text.isEmpty
+            suffixIcon: _searchController.text.isEmpty && !(home && _homeSearchOpen)
                 ? null
                 : IconButton(
                     tooltip: context.launchText(
@@ -790,6 +824,8 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                     icon: const AppIcon(AppGlyph.close, size: 20),
                     onPressed: () {
                       _searchController.clear();
+                      _searchFocusNode.unfocus();
+                      if (home) setState(() => _homeSearchOpen = false);
                       _performSearch('');
                     })));
     final searchResultWidgets = <Widget>[
@@ -980,7 +1016,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
           searchField: searchField,
           searching: searching,
           searchResultWidgets: searchResultWidgets,
-          headerActions: _topActions(),
+          headerActions: _homeTopActions(),
           onSignIn: widget.onSignIn,
           onFindFamily: _canFindFamily ? _openFamilyDiscovery : null,
           onViewVerification: _openVerification,

@@ -58,19 +58,27 @@ class PageHeader extends StatelessWidget {
             child: _Round(child: action)),
     ];
     final back = leading == null ? null : _Round(child: leading!);
-    // Large words get the whole width: the buttons move above them.
-    final large = MediaQuery.textScalerOf(context).scale(10) > 12;
+    // Large words (or a narrow screen with 3 buttons) get the whole width:
+    // the buttons move above them.
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final large = MediaQuery.textScalerOf(context).scale(10) > 12 ||
+        (buttons.length >= 3 && screenWidth < 360);
     final words = large
         ? Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
                 if (back != null || buttons.isNotEmpty)
-                  Row(children: [
-                    if (back != null) back,
-                    const Spacer(),
-                    ...buttons,
-                  ]),
+                  Wrap(
+                    alignment: WrapAlignment.end,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 0,
+                    runSpacing: 6,
+                    children: [
+                      if (back != null) back,
+                      ...buttons,
+                    ],
+                  ),
                 child,
               ])
         // Title and buttons start on one line on every tab, however long

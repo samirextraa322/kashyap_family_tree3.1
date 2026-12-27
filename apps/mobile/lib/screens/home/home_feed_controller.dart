@@ -95,6 +95,21 @@ class HomeFeedController extends ChangeNotifier {
   String? get inlineError => _inlineError;
   List<CultureArticle> get cultureArticles => _cultureArticles;
   ElderQuestion? get elderQuestion => _elderQuestion;
+  List<Map<String, dynamic>> get posts => _posts;
+  TreeNode? get tree => _tree;
+
+  /// One parent-gap prompt when not dismissed; excludes the viewer's own node.
+  TreeGapPrompt? get treeGap => findTreeGap(
+        tree: _tree,
+        dismissedUntilMs: {
+          ..._dismissedGaps,
+          if (_tree != null) 'parents:${_tree!.id}': 8640000000000000,
+        },
+        now: _now,
+      );
+
+  /// Distinct people visible in the loaded tree, or null before it loads.
+  int? get treePeopleCount => _tree == null ? null : countTreePeople(_tree);
 
   List<LinkRequest> get incomingLinks => _incomingLinks;
   List<LinkRequest> get outgoingLinks => _outgoingLinks;

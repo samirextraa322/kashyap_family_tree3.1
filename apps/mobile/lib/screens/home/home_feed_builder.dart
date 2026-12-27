@@ -8,6 +8,66 @@ import 'home_feed_models.dart';
 
 const Duration treeGapDismissDuration = Duration(days: 30);
 
+/// The single discovery/prompt card shown after Family news on Home.
+enum HomeCardOfDayKind { elder, grow, culture }
+
+/// Counts distinct non-empty person IDs visible in a loaded [TreeNode].
+int countTreePeople(TreeNode? tree) {
+  if (tree == null) return 0;
+  final ids = <String>{};
+  void visit(TreeNode node) {
+    if (node.id.isNotEmpty) ids.add(node.id);
+    for (final s in node.spouses) {
+      if (s.id.isNotEmpty) ids.add(s.id);
+    }
+    for (final a in node.ancestors) {
+      visit(a);
+    }
+    for (final d in node.children) {
+      visit(d);
+    }
+  }
+
+  visit(tree);
+  return ids.length;
+}
+
+/// Picks ONE card of the day steadily by Nepal date (never random per opening).
+///
+/// An unfinished tree of 3 or fewer people always gets [HomeCardOfDayKind.grow]
+/// when a grow step is available.
+HomeCardOfDayKind? pickCardOfTheDay({
+  required DateTime now,
+  required int? treePeopleCount,
+  required bool hasElder,
+  required bool hasGrow,
+  required bool hasCulture,
+}) {
+  if (hasGrow && treePeopleCount != null && treePeopleCount <= 3) {
+    return HomeCardOfDayKind.grow;
+  }
+  final available = <HomeCardOfDayKind>[
+    if (hasElder) HomeCardOfDayKind.elder,
+    if (hasGrow) HomeCardOfDayKind.grow,
+    if (hasCulture) HomeCardOfDayKind.culture,
+  ];
+  if (available.isEmpty) return null;
+  final today = nepalTodayDate(now);
+  final epochDay = today.difference(DateTime.utc(2020, 1, 1)).inDays.abs();
+  return available[epochDay % available.length];
+}
+
+/// Selects one culture article steadily by Nepal date.
+CultureArticle? pickCultureArticleOfTheDay(
+  List<CultureArticle> articles,
+  DateTime now,
+) {
+  if (articles.isEmpty) return null;
+  final today = nepalTodayDate(now);
+  final epochDay = today.difference(DateTime.utc(2020, 1, 1)).inDays.abs();
+  return articles[epochDay % articles.length];
+}
+
 /// Parses `GET /cultural/content/published` into typed articles.
 List<CultureArticle> parseCultureArticles(Object? raw) {
   if (raw is! List) return const [];
