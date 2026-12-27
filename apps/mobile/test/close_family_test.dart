@@ -9,6 +9,7 @@ import 'package:kashyap_mobile/screens/add_close_family_screen.dart';
 import 'package:kashyap_mobile/screens/my_change_requests_screen.dart';
 import 'package:kashyap_mobile/screens/my_family_screen.dart';
 import 'package:kashyap_mobile/screens/start/family_step.dart';
+import 'package:kashyap_mobile/services/bs_calendar.dart';
 import 'package:kashyap_mobile/services/family_sending.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'package:kashyap_mobile/widgets/add_relative.dart';
@@ -174,6 +175,62 @@ void main() {
     expect(family.drafts.value, isNull);
     await press(tester, find.byKey(const Key('family-invite-f')));
     expect(find.byType(AccessInviteScreen), findsOneWidget);
+  });
+
+  testWidgets('a whole birth date can be chosen, or typed with dashes',
+      (tester) async {
+    final family = Family();
+    await open(tester, family.api());
+    await write(tester, 'f', 'Hari Test');
+    await press(tester, find.byKey(const Key('family-more-f')));
+    // The year typed so far is where the picker opens.
+    await tester.enterText(find.byKey(const Key('family-born-f')), '2025');
+    await press(tester, find.byKey(const Key('family-born-pick-f')));
+    await press(tester, find.byKey(const ValueKey('family-date-year-2025')));
+    await press(tester, find.byKey(const ValueKey('family-date-month-5')));
+    final day = const BsDay(2025, 5, 14).ad!;
+    await press(
+        tester,
+        find.byKey(ValueKey(
+            'family-date-day-${day.toIso8601String().substring(0, 10)}')));
+    await press(tester, find.byKey(const ValueKey('family-date-choose')));
+    expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('family-born-f')))
+            .controller!
+            .text,
+        '2025-05-14');
+
+    // A year with a dash and nothing after it is still that year.
+    await write(tester, 'm', 'Maya Test');
+    await press(tester, find.byKey(const Key('family-more-m')));
+    await tester.enterText(find.byKey(const Key('family-born-m')), '2030');
+    await tester.enterText(find.byKey(const Key('family-born-m')), '2030-');
+    await press(tester, find.byKey(const Key('family-check')));
+    await press(tester, find.byKey(const Key('family-send')));
+    final people = rows(family);
+    expect(people[0], containsPair('birthDateBs', '2025-05-14'));
+    expect(people[1], containsPair('birthYearBs', 2030));
+  });
+
+  testWidgets('choosing in the English calendar sends an English date',
+      (tester) async {
+    final family = Family();
+    await open(tester, family.api());
+    await write(tester, 'f', 'Hari Test');
+    await press(tester, find.byKey(const Key('family-more-f')));
+    await press(tester, find.byKey(const Key('family-calendar-f-AD')));
+    await tester.enterText(
+        find.byKey(const Key('family-born-f')), '1983-08-30');
+    await press(tester, find.byKey(const Key('family-born-pick-f')));
+    await press(tester, find.byKey(const ValueKey('family-date-year-1983')));
+    await press(tester, find.byKey(const ValueKey('family-date-month-8')));
+    await press(
+        tester, find.byKey(const ValueKey('family-date-day-1983-08-12')));
+    await press(tester, find.byKey(const ValueKey('family-date-choose')));
+    await press(tester, find.byKey(const Key('family-check')));
+    await press(tester, find.byKey(const Key('family-send')));
+    expect(rows(family)[0], containsPair('birthDateAd', '1983-08-12'));
   });
 
   testWidgets('people already there are filled in and cannot be typed over',

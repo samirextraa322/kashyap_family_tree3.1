@@ -5,13 +5,17 @@ import 'package:flutter/material.dart';
 import '../localization/birth_date_words.dart';
 import '../localization/launch_copy.dart';
 import '../models/person.dart';
+import '../services/bs_calendar.dart';
+import '../services/calendar_time.dart';
 import '../services/families.dart';
 import '../services/friendly_error.dart';
+import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../services/waiting_additions.dart';
 import '../theme/app_theme.dart';
 import '../widgets/notification_invite.dart';
 import '../widgets/date_typing.dart';
+import '../widgets/family_date_picker.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
 import '../widgets/look/quiet_loading.dart';
@@ -49,7 +53,7 @@ class _Entry {
   bool notTheSame = false, more = false;
 
   bool get empty =>
-      existingId == null && name.text.trim().isEmpty && born.text.trim().isEmpty;
+      existingId == null && name.text.trim().isEmpty && typedDate(born.text).isEmpty;
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -567,7 +571,7 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
             ne: 'जीवित कि दिवंगत, छान्नुहोस्।',
             en: 'Choose living or passed away.');
       }
-      final born = entry.born.text.trim();
+      final born = typedDate(entry.born.text);
       if (born.isNotEmpty &&
           !validBirthDate(born, entry.calendar) &&
           !(entry.calendar == 'BS' && RegExp(r'^\d{4}$').hasMatch(born))) {
@@ -589,6 +593,31 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
           : copy(ne: 'पहिले आमाको नाम लेख्नुहोस्।', en: 'Write your mother’s name first.');
     }
     return null;
+  }
+
+  Future<void> _pickBorn(_Entry entry) async {
+    if (!_current || _sending) return;
+    final bs = entry.calendar == 'BS';
+    final typed = typedDate(entry.born.text);
+    final nepalNow = nepalWallClock(DateTime.now());
+    final today = DateTime.utc(nepalNow.year, nepalNow.month, nepalNow.day);
+    final picked = await showFamilyDatePicker(
+      context,
+      initial: bs
+          ? (BsDay.parse(typed) ?? BsDay.parse('$typed-01-01'))?.ad
+          : parseIsoDateOnly(typed),
+      first: DateTime.utc(1900),
+      last: today,
+      startInBs: bs,
+      startWithYear: true,
+      title: context.launchText(ne: 'जन्म मिति छान्नुहोस्', en: 'Choose birth date'),
+    );
+    if (!_current || _sending || picked == null) return;
+    _set(() {
+      entry.calendar = picked.bs == null ? 'AD' : 'BS';
+      entry.born.text =
+          picked.bs?.iso ?? picked.ad.toIso8601String().substring(0, 10);
+    });
   }
 
   void _check() {
@@ -632,7 +661,7 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
         ? null
         : _blocks().where((b) => b.slot == parent).firstOrNull?.known;
     final name = entry.name.text.trim().replaceAll(RegExp(r'\s+'), ' ');
-    final born = entry.born.text.trim();
+    final born = typedDate(entry.born.text);
     return {
       'key': key(slot),
       'relation': slot == 's'
@@ -965,7 +994,16 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
                         ],
                         entry.calendar,
                         (code) => _set(() => entry.calendar = code)),
-                    const SizedBox(height: 8),
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: TextButton.icon(
+                          key: Key('family-born-pick-$slot'),
+                          onPressed: _sending ? null : () => _pickBorn(entry),
+                          icon: const AppIcon(AppGlyph.event, size: 20),
+                          label: Text(copy(
+                              ne: 'पात्रोबाट मिति छान्नुहोस्',
+                              en: 'Choose the date'))),
+                    ),
                     TextField(
                       key: Key('family-born-$slot'),
                       controller: entry.born,
@@ -985,8 +1023,8 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
                     Text(
                         entry.calendar == 'BS'
                             ? copy(
-                                ne: 'पूरा मिति थाहा नभए साल मात्र लेख्नुहोस्।',
-                                en: 'If you do not know the day, write only the year.')
+                                ne: 'मिति यहाँ लेख्न पनि सकिन्छ। पूरा मिति थाहा नभए साल मात्र लेखे पुग्छ।',
+                                en: 'You can also type the date here. If you do not know the day, the year is enough.')
                             : dateTypingHint(context, bs: false),
                         style: theme.bodySmall),
                     TypedDateWords(entry.born, bs: entry.calendar == 'BS'),
