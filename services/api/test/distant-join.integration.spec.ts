@@ -4,6 +4,7 @@ import { join } from 'path';
 import { Role } from '@kashyap/contracts';
 import { NotificationInboxService } from '../src/modules/notifications/notification-inbox.service';
 import { AccountDeletionService } from '../src/modules/profile/account-deletion.service';
+import { accountFamiliesSql } from '../src/database/repositories/families';
 import { branchFamily, BranchFamily, Who } from './helpers/branch-family';
 import { readSurface } from './helpers/read-surface';
 
@@ -336,6 +337,35 @@ describe('PLACE-46: distant relatives and place not known yet (PostgreSQL)', () 
       const left = await t.must(salma, 'post', '/distant-join/unplaced/me/leave');
       expect(left.left).toBe(true);
     }, 600000);
+
+    it('sees no family at all: while waiting, after leaving, after being ended, or let in through another door', async () => {
+      const families = async (who: Who) => (await t.db.query<{ family_id: string }>(
+        `SELECT family_id FROM (${accountFamiliesSql('$1::uuid')}) seen`, [who.userId])).rows.map((r) => r.family_id);
+      const join = async (name: string) => {
+        const inv = await t.must(t.who.Pokowner, 'post', '/distant-join/unplaced/invites', { kind: 'MIT_FRIEND' });
+        const who = await adultAccount(name);
+        const me = await t.must(who, 'post', '/distant-join/unplaced/accept', { token: inv.token });
+        return { who, id: me.id as string };
+      };
+      const leaver = await join('Leaver Fictional');
+      expect(await families(leaver.who)).toEqual([]);
+      await t.must(leaver.who, 'post', '/distant-join/unplaced/me/leave');
+      expect(await families(leaver.who)).toEqual([]);
+
+      const ended = await join('Ended Fictional');
+      await t.must(t.who.Pokowner, 'post', `/distant-join/unplaced/${ended.id}/end`, {});
+      expect(await families(ended.who)).toEqual([]);
+
+      // The sign-in invite only opens the app: it must not show the family that has not placed them yet.
+      const invited = await join('Invited Fictional');
+      await t.db.query(
+        `INSERT INTO access_invites (family_id, issuer_account_id, destination_hash, destination_hint, channel, status, used_by, used_at, expires_at)
+         VALUES ($1, $2, $3, 'i***@example.org', 'email', 'used', $4, NOW(), NOW() + INTERVAL '1 day')`,
+        [t.family, t.who.Pokowner.userId, randomUUID().replace(/-/g, '').repeat(2), invited.who.userId]);
+      expect(await families(invited.who)).toEqual([]);
+      await t.must(invited.who, 'post', '/distant-join/unplaced/me/leave');
+      expect(await families(invited.who)).toEqual([]);
+    });
 
     it('hides unplaced members invited by a private branch from outside admins', async () => {
       await t.must(t.who.Prvadmin, 'post', `/family-branches/${dharan}/privacy`, { private: true });
