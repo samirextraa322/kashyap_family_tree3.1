@@ -13,6 +13,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/look/app_icon.dart';
 import '../../widgets/look/look_parts.dart';
 import '../../widgets/qr_picture.dart';
+import '../access_invite_screen.dart' show inviteShareChannel;
 import '../new_family/family_page_parts.dart';
 import 'connect_shared.dart';
 
@@ -36,6 +37,9 @@ class _ConnectAskScreenState extends State<ConnectAskScreen> {
   late final int _session;
   bool _busy = false;
   bool _noMarriage = false;
+  bool _returnedFromAddSpouse = false;
+  bool _copied = false;
+  bool _shared = false;
   String? _error;
   bool _lostAnswer = false;
   bool _chooseFamily = false;
@@ -68,6 +72,8 @@ class _ConnectAskScreenState extends State<ConnectAskScreen> {
       final hadCode = _issued != null;
       setState(() {
         _issued = null;
+        _copied = false;
+        _shared = false;
         _myFamilies = const [];
       });
       if (hadCode) unawaited(hideScreen(false));
@@ -80,6 +86,7 @@ class _ConnectAskScreenState extends State<ConnectAskScreen> {
       _busy = true;
       _error = null;
       _noMarriage = false;
+      _returnedFromAddSpouse = false;
       _lostAnswer = false;
     });
     try {
@@ -91,6 +98,8 @@ class _ConnectAskScreenState extends State<ConnectAskScreen> {
       unawaited(hideScreen(true));
       setState(() {
         _issued = code;
+        _copied = false;
+        _shared = false;
         _chooseFamily = false;
       });
     } catch (error) {
@@ -149,17 +158,72 @@ class _ConnectAskScreenState extends State<ConnectAskScreen> {
             .where((f) => f.id == _selectedFamilyId)
             .firstOrNull
         : widget.activeFamily;
+    final selfName = chosenFamily?.admins
+        .where((a) => a.personId == chosenFamily.personId)
+        .firstOrNull
+        ?.name(context.usesNepali);
     await openAddSpouseFromConnect(
       context,
       api: widget.api,
       personId: chosenFamily?.personId,
+      personName: selfName,
     );
+    if (!mounted || !_current) return;
+    setState(() {
+      _noMarriage = false;
+      _error = null;
+      _returnedFromAddSpouse = true;
+    });
+  }
+
+  Future<void> _shareCode(String code) async {
+    if (!_current) return;
+    final copy = context.launchText;
+    final text = copy(
+      ne: 'हाम्रो परिवार जोड्नको लागि यो एक पटक चल्ने कोड हो (३ दिनसम्म चल्छ)। तपाईंको लागि मात्र; अरूलाई नपठाउनुहोला। एपमा "मेरो परिवार" → "मसँग जीवनसाथीको कोड छ" खोलेर यो कोड राख्नुहोस्:\n$code',
+      en: 'This is a one-time code to connect our families (works for 3 days). Only for you; do not pass it on. Open the app → My family → "I have a code from my spouse" and paste:\n$code',
+    );
+    final chooserTitle = copy(ne: 'कोड पठाउनुहोस्', en: 'Share code');
+    try {
+      final result = await inviteShareChannel.invokeMethod<Object?>(
+        'shareText',
+        {'text': text, 'chooserTitle': chooserTitle},
+      );
+      if (!mounted || !_current) return;
+      if (result != false) {
+        setState(() => _shared = true);
+      } else {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            content: Text(
+              copy(
+                ne: 'पठाउन सकिएन। कोड कपी गरेर पठाउनुहोस्।',
+                en: 'Could not share. Copy the code and send it instead.',
+              ),
+            ),
+          ),
+        );
+      }
+    } catch (_) {
+      if (!mounted || !_current) return;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(
+            copy(
+              ne: 'पठाउन सकिएन। कोड कपी गरेर पठाउनुहोस्।',
+              en: 'Could not share. Copy the code and send it instead.',
+            ),
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> _copyCode(String code) async {
     if (!_current) return;
     await Clipboard.setData(ClipboardData(text: code));
     if (!mounted || !_current) return;
+    setState(() => _copied = true);
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(
         content: Text(
@@ -167,6 +231,32 @@ class _ConnectAskScreenState extends State<ConnectAskScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _leaveCodePage() async {
+    if (!_current) return;
+    if (_copied || _shared) {
+      Navigator.pop(context, true);
+      return;
+    }
+    final copy = context.launchText;
+    final close = await showConnectConfirmDialog(
+      context,
+      title: copy(
+        ne: 'कोड कपी वा पठाउनुभयो?',
+        en: 'Did you copy or share the code?',
+      ),
+      body: copy(
+        ne: 'यो पाना बन्द गरेपछि यो कोड फेरि देखिँदैन।',
+        en: 'Once you close this page, this code will not be shown again.',
+      ),
+      yesLabel: copy(ne: 'बन्द गर्नुहोस्', en: 'Close'),
+      noLabel: copy(ne: 'यहीँ बस्नुहोस्', en: 'Stay here'),
+      yesKey: const Key('connect-code-close-yes'),
+    );
+    if (close && mounted && _current) {
+      Navigator.pop(context, true);
+    }
   }
 
   @override
@@ -221,6 +311,15 @@ class _ConnectAskScreenState extends State<ConnectAskScreen> {
                   en: 'You will get a one-time code. After your spouse says yes, you check who answered, and admins of both families have 7 days to object.',
                 ),
               ),
+              const SizedBox(height: 12),
+              FamilyInfoNote(
+                key: const Key('connect-ask-precondition'),
+                icon: Icons.info_outline,
+                text: copy(
+                  ne: 'तपाईंको जीवनसाथी पहिले नै यस परिवारको वंशवृक्षमा जीवनसाथीका रूपमा हुनुपर्छ, र जवाफ दिन उहाँसँग एप र आफ्नै परिवार हुनुपर्छ।',
+                  en: "Your spouse must already be in this family's tree as your spouse, and they need the app and a family of their own to answer.",
+                ),
+              ),
               if (_chooseFamily && _myFamilies.isNotEmpty) ...[
                 const SizedBox(height: 18),
                 Text(
@@ -268,6 +367,26 @@ class _ConnectAskScreenState extends State<ConnectAskScreen> {
                     ),
                   ),
               ],
+              if (_returnedFromAddSpouse) ...[
+                const SizedBox(height: 16),
+                SoftCard(
+                  key: const Key('connect-returned-add-spouse'),
+                  margin: EdgeInsets.zero,
+                  color: context.colors.softPeach,
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Text(
+                      copy(
+                        ne: 'जीवनसाथी थप्ने अनुरोध पठाइएको भए प्रमाणित भएपछि यहाँ फर्केर कोड बनाउनुहोस्।',
+                        en: 'If you sent a request to add your spouse, come back and make a code once it is verified.',
+                      ),
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: context.colors.text,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
               if (_noMarriage) ...[
                 const SizedBox(height: 16),
                 ConnectNoMarriageCard(
@@ -287,11 +406,19 @@ class _ConnectAskScreenState extends State<ConnectAskScreen> {
                   onRetry: _lostAnswer ? _makeCode : null,
                 ),
               ],
+              if (_lostAnswer) ...[
+                const SizedBox(height: 10),
+                FamilySecondaryButton(
+                  buttonKey: const Key('connect-check-my-family'),
+                  label: copy(ne: 'मेरो परिवार हेर्नुहोस्', en: 'Check My family'),
+                  onPressed: _busy ? null : () => Navigator.pop(context),
+                ),
+              ],
               const SizedBox(height: 24),
               FamilyPrimaryButton(
                 buttonKey: const Key('connect-make-code'),
                 label: copy(ne: 'कोड बनाउनुहोस्', en: 'Make a code'),
-                onPressed: _busy ? null : _makeCode,
+                onPressed: (_busy || _lostAnswer) ? null : _makeCode,
               ),
               const SizedBox(height: 6),
               FamilyTertiaryButton(
@@ -311,126 +438,152 @@ class _ConnectAskScreenState extends State<ConnectAskScreen> {
     final colors = context.colors;
     final theme = Theme.of(context);
     final expiresText = connectDateText(context, issued.expiresAt);
-    return Scaffold(
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: pageInsets(
-            context,
-            const EdgeInsets.fromLTRB(20, 8, 20, 24),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              FamilyPageTopBar(
-                title: copy(ne: 'तपाईंको कोड', en: 'Your code'),
-                onBack: () => Navigator.pop(context, true),
-                backKey: const Key('connect-code-back'),
-              ),
-              const SizedBox(height: 16),
-              SoftCard(
-                margin: EdgeInsets.zero,
-                child: Padding(
-                  padding: const EdgeInsets.all(18),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      QrPicture(
-                        key: const Key('connect-qr-picture'),
-                        data: connectQrLink(issued.code),
-                        label: copy(
-                          ne: 'परिवार जोड्ने QR कोड',
-                          en: 'QR code to connect families',
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 12,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colors.field,
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        // A screen reader must never read the 43 characters out.
-                        child: Semantics(
+    final groups = formatConnectCodeGroups(issued.code);
+    return PopScope(
+      canPop: _copied || _shared,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _leaveCodePage();
+      },
+      child: Scaffold(
+        body: SafeArea(
+          child: SingleChildScrollView(
+            padding: pageInsets(
+              context,
+              const EdgeInsets.fromLTRB(20, 8, 20, 24),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                FamilyPageTopBar(
+                  title: copy(ne: 'तपाईंको कोड', en: 'Your code'),
+                  onBack: _leaveCodePage,
+                  backKey: const Key('connect-code-back'),
+                ),
+                const SizedBox(height: 16),
+                SoftCard(
+                  margin: EdgeInsets.zero,
+                  child: Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        QrPicture(
+                          key: const Key('connect-qr-picture'),
+                          data: connectQrLink(issued.code),
                           label: copy(
-                            ne: 'एक पटक चल्ने कोड। कपी गर्न कपी बटन थिच्नुहोस्।',
-                            en: 'One-time code. Use the copy button to copy it.',
+                            ne: 'परिवार जोड्ने QR कोड',
+                            en: 'QR code to connect families',
                           ),
-                          excludeSemantics: true,
-                          child: SelectableText(
-                            issued.code,
+                        ),
+                        const SizedBox(height: 16),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.field,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          // A screen reader must never read the 43 characters out.
+                          child: Semantics(
                             key: const Key('connect-code-text'),
-                            textAlign: TextAlign.center,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: 0.6,
+                            label: copy(
+                              ne: 'एक पटक चल्ने कोड। पठाउन वा कपी गर्न बटन थिच्नुहोस्।',
+                              en: 'One-time code. Use the share or copy button.',
+                            ),
+                            excludeSemantics: true,
+                            child: Wrap(
+                              alignment: WrapAlignment.center,
+                              spacing: 10,
+                              runSpacing: 6,
+                              children: [
+                                for (final group in groups)
+                                  Text(
+                                    group,
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      fontFamily: 'Mukta',
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                      fontWeight: FontWeight.w600,
+                                      letterSpacing: 0.6,
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 14),
-                      FamilyPrimaryButton(
-                        buttonKey: const Key('connect-copy-code'),
-                        label: copy(ne: 'कोड कपी गर्नुहोस्', en: 'Copy code'),
-                        icon: const Icon(Icons.copy_outlined, size: 20),
-                        onPressed: () => _copyCode(issued.code),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              SoftCard(
-                margin: EdgeInsets.zero,
-                color: colors.softPeach,
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        copy(
-                          ne: 'यो जीवनसाथीलाई मात्र दिनुहोस्। यो एक पटक मात्र चल्छ, ३ दिनसम्म।',
-                          en: 'Give it only to your spouse. It works once, for 3 days.',
+                        const SizedBox(height: 14),
+                        FamilyPrimaryButton(
+                          buttonKey: const Key('connect-share-code'),
+                          label: copy(ne: 'कोड पठाउनुहोस्', en: 'Share code'),
+                          icon: const Icon(Icons.share_outlined, size: 20),
+                          onPressed: () => _shareCode(issued.code),
                         ),
-                        key: const Key('connect-code-warning'),
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        copy(
-                          ne: 'यो कोड अहिले मात्र देखिन्छ। कतै पनि सुरक्षित राखिँदैन।',
-                          en: 'This code is shown only now. It is not saved anywhere.',
-                        ),
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: colors.text,
-                        ),
-                      ),
-                      if (expiresText != null) ...[
-                        const SizedBox(height: 6),
-                        Text(
-                          copy(
-                            ne: 'अन्तिम मिति: $expiresText',
-                            en: 'Expires on $expiresText',
-                          ),
-                          style: theme.textTheme.bodySmall,
+                        const SizedBox(height: 10),
+                        FamilySecondaryButton(
+                          buttonKey: const Key('connect-copy-code'),
+                          background: colors.raised,
+                          label: copy(ne: 'कोड कपी गर्नुहोस्', en: 'Copy code'),
+                          icon: const Icon(Icons.copy_outlined, size: 20),
+                          onPressed: () => _copyCode(issued.code),
                         ),
                       ],
-                    ],
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 20),
-              FamilySecondaryButton(
-                buttonKey: const Key('connect-code-done'),
-                label: copy(ne: 'ठीक छ', en: 'Done'),
-                onPressed: () => Navigator.pop(context, true),
-              ),
-            ],
+                const SizedBox(height: 16),
+                SoftCard(
+                  margin: EdgeInsets.zero,
+                  color: colors.softPeach,
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          copy(
+                            ne: 'यो जीवनसाथीलाई मात्र दिनुहोस्। यो एक पटक मात्र चल्छ, ३ दिनसम्म।',
+                            en: 'Give it only to your spouse. It works once, for 3 days.',
+                          ),
+                          key: const Key('connect-code-warning'),
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          copy(
+                            ne: 'यो कोड अहिले मात्र देखिन्छ। कतै पनि सुरक्षित राखिँदैन।',
+                            en: 'This code is shown only now. It is not saved anywhere.',
+                          ),
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: colors.text,
+                          ),
+                        ),
+                        if (expiresText != null) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            copy(
+                              ne: 'अन्तिम मिति: $expiresText',
+                              en: 'Expires on $expiresText',
+                            ),
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                FamilySecondaryButton(
+                  buttonKey: const Key('connect-code-done'),
+                  label: copy(ne: 'ठीक छ', en: 'Done'),
+                  onPressed: _leaveCodePage,
+                ),
+              ],
+            ),
           ),
         ),
       ),

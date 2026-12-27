@@ -114,7 +114,7 @@ class _ConnectDetailScreenState extends State<ConnectDetailScreen> {
 
   Future<void> _object() async {
     final c = _connection;
-    if (c == null || _busy || !_current) return;
+    if (c == null || _busy || _lostAnswer || !_current) return;
     final copy = context.launchText;
     final sure = await showConnectConfirmDialog(
       context,
@@ -134,38 +134,77 @@ class _ConnectDetailScreenState extends State<ConnectDetailScreen> {
 
   Future<void> _withdrawObjection() async {
     final c = _connection;
-    if (c == null) return;
+    if (c == null || _busy || _lostAnswer || !_current) return;
     await _run(() => withdrawObjectionFamilyConnection(widget.api, c.connectionId));
   }
 
   Future<void> _approveEarly() async {
     final c = _connection;
-    if (c == null) return;
+    if (c == null || _busy || _lostAnswer || !_current) return;
+    final copy = context.launchText;
+    final sure = await showConnectConfirmDialog(
+      context,
+      title: copy(
+        ne: '७ दिन नकुरी छिट्टै खोल्ने?',
+        en: 'Open early before 7 days?',
+      ),
+      body: copy(
+        ne: 'दुवै परिवारका व्यवस्थापकले सहमति दिएमा यो सम्बन्ध तुरुन्तै खुल्नेछ। जीवनसाथी, आमाबुबा र १८+ दाजुभाइ/दिदीबहिनी देखिन सक्छन्।',
+        en: 'If an admin on both sides agrees, the connection opens right away. The spouse, parents, and 18+ brothers or sisters may become visible.',
+      ),
+      yesLabel: copy(
+        ne: 'छिट्टै खोल्न सहमति दिनुहोस्',
+        en: 'Approve early',
+      ),
+    );
+    if (!sure || !_current) return;
     await _run(() => approveFamilyConnection(widget.api, c.connectionId));
+  }
+
+  Future<void> _makeNewCode() async {
+    if (_busy || _lostAnswer || !_current) return;
+    final copy = context.launchText;
+    final sure = await showConnectConfirmDialog(
+      context,
+      title: copy(
+        ne: 'नयाँ कोड बनाउने?',
+        en: 'Make a new code?',
+      ),
+      body: copy(
+        ne: 'नयाँ कोड बनाउनुभएमा पुरानो कोड चल्न छाड्नेछ।',
+        en: 'If you make a new code, the old code will stop working.',
+      ),
+      yesLabel: copy(
+        ne: 'नयाँ कोड बनाउनुहोस्',
+        en: 'Make a new code',
+      ),
+    );
+    if (!sure || !_current) return;
+    _askAgain();
   }
 
   Future<void> _undo() async {
     final c = _connection;
-    if (c == null || _busy || !_current) return;
+    if (c == null || _busy || _lostAnswer || !_current) return;
     final copy = context.launchText;
-    final isCancel = c.state == FamilyConnectionState.waitingAnswer;
+    final isOpen = c.state == FamilyConnectionState.open;
     final sure = await showConnectConfirmDialog(
       context,
-      title: isCancel
+      title: !isOpen
           ? copy(ne: 'अनुरोध रद्द गर्ने?', en: 'Cancel this request?')
-          : copy(ne: 'सम्बन्ध हटाउने?', en: 'Undo this connection?'),
-      body: c.state != FamilyConnectionState.open
+          : copy(ne: 'परिवारको सम्बन्ध हटाउने?', en: 'Disconnect these families?'),
+      body: !isOpen
           ? copy(
-              ne: 'अहिलेसम्म कसैले केही देखेको छैन। दुवै परिवार पहिलेजस्तै रहनेछन्।',
-              en: 'Nobody sees anything yet. Both families stay as they are.',
+              ne: 'अहिलेसम्म केही देखिएको छैन। दुवै परिवार पहिलेजस्तै रहनेछन्।',
+              en: 'Nothing has been seen yet. Both families stay as they are.',
             )
           : copy(
-        ne: 'दुवै पक्षले तुरुन्तै एकअर्कालाई देख्न छाड्नेछन्। दुवै परिवार पहिलेजस्तै रहनेछन्।',
-        en: 'Both sides will stop seeing each other at once. Both families stay as they are.',
-      ),
-      yesLabel: isCancel
+              ne: 'दुवै पक्षले तुरुन्तै एकअर्कालाई देख्न छाड्नेछन्। दुवै परिवार पहिलेजस्तै रहनेछन्।',
+              en: 'Both sides will stop seeing each other at once. Both families stay as they are.',
+            ),
+      yesLabel: !isOpen
           ? copy(ne: 'रद्द गर्नुहोस्', en: 'Cancel request')
-          : copy(ne: 'हटाउनुहोस्', en: 'Undo'),
+          : copy(ne: 'सम्बन्ध हटाउनुहोस्', en: 'Disconnect'),
     );
     if (!sure || !_current) return;
     await _run(() => undoFamilyConnection(widget.api, c.connectionId));
@@ -282,9 +321,8 @@ class _ConnectDetailScreenState extends State<ConnectDetailScreen> {
                       if (c.state != FamilyConnectionState.waitingPeriod &&
                           c.state != FamilyConnectionState.objected &&
                           c.state != FamilyConnectionState.open &&
-                          !(c.state ==
-                                  FamilyConnectionState.waitingConfirmation &&
-                              !c.canConfirm)) ...[
+                          c.state !=
+                              FamilyConnectionState.waitingConfirmation) ...[
                         const SizedBox(height: 8),
                         Text(
                           connectStateSentence(context, c),
@@ -328,10 +366,13 @@ class _ConnectDetailScreenState extends State<ConnectDetailScreen> {
                 FamilyTertiaryButton(
                   buttonKey: const Key('connect-undo'),
                   foreground: colors.accent,
-                  label: c.state == FamilyConnectionState.waitingAnswer
-                      ? copy(ne: 'अनुरोध रद्द गर्नुहोस्', en: 'Cancel request')
-                      : copy(ne: 'सम्बन्ध हटाउनुहोस्', en: 'Undo connection'),
-                  onPressed: _busy ? null : _undo,
+                  label: c.state == FamilyConnectionState.open
+                      ? copy(
+                          ne: 'परिवारको सम्बन्ध हटाउनुहोस्',
+                          en: 'Disconnect families',
+                        )
+                      : copy(ne: 'अनुरोध रद्द गर्नुहोस्', en: 'Cancel request'),
+                  onPressed: (_busy || _lostAnswer) ? null : _undo,
                 ),
               ],
             ],
@@ -348,15 +389,27 @@ class _ConnectDetailScreenState extends State<ConnectDetailScreen> {
     final theme = Theme.of(context);
     switch (c.state) {
       case FamilyConnectionState.waitingAnswer:
+        final asked = connectDateText(context, c.askedAt);
         final expires = connectDateText(context, c.expiresAt);
         return [
           FamilyInfoNote(
             glyph: AppGlyph.lock,
             text: copy(
-              ne: 'सुरक्षाका लागि कोड फेरि देखाइँदैन। कोड हरायो भने यसलाई रद्द गरेर फेरि अनुरोध गर्नुहोस्।',
-              en: 'For safety, the code is not shown again. If it was lost, cancel this request and ask again.',
+              ne: 'सुरक्षाका लागि कोड फेरि देखाइँदैन। कोड हरायो भने नयाँ कोड बनाउनुहोस् वा अनुरोध रद्द गर्नुहोस्।',
+              en: 'For safety, the code is not shown again. If it was lost, make a new code or cancel this request.',
             ),
           ),
+          if (asked != null) ...[
+            const SizedBox(height: 8),
+            FamilyInfoNote(
+              key: const Key('connect-asked-at'),
+              glyph: AppGlyph.event,
+              text: copy(
+                ne: 'अनुरोध पठाएको मिति: $asked',
+                en: 'Sent on $asked',
+              ),
+            ),
+          ],
           if (expires != null) ...[
             const SizedBox(height: 8),
             FamilyInfoNote(
@@ -367,6 +420,12 @@ class _ConnectDetailScreenState extends State<ConnectDetailScreen> {
               ),
             ),
           ],
+          const SizedBox(height: 18),
+          FamilySecondaryButton(
+            buttonKey: const Key('connect-make-new-code'),
+            label: copy(ne: 'नयाँ कोड बनाउनुहोस्', en: 'Make a new code'),
+            onPressed: (_busy || _lostAnswer) ? null : _makeNewCode,
+          ),
         ];
       case FamilyConnectionState.waitingConfirmation:
         if (!c.canConfirm) {
@@ -388,6 +447,8 @@ class _ConnectDetailScreenState extends State<ConnectDetailScreen> {
         final says = c.otherSideSays;
         final saidPerson = says?.personName(nepali);
         final saidFamily = says?.familyName(nepali);
+        final answered = connectDateText(context, c.answeredAt);
+        final confirmBy = connectDateText(context, c.expiresAt);
         return [
           SoftCard(
             key: const Key('connect-confirm-card'),
@@ -437,6 +498,30 @@ class _ConnectDetailScreenState extends State<ConnectDetailScreen> {
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodyLarge,
                     ),
+                  if (answered != null) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      copy(
+                        ne: 'जवाफ आएको: $answered',
+                        en: 'Answered on $answered',
+                      ),
+                      key: const Key('connect-answered-at'),
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
+                  if (confirmBy != null) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      copy(
+                        ne: 'पक्का गर्ने अन्तिम मिति: $confirmBy',
+                        en: 'Confirm by $confirmBy',
+                      ),
+                      key: const Key('connect-confirm-by'),
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   Text(
                     copy(
@@ -487,6 +572,18 @@ class _ConnectDetailScreenState extends State<ConnectDetailScreen> {
                   const SizedBox(height: 8),
                   Text(
                     copy(
+                      ne: 'यो मितिपछि आफैँ खुल्छ।',
+                      en: 'It opens by itself after this date.',
+                    ),
+                    key: const Key('connect-auto-open-note'),
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colors.text,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    copy(
                       ne: 'त्यतिन्जेलसम्म कुनै पनि परिवारका व्यवस्थापकले आपत्ति जनाउन सक्नुहुन्छ।',
                       en: 'An admin of either family can object until then.',
                     ),
@@ -522,15 +619,17 @@ class _ConnectDetailScreenState extends State<ConnectDetailScreen> {
               ),
             ),
           ),
+          const SizedBox(height: 14),
+          const ConnectScopeCard(),
           if (c.canApprove) ...[
             const SizedBox(height: 14),
-            FamilyPrimaryButton(
+            FamilySecondaryButton(
               buttonKey: const Key('connect-approve'),
               label: copy(
                 ne: 'छिट्टै खोल्न सहमति दिनुहोस्',
                 en: 'Approve early',
               ),
-              onPressed: _busy ? null : _approveEarly,
+              onPressed: (_busy || _lostAnswer) ? null : _approveEarly,
             ),
           ],
           if (c.canObject) ...[
@@ -539,7 +638,7 @@ class _ConnectDetailScreenState extends State<ConnectDetailScreen> {
               buttonKey: const Key('connect-object'),
               foreground: colors.accent,
               label: copy(ne: 'आपत्ति जनाउनुहोस्', en: 'Object'),
-              onPressed: _busy ? null : _object,
+              onPressed: (_busy || _lostAnswer) ? null : _object,
             ),
           ],
         ];
@@ -566,7 +665,7 @@ class _ConnectDetailScreenState extends State<ConnectDetailScreen> {
                 ne: 'आपत्ति फिर्ता लिनुहोस्',
                 en: 'Withdraw objection',
               ),
-              onPressed: _busy ? null : _withdrawObjection,
+              onPressed: (_busy || _lostAnswer) ? null : _withdrawObjection,
             ),
           ],
           if (c.canObject) ...[
@@ -575,7 +674,7 @@ class _ConnectDetailScreenState extends State<ConnectDetailScreen> {
               buttonKey: const Key('connect-object'),
               foreground: colors.accent,
               label: copy(ne: 'आपत्ति जनाउनुहोस्', en: 'Object'),
-              onPressed: _busy ? null : _object,
+              onPressed: (_busy || _lostAnswer) ? null : _object,
             ),
           ],
         ];
@@ -640,8 +739,8 @@ class _ConnectDetailScreenState extends State<ConnectDetailScreen> {
           FamilyInfoNote(
             key: const Key('connect-open-hidden-note'),
             text: copy(
-              ne: 'कोही नदेखिनुभएको हो? १८ वर्षभन्दा कम उमेरका कोही पनि देखिँदैनन्, र दाजुभाइ वा दिदीबहिनीको आफ्नै परिवारले जन्म वर्ष नथप्दासम्म उहाँ नदेखिन सक्नुहुन्छ।',
-              en: 'Someone missing? Anyone under 18 stays hidden, and a brother or sister may stay hidden until their own family adds a birth year.',
+              ne: 'कोही नदेखिनुभएको हो? १८ वर्षभन्दा कम उमेरका वा गोप्य राखिएका व्यक्ति देखिँदैनन्। जन्म वर्ष नलेखिएका दाजुभाइ वा दिदीबहिनी पनि नदेखिन सक्नुहुन्छ।',
+              en: 'Someone missing? Anyone under 18 or kept private stays hidden. So may a brother or sister whose birth year is not recorded.',
             ),
           ),
         ];

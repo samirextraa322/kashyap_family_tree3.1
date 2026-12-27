@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../localization/launch_copy.dart';
 import '../../services/families.dart';
@@ -48,6 +49,8 @@ class _ConnectAnswerFlowScreenState extends State<ConnectAnswerFlowScreen> {
   FamilyConnectionPreview? _preview;
   bool _busy = false;
   bool _noMarriage = false;
+  bool _noFamily = false;
+  bool _returnedFromAddSpouse = false;
   bool _chooseFamily = false;
   bool _lostAnswer = false;
   bool? _lastAccept;
@@ -108,6 +111,8 @@ class _ConnectAnswerFlowScreenState extends State<ConnectAnswerFlowScreen> {
       _busy = true;
       _error = null;
       _noMarriage = false;
+      _noFamily = false;
+      _returnedFromAddSpouse = false;
       _chooseFamily = false;
       _lostAnswer = false;
       _step = _Step.enter;
@@ -148,6 +153,8 @@ class _ConnectAnswerFlowScreenState extends State<ConnectAnswerFlowScreen> {
       _lastAccept = accept;
       _error = null;
       _noMarriage = false;
+      _noFamily = false;
+      _returnedFromAddSpouse = false;
       _lostAnswer = false;
     });
     try {
@@ -184,8 +191,13 @@ class _ConnectAnswerFlowScreenState extends State<ConnectAnswerFlowScreen> {
     } catch (error) {
       if (!_current) return;
       final errorCode = error is ApiRequestException ? error.errorCode : null;
-      if (errorCode == 'CONNECT_NO_MARRIAGE') {
-        setState(() => _noMarriage = true);
+      if (errorCode == 'CONNECT_NO_FAMILY') {
+        setState(() {
+          _noFamily = true;
+          _noMarriage = false;
+        });
+      } else if (errorCode == 'CONNECT_NO_MARRIAGE') {
+        await _checkNoMarriageOrNoFamily();
       } else if (errorCode == 'CONNECT_CHOOSE_FAMILY') {
         await _loadOwnFamilies();
       } else if (isConnectionProblem(error)) {
@@ -230,16 +242,103 @@ class _ConnectAnswerFlowScreenState extends State<ConnectAnswerFlowScreen> {
     }
   }
 
+  Future<void> _checkNoMarriageOrNoFamily() async {
+    try {
+      final mine = await loadMyFamilies(widget.api);
+      if (!_current) return;
+      if (mine.families.isEmpty) {
+        setState(() {
+          _noFamily = true;
+          _noMarriage = false;
+        });
+        return;
+      }
+      setState(() {
+        _noFamily = false;
+        _noMarriage = true;
+      });
+    } catch (_) {
+      if (!_current) return;
+      setState(() {
+        if (widget.activeFamily == null) {
+          _noFamily = true;
+          _noMarriage = false;
+        } else {
+          _noMarriage = true;
+        }
+      });
+    }
+  }
+
+  Future<void> _pasteCode() async {
+    if (!_current || _busy) return;
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    if (!mounted || !_current) return;
+    final raw = data?.text ?? '';
+    if (raw.trim().isEmpty) {
+      setState(() {
+        _error = context.launchText(
+          ne: 'क्लिपबोर्ड खाली छ।',
+          en: 'Nothing to paste.',
+        );
+      });
+      return;
+    }
+    final parsed = connectCodeFromPaste(raw);
+    if (parsed == null) {
+      setState(() {
+        _error = context.launchText(
+          ne: 'यो कोड मिलेको देखिएन। जाँचेर फेरि प्रयास गर्नुहोस्।',
+          en: 'This code does not look right. Check it and try again.',
+        );
+      });
+      return;
+    }
+    setState(() {
+      _input.text = parsed;
+      _error = null;
+    });
+  }
+
+  Future<void> _goStart() async {
+    if (!_current || _busy) return;
+    // Keep the entered code only in memory while the user visits Start.
+    await openStartFromConnect(context, api: widget.api);
+  }
+
+  void _backToEnter() {
+    if (!_current || _busy) return;
+    setState(() {
+      _error = null;
+      _noMarriage = false;
+      _noFamily = false;
+      _returnedFromAddSpouse = false;
+      _lostAnswer = false;
+      _step = _Step.enter;
+    });
+  }
+
   Future<void> _addSpouse() async {
     if (!_current || _busy) return;
     final chosenFamily = _chooseFamily
         ? _myFamilies.where((f) => f.id == _selectedFamilyId).firstOrNull
         : widget.activeFamily;
+    final selfName = chosenFamily?.admins
+        .where((a) => a.personId == chosenFamily.personId)
+        .firstOrNull
+        ?.name(context.usesNepali);
     await openAddSpouseFromConnect(
       context,
       api: widget.api,
       personId: chosenFamily?.personId,
+      personName: selfName,
     );
+    if (!mounted || !_current) return;
+    setState(() {
+      _noMarriage = false;
+      _error = null;
+      _returnedFromAddSpouse = true;
+    });
   }
 
   @override
@@ -327,6 +426,13 @@ class _ConnectAnswerFlowScreenState extends State<ConnectAnswerFlowScreen> {
                   labelText: copy(ne: 'कोड', en: 'Code'),
                   hintText: copy(ne: 'कोड यहाँ राख्नुहोस्', en: 'Paste the code'),
                 ),
+              ),
+              const SizedBox(height: 10),
+              FamilySecondaryButton(
+                buttonKey: const Key('connect-code-paste'),
+                label: copy(ne: 'पेस्ट गर्नुहोस्', en: 'Paste'),
+                icon: const Icon(Icons.content_paste_outlined, size: 20),
+                onPressed: _busy ? null : _pasteCode,
               ),
               if (_error != null) ...[
                 const SizedBox(height: 14),
@@ -479,24 +585,29 @@ class _ConnectAnswerFlowScreenState extends State<ConnectAnswerFlowScreen> {
     final personName = preview.personName(nepali);
     final spouseName = preview.spouseName(nepali);
     final expiresText = connectDateText(context, preview.expiresAt);
-    return Scaffold(
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: pageInsets(
-            context,
-            const EdgeInsets.fromLTRB(20, 8, 20, 24),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              FamilyPageTopBar(
-                title: copy(
-                  ne: 'परिवार जोड्ने अनुरोध',
-                  en: 'Family connection request',
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !_busy) _backToEnter();
+      },
+      child: Scaffold(
+        body: SafeArea(
+          child: SingleChildScrollView(
+            padding: pageInsets(
+              context,
+              const EdgeInsets.fromLTRB(20, 8, 20, 24),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                FamilyPageTopBar(
+                  title: copy(
+                    ne: 'परिवार जोड्ने अनुरोध',
+                    en: 'Family connection request',
+                  ),
+                  onBack: _busy ? null : _backToEnter,
+                  backKey: const Key('connect-answer-back'),
                 ),
-                onBack: _busy ? null : () => Navigator.pop(context),
-                backKey: const Key('connect-answer-back'),
-              ),
               const SizedBox(height: 20),
               SoftCard(
                 margin: EdgeInsets.zero,
@@ -598,7 +709,33 @@ class _ConnectAnswerFlowScreenState extends State<ConnectAnswerFlowScreen> {
                     ),
                   ),
               ],
-              if (_noMarriage) ...[
+              if (_returnedFromAddSpouse) ...[
+                const SizedBox(height: 16),
+                SoftCard(
+                  key: const Key('connect-returned-add-spouse'),
+                  margin: EdgeInsets.zero,
+                  color: colors.softPeach,
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Text(
+                      copy(
+                        ne: 'जीवनसाथी थप्ने अनुरोध पठाइएको भए प्रमाणित भएपछि यहाँ फर्केर फेरि प्रयास गर्नुहोस्।',
+                        en: 'If you sent a request to add your spouse, come back and try again once it is verified.',
+                      ),
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: colors.text,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+              if (_noFamily) ...[
+                const SizedBox(height: 16),
+                ConnectNoFamilyCard(
+                  onGoStart: _goStart,
+                  busy: _busy,
+                ),
+              ] else if (_noMarriage) ...[
                 const SizedBox(height: 16),
                 ConnectNoMarriageCard(
                   onAddSpouse: _addSpouse,
@@ -632,6 +769,7 @@ class _ConnectAnswerFlowScreenState extends State<ConnectAnswerFlowScreen> {
           ),
         ),
       ),
+    ),
     );
   }
 
