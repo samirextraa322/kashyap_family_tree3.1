@@ -13,7 +13,7 @@ import { allowedFields, uuid } from '../../common/validation/request-fields';
 import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import { endSessions } from '../../database/repositories/end-sessions';
-import { FIRST_FAMILY_ID } from '../../database/repositories/families';
+import { familyCodeAdminSql, familyCodeSharingSql, lockFamilyCodeSharing } from '../../database/repositories/family-code-sharing';
 import { APP_CONFIG, AppConfig } from '../../platform/config/app-config';
 import { familyCodeJoinEnabled } from '../../platform/config/family-code-join';
 import { RedisService } from '../../redis/redis.service';
@@ -93,6 +93,15 @@ export class FamilyCodesService {
     return this.db.transaction(async (tx) => {
       const personId = await linkedAdultPersonId(tx, this.minorPolicy, actor.id);
       await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('family-code:person:' || $1, 0))", [personId]);
+      await lockFamilyCodeSharing(tx, { personId });
+      const sharing = (await tx.query<{ may_share: boolean }>(
+        `SELECT ${familyCodeSharingSql('$1', 'f.id')} AS may_share
+           FROM persons p JOIN families f ON f.id = p.family_id
+          WHERE p.id = $2 FOR SHARE OF f`, [actor.id, personId],
+      )).rows[0];
+      if (!sharing?.may_share) throw new ForbiddenException({
+        errorCode: 'FAMILY_CODE_ADMINS_ONLY', message: 'Only family admins can share a code',
+      });
       const { start, nextStart } = nptDayWindow();
       const counts = (await tx.query<{ live: number; today: number }>(
         `SELECT count(*) FILTER (WHERE revoked_at IS NULL AND expires_at > CURRENT_TIMESTAMP)::int AS live,
@@ -173,21 +182,7 @@ export class FamilyCodesService {
 
       const isMaker = row.issuer_account_id === actor.id;
       const isFamAdmin = !isMaker && (await tx.query<{ ok: boolean }>(
-        `SELECT EXISTS (
-           SELECT 1 FROM user_accounts u
-            WHERE u.id = $1 AND u.is_active = TRUE AND u.is_suspended = FALSE AND u.deleted_at IS NULL
-              AND (
-                EXISTS (
-                  SELECT 1 FROM family_memberships fm
-                   WHERE fm.account_id = u.id AND fm.family_id = $2
-                     AND fm.status = 'ACTIVE' AND fm.role IN ('OWNER', 'ADMIN')
-                )
-                OR ($2 = '${FIRST_FAMILY_ID}'::uuid AND EXISTS (
-                  SELECT 1 FROM user_roles r
-                   WHERE r.user_id = u.id AND r.role IN ('SUPER_ADMIN', 'CENTRAL_ADMIN')
-                ))
-              )
-         ) AS ok`,
+        `SELECT ${familyCodeAdminSql('$1', '$2')} AS ok`,
         [actor.id, row.family_id],
       )).rows[0]?.ok === true;
       if (!isMaker && !isFamAdmin) {
@@ -288,6 +283,7 @@ export class FamilyCodesService {
     await this.db.transaction(async (tx) => {
       await tx.query("SET LOCAL lock_timeout = '5s'");
       const personId = await this.activePersonId(tx, actor.id, true);
+      await lockFamilyCodeSharing(tx, { codeHash: familyCodeDigest(code, hashKey) });
       // The row lock keeps max_uses exact when many redeem at once.
       const row = (await tx.query<{ id: string; issuer_person_id: string; use_count: number; max_uses: number }>(
         `SELECT c.id, c.issuer_person_id, c.use_count, c.max_uses
@@ -295,9 +291,10 @@ export class FamilyCodesService {
            JOIN user_accounts i ON i.id = c.issuer_account_id AND i.is_active = TRUE AND i.is_suspended = FALSE
                 AND i.deleted_at IS NULL AND i.person_id = c.issuer_person_id
            JOIN persons p ON p.id = c.issuer_person_id AND p.is_archived = FALSE
-          WHERE c.code_hash = $1 AND c.revoked_at IS NULL AND c.expires_at > CURRENT_TIMESTAMP
-          FOR UPDATE OF c`,
-        [familyCodeDigest(code, hashKey)],
+           JOIN families f ON f.id = p.family_id
+          WHERE c.code_hash = $1 AND ${familyCodeSharingSql('c.issuer_account_id', 'p.family_id', '$2')} AND c.revoked_at IS NULL AND c.expires_at > CURRENT_TIMESTAMP
+          FOR UPDATE OF c FOR SHARE OF p, f`,
+        [familyCodeDigest(code, hashKey), actor.id],
       )).rows[0];
       // One's own code opens nothing new.
       if (!row || row.issuer_person_id === personId) throw invalidCode();

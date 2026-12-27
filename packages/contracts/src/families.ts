@@ -31,6 +31,11 @@ export interface UpdateFamilyRequest {
 }
 
 export interface FamilySummaryDto {
+  /** Additive for older apps; EVERYBODY is the default. */
+  codeSharing?: 'EVERYBODY' | 'ADMINS';
+  mayShareCode?: boolean;
+  /** Separate from name/place editing, especially for the first family. */
+  canEditCodeSharing?: boolean;
   familyId: string;
   nameNepali: string | null;
   nameEnglish: string | null;
@@ -66,6 +71,8 @@ export interface FamilyAdminDto {
 
 export interface FamilyDetailDto extends FamilySummaryDto {
   admins: FamilyAdminDto[];
+  /** Names of eligible code sharers; only sent when the caller cannot share. */
+  codeSharers?: Array<Pick<FamilyAdminDto, 'nameNepali' | 'nameEnglish'>>;
   /** The caller may add and remove admins and hand the family over. */
   canManageAdmins: boolean;
   /** The caller may change the name and the place. */

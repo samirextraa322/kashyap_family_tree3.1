@@ -1,3 +1,4 @@
+import { familyCodeSharingSql, lockFamilyCodeSharing } from '../../database/repositories/family-code-sharing';
 import { LIVE_FAMILY_CODE_WAITING } from '../../database/repositories/family-code-waiting';
 import {
   BadRequestException,
@@ -156,6 +157,7 @@ export class FamilyCodeJoinService {
       await tx.query("SET LOCAL lock_timeout = '5s'");
       const account = await assertAccountActive(tx, actor.id, true);
 
+      await lockFamilyCodeSharing(tx, { codeHash: familyCodeDigest(normalized, hashKey) });
       const codeRow = (await tx.query<{
         id: string;
         issuer_person_id: string;
@@ -187,10 +189,11 @@ export class FamilyCodeJoinService {
            JOIN persons p ON p.id = c.issuer_person_id AND p.is_archived = FALSE
            JOIN families f ON f.id = p.family_id AND f.status = 'ACTIVE'
           WHERE c.code_hash = $1
+            AND ${familyCodeSharingSql('c.issuer_account_id', 'p.family_id', '$2')}
             AND c.revoked_at IS NULL
             AND c.expires_at > CURRENT_TIMESTAMP
-          FOR UPDATE OF c`,
-        [familyCodeDigest(normalized, hashKey)],
+          FOR UPDATE OF c FOR SHARE OF f, p`,
+        [familyCodeDigest(normalized, hashKey), actor.id],
       )).rows[0];
 
       if (!codeRow || codeRow.issuer_person_id === account.person_id || codeRow.issuer_account_id === actor.id) {

@@ -679,6 +679,40 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
         ),
       ],
       const SizedBox(height: 12),
+      if (family.canEditCodeSharing) ...[
+        Text(
+            copy(
+                ne: 'पारिवारिक कोड कसले बाँड्न सक्नुहुन्छ',
+                en: 'Who can share the family code'),
+            style: theme.titleMedium),
+        RadioGroup<String>(
+          groupValue: family.codeSharing,
+          onChanged: (value) {
+            if (!_busy) {
+              _change('', method: 'PATCH', data: {'codeSharing': value});
+            }
+          },
+          child: Column(children: [
+            for (final option in ['EVERYBODY', 'ADMINS'])
+              RadioListTile<String>(
+                key: Key('family-code-sharing-$option'),
+                contentPadding: EdgeInsets.zero,
+                value: option,
+                enabled: !_busy,
+                title: Text(option == 'EVERYBODY'
+                    ? copy(ne: 'सबै जना', en: 'Everybody')
+                    : copy(ne: 'व्यवस्थापक मात्र', en: 'Only admins')),
+                subtitle: Text(option == 'EVERYBODY'
+                    ? copy(
+                        ne: 'परिवारका सदस्यले अरूलाई कोड दिन सक्नुहुन्छ।',
+                        en: 'Family members can give the code to others.')
+                    : copy(
+                        ne: 'परिवारका व्यवस्थापकले मात्र कोड दिन सक्नुहुन्छ।',
+                        en: 'Only family admins can give the code to others.')),
+              ),
+          ]),
+        ),
+      ],
       if (family.canEdit)
         OutlinedButton(
             key: const Key('family-group-edit'),

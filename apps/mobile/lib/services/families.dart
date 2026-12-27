@@ -29,12 +29,22 @@ class FamilyAdmin {
       (nepali ? nameNepali ?? nameEnglish : nameEnglish ?? nameNepali) ?? '';
 }
 
+class FamilyCodeSharer {
+  const FamilyCodeSharer(this.nameNepali, this.nameEnglish);
+  final String? nameNepali, nameEnglish;
+  String name(bool nepali) =>
+      (nepali ? nameNepali ?? nameEnglish : nameEnglish ?? nameNepali) ?? '';
+}
+
 class Family {
   Family.fromJson(Map<dynamic, dynamic> json)
       : id = '${json['familyId']}',
         nameNepali = json['nameNepali'] as String?,
         nameEnglish = json['nameEnglish'] as String?,
         originPlace = json['originPlace'] as String?,
+        codeSharing = json['codeSharing'] as String? ?? 'EVERYBODY',
+        mayShareCode = json['mayShareCode'] != false,
+        canEditCodeSharing = json['canEditCodeSharing'] == true,
         role = '${json['role']}',
         isActive = json['isActive'] == true,
         reviewsRequests = json['reviewsRequests'] == true,
@@ -44,6 +54,11 @@ class Family {
         canManageAdmins = json['canManageAdmins'] == true,
         canEdit = json['canEdit'] == true,
         additionsCountAtOnce = json['additionsCountAtOnce'] == true,
+        codeSharers = [
+          for (final row in (json['codeSharers'] as List?) ?? const [])
+            if (row is Map)
+              FamilyCodeSharer(row['nameNepali'] as String?, row['nameEnglish'] as String?),
+        ],
         admins = [
           for (final row in (json['admins'] as List?) ?? const [])
             if (row is Map)
@@ -52,7 +67,8 @@ class Family {
                   isOwner: row['role'] == 'OWNER'),
         ];
 
-  final String id, role;
+  final String id, role, codeSharing;
+  final bool mayShareCode, canEditCodeSharing;
   final String? nameNepali, nameEnglish, originPlace, personId;
   final bool isActive, canManageAdmins, canEdit, additionsCountAtOnce;
 
@@ -60,6 +76,7 @@ class Family {
   final bool reviewsRequests;
   final int members, people;
   final List<FamilyAdmin> admins;
+  final List<FamilyCodeSharer> codeSharers;
 
   String name(bool nepali) {
     final name =

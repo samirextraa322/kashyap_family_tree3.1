@@ -1,8 +1,8 @@
+import { familyCodeAdminSql, familyCodeSharingSql, lockFamilyCodeSharing } from '../../database/repositories/family-code-sharing';
 import { ForbiddenException } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { branchHidden, branchMembershipCtes, requestBranch } from '../../database/repositories/branch-wall';
 import { endSessions } from '../../database/repositories/end-sessions';
-import { FIRST_FAMILY_ID } from '../../database/repositories/families';
 
 export interface ActiveCodeUseRow {
   code_id: string;
@@ -67,6 +67,7 @@ export async function findActiveCodeUse(
   familyId?: string | null,
   codeId?: string | null,
 ): Promise<ActiveCodeUseRow | null> {
+  await lockFamilyCodeSharing(tx, { accountId });
   const res = await tx.query<ActiveCodeUseRow>(
     `SELECT c.id AS code_id,
             ip.family_id,
@@ -87,6 +88,7 @@ export async function findActiveCodeUse(
        JOIN persons ip ON ip.id = c.issuer_person_id AND ip.is_archived = FALSE
        JOIN families f ON f.id = ip.family_id AND f.status = 'ACTIVE'
       WHERE u.account_id = $1
+        AND ${familyCodeSharingSql('c.issuer_account_id', 'ip.family_id', '$1')}
         AND u.ended_at IS NULL
         AND c.revoked_at IS NULL
         AND c.expires_at > CURRENT_TIMESTAMP
@@ -164,15 +166,7 @@ export async function activeFamilyAdmins(
       WHERE u.is_active = TRUE AND u.is_suspended = FALSE AND u.deleted_at IS NULL
         AND ($2::uuid IS NULL OR u.id <> $2::uuid)
         AND (
-          EXISTS (
-            SELECT 1 FROM family_memberships fm
-             WHERE fm.account_id = u.id AND fm.family_id = $1
-               AND fm.status = 'ACTIVE' AND fm.role IN ('OWNER', 'ADMIN')
-          )
-          OR ($1 = '${FIRST_FAMILY_ID}'::uuid AND EXISTS (
-            SELECT 1 FROM user_roles r
-             WHERE r.user_id = u.id AND r.role IN ('SUPER_ADMIN', 'CENTRAL_ADMIN')
-          ))
+          ${familyCodeAdminSql('u.id', '$1')}
           OR ($3::uuid IS NOT NULL AND EXISTS (
             SELECT 1 FROM user_roles r
              WHERE r.user_id = u.id AND r.role = 'BRANCH_ADMIN' AND r.branch_id = $3::uuid
@@ -221,21 +215,7 @@ export async function isFamilyAdmin(
   familyId: string,
 ): Promise<boolean> {
   const res = await tx.query<{ ok: boolean }>(
-    `SELECT EXISTS (
-       SELECT 1 FROM user_accounts u
-        WHERE u.id = $1 AND u.is_active = TRUE AND u.is_suspended = FALSE AND u.deleted_at IS NULL
-          AND (
-            EXISTS (
-              SELECT 1 FROM family_memberships fm
-               WHERE fm.account_id = u.id AND fm.family_id = $2
-                 AND fm.status = 'ACTIVE' AND fm.role IN ('OWNER', 'ADMIN')
-            )
-            OR ($2 = '${FIRST_FAMILY_ID}'::uuid AND EXISTS (
-              SELECT 1 FROM user_roles r
-               WHERE r.user_id = u.id AND r.role IN ('SUPER_ADMIN', 'CENTRAL_ADMIN')
-            ))
-          )
-     ) AS ok`,
+    `SELECT ${familyCodeAdminSql('$1', '$2')} AS ok`,
     [actorId, familyId],
   );
   return res.rows[0]?.ok === true;

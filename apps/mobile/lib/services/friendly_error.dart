@@ -8,6 +8,7 @@ import 'genealogy_api_service.dart';
 /// Plain-language English and Nepali messages for known server error codes.
 /// Never include raw error codes or English text in Nepali strings.
 const Map<String, ({String ne, String en})> _errorCodeMessages = {
+  'FAMILY_CODE_ADMINS_ONLY': (ne: 'परिवारका व्यवस्थापकले मात्र कोड बाँड्न सक्नुहुन्छ।', en: 'Only family admins can share the code.'),
   'MINOR_BIRTH_DATE_LOCKED': (
     ne: 'तपाईंको मितिअनुसार तपाईं १८ वर्ष नपुगेको हुनुहुन्छ, त्यसैले यो तपाईं आफैँ बदल्न सक्नुहुन्न। मिति गलत भए आफ्नो शाखाको एडमिनलाई सच्याउन भन्नुहोस्।',
     en: 'Your date says you are under 18, so you cannot change it yourself. If it is wrong, ask your branch admin to correct it.',

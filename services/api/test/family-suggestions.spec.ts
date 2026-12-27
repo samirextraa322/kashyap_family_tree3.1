@@ -37,6 +37,10 @@ describe('E3-2 Find my family & createPerson duplicate privacy (unit)', () => {
     const db = {
       query: jest.fn(async (sql: string, params: unknown[] = []) => {
         queries.push({ sql, params });
+        if (sql.includes('FROM access_invites')) {
+          const issuer = overrides.issuerPersonId === undefined ? issuerPersonId : overrides.issuerPersonId;
+          return { rows: issuer ? [{ issuer_person_id: issuer }] : [] };
+        }
         if (sql.includes('FROM user_accounts')) {
           return {
             rows: [
@@ -59,10 +63,6 @@ describe('E3-2 Find my family & createPerson duplicate privacy (unit)', () => {
               },
             ],
           };
-        }
-        if (sql.includes('FROM access_invites')) {
-          const issuer = overrides.issuerPersonId === undefined ? issuerPersonId : overrides.issuerPersonId;
-          return { rows: issuer ? [{ issuer_person_id: issuer }] : [] };
         }
         return { rows: [] };
       }),

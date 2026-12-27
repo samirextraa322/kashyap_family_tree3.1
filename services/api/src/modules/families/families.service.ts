@@ -1,3 +1,5 @@
+import { onTrialSql } from '../../database/repositories/qr-trial';
+import { familyCodeAdminSql } from '../../database/repositories/family-code-sharing';
 import { LIVE_FAMILY_CODE_WAITING } from '../../database/repositories/family-code-waiting';
 import {
   BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException,
@@ -162,17 +164,39 @@ export class FamiliesService {
       const summary = (await this.summaries(tx, accountId, id))[0];
       if (!summary) throw notFound();
       const admins = (await tx.query(
-        `SELECT m.person_id, m.role,
+        `SELECT m.person_id, CASE WHEN m.role = 'OWNER' THEN 'OWNER' ELSE 'ADMIN' END AS role,
                 (SELECT full_name FROM person_names n WHERE n.person_id = m.person_id AND n.language = 'ne' ORDER BY is_primary DESC LIMIT 1) AS ne,
                 (SELECT full_name FROM person_names n WHERE n.person_id = m.person_id AND n.language = 'en' ORDER BY is_primary DESC LIMIT 1) AS en
            FROM family_memberships m
-          WHERE m.family_id = $1 AND m.status = 'ACTIVE' AND m.role IN ('OWNER', 'ADMIN') AND m.person_id IS NOT NULL
+          WHERE m.family_id = $1 AND m.status = 'ACTIVE' AND m.person_id IS NOT NULL
+            AND (m.role IN ('OWNER', 'ADMIN') OR ($1 = '${FIRST_FAMILY_ID}'::uuid AND EXISTS (
+              SELECT 1 FROM user_roles r WHERE r.user_id = m.account_id AND r.role IN ('SUPER_ADMIN', 'CENTRAL_ADMIN'))))
           ORDER BY m.role DESC, m.created_at, m.person_id`,
         [id],
       )).rows;
+      const codeSharers: NonNullable<FamilyDetailDto['codeSharers']> = [];
+      if (!summary.mayShareCode) {
+        const candidates = (await tx.query<{ id: string; ne: string | null; en: string | null }>(
+          `SELECT u.id,
+                  (SELECT full_name FROM person_names n WHERE n.person_id = p.id AND n.language = 'ne' ORDER BY is_primary DESC LIMIT 1) AS ne,
+                  (SELECT full_name FROM person_names n WHERE n.person_id = p.id AND n.language = 'en' ORDER BY is_primary DESC LIMIT 1) AS en
+             FROM user_accounts u JOIN persons p ON p.id = u.person_id
+             JOIN family_memberships m ON m.account_id = u.id AND m.family_id = $1 AND m.status = 'ACTIVE'
+            WHERE p.family_id = $1 AND NOT p.is_archived AND p.living_status = 'LIVING' AND NOT p.is_minor_protected
+              AND (u.is_phone_verified OR u.created_by_qr_at IS NOT NULL OR EXISTS (
+                SELECT 1 FROM account_email_identities e WHERE e.user_id = u.id AND e.verified_at IS NOT NULL))
+              AND ${familyCodeAdminSql('u.id', '$1')} AND NOT (${onTrialSql('u.id')})
+            ORDER BY m.created_at, u.id`, [id],
+        )).rows;
+        for (const candidate of candidates) {
+          const { birthDate } = await loadAccountBirthDate(tx, candidate.id);
+          if (isMinor(birthDate, todayInNepal()) !== true) codeSharers.push({ nameNepali: candidate.ne, nameEnglish: candidate.en });
+        }
+      }
       const mineToRun = id !== FIRST_FAMILY_ID;
       return {
         ...summary,
+        ...(!summary.mayShareCode ? { codeSharers } : {}),
         admins: admins.map((a) => ({ personId: a.person_id, nameNepali: a.ne, nameEnglish: a.en, role: a.role })),
         canManageAdmins: mineToRun && summary.role === 'OWNER',
         canEdit: mineToRun && summary.role !== 'MEMBER',
@@ -184,12 +208,36 @@ export class FamiliesService {
   }
 
   async update(accountId: string, familyId: string, body: unknown): Promise<FamilyDetailDto> {
-    allowedFields(body, ['nameNepali', 'nameEnglish', 'originPlace']);
+    allowedFields(body, ['nameNepali', 'nameEnglish', 'originPlace', 'codeSharing']);
     const input = body as Record<string, unknown>;
     const id = uuid(familyId, 'family');
     await this.db.transaction(async (tx) => {
-      const me = await this.runner(tx, accountId, id);
-      if (me.role === 'MEMBER') throw new ForbiddenException({ errorCode: 'FAMILY_ADMIN_REQUIRED', message: 'A family admin can change this' });
+      const sharingOnly = Object.keys(input).length === 1 && input.codeSharing !== undefined;
+      if (input.codeSharing !== undefined && input.codeSharing !== 'EVERYBODY' && input.codeSharing !== 'ADMINS') {
+        throw new BadRequestException({ errorCode: 'INVALID_CODE_SHARING', message: 'Choose Everybody or Only admins' });
+      }
+      await tx.query('SELECT 1 FROM families WHERE id = $1 FOR UPDATE', [id]);
+      if (id === FIRST_FAMILY_ID && sharingOnly) {
+        if (!(await this.summaries(tx, accountId, id)).length) throw notFound();
+        const allowed = (await tx.query<{ ok: boolean }>(
+          `SELECT EXISTS (SELECT 1 FROM user_accounts u JOIN user_roles r ON r.user_id = u.id
+            WHERE u.id = $1 AND u.is_active AND NOT u.is_suspended AND u.deleted_at IS NULL
+              AND r.role IN ('SUPER_ADMIN', 'CENTRAL_ADMIN')) AS ok`, [accountId],
+        )).rows[0]?.ok;
+        if (!allowed) throw new ForbiddenException({ errorCode: 'FAMILY_ADMIN_REQUIRED' });
+      } else {
+        const me = await this.runner(tx, accountId, id);
+        if (me.role === 'MEMBER') throw new ForbiddenException({ errorCode: 'FAMILY_ADMIN_REQUIRED', message: 'A family admin can change this' });
+      }
+      if (input.codeSharing !== undefined) {
+        const before = (await tx.query<{ code_sharing: string }>('SELECT code_sharing FROM families WHERE id = $1', [id])).rows[0];
+        if (before.code_sharing !== input.codeSharing) {
+          await tx.query('UPDATE families SET code_sharing = $2, updated_at = NOW() WHERE id = $1', [id, input.codeSharing]);
+          await this.audit.recordAuditIntent({ action: 'FAMILY_CODE_SHARING_CHANGED', entityType: 'FAMILY', entityId: id,
+            actorId: accountId, oldValue: { codeSharing: before.code_sharing }, newValue: { codeSharing: input.codeSharing } }, tx);
+        }
+      }
+      if (sharingOnly) return;
       const now = (await tx.query('SELECT name_nepali, name_english, origin_place FROM families WHERE id = $1', [id])).rows[0];
       const next = (key: string, field: string, length: number, before: string | null) =>
         input[key] === undefined ? before : plainName(input[key], field, length);
@@ -297,7 +345,8 @@ export class FamiliesService {
     // The numbers leave out whom a private branch hides from the caller (branch-wall.ts).
     const behind = await branchHidden(tx, accountId);
     const rows = (await tx.query(
-      `SELECT f.id, f.name_nepali, f.name_english, f.origin_place, f.created_at, m.role, m.person_id,
+      `SELECT f.code_sharing, ${familyCodeAdminSql('$1', 'f.id')} AS sharing_admin,
+              EXISTS (SELECT 1 FROM user_roles sr WHERE sr.user_id = $1 AND sr.role IN ('SUPER_ADMIN', 'CENTRAL_ADMIN')) AS main_admin, f.id, f.name_nepali, f.name_english, f.origin_place, f.created_at, m.role, m.person_id,
               COALESCE(m.person_id = u.person_id, FALSE) AS active,
               (SELECT count(*)::int FROM family_memberships o WHERE o.family_id = f.id AND o.status = 'ACTIVE' AND NOT (o.account_id = ANY($3::uuid[]))) AS members,
               (SELECT count(*)::int FROM persons p WHERE p.family_id = f.id AND p.is_archived = FALSE AND NOT (p.id = ANY($4::uuid[]))) AS people
@@ -312,6 +361,8 @@ export class FamiliesService {
     }
     return rows.map((r) => ({
       ...(reviews.has(r.id) ? { reviewsRequests: true } : {}),
+      codeSharing: r.code_sharing, mayShareCode: r.code_sharing === 'EVERYBODY' || r.sharing_admin,
+      canEditCodeSharing: r.id === FIRST_FAMILY_ID ? r.main_admin : r.role !== 'MEMBER',
       familyId: r.id, nameNepali: r.name_nepali, nameEnglish: r.name_english, originPlace: r.origin_place, role: r.role,
       isActive: r.active, personId: r.person_id, memberCount: r.members, peopleCount: r.people, createdAt: new Date(r.created_at).toISOString(),
     }));

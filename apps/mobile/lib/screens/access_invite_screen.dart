@@ -186,6 +186,7 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
 
   /// True when this member may make family codes.
   bool _codesOn = false;
+  Family? _sharingFamily;
   bool _familyCodeJoin = false;
   Family? _qrFamily;
   List<_FamilyCode> _codes = [];
@@ -273,6 +274,7 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
         _error = null;
         _shareError = null;
         _codesOn = false;
+        _sharingFamily = null;
         _codes = [];
         _made = null;
         _emailOn = false;
@@ -285,7 +287,10 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
     final capabilities = await widget.api.capabilities();
     if (!capabilities.familyCodes) return false;
     if (_current) _familyCodeJoin = capabilities.familyCodeJoin;
-    return (await widget.api.getMyProfile())['personId'] is String;
+    if ((await widget.api.getMyProfile())['personId'] is! String) return false;
+    final family = await loadActiveFamily(widget.api);
+    if (_current) setState(() => _sharingFamily = family);
+    return family?.mayShareCode ?? true;
   }
 
   Future<void> _loadCodes() async {
@@ -327,11 +332,11 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
   /// The code to send: the one made on this page, else a new one. Null when
   /// this account cannot make one; throws when making it failed.
   Future<String?> _codeToShare() async {
+    if (!await _mayHaveCodes()) return null;
     final made = _made;
     if (made != null && made.expiresAt.isAfter(DateTime.now())) {
       return made.code;
     }
-    if (!await _mayHaveCodes()) return null;
     try {
       final created = _FamilyCode.parse(await widget.api
           .requestJson('/genealogy/family-codes', method: 'POST'));
@@ -966,7 +971,7 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
                           ne: 'एक जनाका लागि बनाइने निम्तो लिङ्क अहिले बन्द छ। तलको सन्देश${_codesOn ? ' र पारिवारिक कोड' : ''} अझै पठाउन सकिन्छ।',
                           en: 'Personal invitation links are switched off for now. You can still send the message${_codesOn ? ' and family code' : ''} below.'),
                       key: const Key('invite-links-off'))),
-            _hero(context),
+            if (_sharingFamily?.mayShareCode != false) _hero(context),
             if (_shareError != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
@@ -980,6 +985,19 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
                   ),
                 ),
               ),
+            if (_sharingFamily case final family? when !family.mayShareCode) ...[
+              const SizedBox(height: 12),
+              SoftCard(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(copy(ne: 'तपाईंको परिवारका व्यवस्थापकले मात्र कोड बाँड्नुहुन्छ। उहाँहरूमध्ये एक जनालाई सोध्नुहोस्।', en: 'Only admins of your family share the code. Ask one of them.')),
+                    for (final admin in family.codeSharers)
+                      Text(admin.name(context.usesNepali)),
+                  ]),
+                ),
+              ),
+            ],
             if (_codesOn) ..._familyCodes(context),
             if (_distantOn) ...[
               const SizedBox(height: 12),
