@@ -1088,6 +1088,7 @@ export class ChatService {
   });
  }
  async reportMessage(id:string,messageId:string,user:AuthenticatedUser,body:any){
+  allowedFields(body,['reason']);uuid(messageId,'message');textField(body.reason,'Report reason',1000);
   return this.db.transaction(async client=>{
    await this.access(id,user,client);
    return this.insertMessageReport(client,id,messageId,user.id,body);
@@ -1115,13 +1116,13 @@ export class ChatService {
   if(!['DISMISSED','REMOVED'].includes(body.decision))throw new BadRequestException('Choose DISMISSED or REMOVED');
   const note=textField(body.note,'Moderation note',1000);
   return this.db.transaction(async client=>{
-   const behind=await branchHidden(client,user.id);
    const report=(await client.query('SELECT * FROM chat_message_reports WHERE id=$1 FOR UPDATE',[reportId])).rows[0];
    if(!report)throw new NotFoundException('Report not found');
    if(report.status!=='OPEN')throw new ConflictException('Report already resolved');
    if(report.reporter_id===user.id)throw new ForbiddenException('Another moderator must review your report');
    const message=(await client.query('SELECT sender_id FROM chat_messages WHERE id=$1 FOR UPDATE',[report.message_id])).rows[0];
    if(message.sender_id===user.id)throw new ForbiddenException('Another moderator must review your message');
+   const behind=await branchHidden(client,user.id);
    // The main admin decides about the first family's messages, a family's admin about their own family's; any
    // other report (or one from a private branch hidden from them) does not exist for them.
    if(!(await client.query(`SELECT 1 FROM chat_messages m WHERE m.id=$1 AND ${mayModerateMessageSql('$2::uuid','m','$3','$4')} AND NOT ${chatMessageHiddenByBranchSql('m','$5','$6')}`,[report.message_id,user.id,central,families,behind.persons,behind.accounts])).rows.length)throw new NotFoundException('Report not found');
