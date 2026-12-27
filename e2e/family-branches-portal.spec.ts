@@ -8,7 +8,8 @@ const PHONE_RE = /\+?977\s*9\d{9}|98\d{8}/;
 const SHOT_DIR = path.join(os.homedir(), '.cache', 'kft-portal40');
 const SAVE_SHOTS = process.env.KFT_PORTAL_SHOTS === '1';
 
-const API = 'http://127.0.0.1:3999';
+// The same address the admin build is made with (playwright.config.ts).
+const API = `http://127.0.0.1:${process.env.API_PORT || '3000'}`;
 const FAM_ID = '00000000-0000-4000-8000-000000000601';
 const B_POKHARA = '00000000-0000-4000-8000-000000001001';
 const B_KATHMANDU = '00000000-0000-4000-8000-000000001002';
