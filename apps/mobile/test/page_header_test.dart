@@ -196,7 +196,7 @@ void main() {
                   .getSize(find.descendant(
                       of: find.byType(AppLogo), matching: find.byType(Image)))
                   .width,
-              36);
+              44);
           expect(find.bySemanticsLabel(word), findsOneWidget);
           expect(tester.takeException(), isNull);
         } finally {

@@ -253,6 +253,32 @@ class MainActivity : FlutterActivity() {
             result.error("INVALID", "Share image must be a PNG up to 5 MB", null)
             return
         }
+        if (call.argument<Boolean>("memoryOnly") == true) {
+            val uri = MemorySharedPicture.publish(this, bytes)
+            try {
+                val clip = ClipData.newUri(contentResolver, null, uri)
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "image/png"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    clipData = clip
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                if (send.resolveActivity(packageManager) == null) {
+                    MemorySharedPicture.discard(uri)
+                    result.error("NO_APP", "No app available to share", null)
+                    return
+                }
+                startActivity(Intent.createChooser(send, chooserTitle.ifEmpty { null }).apply {
+                    clipData = clip
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                })
+                result.success(true)
+            } catch (_: Exception) {
+                MemorySharedPicture.discard(uri)
+                result.error("SHARE_FAILED", "Could not open share sheet", null)
+            }
+            return
+        }
         Thread {
             var cardFile: File? = null
             try {

@@ -11,6 +11,7 @@ import '../../services/friendly_time.dart';
 import '../../theme/app_theme.dart';
 import 'app_icon.dart';
 import 'app_logo.dart';
+import 'header_metrics.dart';
 
 /// Status bar icons that can be read on the header and on the page under it.
 SystemUiOverlayStyle pageBars(BuildContext context) =>
@@ -74,7 +75,10 @@ class PageHeader extends StatelessWidget {
     // the buttons move above them.
     final screenWidth = MediaQuery.sizeOf(context).width;
     final textLarge = MediaQuery.textScalerOf(context).scale(10) > 12;
-    final large = textLarge || (buttons.length >= 3 && screenWidth < 360);
+    final mainTab = (child is PageTitle && (child as PageTitle).showLogo) ||
+        (child is AppLogo && (child as AppLogo).showWordmark);
+    final large =
+        textLarge || (screenWidth < 360 && (mainTab || buttons.length >= 3));
     final row = large
         ? Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -91,6 +95,8 @@ class PageHeader extends StatelessWidget {
                       ...buttons,
                     ],
                   ),
+                if (mainTab && back == null && buttons.isEmpty)
+                  const SizedBox(height: 48),
                 child,
               ])
         // Title and buttons start on one line on every tab, however long
@@ -101,11 +107,12 @@ class PageHeader extends StatelessWidget {
                 ? CrossAxisAlignment.start
                 : CrossAxisAlignment.center,
             children: [
-            if (back != null)
-              Padding(padding: const EdgeInsets.only(right: 10), child: back),
-            Expanded(child: child),
-            ...buttons,
-          ]);
+                if (back != null)
+                  Padding(
+                      padding: const EdgeInsets.only(right: 10), child: back),
+                Expanded(child: child),
+                ...buttons,
+              ]);
     final words = below == null
         ? row
         : Column(
@@ -179,35 +186,56 @@ class PageTitle extends StatelessWidget {
         : theme.headlineMedium;
   }
 
+  static TextStyle? subtitleStyle(BuildContext context) => Theme.of(context)
+      .textTheme
+      .bodySmall
+      ?.copyWith(color: context.colors.muted, fontWeight: FontWeight.w500);
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context).textTheme;
+    final titleWidget = Text(title,
+        maxLines: showLogo ? 1 : null,
+        style: showLogo
+            ? theme.titleLarge?.copyWith(
+                fontSize: HeaderMetrics.title,
+                fontWeight: FontWeight.w700,
+                height: 1.15)
+            : PageTitle.style(context, compact: compact));
     final words = Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Semantics(
-              header: true,
-              child: Text(title,
-                  style: PageTitle.style(context, compact: compact))),
-          if (subtitle != null)
-            Text(subtitle!,
-                style: theme.bodySmall?.copyWith(
-                    color: compact
-                        ? context.colors.muted
-                        : context.colors.text,
-                    fontWeight:
-                        compact ? FontWeight.w500 : FontWeight.w600)),
-        ]);
-    if (!showLogo) return words;
-    return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        const AppLogo(size: 40),
-        const SizedBox(width: 10),
-        Expanded(child: words),
+        Semantics(
+            header: true,
+            child: showLogo
+                ? SizedBox(
+                    height: HeaderMetrics.firstLine,
+                    child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: AlignmentDirectional.centerStart,
+                            child: titleWidget)))
+                : titleWidget),
+        if (subtitle != null)
+          Text(subtitle!,
+              style: showLogo
+                  ? subtitleStyle(context)
+                  : theme.bodySmall?.copyWith(
+                      color:
+                          compact ? context.colors.muted : context.colors.text,
+                      fontWeight: compact ? FontWeight.w500 : FontWeight.w600)),
       ],
     );
+    if (!showLogo) return words;
+    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const SizedBox(
+          height: HeaderMetrics.firstLine,
+          child: Center(child: AppLogo(size: HeaderMetrics.logo))),
+      const SizedBox(width: HeaderMetrics.gap),
+      Expanded(child: words),
+    ]);
   }
 }
 
@@ -222,8 +250,7 @@ class _Mountains extends StatelessWidget {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final ratio = MediaQuery.devicePixelRatioOf(context);
     Color wash(double alpha) => colors.scrim.withValues(alpha: alpha);
-    return ExcludeSemantics(
-        child: LayoutBuilder(builder: (context, box) {
+    return ExcludeSemantics(child: LayoutBuilder(builder: (context, box) {
       // Decoded no larger than it is drawn. The picture is twice as wide as
       // it is high.
       final wide = math.max(box.maxWidth, box.maxHeight * 2) * ratio;

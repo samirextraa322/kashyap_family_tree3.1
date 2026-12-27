@@ -2,15 +2,17 @@ import 'package:flutter/material.dart';
 
 import '../../localization/launch_copy.dart';
 import '../../theme/app_theme.dart';
+import 'header_metrics.dart';
 
 /// The app's small rounded emblem used in main-tab headers.
 ///
 /// Always hidden from screen readers as decoration, except [AppLogo.brand]
 /// (used on Home), which lets the word "Bansaj" / "वंशज" be read once.
 class AppLogo extends StatelessWidget {
-  const AppLogo({super.key, this.size = 40}) : showWordmark = false;
+  const AppLogo({super.key, this.size = HeaderMetrics.logo}) : showWordmark = false;
 
-  const AppLogo.brand({super.key, this.size = 36}) : showWordmark = true;
+  const AppLogo.brand({super.key, this.size = HeaderMetrics.brandLogo})
+      : showWordmark = true;
 
   static const asset = 'assets/heritage/app_icon.png';
 
@@ -52,32 +54,34 @@ class AppLogo extends StatelessWidget {
   Widget build(BuildContext context) {
     final mark = _mark(context);
     if (!showWordmark) return mark;
-    return Row(
-      key: const Key('home-brand'),
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        mark,
-        const SizedBox(width: 9),
-        Flexible(
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: AlignmentDirectional.centerStart,
-            child: Text(
-              context.launchText(ne: 'वंशज', en: 'Bansaj'),
-              key: const Key('home-brand-word'),
-              maxLines: 1,
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    fontSize: 21,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.1,
-                    height: 1.15,
-                    color: context.colors.accent,
-                  ),
+    return SizedBox(
+        height: HeaderMetrics.firstLine,
+        child: Row(
+          key: const Key('home-brand'),
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            mark,
+            const SizedBox(width: HeaderMetrics.gap),
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(
+                  context.launchText(ne: 'वंशज', en: 'Bansaj'),
+                  key: const Key('home-brand-word'),
+                  maxLines: 1,
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        fontSize: HeaderMetrics.brandTitle,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.1,
+                        height: 1.15,
+                        color: context.colors.accent,
+                      ),
+                ),
+              ),
             ),
-          ),
-        ),
-      ],
-    );
+          ],
+        ));
   }
 }

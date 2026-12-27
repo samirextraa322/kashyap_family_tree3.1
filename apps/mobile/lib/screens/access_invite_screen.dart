@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
 import '../services/bs_calendar.dart';
+import '../services/families.dart';
+import '../widgets/family_code.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../services/review_features.dart';
@@ -184,6 +186,8 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
 
   /// True when this member may make family codes.
   bool _codesOn = false;
+  bool _familyCodeJoin = false;
+  Family? _qrFamily;
   List<_FamilyCode> _codes = [];
   _FamilyCode? _made;
   bool _codesLoading = false;
@@ -278,7 +282,9 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
 
   /// The server takes family codes and this account is in the tree.
   Future<bool> _mayHaveCodes() async {
-    if (!(await widget.api.capabilities()).familyCodes) return false;
+    final capabilities = await widget.api.capabilities();
+    if (!capabilities.familyCodes) return false;
+    if (_current) _familyCodeJoin = capabilities.familyCodeJoin;
     return (await widget.api.getMyProfile())['personId'] is String;
   }
 
@@ -337,6 +343,10 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
         });
         _loadCodes();
       }
+      try {
+        final family = (await loadMyFamilies(widget.api)).active;
+        if (_current) setState(() => _qrFamily = family);
+      } catch (_) {/* Use a neutral label when the name is unavailable. */}
       return created.code;
     } on ApiRequestException catch (error) {
       // Not a member who may make codes (for example under 18).
@@ -561,6 +571,14 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
           ),
           const SizedBox(height: 16),
           share,
+          if (_codesOn && code != null)
+            FamilyCodePictureButton(
+                code: code,
+                familyName: _qrFamily?.name(context.usesNepali) ??
+                    copy(
+                        ne: 'परिवारको नाम उपलब्ध छैन',
+                        en: 'Family name unavailable'),
+                familyCodeJoin: _familyCodeJoin),
           if (_codesOn && code == null)
             TextButton(
               key: const Key('family-code-show'),
@@ -865,7 +883,8 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
                 const SizedBox(height: 8),
                 FilledButton(
                   key: Key('family-code-new-${code.id}'),
-                  style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+                  style:
+                      FilledButton.styleFrom(minimumSize: const Size(48, 48)),
                   onPressed: _sharing || _busy ? null : _makeNewCode,
                   child: Text(
                       copy(ne: 'नयाँ कोड बनाउनुहोस्', en: 'Make a new code')),
@@ -981,7 +1000,8 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
                   onTap: () => Navigator.push<void>(
                     context,
                     MaterialPageRoute<void>(
-                      builder: (_) => DistantInviteChoiceScreen(api: widget.api),
+                      builder: (_) =>
+                          DistantInviteChoiceScreen(api: widget.api),
                     ),
                   ),
                 ),

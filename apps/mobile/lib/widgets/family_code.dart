@@ -1,3 +1,5 @@
+export 'family_code_picture.dart' show FamilyCodePictureButton, FamilyCodePictureCard;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 

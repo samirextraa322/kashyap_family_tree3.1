@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../localization/launch_copy.dart';
 import '../../services/family_code_join.dart';
+import '../../services/family_code_photo.dart';
 import '../../services/friendly_time.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
@@ -24,6 +25,7 @@ class EnterFamilyCodeScreen extends StatefulWidget {
     this.initialPreview,
     this.initialCode,
     this.camera,
+    this.pickQrPhoto,
     this.onRequestSubmitted,
   });
 
@@ -31,6 +33,7 @@ class EnterFamilyCodeScreen extends StatefulWidget {
   final FamilyCodePreview? initialPreview;
   final String? initialCode;
   final QrCameraBuilder? camera;
+  final Future<String?> Function()? pickQrPhoto;
 
   /// Called when the newcomer submits a request in Pages 2–4.
   final ValueChanged<FamilyCodeJoinRequest>? onRequestSubmitted;
@@ -108,17 +111,38 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
       ),
     );
     if (!_current || scanned == null || scanned.trim().isEmpty) return;
-    final extracted = extractFamilyCode(scanned) ?? scanned;
-    final clean = normalizeFamilyCodeInput(extracted);
-    if (clean.length == familyCodeLength) {
-      _input.text = clean;
+    _acceptQr(scanned);
+  }
+
+  void _acceptQr(String scanned) {
+    final code = familyCodeQrPayload(scanned);
+    if (code != null) {
+      _input.text = code;
     } else {
-      setState(() {
-        _error = context.launchText(
-          ne: 'यो QR कोडमा पारिवारिक कोड भेटिएन।',
-          en: 'No family code was found in that QR code.',
-        );
-      });
+      setState(() => _error = context.launchText(
+          ne: 'यो पारिवारिक कोड होइन। आफन्तसँग पारिवारिक कोड माग्नुहोस्।',
+          en: 'This is not a family code. Ask your relative for a family code.'));
+    }
+  }
+
+  Future<void> _gallery() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    String? text;
+    try {
+      text = await (widget.pickQrPhoto ?? pickFamilyCodePhoto)();
+    } catch (_) {
+      text = '';
+    }
+    if (!_current) return;
+    setState(() => _busy = false);
+    if (text == null) return;
+    if (text.isEmpty) {
+      setState(() => _error = context.launchText(
+          ne: 'यो फोटोमा QR कोड भेटिएन। अर्को फोटो छान्नुहोस् वा कोड लेख्नुहोस्।',
+          en: 'No QR code in this photo. Try another photo or type the code.'));
+    } else {
+      _acceptQr(text);
     }
   }
 
@@ -321,13 +345,23 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
                       const SizedBox(height: 12),
                       FamilySecondaryButton(
                         buttonKey: const Key('fcjoin-scan-qr'),
-                        icon: FamilyQrGlyph(
-                            color: context.colors.text, size: 20),
+                        icon:
+                            FamilyQrGlyph(color: context.colors.text, size: 20),
                         label: copy(
                             ne: 'QR कोड स्क्यान गर्नुहोस्', en: 'Scan QR code'),
                         background:
                             context.colors.softPeach.withValues(alpha: 0.65),
                         onPressed: _busy ? null : _scanQr,
+                      ),
+                      TextButton.icon(
+                        key: const Key('fcjoin-gallery'),
+                        style: TextButton.styleFrom(
+                            minimumSize: const Size(48, 48)),
+                        onPressed: _busy ? null : _gallery,
+                        icon: const Icon(Icons.photo_library_outlined),
+                        label: Text(copy(
+                            ne: 'ग्यालरीबाट छान्नुहोस्',
+                            en: 'Choose from gallery')),
                       ),
                       if (_error != null) ...[
                         const SizedBox(height: 18),
@@ -470,8 +504,7 @@ class _FamilyCodeQrScannerState extends State<_FamilyCodeQrScanner> {
   Widget build(BuildContext context) {
     final copy = context.launchText;
     final builder = widget.camera ??
-        (onText, onProblem) =>
-            QrCamera(onText: onText, onProblem: onProblem);
+        (onText, onProblem) => QrCamera(onText: onText, onProblem: onProblem);
 
     return Scaffold(
       appBar: AppBar(
@@ -500,7 +533,8 @@ class _FamilyCodeQrScannerState extends State<_FamilyCodeQrScanner> {
                     const SizedBox(height: 16),
                     FilledButton(
                       onPressed: () => Navigator.pop(context),
-                      child: Text(copy(ne: 'कोड टाइप गर्नुहोस्', en: 'Type the code')),
+                      child: Text(
+                          copy(ne: 'कोड टाइप गर्नुहोस्', en: 'Type the code')),
                     ),
                   ],
                 ),
