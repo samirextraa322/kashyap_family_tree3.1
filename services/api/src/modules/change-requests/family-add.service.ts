@@ -1,3 +1,4 @@
+import { branchHidden } from '../../database/repositories/branch-wall';
 import {
   BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, forwardRef,
 } from '@nestjs/common';
@@ -607,10 +608,13 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
         [viewer.personId, userId],
       )).rows;
       const items = [];
+      // Nobody a private branch hides from this member (branch-wall.ts).
+      const behind = await branchHidden(client, userId);
       // One number for each person asking, so the list can be shown together without saying who they are.
       const groups = new Map<string, number>();
       for (const row of rows) {
         const proposal = toProposal(row);
+        if (behind.accounts.includes(proposal.requesterUserId) || behind.persons.includes(proposal.targetPersonId!)) continue;
         if (!(await this.mayConfirm(client, viewer, proposal))) continue;
         if (row.relative_state === null && !(await this.neverAsked(client, row))) continue;
         const requester = await this.adultMember(client, proposal.requesterUserId);

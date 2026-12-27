@@ -6,6 +6,7 @@ import type { PoolClient } from 'pg';
 import {
   FamilyDetailDto, FamilyRole, FamilyStartRefusal, FamilySummaryDto, MyFamiliesDto, Role,
 } from '@kashyap/contracts';
+import { branchHidden } from '../../database/repositories/branch-wall';
 import { allowedFields, uuid } from '../../common/validation/request-fields';
 import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
@@ -165,7 +166,9 @@ export class FamiliesService {
         admins: admins.map((a) => ({ personId: a.person_id, nameNepali: a.ne, nameEnglish: a.en, role: a.role })),
         canManageAdmins: mineToRun && summary.role === 'OWNER',
         canEdit: mineToRun && summary.role !== 'MEMBER',
-        additionsCountAtOnce: mineToRun && summary.role === 'OWNER' && summary.memberCount === 1,
+        // Asked without the branch wall: somebody hidden from the owner is still a member.
+        additionsCountAtOnce: mineToRun && summary.role === 'OWNER' &&
+          (await tx.query("SELECT count(*)::int AS n FROM family_memberships WHERE family_id = $1 AND status = 'ACTIVE'", [id])).rows[0].n === 1,
       };
     });
   }
@@ -281,15 +284,17 @@ export class FamiliesService {
   }
 
   private async summaries(tx: PoolClient, accountId: string, familyId: string | null = null): Promise<FamilySummaryDto[]> {
+    // The numbers leave out whom a private branch hides from the caller (branch-wall.ts).
+    const behind = await branchHidden(tx, accountId);
     const rows = (await tx.query(
       `SELECT f.id, f.name_nepali, f.name_english, f.origin_place, f.created_at, m.role, m.person_id,
               COALESCE(m.person_id = u.person_id, FALSE) AS active,
-              (SELECT count(*)::int FROM family_memberships o WHERE o.family_id = f.id AND o.status = 'ACTIVE') AS members,
-              (SELECT count(*)::int FROM persons p WHERE p.family_id = f.id AND p.is_archived = FALSE) AS people
+              (SELECT count(*)::int FROM family_memberships o WHERE o.family_id = f.id AND o.status = 'ACTIVE' AND NOT (o.account_id = ANY($3::uuid[]))) AS members,
+              (SELECT count(*)::int FROM persons p WHERE p.family_id = f.id AND p.is_archived = FALSE AND NOT (p.id = ANY($4::uuid[]))) AS people
          FROM family_memberships m JOIN families f ON f.id = m.family_id JOIN user_accounts u ON u.id = m.account_id
         WHERE m.account_id = $1 AND m.status = 'ACTIVE' AND f.status = 'ACTIVE' AND ($2::uuid IS NULL OR f.id = $2::uuid)
         ORDER BY active DESC, f.created_at, f.id`,
-      [accountId, familyId],
+      [accountId, familyId, behind.accounts, behind.persons],
     )).rows;
     return rows.map((r) => ({
       familyId: r.id, nameNepali: r.name_nepali, nameEnglish: r.name_english, originPlace: r.origin_place, role: r.role,

@@ -2,6 +2,7 @@ import { createHmac, randomBytes } from 'crypto';
 import { DatabaseService } from '../../database/database.service';
 import { accountFamiliesSql, FIRST_FAMILY_ID, requestFamilySql } from '../../database/repositories/families';
 import { connectedPeople } from '../../database/repositories/family-door';
+import { anyPrivateBranch, BranchHidden, branchHidden, guardedAncestorsSql } from '../../database/repositories/branch-wall';
 
 /**
  * The wall for everything asked for by id. Before a request is handled, each id in its address, query and body
@@ -28,6 +29,7 @@ const BY_FAMILY: ReadonlyArray<readonly [table: string, family: string]> = [
   ['persons', 't.family_id'],
   ['branches', 't.family_id'],
   ['families', 't.id'],
+  ['family_branches', 't.family_id'],
   ['parent_links', 't.family_id'],
   ['spouse_links', 't.family_id'],
   ['community_posts', 't.family_id'],
@@ -77,10 +79,94 @@ const HIDDEN_SQL = `WITH mine AS MATERIALIZED (SELECT ARRAY(${accountFamiliesSql
                         WHERE who.id = $2::uuid OR theirs.family_id = ANY(mine.families))`),
   ].join(' UNION ALL ')}`;
 
+/**
+ * Records that hang on somebody a private branch hides: $1 the ids asked, $2 the hidden persons, $3 their accounts.
+ * [table, SQL that is true when the record `t` is one of theirs].
+ */
+const person = (column: string) => `t.${column} = ANY($2::uuid[])`;
+const account = (column: string) => `t.${column} = ANY($3::uuid[])`;
+const BY_BRANCH: ReadonlyArray<readonly [table: string, hidden: string]> = [
+  ['persons', person('id')],
+  ['user_accounts', account('id')],
+  ['parent_links', `${person('parent_id')} OR ${person('child_id')}`],
+  ['spouse_links', `${person('person_id')} OR ${person('spouse_id')}`],
+  ['chat_conversations', `t.conversation_type = 'DIRECT' AND EXISTS(SELECT 1 FROM chat_participants c WHERE c.conversation_id = t.id AND c.user_id = ANY($3::uuid[]))`],
+  ['community_posts', account('author_user_id')],
+  ['community_comments', `${account('author_user_id')} OR EXISTS(SELECT 1 FROM community_posts o WHERE o.id = t.post_id AND o.author_user_id = ANY($3::uuid[]))`],
+  ['community_reports', `EXISTS(SELECT 1 FROM community_posts o WHERE o.id = t.post_id AND o.author_user_id = ANY($3::uuid[]))`],
+  ['community_post_appeals', `EXISTS(SELECT 1 FROM community_posts o WHERE o.id = t.post_id AND o.author_user_id = ANY($3::uuid[]))`],
+  ['calendar_events', account('host_user_id')],
+  ['calendar_event_photos', `EXISTS(SELECT 1 FROM calendar_events e WHERE e.id = t.event_id AND e.host_user_id = ANY($3::uuid[]))`],
+  ['content_reports', `EXISTS(SELECT 1 FROM calendar_events e WHERE e.id = t.event_id AND e.host_user_id = ANY($3::uuid[]))`],
+  ['calendar_recurrence_rules', `EXISTS(SELECT 1 FROM calendar_events e WHERE e.id = t.source_event_id AND e.host_user_id = ANY($3::uuid[]))`],
+  ['cultural_documents', `EXISTS(SELECT 1 FROM cultural_revisions v WHERE v.document_id = t.id AND v.author_id = ANY($3::uuid[]))`],
+  ['profile_claims', `${person('target_person_id')} OR ${account('claimant_user_id')}`],
+  ['claim_disputes', `EXISTS(SELECT 1 FROM profile_claims c WHERE c.id = t.claim_id AND (c.target_person_id = ANY($2::uuid[]) OR c.claimant_user_id = ANY($3::uuid[])))`],
+  ['person_link_invitations', person('target_person_id')],
+  ['relative_invitations', person('target_person_id')],
+  ['qr_join_codes', person('target_person_id')],
+  ['link_requests', `${person('parent_person_id')} OR ${person('child_person_id')} OR ${account('proposer_account_id')}`],
+  ['person_removal_requests', person('person_id')],
+  ['duplicate_candidates', `${person('person_a_id')} OR ${person('person_b_id')}`],
+  ['duplicate_merges', `${person('surviving_person_id')} OR ${person('merged_person_id')}`],
+  ['household_locations', person('person_id')],
+  ['shraddha_days', person('person_id')],
+  ['jutho_records', person('deceased_person_id')],
+  ['elder_question_answers', `${person('elder_person_id')} OR ${account('asker_user_id')}`],
+  ['genealogy_change_requests', `${person('target_person_id')} OR ${account('requester_user_id')}`],
+  ['access_invites', `${person('issuer_person_id')} OR ${account('issuer_account_id')}`],
+];
+const BRANCH_HIDDEN_SQL = BY_BRANCH.map(([table, hidden]) => `SELECT t.id FROM ${table} t WHERE t.id = ANY($1::uuid[]) AND (${hidden})`).join(' UNION ');
+
+/** Keys under which an answer carries the person or account it is about. */
+const ABOUT = /^(person|author|organizer|host|actor|user|member|requester|claimant|target|sender|creator|elder|asker|subject|relative|spouse|parent|child)$/i;
+
+const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * The second line of the branch wall, for what a list holds: an entry about somebody hidden is taken out of the
+ * answer, on every route and also on one added later. Lists, counts and notices that need it also ask
+ * branch-wall.ts in their own query, so that pages and numbers are right.
+ */
+function prune(value: unknown, gone: ReadonlySet<string>, depth = 0): unknown {
+  const named = (v: unknown) => typeof v === 'string' && gone.has(v.toLowerCase());
+  const about = (entry: unknown, level = 0): boolean => named(entry) || (level < 4 && isObject(entry)
+    && Object.entries(entry).some(([key, v]) => named(v) || (ABOUT.test(key) && about(v, level + 1))));
+  if (depth > 40) return value;
+  if (Array.isArray(value)) return value.filter((entry) => !about(entry)).map((entry) => prune(entry, gone, depth + 1));
+  if (!isObject(value)) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, v]) => [key, isObject(v) && about(v) ? null : prune(v, gone, depth + 1)]));
+}
+
+/** Takes what a private branch hides out of a JSON answer; anything else passes as it is. */
+function pruneBody(body: string, hidden: BranchHidden): string {
+  if (!/^\s*[[{]/.test(body)) return body;
+  let parsed: unknown;
+  try { parsed = JSON.parse(body); } catch { return body; }
+  return JSON.stringify(prune(parsed, new Set([...hidden.persons, ...hidden.accounts].map((id) => id.toLowerCase()))));
+}
+
+/** Which of these ids a private branch of the account's own family keeps from it; for a write, also its ancestors. */
+async function branchHiddenIds(db: DatabaseService, accountId: string | null, ids: string[], hidden: BranchHidden, writing: boolean): Promise<string[]> {
+  if (!ids.length) return [];
+  const found = hidden.persons.length
+    ? (await db.query<{ id: string }>(BRANCH_HIDDEN_SQL, [ids, hidden.persons, hidden.accounts])).rows.map((r) => r.id) : [];
+  if (writing && await anyPrivateBranch(db)) {
+    const guarded = (await db.query<{ person_id: string }>(guardedAncestorsSql('$1::uuid'), [accountId])).rows.map((r) => r.person_id);
+    found.push(...ids.filter((id) => guarded.includes(id)));
+  }
+  return found;
+}
+
 /** Which of these ids name a record of a family the account (null: a visitor) does not belong to. */
 export async function hiddenIds(db: DatabaseService, accountId: string | null, ids: readonly string[]): Promise<string[]> {
   if (!ids.length) return [];
-  // With one family there is nothing to hide, and every request stays as it was.
+  const behind = await branchHiddenIds(db, accountId, [...ids], await branchHidden(db, accountId), false);
+  return [...new Set([...behind, ...await otherFamilyIds(db, accountId, ids)])];
+}
+
+async function otherFamilyIds(db: DatabaseService, accountId: string | null, ids: readonly string[]): Promise<string[]> {
+  // With one family there is nothing to hide between families.
   const others = await db.query<{ others: boolean }>(`SELECT EXISTS(SELECT 1 FROM families WHERE id <> '${FIRST_FAMILY_ID}') AS others`);
   if (!others.rows[0]?.others) return [];
   return (await db.query<{ id: string }>(HIDDEN_SQL, [ids, accountId])).rows.map((r) => r.id);
@@ -124,17 +210,26 @@ export async function wallRequest(db: DatabaseService, accountId: string | null,
       return text;
     });
   }
-  let hidden = await hiddenIds(db, accountId, [...asked]);
+  const ids = [...asked];
+  let hidden = ids.length ? await otherFamilyIds(db, accountId, ids) : [];
   const person = typeof request.params?.id === 'string' ? request.params.id.toLowerCase() : null;
   if (person && hidden.includes(person) && request.method === 'GET' && typeof request.route?.path === 'string' && DOOR_ROUTES.test(request.route.path)) {
     if ((await connectedPeople(db, accountId, [person])).size) hidden = hidden.filter((id) => id.toLowerCase() !== person);
+  }
+  // Private branches: the same answer for what one hides (branch-wall.ts), and its people leave every list.
+  const behind = await branchHidden(db, accountId);
+  const writing = !!request.method && !['GET', 'HEAD', 'OPTIONS'].includes(request.method);
+  hidden = [...new Set([...hidden, ...await branchHiddenIds(db, accountId, ids, behind, writing)])];
+  const res = request.res;
+  if (res && (behind.persons.length || behind.accounts.length)) {
+    const send = res.send.bind(res);
+    res.send = (body: unknown) => send(typeof body === 'string' ? pruneBody(body, behind) : body);
   }
   if (!hidden.length) return;
   const swapped = new Map(hidden.map((id) => [id.toLowerCase(), nothing(id)]));
   const swap = (text: string) => text.replace(UUID, (id) => swapped.get(id.toLowerCase()) ?? id);
   for (const part of parts) eachString(part, swap);
   Object.defineProperty(request, 'query', { value: query, writable: true, configurable: true, enumerable: true });
-  const res = request.res;
   if (!res) return;
   const send = res.send.bind(res);
   res.send = (body: unknown) => {

@@ -1,3 +1,4 @@
+import { anyPrivateBranch, branchHidden } from '../../database/repositories/branch-wall';
 import { FAMILY_NOTICES, isFamilyNotice } from '../../database/repositories/family-notices';
 import { randomUUID } from 'crypto';
 import { Injectable, Logger, Inject, Optional, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
@@ -213,6 +214,14 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
     return results;
   }
 
+  /** Whose doing or writing a notice is about: who acted, the event's organizer, the post's author. */
+  private async accountsBehind(record: any): Promise<string[]> {
+    const found = await this.db.query<{ id: string }>(
+      `SELECT host_user_id AS id FROM calendar_events WHERE id::text = $1
+       UNION SELECT author_user_id FROM community_posts WHERE id::text = $1`, [String(record.entity_id ?? '')]);
+    return [record.actor_id, ...found.rows.map((r) => r.id)].filter((id): id is string => !!id);
+  }
+
   private async finishNotificationClaim(id: string, claimId: string, status: 'PROCESSED' | 'FAILED'): Promise<boolean> {
     const updated = await this.db.query(`UPDATE audit_outbox SET notification_status=$3,
       notification_processed_at=CURRENT_TIMESTAMP,notification_claim_id=NULL,notification_lease_expires_at=NULL
@@ -398,7 +407,15 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
 
     const results: NotificationDispatchResult[] = [];
 
+    // Nothing about somebody a private branch hides reaches a person outside it. Family notices name nobody.
+    const walled = !isFamilyNotice(action) && await anyPrivateBranch(this.db);
+    const about = walled ? await this.accountsBehind(record) : [];
+
     for (const userId of new Set(recipientUserIds)) {
+      if (about.length) {
+        const hidden = new Set((await branchHidden(this.db, userId)).accounts);
+        if (about.some((id) => hidden.has(id))) continue;
+      }
       const prefRes = await this.db.query(
         'SELECT * FROM notification_preferences WHERE user_id = $1',
         [userId],

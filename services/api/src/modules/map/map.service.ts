@@ -1,3 +1,4 @@
+import { branchHidden } from '../../database/repositories/branch-wall';
 import { inFamilySql } from '../../database/repositories/families';
 import { Injectable, Optional, BadRequestException, ForbiddenException, NotFoundException, ConflictException } from '@nestjs/common';
 import { Role } from '@kashyap/contracts';
@@ -28,7 +29,7 @@ export class MapService {
   return (await this.db.query(`SELECT h.*,p.birth_year_bs,p.birth_date_bs,p.birth_date_ad::text AS birth_date_ad,p.living_status,p.is_minor_protected,p.profile_visibility,p.is_archived,p.claimed_user_id,p.branch_id AS person_branch_id,
    EXISTS(SELECT 1 FROM profile_claims c WHERE c.target_person_id=h.person_id AND c.status='DISPUTED') AS disputed
    FROM household_locations h JOIN persons p ON p.id=h.person_id JOIN user_accounts u ON u.id=h.owner_user_id
-   WHERE h.status='APPROVED' AND h.map_consent AND h.approx_latitude IS NOT NULL AND u.is_active AND NOT u.is_suspended AND u.deleted_at IS NULL AND u.person_id=h.person_id AND ${inFamilySql('$1::uuid','p.family_id')} ORDER BY h.id LIMIT 5000`,[userId??null])).rows;
+   WHERE h.status='APPROVED' AND h.map_consent AND h.approx_latitude IS NOT NULL AND u.is_active AND NOT u.is_suspended AND u.deleted_at IS NULL AND u.person_id=h.person_id AND ${inFamilySql('$1::uuid','p.family_id')} AND NOT (h.person_id=ANY($2::uuid[])) ORDER BY h.id LIMIT 5000`,[userId??null,(await branchHidden(this.db,userId)).persons])).rows;
  }
  private eligible(row:any){return !row.protected_location&&!row.disputed&&!row.is_archived&&row.living_status==='LIVING'&&!this.privacy.isMinorOrUncertainAge(row);}
  /** The household's own choice, and the person must have a page this member may open. */

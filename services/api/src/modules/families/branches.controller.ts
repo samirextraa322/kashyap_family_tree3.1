@@ -69,4 +69,13 @@ export class FamilyBranchesController {
   removeAdmin(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Param('personId') personId: string) {
     return this.branches.removeAdmin(user.id, id, personId);
   }
+
+  @Post('family-branches/:id/privacy')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'An admin of the branch makes it private or open again' })
+  privacy(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: unknown) {
+    return this.branches.setPrivacy(user.id, id, body);
+  }
 }

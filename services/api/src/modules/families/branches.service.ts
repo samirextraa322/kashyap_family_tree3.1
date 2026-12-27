@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import type {
   FamilyBranchDetailDto, FamilyBranchDto, FamilyBranchesDto, FamilyBranchPreviewDto,
@@ -13,6 +13,7 @@ import { isMinor, loadAccountBirthDate, todayInNepal } from '../profile';
 export const BRANCH_NAME_LENGTH = 60;
 const BRANCHES_PER_FAMILY = 40;
 const ADMINS_PER_BRANCH = 4;
+export const PRIVACY_CHANGE_MS = 24 * 3_600_000;
 
 const notFound = () => new NotFoundException({ errorCode: 'FAMILY_BRANCH_NOT_FOUND', message: 'Branch not found' });
 export const branchRefusal = (status: number, errorCode: string, message: string, messageNepali: string) =>
@@ -226,6 +227,32 @@ export class FamilyBranchesService {
   async tell(tx: PoolClient, action: string, branchId: string, actorId: string, recipients: Array<string | undefined>): Promise<void> {
     const recipientIds = [...new Set(recipients.filter((r): r is string => !!r && r !== actorId))];
     if (recipientIds.length) await this.record(tx, action, branchId, actorId, { recipientIds });
+  }
+
+  // ---- Private or open. One admin of the branch decides; the owner and everybody else cannot.
+
+  async setPrivacy(accountId: string, branchId: string, body: unknown): Promise<FamilyBranchDetailDto> {
+    const id = uuid(branchId, 'branch');
+    allowedFields(body, ['private']);
+    const wanted = (body as { private?: unknown }).private;
+    if (typeof wanted !== 'boolean') throw branchRefusal(400, 'PRIVATE_REQUIRED', 'Choose private or open.', 'निजी वा खुला रोज्नुहोस्।');
+    return this.db.transaction(async (tx) => {
+      const { me, branch } = await this.branch(tx, accountId, id);
+      if (!(await this.isAdmin(tx, me, id))) {
+        throw new ForbiddenException({ errorCode: 'BRANCH_ADMIN_REQUIRED', message: 'An admin of this branch can change this' });
+      }
+      if (branch.is_private === wanted) return this.detail(tx, me, id);
+      // Once a day. Closing again after it was opened waits too, so nobody is sent notices all day.
+      if (branch.privacy_changed_at && Date.now() - new Date(branch.privacy_changed_at).getTime() < PRIVACY_CHANGE_MS) {
+        throw branchRefusal(429, 'BRANCH_PRIVACY_TOO_SOON', 'This can be changed once a day. Try again tomorrow.', 'यो दिनमा एक पटक मात्र फेर्न मिल्छ। भोलि प्रयास गर्नुहोस्।');
+      }
+      await tx.query('UPDATE family_branches SET is_private = $2, privacy_changed_at = NOW(), version = version + 1, updated_at = NOW() WHERE id = $1', [id, wanted]);
+      await this.record(tx, wanted ? 'FAMILY_BRANCH_MADE_PRIVATE' : 'FAMILY_BRANCH_MADE_OPEN', id, accountId, {});
+      const members = (await this.members(tx, me.familyId)).get(id) ?? [];
+      await this.tell(tx, wanted ? 'FAMILY_BRANCH_PRIVATE' : 'FAMILY_BRANCH_OPEN', id, accountId,
+        [...await this.memberAccounts(tx, id, me.familyId), ...(await this.admins(tx, id, members)).map((a) => a.account_id), await this.ownerAccount(tx, me.familyId)]);
+      return this.detail(tx, me, id);
+    });
   }
 
   private namePair(input: Record<string, unknown>): [string | null, string | null] {

@@ -1,5 +1,6 @@
 import { PoolClient } from 'pg';
 import { DatabaseService } from '../../database/database.service';
+import { branchHidden } from '../../database/repositories/branch-wall';
 import { PrivacyEngineService } from '../genealogy/privacy/privacy-engine.service';
 
 const privacy = new PrivacyEngineService();
@@ -26,6 +27,8 @@ export async function directParticipantsEligible(db: DatabaseService, scope: str
 export async function eligibleDirectConversationIds(db: DatabaseService, userId: string, conversationIds?: string[]): Promise<string[]> {
   if(conversationIds && !conversationIds.length)return [];
   const ids:string[]=[];
+  // A chat with somebody a private branch hides from this member is not listed (branch-wall.ts).
+  const behind=new Set((await branchHidden(db,userId)).accounts);
   let after:string|null=null;
   do {
     const rows = (await db.query(`WITH selected AS (
@@ -44,7 +47,7 @@ export async function eligibleDirectConversationIds(db: DatabaseService, userId:
       const participants = conversations.get(row.conversation_id) || [];
       participants.push(row); conversations.set(row.conversation_id, participants);
     }
-    for(const [id,participants] of conversations){if(eligible(participants)&&participants.every(row=>row.account_active&&!row.account_suspended&&!row.account_deleted))ids.push(id);after=id;}
+    for(const [id,participants] of conversations){if(eligible(participants)&&!participants.some(row=>behind.has(row.account_id))&&participants.every(row=>row.account_active&&!row.account_suspended&&!row.account_deleted))ids.push(id);after=id;}
     if(conversations.size<500)break;
   }while(after);
   return ids;

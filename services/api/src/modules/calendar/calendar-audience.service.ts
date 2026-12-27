@@ -1,3 +1,4 @@
+import { branchHidden } from '../../database/repositories/branch-wall';
 import { ApplicationSettingsService } from '../application-settings/application-settings.service';
 import { Injectable, BadRequestException, ForbiddenException, ConflictException } from '@nestjs/common';
 import { createHash } from 'crypto';
@@ -122,7 +123,21 @@ export class CalendarAudienceService {
   for(const key of lists)if(chosen[key])next[key]=[...new Set((chosen[key] as string[]).map(now))].sort();
   return next as unknown as GenealogyAudienceSelection;
  }
+ /** The audience, without anybody a private family branch hides from the organizer (branch-wall.ts). */
  async resolve(userId:string,selection:GenealogyAudienceSelection,audienceScope:string,branchId:string|null,tx:any){
+  const resolved=await this.resolveEveryone(userId,selection,audienceScope,branchId,tx);
+  const behind=await branchHidden(tx,userId);
+  if(!behind.persons.length)return resolved;
+  const hidden=new Set(behind.persons),shown=(id:string)=>!hidden.has(id);
+  const basis:any=resolved.basis;
+  const kept:any={...basis,
+   nodes:basis.nodes.filter((n:any)=>shown(n.id)),
+   edges:basis.edges.filter((e:any)=>Object.values(e).every(v=>typeof v!=='string'||shown(v))),
+   recipients:basis.recipients.filter((r:any)=>shown(r.personId))};
+  return {...resolved,basis:kept,fingerprint:createHash('sha256').update(JSON.stringify(kept)).digest('hex'),
+   recipients:resolved.recipients.filter((r:any)=>shown(r.personId)),unclaimedPersonIds:resolved.unclaimedPersonIds.filter(shown)};
+ }
+ private async resolveEveryone(userId:string,selection:GenealogyAudienceSelection,audienceScope:string,branchId:string|null,tx:any){
   selection=await this.followMerges(selection,tx);
   const actor=await this.member(userId,tx,audienceScope);
   const policy=await this.settings.calendarPolicy(tx);

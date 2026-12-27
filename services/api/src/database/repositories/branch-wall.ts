@@ -1,4 +1,4 @@
-import { accountsOfPersonsSql, blockedBetweenSql } from './family-door';
+import { accountsOfPersonsSql, blockedBetweenSql, connectedPeople } from './family-door';
 
 /**
  * Family branches (docs/20-Many-Families-Plan.md, "Branches"): who belongs to a branch, and whom a private branch
@@ -112,8 +112,28 @@ export async function branchHidden(db: Queryable, accountId: string | null | und
      UNION SELECT id, TRUE FROM user_accounts WHERE person_id IN (SELECT person_id FROM gone)`,
     [accountId || null],
   )) as { rows: Array<{ id: string; account: boolean }> };
+  if (!found.rows.length) return NOTHING;
+  // The connected households of two families stay open through the wall too (family-door.ts).
+  const open = new Set((await connectedPeople(db, accountId)).keys());
+  if (open.size) {
+    const theirs = (await db.query(
+      `SELECT claimed_user_id AS id FROM persons WHERE id = ANY($1::uuid[]) AND claimed_user_id IS NOT NULL
+       UNION SELECT account_id FROM family_memberships WHERE person_id = ANY($1::uuid[])`, [[...open]])) as { rows: Array<{ id: string }> };
+    for (const row of theirs.rows) open.add(row.id);
+  }
   return {
-    persons: found.rows.filter((r) => !r.account).map((r) => r.id),
-    accounts: found.rows.filter((r) => r.account && r.id !== accountId).map((r) => r.id),
+    persons: found.rows.filter((r) => !r.account && !open.has(r.id)).map((r) => r.id),
+    accounts: found.rows.filter((r) => r.account && r.id !== accountId && !open.has(r.id)).map((r) => r.id),
   };
 }
+
+/**
+ * SQL that selects the first ancestors of private branches the account is not in. They stay visible to everybody,
+ * but nobody outside may write to them: a child or a marriage added there would walk into the branch.
+ */
+export const guardedAncestorsSql = (account: string): string => `WITH RECURSIVE
+  walled AS (SELECT DISTINCT family_id FROM family_branches WHERE status = 'ACTIVE' AND is_private),
+  ${branchMembershipCtes('SELECT family_id FROM walled')}
+  SELECT r.person_id FROM broots r WHERE r.is_private AND r.is_first AND r.branch_id NOT IN (
+    SELECT m.branch_id FROM bmembers m JOIN family_memberships fm ON fm.person_id = m.person_id
+     WHERE fm.account_id = ${account} AND fm.status = 'ACTIVE' AND m.sure)`;
