@@ -26,16 +26,6 @@ class LocalTreePath {
 
   Set<String> get idSet => personIds.toSet();
 
-  /// True when the undirected edge `(a, b)` lies directly on this path.
-  bool containsEdge(String a, String b) {
-    for (var i = 0; i < personIds.length - 1; i++) {
-      final u = personIds[i];
-      final v = personIds[i + 1];
-      if ((u == a && v == b) || (u == b && v == a)) return true;
-    }
-    return false;
-  }
-
   /// Plain step-by-step description in one language using the app's existing
   /// neutral relation words (`kinshipStepLabel`).
   String describe({
