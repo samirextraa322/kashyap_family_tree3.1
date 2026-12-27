@@ -63,6 +63,7 @@ void main() {
         await shot('5-calendar-end');
 
         await tap(find.byKey(const ValueKey('tab-home')));
+        await tap(find.byKey(const ValueKey('home-search-button')));
         final list = find
             .byWidgetPredicate((w) =>
                 w is Scrollable && w.axisDirection == AxisDirection.down)

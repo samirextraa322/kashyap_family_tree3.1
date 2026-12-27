@@ -443,21 +443,22 @@ void main() {
       expect(server.requests.where((r) => r.url.path.startsWith('/relative')), isEmpty);
     });
 
-    testWidgets('Home has a small Invite and at most one suggestion a week', (tester) async {
+    testWidgets('Home keeps My family clean and suggests inviting at most once a week', (tester) async {
       final server = Server(personId: 'hari');
       final store = MemoryTreeGapDismissalStore();
       var now = DateTime.utc(2026, 12, 25, 6);
       await show(tester, home(server, store: store, now: () => now));
-      expect(find.byKey(const ValueKey('home-invite-sita')), findsOneWidget);
+      // Repeated Invite buttons under My family avatars were removed by HOME-46.
+      expect(find.byKey(const ValueKey('home-invite-sita')), findsNothing);
       expect(find.byKey(const ValueKey('home-invite-ram')), findsNothing);
-      expect(find.byKey(const Key('home-next-invite')), findsOneWidget);
-      await press(tester, 'home-next-later');
-      expect(find.byKey(const Key('home-next-invite')), findsNothing);
+      expect(find.byKey(const ValueKey('home-grow-invite')), findsOneWidget);
+      await press(tester, const ValueKey('home-grow-invite-not-now'));
+      expect(find.byKey(const ValueKey('home-grow-invite')), findsNothing);
       for (final (days, shown) in [(6, findsNothing), (7, findsOneWidget)]) {
         now = DateTime.utc(2026, 12, 25 + days, 6, 1);
         await tester.pumpWidget(const SizedBox());
         await show(tester, home(server, store: store, now: () => now));
-        expect(find.byKey(const Key('home-next-invite')), shown, reason: '$days days');
+        expect(find.byKey(const ValueKey('home-grow-invite')), shown, reason: '$days days');
       }
     });
   });

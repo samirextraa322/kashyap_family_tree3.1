@@ -120,7 +120,7 @@ void main() {
         ..personId = 'me'
         ..solo = true;
       await open(dashboard(alone));
-      await see(key('home-next-invite'));
+      await see(key('home-grow-invite'));
       await take('06-home-alone');
 
       await open(dashboard(Server(), onEnableAlerts: () async => true));

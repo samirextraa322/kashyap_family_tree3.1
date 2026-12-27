@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import '../../localization/launch_copy.dart';
 import '../../services/event_rsvp_outbox.dart';
 import '../../services/family_dates.dart';
-import '../../services/friendly_time.dart';
+import '../../services/review_queue.dart';
 import '../../widgets/article_sources.dart';
 import '../../widgets/article_photo.dart';
 import '../../widgets/family_date_tile.dart';
@@ -186,7 +186,7 @@ class _NeedsReplyRow extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(20),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           child: LayoutBuilder(
             builder: (context, box) {
               final narrow =
@@ -274,7 +274,7 @@ class _EventReplyCard extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(20),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -666,47 +666,6 @@ class HomeNewlyJoinedCard extends StatelessWidget {
   }
 }
 
-/// Day heading inside the Home feed.
-class HomeDayHeading extends StatelessWidget {
-  const HomeDayHeading({
-    super.key,
-    required this.bucket,
-    required this.nepalDateYmd,
-  });
-
-  final HomeDayBucket bucket;
-  final String nepalDateYmd;
-
-  @override
-  Widget build(BuildContext context) {
-    final copy = context.launchText;
-    final label = switch (bucket) {
-      HomeDayBucket.today => copy(ne: 'आज', en: 'Today'),
-      HomeDayBucket.yesterday => copy(ne: 'हिजो', en: 'Yesterday'),
-      HomeDayBucket.thisWeek => copy(ne: 'यो हप्ता', en: 'This week'),
-      HomeDayBucket.older => friendlyDateOnly(
-            nepalDateYmd,
-            nepali: context.usesNepali,
-            includeYear: true,
-          ) ??
-          nepalDateYmd,
-    };
-    return Padding(
-      padding: const EdgeInsets.only(top: 14, bottom: 8),
-      child: Semantics(
-        header: true,
-        child: Text(
-          label,
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                fontWeight: FontWeight.w600,
-                color: context.colors.muted,
-              ),
-        ),
-      ),
-    );
-  }
-}
-
 /// The post as Community draws it, inside Home's own margin.
 class HomePostCard extends StatelessWidget {
   const HomePostCard({
@@ -742,355 +701,6 @@ class HomePostCard extends StatelessWidget {
   }
 }
 
-/// New unanswered event inside the feed, answered in place with
-/// Going / Maybe / Can't go.
-class HomeNewEventCard extends StatelessWidget {
-  const HomeNewEventCard({
-    super.key,
-    required this.item,
-    required this.busy,
-    required this.onOpen,
-    required this.onRsvp,
-  });
-
-  final FamilyDateItem item;
-  final bool busy;
-  final VoidCallback onOpen;
-  final ValueChanged<String> onRsvp;
-
-  @override
-  Widget build(BuildContext context) {
-    final copy = context.launchText;
-    final theme = Theme.of(context);
-    final venue = item.venue;
-    final dateLine = item.formattedDate(context, besideTile: true);
-    final subtitle = venue != null
-        ? '${copy(ne: 'नयाँ कार्यक्रम', en: 'New event')} · $dateLine · $venue'
-        : '${copy(ne: 'नयाँ कार्यक्रम', en: 'New event')} · $dateLine';
-    final mine = item.yourTime(context);
-
-    return SoftCard(
-      key: ValueKey('feed-event-${item.id}'),
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            InkWell(
-              onTap: onOpen,
-              borderRadius: BorderRadius.circular(16),
-              child: LayoutBuilder(
-                builder: (context, box) {
-                  final tile = eventDateTile(context, item,
-                      color: context.colors.field);
-                  final textCol = Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        item.displayTitle(context),
-                        style: theme.textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 2),
-                      Text(subtitle, style: theme.textTheme.bodySmall),
-                      if (mine != null)
-                        Text(mine, style: theme.textTheme.bodySmall),
-                    ],
-                  );
-                  final narrow =
-                      box.maxWidth / MediaQuery.textScalerOf(context).scale(1) <
-                          210;
-                  if (narrow) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        tile,
-                        const SizedBox(height: 8),
-                        textCol,
-                      ],
-                    );
-                  }
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      tile,
-                      const SizedBox(width: 12),
-                      Expanded(child: textCol),
-                    ],
-                  );
-                },
-              ),
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                OutlinedButton.icon(
-                  key: ValueKey('feed-rsvp-going-${item.id}'),
-                  style: OutlinedButton.styleFrom(
-                    backgroundColor: context.colors.raised,
-                    foregroundColor: context.colors.text,
-                    side: BorderSide.none,
-                    minimumSize: const Size(48, 48),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 8,
-                    ),
-                  ),
-                  onPressed: busy ? null : () => onRsvp('GOING'),
-                  icon: const AppIcon(AppGlyph.check, size: 16),
-                  label: Text(copy(ne: 'जानेछु', en: 'Going')),
-                ),
-                OutlinedButton(
-                  key: ValueKey('feed-rsvp-maybe-${item.id}'),
-                  style: OutlinedButton.styleFrom(
-                    backgroundColor: context.colors.raised,
-                    foregroundColor: context.colors.text,
-                    side: BorderSide.none,
-                    minimumSize: const Size(48, 48),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 8,
-                    ),
-                  ),
-                  onPressed: busy ? null : () => onRsvp('MAYBE'),
-                  child: Text(copy(ne: 'सायद', en: 'Maybe')),
-                ),
-                OutlinedButton(
-                  key: ValueKey('feed-rsvp-declined-${item.id}'),
-                  style: OutlinedButton.styleFrom(
-                    backgroundColor: context.colors.raised,
-                    foregroundColor: context.colors.text,
-                    side: BorderSide.none,
-                    minimumSize: const Size(48, 48),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 8,
-                    ),
-                  ),
-                  onPressed: busy ? null : () => onRsvp('DECLINED'),
-                  child: Text(copy(ne: 'जान सक्दिन', en: "Can't go")),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// One family notice or a joined count of notices from the same day.
-class HomeNoticeCard extends StatelessWidget {
-  const HomeNoticeCard({
-    super.key,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-  });
-
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return SoftCard(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(20),
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Row(
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: context.colors.softPeach,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: AppIcon(
-                  AppGlyph.bell,
-                  size: 22,
-                  color: context.colors.accent,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: theme.textTheme.titleMedium),
-                    const SizedBox(height: 2),
-                    Text(subtitle, style: theme.textTheme.bodySmall),
-                  ],
-                ),
-              ),
-              AppIcon(AppGlyph.next, color: context.colors.muted),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Your confirmed parent/child link(s), with "See in tree".
-class HomeConfirmedLinkCard extends StatelessWidget {
-  const HomeConfirmedLinkCard({
-    super.key,
-    required this.title,
-    required this.subtitle,
-    required this.avatarName,
-    required this.onSeeInTree,
-  });
-
-  final String title;
-  final String subtitle;
-  final String avatarName;
-  final VoidCallback onSeeInTree;
-
-  @override
-  Widget build(BuildContext context) {
-    final copy = context.launchText;
-    final theme = Theme.of(context);
-    return SoftCard(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: InkWell(
-        onTap: onSeeInTree,
-        borderRadius: BorderRadius.circular(20),
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            alignment: WrapAlignment.spaceBetween,
-            spacing: 12,
-            runSpacing: 8,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  HeritageAvatar(name: avatarName, size: 42),
-                  const SizedBox(width: 12),
-                  Flexible(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(title, style: theme.textTheme.titleMedium),
-                        Text(subtitle, style: theme.textTheme.bodySmall),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              OutlinedButton(
-                onPressed: onSeeInTree,
-                child: Text(copy(ne: 'वृक्षमा हेर्नुहोस्', en: 'See in tree')),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// One tree gap prompt per week: "Who were <name>'s parents?" + Add + Not now.
-class HomeTreeGapCard extends StatelessWidget {
-  const HomeTreeGapCard({
-    super.key,
-    required this.gap,
-    required this.onAdd,
-    required this.onNotNow,
-  });
-
-  final TreeGapPrompt gap;
-  final VoidCallback onAdd;
-  final VoidCallback onNotNow;
-
-  @override
-  Widget build(BuildContext context) {
-    final copy = context.launchText;
-    final theme = Theme.of(context);
-    final name = gap.displayName(nepali: context.usesNepali);
-    return SoftCard(
-      key: ValueKey('feed-tree-gap-${gap.gapId}'),
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: context.colors.marigoldSoft,
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: AppIcon(
-                    AppGlyph.tree,
-                    size: 22,
-                    color: context.colors.marigoldInk,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        copy(
-                          ne: '$name का आमाबुबा को हुनुहुन्थ्यो?',
-                          en: 'Who were $name’s parents?',
-                        ),
-                        style: theme.textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        copy(
-                          ne: 'वंशावलीमा अझै राखिएको छैन',
-                          en: 'They are not in the tree yet',
-                        ),
-                        style: theme.textTheme.bodySmall,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                OutlinedButton(
-                  key: ValueKey('feed-tree-gap-add-${gap.gapId}'),
-                  onPressed: onAdd,
-                  child: Text(copy(ne: 'थप्नुहोस्', en: 'Add')),
-                ),
-                TextButton(
-                  key: ValueKey('feed-tree-gap-dismiss-${gap.gapId}'),
-                  onPressed: onNotNow,
-                  child: Text(copy(ne: 'अहिले होइन', en: 'Not now')),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// Culture story card shown only when at least one published story exists.
 class HomeCultureCard extends StatelessWidget {
   const HomeCultureCard({
@@ -1121,57 +731,41 @@ class HomeCultureCard extends StatelessWidget {
         onTap: onRead,
         borderRadius: BorderRadius.circular(20),
         child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          padding: const EdgeInsets.all(15),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Row(
-                children: [
-                  Icon(
-                    Icons.menu_book_outlined,
-                    size: 18,
-                    color: context.colors.accent,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
                       copy(ne: 'संस्कृति', en: 'Culture'),
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: context.colors.accent,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Text(
+                    const SizedBox(height: 3),
+                    Text(
                       article.title(nepali: usesNepali),
-                      style: theme.textTheme.titleLarge,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
-                  ),
-                  if (ArticleThumbnail.of(api, article, size: 72)
-                      case final picture?) ...[
-                    const SizedBox(width: 12),
-                    picture,
+                    const SizedBox(height: 3),
+                    Text(
+                      '$minLabel · ${copy(ne: 'कथा पढ्नुहोस्', en: 'Read story')}',
+                      style: theme.textTheme.bodySmall,
+                    ),
                   ],
-                ],
-              ),
-              const SizedBox(height: 6),
-              // The sources can be long; the open article names them.
-              Text(minLabel, style: theme.textTheme.bodySmall),
-              const SizedBox(height: 8),
-              Text(
-                copy(ne: 'कथा पढ्नुहोस्', en: 'Read the story'),
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: context.colors.accent,
-                  fontWeight: FontWeight.w600,
                 ),
               ),
+              if (ArticleThumbnail.of(api, article, size: 74)
+                  case final picture?) ...[
+                const SizedBox(width: 14),
+                picture,
+              ],
             ],
           ),
         ),
@@ -1261,7 +855,6 @@ class HomeElderQuestionCard extends StatelessWidget {
     this.story = false,
     this.onSomeoneElse,
     this.atHome = false,
-    this.onInvite,
   });
 
   final String questionId;
@@ -1275,9 +868,8 @@ class HomeElderQuestionCard extends StatelessWidget {
   final bool story;
   final VoidCallback? onSomeoneElse;
 
-  /// Nobody older can be messaged: ask them at home, and invite them.
+  /// Nobody older can be messaged: ask them at home.
   final bool atHome;
-  final VoidCallback? onInvite;
 
   @override
   Widget build(BuildContext context) {
@@ -1319,91 +911,51 @@ class HomeElderQuestionCard extends StatelessWidget {
               color: context.colors.text,
             ),
           ),
-          if (unlinked) ...[
+          if (unlinked || atHome) ...[
             const SizedBox(height: 6),
             Text(
               copy(
                 ne: 'उत्तर टिपेर राख्नुहोस्। परिवारसँग जोडिएपछि साझा गर्न सक्नुहुन्छ।',
-                en: 'Write the answer down. You can share it here once you join.',
+                en: 'Write the answer down. You can share it here once family joins.',
               ),
-              style: theme.textTheme.bodySmall,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: context.colors.marigoldInk,
+              ),
             ),
-          ] else if (atHome) ...[
-            const SizedBox(height: 12),
-            OnCard(
-                child: OutlinedButton.icon(
-              key: const ValueKey('elder-invite'),
-              onPressed: onInvite,
-              icon: const Icon(Icons.person_add_alt),
-              label: Text(copy(ne: 'परिवारलाई बोलाउनुहोस्', en: 'Invite family')),
-            )),
           ] else if (onAsk != null) ...[
             const SizedBox(height: 12),
-            OnCard(child: OutlinedButton.icon(
-              onPressed: onAsk,
-              icon: const AppIcon(AppGlyph.chat, size: 20),
-              label: Text(buttonLabel),
-            )),
-            if (onSomeoneElse != null)
-              TextButton(
-                key: const ValueKey('elder-someone-else'),
-                onPressed: onSomeoneElse,
-                child: Text(copy(ne: 'अरू कोही', en: 'Someone else')),
-              ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-/// Footer at the end of this week's feed with "See older news".
-class HomeFeedFooter extends StatelessWidget {
-  const HomeFeedFooter({
-    super.key,
-    required this.hasOlder,
-    required this.showingOlder,
-    required this.loadingOlder,
-    required this.onSeeOlder,
-  });
-
-  final bool hasOlder;
-  final bool showingOlder;
-  final bool loadingOlder;
-  final VoidCallback onSeeOlder;
-
-  @override
-  Widget build(BuildContext context) {
-    final copy = context.launchText;
-    final theme = Theme.of(context);
-    return Padding(
-      key: const ValueKey('home-feed-footer'),
-      padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 8),
-      child: Column(
-        children: [
-          Text(
-            copy(
-              ne: 'यो हप्ताको समाचार हेरिसक्नुभयो',
-              en: 'You have seen this week’s news',
-            ),
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodySmall,
-          ),
-          if (hasOlder || !showingOlder) ...[
-            const SizedBox(height: 8),
-            if (loadingOlder)
-              const Padding(
-                padding: EdgeInsets.all(8),
-                child: CircularProgressIndicator(),
-              )
-            else if (hasOlder)
-              TextButton(
-                key: const ValueKey('home-see-older-news'),
-                onPressed: onSeeOlder,
-                child: Text(
-                  copy(ne: 'पुरानो समाचार हेर्नुहोस्', en: 'See older news'),
+            Wrap(
+              spacing: 10,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                TextButton.icon(
+                  key: ValueKey('elder-ask-$questionId'),
+                  style: TextButton.styleFrom(
+                    backgroundColor: context.colors.surface,
+                    foregroundColor: context.colors.text,
+                    minimumSize: const Size(48, 48),
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    shape: const StadiumBorder(),
+                  ),
+                  onPressed: onAsk,
+                  icon: AppIcon(AppGlyph.chat,
+                      size: 18, color: context.colors.text),
+                  label: Text(buttonLabel),
                 ),
-              ),
+                if (onSomeoneElse != null)
+                  TextButton(
+                    key: const ValueKey('elder-someone-else'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: context.colors.muted,
+                      minimumSize: const Size(48, 48),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                    ),
+                    onPressed: onSomeoneElse,
+                    child: Text(copy(ne: 'अरू कोही', en: 'Someone else')),
+                  ),
+              ],
+            ),
           ],
         ],
       ),
@@ -1882,4 +1434,463 @@ String friendlyNumber(int value, {required bool nepali}) {
     RegExp('[0-9]'),
     (m) => '०१२३४५६७८९'[int.parse(m[0]!)],
   );
+}
+
+/// Slim admin-only summary row at the top of Home when requests are waiting.
+class HomeToReviewCard extends StatelessWidget {
+  const HomeToReviewCard({
+    super.key,
+    required this.items,
+    required this.onTap,
+  });
+
+  final List<ReviewItem> items;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    if (items.isEmpty) return const SizedBox.shrink();
+    final copy = context.launchText;
+    final ne = context.usesNepali;
+    final theme = Theme.of(context);
+    final colors = context.colors;
+    final total = items.length;
+    final claims = items.where((item) => item.isClaim).length;
+    final changes = total - claims;
+    final parts = <String>[
+      if (claims > 0)
+        copy(
+          ne: '${friendlyNumber(claims, nepali: true)} जोडिने अनुरोध',
+          en: claims == 1 ? '1 join request' : '$claims join requests',
+        ),
+      if (changes > 0)
+        copy(
+          ne: '${friendlyNumber(changes, nepali: true)} नयाँ आफन्त वा सुधार',
+          en: changes == 1 ? '1 relative update' : '$changes relative updates',
+        ),
+    ];
+    return SoftCard(
+      key: const ValueKey('home-to-review'),
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 56),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 8),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: colors.marigoldSoft,
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                  child: AppIcon(
+                    AppGlyph.shield,
+                    size: 20,
+                    color: colors.marigoldInk,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        copy(
+                          ne: '${friendlyNumber(total, nepali: true)} हेर्न बाँकी',
+                          en: '$total to review',
+                        ),
+                        style: theme.textTheme.titleMedium,
+                      ),
+                      if (parts.isNotEmpty) ...[
+                        const SizedBox(height: 1),
+                        Text(
+                          parts.join(' · '),
+                          maxLines: ne ? 2 : 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                AppIcon(AppGlyph.next, size: 18, color: colors.muted),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Compact second event or birthday strip shown under the hero card in
+/// "Coming up". Events needing a reply show Going / Maybe / Can't go inline.
+class HomeComingUpStrip extends StatelessWidget {
+  const HomeComingUpStrip({
+    super.key,
+    required this.api,
+    required this.item,
+    required this.asksReply,
+    required this.onOpen,
+    required this.onAnswer,
+  });
+
+  final GenealogyApiService api;
+  final FamilyDateItem item;
+  final bool asksReply;
+  final VoidCallback onOpen;
+  final Future<bool> Function(FamilyDateItem, String) onAnswer;
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final theme = Theme.of(context);
+    final colors = context.colors;
+    final title = item.displayTitle(context);
+    final dateText = item.formattedDate(context, besideTile: true);
+    final venue = item.venue;
+    final mine = item.yourTime(context);
+    final subtitle = [
+      if (item.isBirthday)
+        '${item.relativeDayLabel(context)} · ${copy(ne: 'जन्मदिन', en: 'Birthday')}'
+      else if (venue != null)
+        '$dateText · $venue'
+      else
+        dateText,
+      if (mine != null) mine,
+    ].join('\n');
+
+    return SoftCard(
+      key: ValueKey('home-coming-up-strip-${item.id}'),
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onOpen,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              LayoutBuilder(
+                builder: (context, box) {
+                  final tile = eventDateTile(context, item, color: colors.field);
+                  final words = Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title, style: theme.textTheme.titleMedium),
+                      const SizedBox(height: 2),
+                      Text(subtitle, style: theme.textTheme.bodySmall),
+                    ],
+                  );
+                  final viewBtn = asksReply
+                      ? null
+                      : TextButton(
+                          key: ValueKey('home-strip-view-${item.id}'),
+                          style: TextButton.styleFrom(
+                            backgroundColor: colors.field,
+                            foregroundColor: colors.text,
+                            minimumSize: const Size(48, 48),
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            shape: const StadiumBorder(),
+                          ),
+                          onPressed: onOpen,
+                          child: Text(copy(ne: 'हेर्नुहोस्', en: 'View')),
+                        );
+                  final narrow =
+                      box.maxWidth / MediaQuery.textScalerOf(context).scale(1) <
+                          230;
+                  if (narrow) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        tile,
+                        const SizedBox(height: 8),
+                        words,
+                        if (viewBtn != null) ...[
+                          const SizedBox(height: 10),
+                          viewBtn,
+                        ],
+                      ],
+                    );
+                  }
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      tile,
+                      const SizedBox(width: 12),
+                      Expanded(child: words),
+                      if (viewBtn != null) ...[
+                        const SizedBox(width: 10),
+                        viewBtn,
+                      ],
+                    ],
+                  );
+                },
+              ),
+              if (asksReply) ...[
+                const SizedBox(height: 10),
+                EventReplyBox(
+                  key: ValueKey('home-strip-reply-${item.id}'),
+                  api: api,
+                  event: item,
+                  onAnswer: onAnswer,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Combined "Grow your tree" card of the day: optional invite row (soft peach
+/// Invite button) + optional tree gap / next step row (dark Add, muted Not now).
+class HomeGrowTreeCard extends StatelessWidget {
+  const HomeGrowTreeCard({
+    super.key,
+    this.inviteName,
+    this.onInvite,
+    this.onInviteNotNow,
+    this.stepTitle,
+    this.stepSubtitle,
+    this.stepGlyph = AppGlyph.tree,
+    this.onAdd,
+    this.onNotNow,
+    this.addLabel,
+  });
+
+  final String? inviteName;
+  final VoidCallback? onInvite;
+  final VoidCallback? onInviteNotNow;
+  final String? stepTitle;
+  final String? stepSubtitle;
+  final AppGlyph stepGlyph;
+  final VoidCallback? onAdd;
+  final VoidCallback? onNotNow;
+  final String? addLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasInvite = inviteName != null && onInvite != null;
+    final hasStep = stepTitle != null && onAdd != null;
+    if (!hasInvite && !hasStep) return const SizedBox.shrink();
+    final copy = context.launchText;
+    final theme = Theme.of(context);
+    final colors = context.colors;
+
+    return Column(
+      key: const ValueKey('home-card-of-day-grow'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        HomeSectionTitle(
+          copy(ne: 'वंशवृक्ष पूरा गर्नुहोस्', en: 'Grow your tree'),
+        ),
+        const SizedBox(height: 8),
+        SoftCard(
+          margin: EdgeInsets.zero,
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (hasInvite)
+                Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
+                  child: LayoutBuilder(
+                    builder: (context, box) {
+                      final narrow = box.maxWidth /
+                              MediaQuery.textScalerOf(context).scale(1) <
+                          230;
+                      final icon = Container(
+                        width: 40,
+                        height: 40,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: colors.softPeach,
+                          borderRadius: BorderRadius.circular(13),
+                        ),
+                        child: AppIcon(
+                          AppGlyph.addPerson,
+                          size: 20,
+                          color: colors.accent,
+                        ),
+                      );
+                      final text = Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            copy(
+                              ne: '$inviteNameलाई बोलाउनुहोस्',
+                              en: 'Invite $inviteName',
+                            ),
+                            style: theme.textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: 1),
+                          Text(
+                            copy(
+                              ne: 'उहाँ अझै एपमा हुनुहुन्न',
+                              en: 'Not in the app yet',
+                            ),
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        ],
+                      );
+                      final inviteBtn = TextButton(
+                        key: const ValueKey('home-grow-invite'),
+                        style: TextButton.styleFrom(
+                          backgroundColor: colors.softPeach,
+                          foregroundColor: colors.accent,
+                          minimumSize: const Size(48, 48),
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          shape: const StadiumBorder(),
+                        ),
+                        onPressed: onInvite,
+                        child: Text(copy(ne: 'निम्तो', en: 'Invite')),
+                      );
+                      final inviteLaterBtn = !hasStep && onInviteNotNow != null
+                          ? TextButton(
+                              key: const ValueKey('home-grow-invite-not-now'),
+                              style: TextButton.styleFrom(
+                                foregroundColor: colors.muted,
+                                minimumSize: const Size(48, 48),
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 12),
+                              ),
+                              onPressed: onInviteNotNow,
+                              child:
+                                  Text(copy(ne: 'अहिले होइन', en: 'Not now')),
+                            )
+                          : null;
+                      if (narrow || inviteLaterBtn != null) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                icon,
+                                const SizedBox(width: 12),
+                                Expanded(child: text),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                inviteBtn,
+                                if (inviteLaterBtn != null) inviteLaterBtn,
+                              ],
+                            ),
+                          ],
+                        );
+                      }
+                      return Row(
+                        children: [
+                          icon,
+                          const SizedBox(width: 12),
+                          Expanded(child: text),
+                          const SizedBox(width: 10),
+                          inviteBtn,
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              if (hasInvite && hasStep)
+                Container(
+                  height: 1,
+                  margin: const EdgeInsets.symmetric(horizontal: 16),
+                  color: AppTheme.gold.withValues(alpha: 0.28),
+                ),
+              if (hasStep)
+                Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: colors.marigoldSoft,
+                          borderRadius: BorderRadius.circular(13),
+                        ),
+                        child: AppIcon(
+                          stepGlyph,
+                          size: 20,
+                          color: colors.marigoldInk,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(stepTitle!, style: theme.textTheme.titleMedium),
+                            if (stepSubtitle != null) ...[
+                              const SizedBox(height: 1),
+                              Text(stepSubtitle!,
+                                  style: theme.textTheme.bodySmall),
+                            ],
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 10,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                TextButton(
+                                  key: const ValueKey('home-grow-add'),
+                                  style: TextButton.styleFrom(
+                                    backgroundColor: colors.text,
+                                    foregroundColor: colors.background,
+                                    minimumSize: const Size(48, 48),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 20),
+                                    shape: const StadiumBorder(),
+                                  ),
+                                  onPressed: onAdd,
+                                  child: Text(
+                                    addLabel ?? copy(ne: 'थप्नुहोस्', en: 'Add'),
+                                  ),
+                                ),
+                                if (onNotNow != null)
+                                  TextButton(
+                                    key: const ValueKey('home-grow-not-now'),
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: colors.muted,
+                                      minimumSize: const Size(48, 48),
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 12),
+                                    ),
+                                    onPressed: onNotNow,
+                                    child: Text(
+                                      copy(ne: 'अहिले होइन', en: 'Not now'),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 }

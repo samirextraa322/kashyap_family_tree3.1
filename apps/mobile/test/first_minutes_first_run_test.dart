@@ -102,8 +102,9 @@ Widget home(GenealogyApiService api, {TreeGapDismissalStore? store}) =>
             onFindFamily: () {},
             onEnableAlerts: () async => true));
 
-const photoStep = Key('home-next-photo');
-const parentsStep = Key('home-next-parents');
+const growCard = ValueKey('home-card-of-day-grow');
+const growAdd = ValueKey('home-grow-add');
+const growNotNow = ValueKey('home-grow-not-now');
 
 void main() {
   setUpAll(loadFonts);
@@ -118,22 +119,22 @@ void main() {
 
   testWidgets('after joining, the photo comes first and alone', (tester) async {
     await open(tester, home(memberApi()));
-    expect(find.byKey(photoStep), findsOneWidget);
-    expect(find.byKey(parentsStep), findsNothing);
+    expect(find.byKey(growCard), findsOneWidget);
+    expect(find.text('Add your photo'), findsOneWidget);
+    expect(find.text('Add your parents'), findsNothing);
     // The family and its news come before the reminder.
-    expect(tester.getTopLeft(find.byKey(photoStep)).dy,
+    expect(tester.getTopLeft(find.byKey(growCard)).dy,
         greaterThan(tester.getTopLeft(find.text('मेरो परिवार').evaluate().isEmpty ? find.text('My family') : find.text('मेरो परिवार')).dy));
-    await tester.tap(find.descendant(
-        of: find.byKey(photoStep), matching: find.text('Add')));
+    await tester.tap(find.byKey(growAdd));
     await tester.pumpAndSettle();
     expect(find.byType(MyPhotoScreen), findsOneWidget);
   });
 
   testWidgets('then parents, which opens the add form', (tester) async {
     await open(tester, home(memberApi(avatar: 'a1')));
-    expect(find.byKey(photoStep), findsNothing);
-    await tester.tap(find.descendant(
-        of: find.byKey(parentsStep), matching: find.text('Add')));
+    expect(find.text('Add your photo'), findsNothing);
+    expect(find.text('Add your parents'), findsOneWidget);
+    await tester.tap(find.byKey(growAdd));
     await tester.pumpAndSettle();
     expect(find.byType(LinkRequestCreateScreen), findsOneWidget);
     // The page is read first: no keyboard over the choices.
@@ -147,20 +148,19 @@ void main() {
   testWidgets('both done, or a parent asked for: nothing more to do',
       (tester) async {
     await open(tester, home(memberApi(avatar: 'a1', parent: true)));
-    expect(find.byKey(photoStep), findsNothing);
-    expect(find.byKey(parentsStep), findsNothing);
+    expect(find.byKey(growCard), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     await open(tester, home(memberApi(avatar: 'a1', sent: true)));
-    expect(find.byKey(parentsStep), findsNothing);
+    expect(find.byKey(growCard), findsNothing);
   });
 
   testWidgets('"Not now" moves on and is remembered', (tester) async {
     final store = MemoryTreeGapDismissalStore();
     await open(tester, home(memberApi(), store: store));
-    await tester.tap(find.byKey(const Key('home-next-later')));
+    await tester.tap(find.byKey(growNotNow));
     await tester.pumpAndSettle();
-    expect(find.byKey(photoStep), findsNothing);
-    expect(find.byKey(parentsStep), findsOneWidget);
+    expect(find.text('Add your photo'), findsNothing);
+    expect(find.text('Add your parents'), findsOneWidget);
     expect(store.dismissals.keys, contains('next:photo'));
   });
 
