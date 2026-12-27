@@ -58,6 +58,7 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
   /// The link last put on screen, so closing it does not open it again.
   int _offeredLink = 0;
   bool _linkOpen = false;
+  int _loadRequest = 0;
   bool get _current => mounted && widget.api.pushSessionGeneration == _session;
 
   @override
@@ -174,20 +175,22 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
     if (!_current) {
       return;
     }
+    final request = ++_loadRequest;
     setState(() => _error = null);
     // Someone who finished signing up sees the app at once.
     final saved = await widget.api.lastSeen.get('/profile/me');
-    if (!_current) return;
+    if (!_current || request != _loadRequest) return;
     if (saved != null && _done(saved.value['onboarding'])) {
       _use(Map<String, dynamic>.from(saved.value as Map));
     }
     try {
       final profile = await widget.api.getMyProfile();
-      if (!_current) {
+      if (!_current || request != _loadRequest) {
         return;
       }
       _use(profile);
     } catch (error) {
+      if (request != _loadRequest) return;
       if (_current &&
           _ready &&
           !const {403, 404}.contains(failureStatus(error))) {
@@ -282,7 +285,7 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
           onLanguageSelected: widget.onLanguageSelected,
           onSignOut: widget.onSignOut);
     }
-    if (_error == null) return const StartPage();
+    if (_error == null) return StartPage(onRetry: _load);
     return Scaffold(
         body: Center(
             child: Padding(

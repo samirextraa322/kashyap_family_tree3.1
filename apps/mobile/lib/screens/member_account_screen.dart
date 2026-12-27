@@ -206,7 +206,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
     return RowsCard(children: [
       LinkRow(
         glyph: AppGlyph.family,
-        title: copy(ne: 'मेरो परिवार', en: 'My family'),
+        title: copy(ne: 'मेरा नातेदार', en: 'My relatives'),
         onTap: () => _open(MyFamilyScreen(
             api: widget.api,
             canInvite: personId != null)),
@@ -343,7 +343,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
         key: const ValueKey('profile-family'),
         glyph: AppGlyph.family,
         icon: null,
-        label: copy(ne: 'मेरो परिवार', en: 'My family'),
+        label: copy(ne: 'मेरा नातेदार', en: 'My relatives'),
         onTap: () => _open(
             MyFamilyScreen(api: widget.api, canInvite: personId != null))
       ),
@@ -432,10 +432,14 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
   /// The family as a group: its name, place, connected families and admins.
   Widget _familyGroupRow(BuildContext context) => LinkRow(
         key: const ValueKey('profile-family-group'),
-        icon: Icons.diversity_3_outlined,
+        glyph: AppGlyph.gather,
         title: context.launchText(
-          ne: 'मेरो परिवार र जोडिएका परिवार',
-          en: 'My family and connected families',
+          ne: 'मेरो परिवार',
+          en: 'My family',
+        ),
+        subtitle: context.launchText(
+          ne: 'नाम, व्यवस्थापक, जोडिएका परिवार',
+          en: 'Name, admins, connected families',
         ),
         onTap: () => _open(FamilyGroupScreen(api: widget.api)),
       );

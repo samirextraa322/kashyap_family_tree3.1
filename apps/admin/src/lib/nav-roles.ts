@@ -1,4 +1,5 @@
 import { Role } from '@kashyap/contracts';
+import { isFamilyRestricted, type FamilyAccess } from './family-admin';
 
 /** Who may open each page. The API enforces the same; this only stops offering dead ends. */
 export const PAGE_ROLES: Record<string, Role[]> = {
@@ -19,8 +20,35 @@ export const PAGE_ROLES: Record<string, Role[]> = {
   '/settings': [Role.SUPER_ADMIN],
 };
 
+/** Hidden from family-only admins (and while family status is loading or failed). */
+export const FAMILY_HIDDEN_PAGES: readonly string[] = [
+  '/branches',
+  '/gotra',
+  '/imports',
+  '/cultural',
+  '/cultural/rule-proposals',
+  '/mfa',
+  '/lookup',
+  '/follows',
+];
+
 const PORTAL_ROLES: string[] = [Role.SUPER_ADMIN, Role.CENTRAL_ADMIN, Role.BRANCH_ADMIN, Role.BRANCH_VERIFIER];
 const EDITOR_PAGES = ['/cultural', '/notifications', '/profile', '/mfa', '/devices'];
+
+const basePath = (href: string) => href.split('?')[0].split('#')[0];
+
+/** True when a route is hidden for family-only admins. Direct links to /cultural/[id] stay open. */
+export const isHiddenForFamilyAdmin = (href: string): boolean => {
+  const path = basePath(href);
+  return FAMILY_HIDDEN_PAGES.includes(path);
+};
+
+/** True when the current address should show a plain refusal instead of rendering the page. */
+export const isFamilyRestrictedRoute = (
+  pathname: string,
+  roles: string[],
+  familyAccess: FamilyAccess,
+): boolean => isFamilyRestricted(roles, familyAccess) && isHiddenForFamilyAdmin(pathname);
 
 /** A Culture editor who is no admin: they write and check stories, and nothing else here is theirs. */
 export const isEditorOnly = (roles: string[]) =>
@@ -32,5 +60,9 @@ const editorPage = (href: string) => EDITOR_PAGES.some((page) => new RegExp(`^${
 export const landingPage = (next: string | null, roles: string[]) =>
   isEditorOnly(roles) && !(next && editorPage(next)) ? '/cultural' : next;
 
-export const mayOpen = (href: string, roles: string[]) =>
-  isEditorOnly(roles) ? editorPage(href) : !PAGE_ROLES[href] || PAGE_ROLES[href].some((role) => roles.includes(role));
+export const mayOpen = (href: string, roles: string[], familyAccess?: FamilyAccess) => {
+  if (familyAccess && isFamilyRestricted(roles, familyAccess) && isHiddenForFamilyAdmin(href)) {
+    return false;
+  }
+  return isEditorOnly(roles) ? editorPage(href) : !PAGE_ROLES[href] || PAGE_ROLES[href].some((role) => roles.includes(role));
+};

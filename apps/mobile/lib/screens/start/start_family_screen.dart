@@ -15,7 +15,6 @@ import '../new_family/family_photo_place_screen.dart';
 import '../new_family/first_people_screen.dart';
 import '../new_family/new_family_draft.dart';
 import '../personal_profile_onboarding.dart';
-import '../read_only_tree_screen.dart';
 import 'waiting_screen.dart';
 
 /// What [StartFamilyScreen] answers when the person chose to join instead.
@@ -236,6 +235,8 @@ class _StartFamilyScreenState extends State<StartFamilyScreen> {
         MaterialPageRoute<void>(
             builder: (_) => AddCloseFamilyScreen(
                 api: widget.api,
+                personId: _family?.personId,
+                countsAtOnce: _family?.additionsCountAtOnce,
                 focus: switch (relation) {
                   DraftRelation.father => 'f',
                   DraftRelation.mother => 'm',
@@ -248,11 +249,10 @@ class _StartFamilyScreenState extends State<StartFamilyScreen> {
   void _seeTree() {
     final id = _family?.personId;
     if (id == null) return;
-    Navigator.pushReplacement(
-        context,
-        MaterialPageRoute<String>(
-            builder: (_) => ReadOnlyTreeScreen(
-                apiService: widget.api, rootPersonId: id, myPersonId: id)));
+    widget.api.requestTreeTab(id);
+    if (Navigator.of(context).canPop()) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    }
   }
 
   List<DraftPerson> _people(bool nepali) {

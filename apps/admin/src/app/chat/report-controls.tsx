@@ -15,11 +15,13 @@ interface ChatReportRow {
 export function ChatReports({
   call,
   roles,
+  allowFamilyAdmin = false,
   download,
 }: {
   download: (id: string) => Promise<void>;
   call: (path: string, method?: string, body?: unknown) => Promise<any>;
   roles: string[];
+  allowFamilyAdmin?: boolean;
 }) {
   const [rows, setRows] = useState<ChatReportRow[]>([]);
   const [error, setError] = useState('');
@@ -28,7 +30,7 @@ export function ChatReports({
   const ask = useAsk();
   const [busy, setBusy] = useState(false);
 
-  if (!roles.some((r) => ['SUPER_ADMIN', 'CENTRAL_ADMIN', 'COMMUNITY_MODERATOR'].includes(r))) {
+  if (!allowFamilyAdmin && !roles.some((r) => ['SUPER_ADMIN', 'CENTRAL_ADMIN', 'COMMUNITY_MODERATOR'].includes(r))) {
     return null;
   }
 

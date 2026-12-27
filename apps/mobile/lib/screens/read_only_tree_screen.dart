@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../localization/bs_calendar_labels.dart';
@@ -647,13 +648,16 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         },
         child: page);
     final title = copy(ne: 'वंशवृक्ष', en: 'Family Tree');
+    final compact = MediaQuery.sizeOf(context).height < 500;
     if (widget.asTab) {
       return holdBack(Scaffold(
         body: Column(children: [
-          PageHeader(
-              leading: back,
-              actions: [_menu(context), ...widget.actions],
-              child: PageTitle(title)),
+          compact
+              ? _compactHeader(context, title, back)
+              : PageHeader(
+                  leading: back,
+                  actions: [_menu(context), ...widget.actions],
+                  child: PageTitle(title)),
           Expanded(
               child: MediaQuery.removePadding(
                   context: context,
@@ -673,6 +677,48 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
       ),
       body: _body(context, errorMessage),
     ));
+  }
+
+  Widget _compactHeader(BuildContext context, String title, Widget? back) {
+    final pad = MediaQuery.paddingOf(context);
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: pageBars(context),
+      child: ColoredBox(
+        color: context.colors.background,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            20 + pad.left,
+            pad.top + 4,
+            14 + pad.right,
+            4,
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Row(
+              children: [
+                if (back != null) ...[
+                  back,
+                  const SizedBox(width: 4),
+                ],
+                Expanded(
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.headlineSmall,
+                    ),
+                  ),
+                ),
+                _menu(context),
+                ...widget.actions,
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   void _goBack() {
@@ -703,6 +749,40 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         ),
       );
     }
+    final compact = MediaQuery.sizeOf(context).height < 500;
+    final view = _listView
+        ? ListView(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+            children: _listNodes(context, _treeRoot!, null),
+          )
+        : _graph(context);
+    if (compact) {
+      final pad = MediaQuery.paddingOf(context);
+      return Column(
+        children: [
+          if (_staleAt != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: StaleNotice(
+                  savedAt: _staleAt!,
+                  onRetry: () => _refresh(_focusId, _request)),
+            ),
+          if (_away) _seenFrom(context),
+          Expanded(
+            child: Stack(
+              children: [
+                Positioned.fill(child: view),
+                Positioned(
+                  right: 16 + pad.right,
+                  bottom: 10,
+                  child: _compactButtons(context),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
     return Column(
       children: [
         if (_staleAt != null)
@@ -713,19 +793,59 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                 onRetry: () => _refresh(_focusId, _request)),
           ),
         if (_away) _seenFrom(context),
-        Expanded(
-          child: _listView
-              ? ListView(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-                  children: _listNodes(context, _treeRoot!, null),
-                )
-              : _graph(context),
-        ),
+        Expanded(child: view),
         // Under the drawing, so they never lie on a name.
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
           child: _buttons(context),
         ),
+      ],
+    );
+  }
+
+  Widget _compactButtons(BuildContext context) {
+    final copy = context.launchText;
+    final add = copy(ne: 'नातेदार थप्नुहोस्', en: 'Add relative');
+    final canAdd =
+        widget.apiService.authToken != null && _treeRoot?.nameOnly != true;
+    final alone = canAdd &&
+        _treeRoot!.id == widget.myPersonId &&
+        _treeRoot!.spouses.isEmpty &&
+        _treeRoot!.children.isEmpty &&
+        _treeRoot!.ancestors.isEmpty;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (canAdd)
+          FloatingActionButton.small(
+            key: const ValueKey('tree-add'),
+            heroTag: null,
+            backgroundColor: alone ? context.colors.stone : AppTheme.sindoor,
+            foregroundColor: alone ? context.colors.text : AppTheme.onSindoor,
+            tooltip: add,
+            onPressed: () => _addRelative(_treeRoot!),
+            child: AppIcon(
+              AppGlyph.addPerson,
+              size: 22,
+              color: alone ? context.colors.text : AppTheme.onSindoor,
+            ),
+          ),
+        if (canAdd && !_listView) const SizedBox(width: 8),
+        if (!_listView)
+          FloatingActionButton.small(
+            key: const ValueKey('tree-find-me'),
+            heroTag: null,
+            backgroundColor: context.colors.sheet,
+            foregroundColor: context.colors.text,
+            tooltip: widget.myPersonId == null || _away
+                ? copy(ne: 'बीचमा ल्याउनुहोस्', en: 'Back to the middle')
+                : copy(ne: 'मलाई देखाउनुहोस्', en: 'Find me'),
+            onPressed: () {
+              _moved = false;
+              _fit(showClose: true);
+            },
+            child: const AppIcon(AppGlyph.target),
+          ),
       ],
     );
   }

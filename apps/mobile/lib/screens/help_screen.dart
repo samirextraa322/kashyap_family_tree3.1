@@ -340,8 +340,8 @@ const List<HelpGroup> helpGroups = [
         keywordsEn: ['parent', 'child', 'spouse', 'confirm', 'approve', 'yes'],
         keywordsNe: ['आमाबुबा', 'छोरा', 'छोरी', 'जीवनसाथी', 'पुष्टि', 'थप्नु'],
         destination: HelpDestination.myFamily,
-        buttonEn: 'Open “My family”',
-        buttonNe: '“मेरो परिवार” खोल्नुहोस्',
+        buttonEn: 'Open “My relatives”',
+        buttonNe: '“मेरा नातेदार” खोल्नुहोस्',
       ),
       HelpItem(
         id: 'wrong-detail',

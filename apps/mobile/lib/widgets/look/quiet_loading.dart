@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../localization/launch_copy.dart';
@@ -211,24 +213,128 @@ class BusyLine extends StatelessWidget {
 /// The app's own mark while it opens, where the phone's start screen
 /// had it: Android 12 and later draw the icon as a circle of 160.
 /// It stays until there is something to show, so nothing flashes in between.
-class StartPage extends StatelessWidget {
-  const StartPage({super.key});
+/// After a calm pause on a slow connection, a quiet line appears underneath
+/// without changing anything when start is quick.
+class StartPage extends StatefulWidget {
+  const StartPage({super.key, this.onRetry});
+
+  /// Called when the person taps "Try again" after a long wait. Leave null
+  /// where retrying would interrupt or duplicate an in-flight action.
+  final VoidCallback? onRetry;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        // The colour of the phone's opening screen and of the page after it.
-        backgroundColor: AppTheme.tabLook(Theme.of(context))
-            .scaffoldBackgroundColor,
-        body: Center(
-          child: Semantics(
-            label: context.launchText(ne: 'खुल्दै छ…', en: 'Opening…'),
-            // Shaped and sized like the icon the phone has just shown.
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(44),
-              child: Image.asset('assets/heritage/app_icon.png',
-                  width: 150, height: 150, excludeFromSemantics: true),
-            ),
+  State<StartPage> createState() => _StartPageState();
+}
+
+class _StartPageState extends State<StartPage> {
+  Timer? _connectingTimer;
+  Timer? _slowTimer;
+  int _stage = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _startTimers();
+  }
+
+  void _startTimers() {
+    _connectingTimer?.cancel();
+    _slowTimer?.cancel();
+    _connectingTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted && _stage < 1) setState(() => _stage = 1);
+    });
+    _slowTimer = Timer(const Duration(seconds: 12), () {
+      if (mounted && _stage < 2) setState(() => _stage = 2);
+    });
+  }
+
+  void _retry() {
+    setState(() => _stage = 1);
+    _slowTimer?.cancel();
+    _slowTimer = Timer(const Duration(seconds: 12), () {
+      if (mounted && _stage < 2) setState(() => _stage = 2);
+    });
+    widget.onRetry?.call();
+  }
+
+  @override
+  void dispose() {
+    _connectingTimer?.cancel();
+    _slowTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final statusText = _stage == 1
+        ? copy(ne: 'जोडिँदैछ…', en: 'Connecting…')
+        : copy(
+            ne: 'सामान्यभन्दा अलि ढिलो भइरहेको छ। इन्टरनेट जाँच गर्नुहोस्।',
+            en: 'This is taking longer than usual. Check your internet.',
+          );
+    return Scaffold(
+      // The colour of the phone's opening screen and of the page after it.
+      backgroundColor: AppTheme.tabLook(Theme.of(context))
+          .scaffoldBackgroundColor,
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) => Stack(
+            children: [
+              Center(
+                child: Semantics(
+                  label: copy(ne: 'खुल्दै छ…', en: 'Opening…'),
+                  // Shaped and sized like the icon the phone has just shown.
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(44),
+                    child: Image.asset('assets/heritage/app_icon.png',
+                        width: 150, height: 150, excludeFromSemantics: true),
+                  ),
+                ),
+              ),
+              if (_stage > 0)
+                Positioned(
+                  left: 24,
+                  right: 24,
+                  top: (constraints.maxHeight / 2) + 75 + 20,
+                  bottom: 8,
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            statusText,
+                            key: const Key('start-page-status'),
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodyMedium
+                                ?.copyWith(color: context.colors.muted),
+                          ),
+                        ),
+                        if (_stage >= 2 && widget.onRetry != null) ...[
+                          const SizedBox(height: 8),
+                          TextButton(
+                            key: const Key('start-page-retry'),
+                            style: TextButton.styleFrom(
+                              minimumSize: const Size(48, 48),
+                            ),
+                            onPressed: _retry,
+                            child: Text(
+                              copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+            ],
           ),
         ),
-      );
+      ),
+    );
+  }
 }

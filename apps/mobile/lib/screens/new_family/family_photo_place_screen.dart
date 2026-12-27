@@ -184,15 +184,20 @@ class _FamilyPhotoPlaceScreenState extends State<FamilyPhotoPlaceScreen> {
 
     return Scaffold(
       body: SafeArea(
+        left: false,
+        right: false,
         child: SingleChildScrollView(
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: pageInsets(
+          padding: balancedPageInsets(
             context,
             const EdgeInsets.fromLTRB(20, 8, 20, 24),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 640),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
               _StepTopBar(
                 backKey: const Key('photo-place-back'),
                 onBack: widget.busy ? () {} : widget.onBack,
@@ -434,7 +439,9 @@ class _FamilyPhotoPlaceScreenState extends State<FamilyPhotoPlaceScreen> {
                   textAlign: TextAlign.center,
                 ),
               ),
-            ],
+                ],
+              ),
+            ),
           ),
         ),
       ),

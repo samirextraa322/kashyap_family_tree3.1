@@ -11,7 +11,6 @@ import 'package:kashyap_mobile/screens/new_family/start_choice_screen.dart';
 import 'package:kashyap_mobile/screens/notification_inbox_screen.dart';
 import 'package:kashyap_mobile/screens/personal_profile_onboarding.dart';
 import 'package:kashyap_mobile/screens/push_destination.dart';
-import 'package:kashyap_mobile/screens/read_only_tree_screen.dart';
 import 'package:kashyap_mobile/screens/start/family_step.dart';
 import 'package:kashyap_mobile/screens/start/start_family_screen.dart';
 import 'package:kashyap_mobile/services/families.dart';
@@ -362,7 +361,7 @@ void main() {
       expect(find.text('Your sign-in changed.'), findsOneWidget);
     });
 
-    testWidgets('See my family tree opens it', (tester) async {
+    testWidgets('See my family tree requests the Tree tab', (tester) async {
       final s = Families();
       await show(tester, StartFamilyScreen(api: s.api));
       await press(tester, key('family-name-skip-bottom'));
@@ -371,7 +370,7 @@ void main() {
       await tester.tap(key('first-people-finish'));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
-      expect(find.byType(ReadOnlyTreeScreen), findsOneWidget);
+      expect(s.api.takePendingTreeTab(), 'me');
     });
 
     const titles = {

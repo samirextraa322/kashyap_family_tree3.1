@@ -6,6 +6,7 @@ import { useAuth } from '../../context/auth-context';
 import { CommentCases } from './comment-cases';
 import { ApiClient } from '../../lib/api-client';
 import { formatDateTimeNepal, formatEnumLabel, isUuid } from '../../lib/format';
+import { branchDisplayLabel } from '../../lib/family-admin';
 import {
   Alert,
   Badge,
@@ -939,7 +940,7 @@ export default function CommunityPage() {
                 <option value="">Community</option>
                 {branches.map((b) => (
                   <option key={b.id} value={b.id}>
-                    {b.nameEnglish || b.name_nepali || b.nameNepali || b.code}
+                    {branchDisplayLabel(b)}
                   </option>
                 ))}
               </Select>

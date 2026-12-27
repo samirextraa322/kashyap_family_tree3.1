@@ -13,6 +13,7 @@ import {
 import { useAuth } from '../../context/auth-context';
 import { ApiClient, SessionRefreshError } from '../../lib/api-client';
 import { formatDateTimeNepal, formatGeneration, isUuid } from '../../lib/format';
+import { visibleBranchCode } from '../../lib/family-admin';
 import { Monogram } from '../../components/Monogram';
 import {
   Alert,
@@ -455,9 +456,11 @@ export default function BranchesPage() {
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap gap-2">
-                        <Badge variant="neutral">{b.code}</Badge>
-                      </div>
+                      {visibleBranchCode(b.code) && (
+                        <div className="flex flex-wrap gap-2">
+                          <Badge variant="neutral">{visibleBranchCode(b.code)}</Badge>
+                        </div>
+                      )}
 
                       {(b.moolGhar || b.kuldevata || b.description) && (
                         <div className="space-y-2">
@@ -656,11 +659,11 @@ export default function BranchesPage() {
                         />
                       </Field>
                     )}
-                    {mode === 'BRANCH_EDIT' && branch && (
+                    {mode === 'BRANCH_EDIT' && branch && visibleBranchCode(branch.code) && (
                       <div className="text-sm">
                         <p className="font-medium text-slate-700">Branch code</p>
                         <p className="mt-1">
-                          <Badge variant="neutral">{branch.code}</Badge>
+                          <Badge variant="neutral">{visibleBranchCode(branch.code)}</Badge>
                         </p>
                       </div>
                     )}

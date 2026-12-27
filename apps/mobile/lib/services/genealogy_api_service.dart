@@ -814,6 +814,29 @@ class GenealogyApiService {
   /// Goes up when this signed-in account was given its place by a code.
   final ValueNotifier<int> joinedByCode = ValueNotifier<int>(0);
 
+  /// Goes up when a flow asks the main shell to switch to the Tree tab.
+  final ValueNotifier<int> treeTabRequests = ValueNotifier<int>(0);
+  String? _pendingTreePersonId;
+  int _pendingTreeSession = -1;
+
+  /// Requests that the main app shell switch to the Tree tab for [personId].
+  void requestTreeTab(String personId) {
+    if (personId.isEmpty) return;
+    _pendingTreePersonId = personId;
+    _pendingTreeSession = _sessionGeneration;
+    if (!_disposed) { treeTabRequests.value++; }
+  }
+
+  /// Returns and clears the pending Tree tab target for the current session.
+  String? takePendingTreeTab() {
+    final id = _pendingTreePersonId;
+    final session = _pendingTreeSession;
+    _pendingTreePersonId = null;
+    _pendingTreeSession = -1;
+    if (id == null || session != _sessionGeneration) return null;
+    return id;
+  }
+
   Future<String> signInWithPassword(String email, String password, {String? platform}) async {
     final generation = _advanceSessionGeneration();
     final uri = Uri.parse('$baseUrl/auth/email/password/login');

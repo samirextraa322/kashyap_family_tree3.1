@@ -283,14 +283,19 @@ class _ConnectAskScreenState extends State<ConnectAskScreen> {
     final theme = Theme.of(context);
     return Scaffold(
       body: SafeArea(
+        left: false,
+        right: false,
         child: SingleChildScrollView(
-          padding: pageInsets(
+          padding: balancedPageInsets(
             context,
             const EdgeInsets.fromLTRB(20, 8, 20, 24),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 640),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
               FamilyPageTopBar(
                 title: copy(
                   ne: 'जीवनसाथीको परिवारसँग जोड्नुहोस्',
@@ -426,7 +431,9 @@ class _ConnectAskScreenState extends State<ConnectAskScreen> {
                 label: copy(ne: 'रद्द गर्नुहोस्', en: 'Cancel'),
                 onPressed: _busy ? null : () => Navigator.pop(context),
               ),
-            ],
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -446,14 +453,19 @@ class _ConnectAskScreenState extends State<ConnectAskScreen> {
       },
       child: Scaffold(
         body: SafeArea(
+          left: false,
+          right: false,
           child: SingleChildScrollView(
-            padding: pageInsets(
+            padding: balancedPageInsets(
               context,
               const EdgeInsets.fromLTRB(20, 8, 20, 24),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 640),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
                 FamilyPageTopBar(
                   title: copy(ne: 'तपाईंको कोड', en: 'Your code'),
                   onBack: _leaveCodePage,
@@ -582,7 +594,9 @@ class _ConnectAskScreenState extends State<ConnectAskScreen> {
                   label: copy(ne: 'ठीक छ', en: 'Done'),
                   onPressed: _leaveCodePage,
                 ),
-              ],
+                  ],
+                ),
+              ),
             ),
           ),
         ),
