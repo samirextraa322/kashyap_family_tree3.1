@@ -334,6 +334,7 @@ void main() {
       expect(find.text('The spouse'), findsOneWidget);
       expect(find.text("The spouse's parents"), findsOneWidget);
       expect(find.text("The spouse's brothers and sisters"), findsOneWidget);
+      expect(find.text('Anyone under 18 stays hidden.'), findsOneWidget);
       expect(
         find.text('Posts, events, chats, and other relatives are never shared.'),
         findsOneWidget,
@@ -482,6 +483,7 @@ void main() {
         find.text('Through the marriage of Lakpa Tamang and Pema Gurung'),
         findsOneWidget,
       );
+      expect(find.text('Anyone under 18 stays hidden.'), findsOneWidget);
       // Never shows "has agreed" or "has an account" of the other partner.
       expect(find.textContaining('Agreed'), findsNothing);
       expect(find.textContaining('account'), findsNothing);
@@ -731,6 +733,12 @@ void main() {
       expect(find.text('Spouse'), findsOneWidget);
       expect(find.text('Parent'), findsOneWidget);
       expect(find.text('Brother or sister'), findsOneWidget);
+      expect(
+        find.text(
+          'Someone missing? Anyone under 18 stays hidden, and a brother or sister may stay hidden until their own family adds a birth year.',
+        ),
+        findsOneWidget,
+      );
 
       await press(tester, key('connect-person-p-parent'));
       expect(find.byType(PersonDetailScreen), findsOneWidget);
@@ -742,6 +750,23 @@ void main() {
       expect(key('person-action-relationship'), findsNothing);
       expect(key('person-action-memorial'), findsNothing);
       expect(key('person-action-tree'), findsOneWidget);
+    });
+
+    testWidgets('OPEN with empty list shows plain sentence and hidden-people note',
+        (tester) async {
+      final s = _ConnectServer();
+      final conn = FamilyConnection.fromJson(_connectionJson(
+        state: 'OPEN',
+        people: const [],
+      ));
+      await show(tester, ConnectDetailScreen(api: s.api, initial: conn));
+      expect(find.text('No people are shown here right now.'), findsOneWidget);
+      expect(
+        find.text(
+          'Someone missing? Anyone under 18 stays hidden, and a brother or sister may stay hidden until their own family adds a birth year.',
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('cancelling before it opened does not say anybody was seen',
@@ -894,6 +919,77 @@ void main() {
           expect(find.text('Opens on 3 Jan 2027'), findsOneWidget);
         }
       });
+
+      for (final dark in [false, true]) {
+        testWidgets(
+            'ask, answer preview, and open fit cleanly ($lang, ${dark ? "dark" : "light"})',
+            (tester) async {
+          final s = _ConnectServer();
+          final ageNote = lang == 'ne'
+              ? '१८ वर्षभन्दा कम उमेरका कोही पनि देखिँदैनन्।'
+              : 'Anyone under 18 stays hidden.';
+          final openNote = lang == 'ne'
+              ? 'कोही नदेखिनुभएको हो? १८ वर्षभन्दा कम उमेरका कोही पनि देखिँदैनन्, र दाजुभाइ वा दिदीबहिनीको आफ्नै परिवारले जन्म वर्ष नथप्दासम्म उहाँ नदेखिन सक्नुहुन्छ।'
+              : 'Someone missing? Anyone under 18 stays hidden, and a brother or sister may stay hidden until their own family adds a birth year.';
+          final emptyText = lang == 'ne'
+              ? 'अहिले यहाँ देखाउने कोही छैन।'
+              : 'No people are shown here right now.';
+
+          await pumpSmall(
+            tester,
+            ConnectAskScreen(
+              api: s.api,
+              activeFamily: Family.fromJson(family()),
+            ),
+            language: lang,
+            dark: dark,
+            width: 320,
+            height: 640,
+            scale: 2,
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          expect(find.text(ageNote), findsOneWidget);
+
+          await pumpSmall(
+            tester,
+            ConnectAnswerFlowScreen(
+              api: s.api,
+              activeFamily: Family.fromJson(family()),
+            ),
+            language: lang,
+            dark: dark,
+            width: 320,
+            height: 640,
+            scale: 2,
+          );
+          await tester.pumpAndSettle();
+          await tester.enterText(key('connect-code-input'), _testCode);
+          await press(tester, key('connect-code-look'));
+          expect(tester.takeException(), isNull);
+          expect(find.text(ageNote), findsOneWidget);
+
+          final openEmpty = FamilyConnection.fromJson(_connectionJson(
+            id: 'conn-open-empty',
+            state: 'OPEN',
+            people: const [],
+          ));
+          await pumpSmall(
+            tester,
+            ConnectDetailScreen(api: s.api, initial: openEmpty),
+            language: lang,
+            dark: dark,
+            width: 320,
+            height: 640,
+            scale: 2,
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          expect(find.text(emptyText), findsOneWidget);
+          expect(find.text(openNote), findsOneWidget);
+          expect(find.text(lang == 'ne' ? 'जोडिएको' : 'Connected'), findsOneWidget);
+        });
+      }
     }
   });
 }

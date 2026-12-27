@@ -636,6 +636,14 @@ class _ConnectDetailScreenState extends State<ConnectDetailScreen> {
                   ),
                 ),
               ),
+          SizedBox(height: c.people.isEmpty ? 14 : 6),
+          FamilyInfoNote(
+            key: const Key('connect-open-hidden-note'),
+            text: copy(
+              ne: 'कोही नदेखिनुभएको हो? १८ वर्षभन्दा कम उमेरका कोही पनि देखिँदैनन्, र दाजुभाइ वा दिदीबहिनीको आफ्नै परिवारले जन्म वर्ष नथप्दासम्म उहाँ नदेखिन सक्नुहुन्छ।',
+              en: 'Someone missing? Anyone under 18 stays hidden, and a brother or sister may stay hidden until their own family adds a birth year.',
+            ),
+          ),
         ];
       case FamilyConnectionState.expired:
       case FamilyConnectionState.declined:

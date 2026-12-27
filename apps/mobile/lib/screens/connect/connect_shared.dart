@@ -74,6 +74,15 @@ class ConnectScopeCard extends StatelessWidget {
                 en: "The spouse's brothers and sisters",
               ),
             ),
+            const SizedBox(height: 12),
+            Text(
+              copy(
+                ne: '१८ वर्षभन्दा कम उमेरका कोही पनि देखिँदैनन्।',
+                en: 'Anyone under 18 stays hidden.',
+              ),
+              key: const Key('connect-scope-age-note'),
+              style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
+            ),
           ],
         ),
       ),
