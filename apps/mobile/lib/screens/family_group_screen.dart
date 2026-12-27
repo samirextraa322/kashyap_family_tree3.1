@@ -11,6 +11,7 @@ import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
 import '../widgets/look/quiet_loading.dart';
 import '../widgets/review_queue.dart';
+import 'branches/branches_list_screen.dart';
 import 'connect/connect_answer_screen.dart';
 import 'connect/connect_ask_screen.dart';
 import 'connect/connect_detail_screen.dart';
@@ -37,6 +38,7 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen> {
   bool _loading = true, _busy = false;
   String? _problem;
   bool _connectOn = false;
+  bool _branchesOn = false;
   List<FamilyConnection> _connections = const [];
   String? _connectionsProblem;
 
@@ -61,6 +63,7 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen> {
       setState(() {
         _family = null;
         _connectOn = false;
+        _branchesOn = false;
         _connections = const [];
       });
     }
@@ -140,12 +143,16 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen> {
           active == null ? null : await familyRequest(widget.api, active.id);
       if (!_current) return;
       var connectOn = false;
+      var branchesOn = false;
       List<FamilyConnection> connections = const [];
       String? connectionsProblem;
       try {
-        connectOn = (await widget.api.capabilities()).familiesConnect;
+        final caps = await widget.api.capabilities();
+        connectOn = caps.familiesConnect;
+        branchesOn = caps.familyBranches;
       } catch (_) {
         connectOn = false;
+        branchesOn = false;
       }
       if (!_current) return;
       if (family != null && connectOn) {
@@ -161,6 +168,7 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen> {
       setState(() {
         _family = family;
         _connectOn = connectOn;
+        _branchesOn = branchesOn;
         _connections = connections;
         _connectionsProblem = connectionsProblem;
         _loading = false;
@@ -452,6 +460,33 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen> {
           ]),
         ),
       ),
+      if (_branchesOn) ...[
+        const SizedBox(height: 12),
+        SoftCard(
+          margin: EdgeInsets.zero,
+          clipBehavior: Clip.antiAlias,
+          child: LinkRow(
+            key: const Key('family-branches-row'),
+            glyph: AppGlyph.tree,
+            title: copy(ne: 'परिवारका शाखाहरू', en: 'Family branches'),
+            subtitle: copy(
+              ne: 'पुर्खाबाट बनेका शाखा हेर्नुहोस्',
+              en: 'View branches made from ancestors',
+            ),
+            onTap: _busy
+                ? null
+                : () => Navigator.push<void>(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => FamilyBranchesListScreen(
+                          api: widget.api,
+                          family: family,
+                        ),
+                      ),
+                    ),
+          ),
+        ),
+      ],
       if (family.role == 'OWNER' || family.role == 'ADMIN')
         ReviewSection(
             key: ValueKey('review-${family.id}'),
