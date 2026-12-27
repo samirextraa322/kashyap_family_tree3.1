@@ -15,6 +15,7 @@ import 'connect/connect_ask_screen.dart';
 import 'connect/connect_detail_screen.dart';
 import 'connect/connect_shared.dart';
 import 'my_family_screen.dart';
+import 'new_family/family_page_parts.dart';
 
 const _buttonSize = Size.fromHeight(52);
 
@@ -140,21 +141,19 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen> {
       var connectOn = false;
       List<FamilyConnection> connections = const [];
       String? connectionsProblem;
-      if (family != null) {
+      try {
+        connectOn = (await widget.api.capabilities()).familiesConnect;
+      } catch (_) {
+        connectOn = false;
+      }
+      if (!_current) return;
+      if (family != null && connectOn) {
         try {
-          connectOn = (await widget.api.capabilities()).familiesConnect;
-        } catch (_) {
-          connectOn = false;
-        }
-        if (!_current) return;
-        if (connectOn) {
-          try {
-            connections = await loadFamilyConnections(widget.api);
-          } catch (error) {
-            if (!mounted || !_current) return;
-            connectionsProblem =
-                familyConnectionError(error, nepali: context.usesNepali);
-          }
+          connections = await loadFamilyConnections(widget.api);
+        } catch (error) {
+          if (!mounted || !_current) return;
+          connectionsProblem =
+              familyConnectionError(error, nepali: context.usesNepali);
         }
       }
       if (!_current) return;
@@ -356,12 +355,38 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen> {
                           onPressed: _load,
                           child: Text(copy(
                               ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again')))
-                    else
+                    else ...[
                       Text(
-                          copy(
-                              ne: 'तपाईं अहिले कुनै परिवारमा हुनुहुन्न।',
-                              en: 'You are not in a family yet.'),
-                          textAlign: TextAlign.center),
+                        copy(
+                          ne: 'तपाईं अहिले कुनै परिवारमा हुनुहुन्न।',
+                          en: 'You are not in a family yet.',
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                      if (_connectOn) ...[
+                        const SizedBox(height: 16),
+                        ConnectNoFamilyCard(
+                          onGoStart: () async {
+                            await openStartFromConnect(
+                              context,
+                              api: widget.api,
+                            );
+                            if (_current) await _load();
+                          },
+                        ),
+                        const SizedBox(height: 10),
+                        _connectActionTile(
+                          context,
+                          tileKey: const Key('family-connect-have-code'),
+                          icon: Icons.qr_code_scanner_outlined,
+                          label: copy(
+                            ne: 'मसँग जीवनसाथीको कोड छ',
+                            en: 'I have a code from my spouse',
+                          ),
+                          onTap: _busy ? null : _openConnectAnswer,
+                        ),
+                      ],
+                    ],
                   ],
                 ),
     );
@@ -377,6 +402,12 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen> {
     final selfAdmin = family.canEdit &&
         family.role == 'ADMIN' &&
         family.personId != null;
+    final needsAnswer = _connectOn
+        ? _connections.where(connectionNeedsAction).toList()
+        : const <FamilyConnection>[];
+    final otherConnections = _connectOn
+        ? _connections.where((c) => !connectionNeedsAction(c)).toList()
+        : const <FamilyConnection>[];
     return [
       SoftCard(
         margin: EdgeInsets.zero,
@@ -420,6 +451,39 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen> {
           ]),
         ),
       ),
+      if (needsAnswer.isNotEmpty) ...[
+        const SizedBox(height: 16),
+        SoftCard(
+          key: const Key('family-connect-needs-answer'),
+          margin: EdgeInsets.zero,
+          color: colors.softPeach,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Semantics(
+                  header: true,
+                  child: Text(
+                    copy(
+                      ne: 'तपाईंको जवाफ चाहिएको',
+                      en: 'Needs your answer',
+                    ),
+                    style: theme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                for (var i = 0; i < needsAnswer.length; i++) ...[
+                  if (i > 0) const SizedBox(height: 8),
+                  _connectionRow(context, needsAnswer[i]),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ],
       const SizedBox(height: 12),
       if (family.canEdit)
         OutlinedButton(
@@ -505,14 +569,122 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen> {
             key: const Key('family-group-read-only'),
             textAlign: TextAlign.center,
             style: theme.bodyMedium?.copyWith(color: colors.muted)),
-      if (_connectOn) ..._connectSection(context),
+      if (_connectOn) ..._connectSection(context, otherConnections),
     ];
   }
 
-  List<Widget> _connectSection(BuildContext context) {
-    final copy = context.launchText;
+  Widget _connectActionTile(
+    BuildContext context, {
+    required Key tileKey,
+    required IconData icon,
+    required String label,
+    required VoidCallback? onTap,
+  }) {
     final theme = Theme.of(context).textTheme;
     final colors = context.colors;
+    final large = usesLargeFamilyText(context);
+    return SoftCard(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: tileKey,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: large
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Icon(icon, color: colors.accent, size: 24),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(label, style: theme.titleMedium),
+                  ],
+                )
+              : Row(
+                  children: [
+                    Icon(icon, color: colors.accent),
+                    const SizedBox(width: 14),
+                    Expanded(child: Text(label, style: theme.titleMedium)),
+                    AppIcon(AppGlyph.next, size: 18, color: colors.muted),
+                  ],
+                ),
+        ),
+      ),
+    );
+  }
+
+  Widget _connectionRow(BuildContext context, FamilyConnection c) {
+    final theme = Theme.of(context).textTheme;
+    final colors = context.colors;
+    final large = usesLargeFamilyText(context);
+    final title = connectTitle(context, c);
+    final needsAction = connectionNeedsAction(c);
+    final badge = SoftPill(
+      connectStateBadge(context, c),
+      background: needsAction
+          ? colors.softPeach
+          : c.state == FamilyConnectionState.open
+              ? colors.green.withValues(alpha: 0.14)
+              : colors.field,
+      foreground: needsAction
+          ? colors.accent
+          : c.state == FamilyConnectionState.open
+              ? colors.green
+              : colors.text,
+    );
+    final details = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: theme.titleMedium),
+        const SizedBox(height: 2),
+        Text(connectStateSentence(context, c), style: theme.bodySmall),
+        const SizedBox(height: 6),
+        badge,
+      ],
+    );
+    return SoftCard(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: Key('family-connection-${c.connectionId}'),
+        onTap: () => _openConnectionDetail(c),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: large
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: HeritageAvatar(name: title, size: 40),
+                    ),
+                    const SizedBox(height: 8),
+                    details,
+                  ],
+                )
+              : Row(
+                  children: [
+                    HeritageAvatar(name: title, size: 40),
+                    const SizedBox(width: 12),
+                    Expanded(child: details),
+                    const SizedBox(width: 8),
+                    AppIcon(AppGlyph.next, size: 18, color: colors.muted),
+                  ],
+                ),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _connectSection(
+    BuildContext context,
+    List<FamilyConnection> connections,
+  ) {
+    final copy = context.launchText;
+    final theme = Theme.of(context).textTheme;
     return [
       const SizedBox(height: 24),
       Semantics(
@@ -523,40 +695,26 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen> {
         ),
       ),
       const SizedBox(height: 8),
-      SoftCard(
-        margin: EdgeInsets.zero,
-        clipBehavior: Clip.antiAlias,
-        child: ListTile(
-          key: const Key('family-connect-ask'),
-          leading: Icon(Icons.link, color: colors.accent),
-          title: Text(
-            copy(
-              ne: 'जीवनसाथीको परिवारसँग जोड्नुहोस्',
-              en: "Connect with my spouse's family",
-            ),
-            style: theme.titleMedium,
-          ),
-          trailing: AppIcon(AppGlyph.next, size: 18, color: colors.muted),
-          onTap: _busy ? null : _openConnectAsk,
+      _connectActionTile(
+        context,
+        tileKey: const Key('family-connect-ask'),
+        icon: Icons.link,
+        label: copy(
+          ne: 'जीवनसाथीको परिवारसँग जोड्नुहोस्',
+          en: "Connect with my spouse's family",
         ),
+        onTap: _busy ? null : _openConnectAsk,
       ),
       const SizedBox(height: 8),
-      SoftCard(
-        margin: EdgeInsets.zero,
-        clipBehavior: Clip.antiAlias,
-        child: ListTile(
-          key: const Key('family-connect-have-code'),
-          leading: Icon(Icons.qr_code_scanner_outlined, color: colors.accent),
-          title: Text(
-            copy(
-              ne: 'मसँग जीवनसाथीको कोड छ',
-              en: 'I have a code from my spouse',
-            ),
-            style: theme.titleMedium,
-          ),
-          trailing: AppIcon(AppGlyph.next, size: 18, color: colors.muted),
-          onTap: _busy ? null : _openConnectAnswer,
+      _connectActionTile(
+        context,
+        tileKey: const Key('family-connect-have-code'),
+        icon: Icons.qr_code_scanner_outlined,
+        label: copy(
+          ne: 'मसँग जीवनसाथीको कोड छ',
+          en: 'I have a code from my spouse',
         ),
+        onTap: _busy ? null : _openConnectAnswer,
       ),
       if (_connectionsProblem != null) ...[
         const SizedBox(height: 10),
@@ -575,33 +733,12 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen> {
           ),
         ),
       ],
-      if (_connections.isNotEmpty) ...[
+      if (connections.isNotEmpty) ...[
         const SizedBox(height: 12),
-        for (final c in _connections)
+        for (final c in connections)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: SoftCard(
-              margin: EdgeInsets.zero,
-              clipBehavior: Clip.antiAlias,
-              child: ListTile(
-                key: Key('family-connection-${c.connectionId}'),
-                onTap: () => _openConnectionDetail(c),
-                leading: HeritageAvatar(
-                  name: connectTitle(context, c),
-                  size: 40,
-                ),
-                title: Text(
-                  connectTitle(context, c),
-                  style: theme.titleMedium,
-                ),
-                subtitle: Text(
-                  connectStateSentence(context, c),
-                  style: theme.bodySmall,
-                ),
-                trailing:
-                    AppIcon(AppGlyph.next, size: 18, color: colors.muted),
-              ),
-            ),
+            child: _connectionRow(context, c),
           ),
       ],
     ];

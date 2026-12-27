@@ -429,12 +429,14 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
     ]);
   }
 
-  /// The family as a group: its name, place and who looks after it.
+  /// The family as a group: its name, place, connected families and admins.
   Widget _familyGroupRow(BuildContext context) => LinkRow(
         key: const ValueKey('profile-family-group'),
         icon: Icons.diversity_3_outlined,
         title: context.launchText(
-            ne: 'परिवार र व्यवस्थापक', en: 'Family name and admins'),
+          ne: 'मेरो परिवार र जोडिएका परिवार',
+          en: 'My family and connected families',
+        ),
         onTap: () => _open(FamilyGroupScreen(api: widget.api)),
       );
 
