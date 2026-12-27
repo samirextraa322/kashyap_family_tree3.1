@@ -7,6 +7,7 @@ import 'package:kashyap_mobile/screens/new_family/find_their_place_screen.dart';
 import 'package:kashyap_mobile/screens/new_family/how_related_path_screen.dart';
 import 'package:kashyap_mobile/screens/new_family/place_not_known_screen.dart';
 import 'package:kashyap_mobile/screens/new_family/second_yes_screen.dart';
+import 'package:kashyap_mobile/services/distant_join.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'package:kashyap_mobile/services/review_features.dart';
 import 'package:kashyap_mobile/theme/app_theme.dart';
@@ -211,5 +212,195 @@ void main() {
     expect(find.byKey(const Key('distant-choice-unplaced')), findsOneWidget);
     expect(find.byKey(const Key('distant-choice-mit')), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  for (final lang in ['en', 'ne']) {
+    for (final brightness in [Brightness.light, Brightness.dark]) {
+      testWidgets(
+        'Page 18 PlaceNotKnownScreen shows separate inviter and family admin threads ($lang, ${brightness.name}, 2x on 320px)',
+        (tester) async {
+          const info = PlaceNotKnownInfo(
+            viewerName: 'Salma Ansari',
+            familyName: 'Ansari Family',
+            inviterName: 'Imran Ansari',
+          );
+          const threads = [
+            PlaceNotKnownChatThread(
+              otherUserId: 'inv-1',
+              role: UnplacedChatRole.inviter,
+              displayName: 'Imran Ansari',
+              lastMessageText: 'Welcome to our family chat.',
+            ),
+            PlaceNotKnownChatThread(
+              otherUserId: 'adm-1',
+              role: UnplacedChatRole.familyAdmin,
+              displayName: 'Kiran Rai',
+              lastMessageText: 'Can you share your grandfather name?',
+            ),
+          ];
+          await _pumpSmall2x(
+            tester,
+            _wrap(
+              PlaceNotKnownScreen(
+                info: info,
+                chatThreads: threads,
+                onOpenChatThread: (_) async {},
+                onViewInvites: () async {},
+              ),
+              language: lang,
+              brightness: brightness,
+              textScale: 2.0,
+            ),
+          );
+          expect(tester.takeException(), isNull);
+          expect(find.byKey(const Key('place-not-known-threads')), findsOneWidget);
+          expect(find.byKey(const Key('place-not-known-thread-inv-1')), findsOneWidget);
+          expect(find.byKey(const Key('place-not-known-thread-adm-1')), findsOneWidget);
+          expect(find.text(lang == 'ne' ? 'निम्ता पठाउने' : 'Inviter'), findsOneWidget);
+          expect(find.text(lang == 'ne' ? 'परिवार व्यवस्थापक' : 'Family admin'), findsOneWidget);
+        },
+      );
+
+      testWidgets(
+        'UnplacedChatScreen shows role, block/report menu, and messages ($lang, ${brightness.name}, 2x on 320px)',
+        (tester) async {
+          final api = GenealogyApiService(baseUrl: 'http://127.0.0.1:0');
+          const detail = UnplacedChatDetail(
+            conversationId: 'conv-1',
+            otherUserId: 'adm-1',
+            otherRole: UnplacedChatRole.familyAdmin,
+            otherNameEn: 'Kiran Rai',
+            otherNameNe: 'किरण राई',
+            messages: [
+              UnplacedChatMessage(
+                id: 'msg-1',
+                senderId: 'adm-1',
+                isMine: false,
+                text: 'Namaste, welcome!',
+                createdAt: '2026-12-27T00:00:00.000Z',
+              ),
+              UnplacedChatMessage(
+                id: 'msg-2',
+                senderId: 'me-1',
+                isMine: true,
+                text: 'Thank you!',
+                createdAt: '2026-12-27T00:01:00.000Z',
+              ),
+            ],
+          );
+          await _pumpSmall2x(
+            tester,
+            _wrap(
+              UnplacedChatScreen(
+                api: api,
+                title: lang == 'ne' ? 'किरण राई' : 'Kiran Rai',
+                role: UnplacedChatRole.familyAdmin,
+                initialDetail: detail,
+              ),
+              language: lang,
+              brightness: brightness,
+              textScale: 2.0,
+            ),
+          );
+          expect(tester.takeException(), isNull);
+          expect(find.byKey(const Key('unplaced-chat-menu')), findsOneWidget);
+          expect(find.byKey(const Key('unplaced-report-msg-1')), findsOneWidget);
+          expect(find.text(lang == 'ne' ? 'परिवार व्यवस्थापक' : 'Family admin'), findsOneWidget);
+        },
+      );
+    }
+  }
+
+  testWidgets('UnplacedChatScreen shows neutral blocked state and own unblock button', (tester) async {
+    final api = GenealogyApiService(baseUrl: 'http://127.0.0.1:0');
+    await _pumpSmall2x(
+      tester,
+      _wrap(
+        UnplacedChatScreen(
+          key: const Key('blocked-neutral-screen'),
+          api: api,
+          title: 'Imran Ansari',
+          role: UnplacedChatRole.inviter,
+          initialDetail: const UnplacedChatDetail(
+            conversationId: 'conv-1',
+            otherUserId: 'inv-1',
+            otherRole: UnplacedChatRole.inviter,
+            blocked: true,
+            blockedByMe: false,
+            canWrite: false,
+          ),
+        ),
+        language: 'en',
+        textScale: 1.0,
+      ),
+    );
+    expect(find.byKey(const Key('unplaced-chat-blocked-neutral')), findsOneWidget);
+    expect(find.byKey(const Key('unplaced-chat-input')), findsNothing);
+    expect(find.byKey(const Key('unplaced-chat-unblock')), findsNothing);
+
+    await _pumpSmall2x(
+      tester,
+      _wrap(
+        UnplacedChatScreen(
+          key: const Key('blocked-mine-screen'),
+          api: api,
+          title: 'Imran Ansari',
+          role: UnplacedChatRole.inviter,
+          initialDetail: const UnplacedChatDetail(
+            conversationId: 'conv-1',
+            otherUserId: 'inv-1',
+            otherRole: UnplacedChatRole.inviter,
+            blocked: true,
+            blockedByMe: true,
+            canWrite: false,
+          ),
+        ),
+        language: 'ne',
+        textScale: 1.0,
+      ),
+    );
+    expect(find.byKey(const Key('unplaced-chat-blocked-line')), findsOneWidget);
+    expect(find.byKey(const Key('unplaced-chat-unblock')), findsOneWidget);
+    expect(find.byKey(const Key('unplaced-chat-input')), findsNothing);
+  });
+
+  testWidgets('UnplacedChatScreen block menu and report dialog open with bilingual copy', (tester) async {
+    final api = GenealogyApiService(baseUrl: 'http://127.0.0.1:0');
+    await _pumpSmall2x(
+      tester,
+      _wrap(
+        UnplacedChatScreen(
+          api: api,
+          title: 'Imran Ansari',
+          role: UnplacedChatRole.inviter,
+          initialDetail: const UnplacedChatDetail(
+            conversationId: 'conv-1',
+            otherUserId: 'inv-1',
+            otherRole: UnplacedChatRole.inviter,
+            messages: [
+              UnplacedChatMessage(
+                id: 'msg-9',
+                senderId: 'inv-1',
+                isMine: false,
+                text: 'Hello',
+                createdAt: '2026-12-27T00:00:00.000Z',
+              ),
+            ],
+          ),
+        ),
+        language: 'ne',
+        textScale: 1.0,
+      ),
+    );
+    await tester.tap(find.byKey(const Key('unplaced-chat-menu')));
+    await tester.pumpAndSettle();
+    expect(find.text('सन्देश रोक्नुहोस्'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('unplaced-report-msg-9')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('unplaced-report-reason')), findsOneWidget);
+    expect(find.text('उजुरी'), findsWidgets);
   });
 }

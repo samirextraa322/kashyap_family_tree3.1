@@ -159,6 +159,121 @@ class UnplacedChatMessage {
   final String createdAt;
 }
 
+class UnplacedChatThreadItem {
+  const UnplacedChatThreadItem({
+    this.conversationId,
+    required this.otherUserId,
+    required this.role,
+    this.nameNe,
+    this.nameEn,
+    this.lastMessageText,
+    this.lastMessageAt,
+    this.messageCount = 0,
+    this.blocked = false,
+    this.blockedByMe = false,
+    this.canWrite = true,
+  });
+
+  factory UnplacedChatThreadItem.fromJson(Map<dynamic, dynamic> json) =>
+      UnplacedChatThreadItem(
+        conversationId: json['conversationId'] as String?,
+        otherUserId: '${json['otherUserId']}',
+        role: json['role'] == 'FAMILY_ADMIN'
+            ? UnplacedChatRole.familyAdmin
+            : UnplacedChatRole.inviter,
+        nameNe: json['nameNe'] as String?,
+        nameEn: json['nameEn'] as String?,
+        lastMessageText: json['lastMessageText'] as String?,
+        lastMessageAt: json['lastMessageAt'] as String?,
+        messageCount: (json['messageCount'] as num?)?.toInt() ?? 0,
+        blocked: json['blocked'] == true,
+        blockedByMe: json['blockedByMe'] == true,
+        canWrite: json['canWrite'] != false,
+      );
+
+  final String? conversationId;
+  final String otherUserId;
+  final UnplacedChatRole role;
+  final String? nameNe;
+  final String? nameEn;
+  final String? lastMessageText;
+  final String? lastMessageAt;
+  final int messageCount;
+  final bool blocked;
+  final bool blockedByMe;
+  final bool canWrite;
+
+  String displayName({required bool nepali}) {
+    final picked = _pickName(nameNe, nameEn, nepali: nepali);
+    if (picked.isNotEmpty) return picked;
+    return role == UnplacedChatRole.inviter
+        ? (nepali ? 'निम्ता पठाउने' : 'Inviter')
+        : (nepali ? 'परिवार व्यवस्थापक' : 'Family admin');
+  }
+
+  PlaceNotKnownChatThread toViewModel({required bool nepali}) =>
+      PlaceNotKnownChatThread(
+        otherUserId: otherUserId,
+        role: role,
+        displayName: _pickName(nameNe, nameEn, nepali: nepali).isEmpty
+            ? null
+            : _pickName(nameNe, nameEn, nepali: nepali),
+        lastMessageText: lastMessageText,
+        blocked: blocked,
+        blockedByMe: blockedByMe,
+        canWrite: canWrite,
+      );
+}
+
+class UnplacedChatDetail {
+  const UnplacedChatDetail({
+    this.conversationId,
+    required this.otherUserId,
+    required this.otherRole,
+    this.otherNameNe,
+    this.otherNameEn,
+    this.blocked = false,
+    this.blockedByMe = false,
+    this.canWrite = true,
+    this.messages = const [],
+  });
+
+  factory UnplacedChatDetail.fromJson(Map<dynamic, dynamic> json) {
+    final rawMessages = (json['messages'] as List?) ?? const [];
+    return UnplacedChatDetail(
+      conversationId: json['conversationId'] as String?,
+      otherUserId: '${json['otherUserId'] ?? ''}',
+      otherRole: json['otherRole'] == 'FAMILY_ADMIN'
+          ? UnplacedChatRole.familyAdmin
+          : UnplacedChatRole.inviter,
+      otherNameNe: json['otherNameNe'] as String?,
+      otherNameEn: json['otherNameEn'] as String?,
+      blocked: json['blocked'] == true,
+      blockedByMe: json['blockedByMe'] == true,
+      canWrite: json['canWrite'] != false,
+      messages: [
+        for (final row in rawMessages)
+          if (row is Map) UnplacedChatMessage.fromJson(row),
+      ],
+    );
+  }
+
+  final String? conversationId;
+  final String otherUserId;
+  final UnplacedChatRole otherRole;
+  final String? otherNameNe;
+  final String? otherNameEn;
+  final bool blocked;
+  final bool blockedByMe;
+  final bool canWrite;
+  final List<UnplacedChatMessage> messages;
+
+  String? counterpartName({required bool nepali}) {
+    final picked = _pickName(otherNameNe, otherNameEn, nepali: nepali);
+    return picked.isEmpty ? null : picked;
+  }
+}
+
 class UnplacedMeData {
   const UnplacedMeData({
     required this.id,
@@ -420,28 +535,43 @@ Future<List<UnplacedInvitedItem>> loadUnplacedInvites(
   ];
 }
 
-Future<List<UnplacedChatMessage>> loadUnplacedChat(
+Future<List<UnplacedChatThreadItem>> loadUnplacedChatThreads(
+  GenealogyApiService api,
+) async {
+  final answer = await api.requestJson(
+    '/distant-join/unplaced/me/chats',
+    boundAccountId: api.chatAccountId,
+  );
+  if (answer is! Map || answer['threads'] is! List) return const [];
+  return [
+    for (final row in answer['threads'] as List)
+      if (row is Map) UnplacedChatThreadItem.fromJson(row),
+  ];
+}
+
+Future<UnplacedChatDetail> loadUnplacedChat(
   GenealogyApiService api, {
   String? unplacedId,
+  String? withUserId,
 }) async {
   final path = unplacedId == null
-      ? '/distant-join/unplaced/me/chat'
+      ? withUserId == null
+          ? '/distant-join/unplaced/me/chat'
+          : '/distant-join/unplaced/me/chat?with=${Uri.encodeComponent(withUserId)}'
       : '/distant-join/unplaced/${Uri.encodeComponent(unplacedId)}/chat';
   final answer = await api.requestJson(
     path,
     boundAccountId: api.chatAccountId,
   );
-  if (answer is! Map || answer['messages'] is! List) return const [];
-  return [
-    for (final row in answer['messages'] as List)
-      if (row is Map) UnplacedChatMessage.fromJson(row),
-  ];
+  if (answer is! Map) throw const FormatException('Unexpected chat answer');
+  return UnplacedChatDetail.fromJson(answer);
 }
 
 Future<UnplacedChatMessage> sendUnplacedChat(
   GenealogyApiService api,
   String text, {
   String? unplacedId,
+  String? withUserId,
 }) async {
   final path = unplacedId == null
       ? '/distant-join/unplaced/me/chat'
@@ -450,10 +580,70 @@ Future<UnplacedChatMessage> sendUnplacedChat(
     path,
     method: 'POST',
     boundAccountId: api.chatAccountId,
-    data: {'text': text},
+    data: {
+      'text': text,
+      if (unplacedId == null && withUserId != null) 'withUserId': withUserId,
+    },
   );
   if (answer is! Map) throw const FormatException('Unexpected chat answer');
   return UnplacedChatMessage.fromJson(answer);
+}
+
+Future<void> blockUnplacedChat(
+  GenealogyApiService api, {
+  String? unplacedId,
+  String? withUserId,
+}) async {
+  final path = unplacedId == null
+      ? '/distant-join/unplaced/me/chat/block'
+      : '/distant-join/unplaced/${Uri.encodeComponent(unplacedId)}/chat/block';
+  await api.requestJson(
+    path,
+    method: 'POST',
+    boundAccountId: api.chatAccountId,
+    data: {
+      if (unplacedId == null && withUserId != null) 'withUserId': withUserId,
+    },
+  );
+}
+
+Future<void> unblockUnplacedChat(
+  GenealogyApiService api, {
+  String? unplacedId,
+  String? withUserId,
+}) async {
+  final path = unplacedId == null
+      ? '/distant-join/unplaced/me/chat/unblock'
+      : '/distant-join/unplaced/${Uri.encodeComponent(unplacedId)}/chat/unblock';
+  await api.requestJson(
+    path,
+    method: 'POST',
+    boundAccountId: api.chatAccountId,
+    data: {
+      if (unplacedId == null && withUserId != null) 'withUserId': withUserId,
+    },
+  );
+}
+
+Future<void> reportUnplacedChatMessage(
+  GenealogyApiService api,
+  String messageId,
+  String reason, {
+  String? unplacedId,
+  String? withUserId,
+}) async {
+  final path = unplacedId == null
+      ? '/distant-join/unplaced/me/chat/messages/${Uri.encodeComponent(messageId)}/report'
+      : '/distant-join/unplaced/${Uri.encodeComponent(unplacedId)}/chat/messages/${Uri.encodeComponent(messageId)}/report';
+  await api.requestJson(
+    path,
+    method: 'POST',
+    boundAccountId: api.chatAccountId,
+    data: {
+      'reason': reason,
+      if (unplacedId == null && withUserId != null) 'withUserId': withUserId,
+    },
+  );
 }
 
 Future<void> leaveUnplaced(GenealogyApiService api) async {

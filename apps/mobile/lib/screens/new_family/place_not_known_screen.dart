@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../localization/launch_copy.dart';
+import '../../services/friendly_error.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/heritage.dart';
 import '../../widgets/look/app_icon.dart';
@@ -15,17 +16,21 @@ class PlaceNotKnownScreen extends StatefulWidget {
   const PlaceNotKnownScreen({
     super.key,
     this.info,
+    this.chatThreads = const [],
     this.isLoading = false,
     this.errorMessage,
     this.onChat,
+    this.onOpenChatThread,
     this.onViewInvites,
     this.onRetry,
   });
 
   final PlaceNotKnownInfo? info;
+  final List<PlaceNotKnownChatThread> chatThreads;
   final bool isLoading;
   final String? errorMessage;
   final Future<void> Function()? onChat;
+  final Future<void> Function(PlaceNotKnownChatThread thread)? onOpenChatThread;
   final Future<void> Function()? onViewInvites;
   final Future<void> Function()? onRetry;
 
@@ -35,7 +40,7 @@ class PlaceNotKnownScreen extends StatefulWidget {
 
 class _PlaceNotKnownScreenState extends State<PlaceNotKnownScreen> {
   bool _busy = false;
-  bool _actionFailed = false;
+  String? _actionError;
   Future<void> Function()? _lastAction;
 
   Future<void> _run(Future<void> Function()? action) async {
@@ -43,13 +48,13 @@ class _PlaceNotKnownScreenState extends State<PlaceNotKnownScreen> {
     _lastAction = action;
     setState(() {
       _busy = true;
-      _actionFailed = false;
+      _actionError = null;
     });
     try {
       await action();
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
-      setState(() => _actionFailed = true);
+      setState(() => _actionError = friendlyError(error, nepali: context.usesNepali));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -257,6 +262,40 @@ class _PlaceNotKnownScreenState extends State<PlaceNotKnownScreen> {
                         ),
                       ),
                     ],
+                    if (widget.chatThreads.isNotEmpty) ...[
+                      const SizedBox(height: 16),
+                      SoftCard(
+                        key: const Key('place-not-known-threads'),
+                        margin: EdgeInsets.zero,
+                        child: Padding(
+                          padding: const EdgeInsets.all(18),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Text(
+                                copy(
+                                  ne: 'कुराकानीहरू',
+                                  en: 'Messages',
+                                ),
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              for (var i = 0; i < widget.chatThreads.length; i++) ...[
+                                if (i > 0) const SizedBox(height: 10),
+                                _ChatThreadTile(
+                                  thread: widget.chatThreads[i],
+                                  onTap: _busy || widget.onOpenChatThread == null
+                                      ? null
+                                      : () => _run(() => widget.onOpenChatThread!(widget.chatThreads[i])),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 16),
                     SoftCard(
                       margin: EdgeInsets.zero,
@@ -359,14 +398,11 @@ class _PlaceNotKnownScreenState extends State<PlaceNotKnownScreen> {
                         en: 'You will get a message when an elder or admin suggests a place in the tree.',
                       ),
                     ),
-                    if (_actionFailed) ...[
+                    if (_actionError != null) ...[
                       const SizedBox(height: 16),
                       FamilyErrorCard(
                         key: const Key('place-not-known-action-error'),
-                        message: copy(
-                          ne: 'अहिले खोल्न सकिएन। फेरि प्रयास गर्नुहोस्।',
-                          en: 'Could not open right now. Please try again.',
-                        ),
+                        message: _actionError!,
                         busy: _busy,
                         retryKey: const Key('place-not-known-action-retry'),
                         onRetry: _lastAction == null
@@ -375,19 +411,21 @@ class _PlaceNotKnownScreenState extends State<PlaceNotKnownScreen> {
                       ),
                     ],
                     const SizedBox(height: 24),
-                    FamilyPrimaryButton(
-                      buttonKey: const Key('place-not-known-chat'),
-                      icon: AppIcon(
-                        AppGlyph.chat,
-                        size: 20,
-                        color: colors.background,
+                    if (widget.chatThreads.isEmpty) ...[
+                      FamilyPrimaryButton(
+                        buttonKey: const Key('place-not-known-chat'),
+                        icon: AppIcon(
+                          AppGlyph.chat,
+                          size: 20,
+                          color: colors.background,
+                        ),
+                        label: chatTitle,
+                        onPressed: _busy || widget.onChat == null
+                            ? null
+                            : () => _run(widget.onChat),
                       ),
-                      label: chatTitle,
-                      onPressed: _busy || widget.onChat == null
-                          ? null
-                          : () => _run(widget.onChat),
-                    ),
-                    const SizedBox(height: 10),
+                      const SizedBox(height: 10),
+                    ],
                     FamilySecondaryButton(
                       buttonKey: const Key('place-not-known-invites'),
                       label: copy(
@@ -447,6 +485,92 @@ class _ActivityRow extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _ChatThreadTile extends StatelessWidget {
+  const _ChatThreadTile({required this.thread, this.onTap});
+
+  final PlaceNotKnownChatThread thread;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final colors = context.colors;
+    final theme = Theme.of(context);
+    final roleLabel = thread.role == UnplacedChatRole.inviter
+        ? copy(ne: 'निम्ता पठाउने', en: 'Inviter')
+        : copy(ne: 'परिवार व्यवस्थापक', en: 'Family admin');
+    final name = cleanTextOrNull(thread.displayName) ?? roleLabel;
+    final preview = thread.blocked
+        ? (thread.blockedByMe
+            ? copy(
+                ne: 'तपाईंले यो व्यक्तिलाई रोक्नुभएको छ।',
+                en: 'You blocked this person.',
+              )
+            : copy(
+                ne: 'अहिले यो कुराकानीमा सन्देश पठाउन सकिँदैन।',
+                en: 'Messages cannot be sent in this chat right now.',
+              ))
+        : (cleanTextOrNull(thread.lastMessageText) ??
+            copy(ne: 'सन्देश पठाउन थिच्नुहोस्', en: 'Tap to send a message'));
+    return Material(
+      color: colors.field,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        key: Key('place-not-known-thread-${thread.otherUserId}'),
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          name,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        SoftPill(
+                          roleLabel,
+                          background: thread.role == UnplacedChatRole.inviter
+                              ? colors.softPeach
+                              : colors.marigoldSoft,
+                          foreground: thread.role == UnplacedChatRole.inviter
+                              ? colors.accent
+                              : colors.marigoldInk,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      preview,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              AppIcon(AppGlyph.next, size: 18, color: colors.muted),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

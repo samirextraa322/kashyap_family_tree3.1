@@ -181,6 +181,33 @@ class SecondYesInfo {
   final bool alreadyAnswered;
 }
 
+/// Role label for a counterpart in an unplaced member chat thread.
+enum UnplacedChatRole {
+  inviter,
+  familyAdmin,
+}
+
+/// One separate chat thread displayed on Screen 18 (one per writer).
+class PlaceNotKnownChatThread {
+  const PlaceNotKnownChatThread({
+    required this.otherUserId,
+    required this.role,
+    this.displayName,
+    this.lastMessageText,
+    this.blocked = false,
+    this.blockedByMe = false,
+    this.canWrite = true,
+  });
+
+  final String otherUserId;
+  final UnplacedChatRole role;
+  final String? displayName;
+  final String? lastMessageText;
+  final bool blocked;
+  final bool blockedByMe;
+  final bool canWrite;
+}
+
 /// Details shown on Screen 18 for a member without a tree place yet.
 class PlaceNotKnownInfo {
   const PlaceNotKnownInfo({

@@ -10,6 +10,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/look/app_icon.dart';
 import '../../widgets/look/look_parts.dart';
 import '../../widgets/person_finder.dart';
+import '../blocked_people_screen.dart' show confirmBlockMember;
 import 'family_page_parts.dart';
 import 'family_pages_models.dart';
 import 'find_their_place_screen.dart';
@@ -611,6 +612,7 @@ class PlaceNotKnownFlowScreen extends StatefulWidget {
 
 class _PlaceNotKnownFlowScreenState extends State<PlaceNotKnownFlowScreen> {
   UnplacedMeData? _me;
+  List<UnplacedChatThreadItem> _threads = const [];
   bool _loading = true;
   String? _error;
 
@@ -627,9 +629,16 @@ class _PlaceNotKnownFlowScreenState extends State<PlaceNotKnownFlowScreen> {
     });
     try {
       final me = await loadUnplacedMe(widget.api);
+      List<UnplacedChatThreadItem> threads = const [];
+      try {
+        threads = await loadUnplacedChatThreads(widget.api);
+      } catch (_) {
+        threads = const [];
+      }
       if (!mounted) return;
       setState(() {
         _me = me;
+        _threads = threads;
         _loading = false;
       });
     } catch (error) {
@@ -690,19 +699,40 @@ class _PlaceNotKnownFlowScreenState extends State<PlaceNotKnownFlowScreen> {
     await Navigator.push<void>(
       context,
       MaterialPageRoute<void>(
-        builder: (_) => _UnplacedChatScreen(api: widget.api),
+        builder: (_) => UnplacedChatScreen(api: widget.api),
       ),
     );
+    if (mounted) await _load();
+  }
+
+  Future<void> _openThread(PlaceNotKnownChatThread thread) async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => UnplacedChatScreen(
+          api: widget.api,
+          withUserId: thread.otherUserId,
+          title: thread.displayName,
+          role: thread.role,
+        ),
+      ),
+    );
+    if (mounted) await _load();
   }
 
   @override
   Widget build(BuildContext context) {
+    final nepali = context.usesNepali;
     return PlaceNotKnownScreen(
-      info: _me?.toInfo(nepali: context.usesNepali),
+      info: _me?.toInfo(nepali: nepali),
+      chatThreads: [
+        for (final t in _threads) t.toViewModel(nepali: nepali),
+      ],
       isLoading: _loading,
       errorMessage: _error,
       onRetry: _load,
       onChat: _openChat,
+      onOpenChatThread: _openThread,
       onViewInvites: _openInvites,
     );
   }
@@ -883,7 +913,7 @@ class _FindTheirPlaceFlowScreenState extends State<FindTheirPlaceFlowScreen> {
         await Navigator.push<void>(
           context,
           MaterialPageRoute<void>(
-            builder: (_) => _UnplacedChatScreen(
+            builder: (_) => UnplacedChatScreen(
               api: widget.api,
               unplacedId: member.id,
               title: member.name,
@@ -951,24 +981,36 @@ class _ExistingPersonPickerScreen extends StatelessWidget {
   }
 }
 
-class _UnplacedChatScreen extends StatefulWidget {
-  const _UnplacedChatScreen({
+class UnplacedChatScreen extends StatefulWidget {
+  const UnplacedChatScreen({
+    super.key,
     required this.api,
     this.unplacedId,
+    this.withUserId,
     this.title,
+    this.role,
+    this.initialDetail,
   });
 
   final GenealogyApiService api;
   final String? unplacedId;
+  final String? withUserId;
   final String? title;
+  final UnplacedChatRole? role;
+  final UnplacedChatDetail? initialDetail;
 
   @override
-  State<_UnplacedChatScreen> createState() => _UnplacedChatScreenState();
+  State<UnplacedChatScreen> createState() => _UnplacedChatScreenState();
 }
 
-class _UnplacedChatScreenState extends State<_UnplacedChatScreen> {
+class _UnplacedChatScreenState extends State<UnplacedChatScreen> {
   final _ctrl = TextEditingController();
   List<UnplacedChatMessage> _messages = const [];
+  UnplacedChatRole? _role;
+  String? _counterpartName;
+  bool _blocked = false;
+  bool _blockedByMe = false;
+  bool _canWrite = true;
   bool _loading = true;
   bool _sending = false;
   String? _error;
@@ -976,7 +1018,19 @@ class _UnplacedChatScreenState extends State<_UnplacedChatScreen> {
   @override
   void initState() {
     super.initState();
-    _load();
+    _role = widget.role;
+    _counterpartName = widget.title;
+    final initial = widget.initialDetail;
+    if (initial != null) {
+      _messages = initial.messages;
+      _role = initial.otherRole;
+      _blocked = initial.blocked;
+      _blockedByMe = initial.blockedByMe;
+      _canWrite = initial.canWrite;
+      _loading = false;
+    } else {
+      _load();
+    }
   }
 
   @override
@@ -985,15 +1039,29 @@ class _UnplacedChatScreenState extends State<_UnplacedChatScreen> {
     super.dispose();
   }
 
+  String _roleLabel(BuildContext context, UnplacedChatRole role) {
+    final copy = context.launchText;
+    return role == UnplacedChatRole.inviter
+        ? copy(ne: 'निम्ता पठाउने', en: 'Inviter')
+        : copy(ne: 'परिवार व्यवस्थापक', en: 'Family admin');
+  }
+
   Future<void> _load() async {
     try {
-      final list = await loadUnplacedChat(
+      final detail = await loadUnplacedChat(
         widget.api,
         unplacedId: widget.unplacedId,
+        withUserId: widget.withUserId,
       );
       if (!mounted) return;
+      final nepali = context.usesNepali;
       setState(() {
-        _messages = list;
+        _messages = detail.messages;
+        _role = detail.otherRole;
+        _counterpartName = detail.counterpartName(nepali: nepali) ?? widget.title;
+        _blocked = detail.blocked;
+        _blockedByMe = detail.blockedByMe;
+        _canWrite = detail.canWrite;
         _loading = false;
         _error = null;
       });
@@ -1008,13 +1076,17 @@ class _UnplacedChatScreenState extends State<_UnplacedChatScreen> {
 
   Future<void> _send() async {
     final text = _ctrl.text.trim();
-    if (text.isEmpty || _sending) return;
-    setState(() => _sending = true);
+    if (text.isEmpty || _sending || _blocked || !_canWrite) return;
+    setState(() {
+      _sending = true;
+      _error = null;
+    });
     try {
       final sent = await sendUnplacedChat(
         widget.api,
         text,
         unplacedId: widget.unplacedId,
+        withUserId: widget.withUserId,
       );
       if (!mounted) return;
       _ctrl.clear();
@@ -1027,13 +1099,269 @@ class _UnplacedChatScreenState extends State<_UnplacedChatScreen> {
     }
   }
 
+  Future<void> _toggleBlock() async {
+    final copy = context.launchText;
+    final blocking = !_blockedByMe;
+    final name = _counterpartName ?? widget.title;
+    final confirmed = blocking
+        ? await confirmBlockMember(context, name: name)
+        : await showDialog<bool>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: Text(copy(ne: 'सन्देश फेरि खोल्ने?', en: 'Unblock messages?')),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: Text(copy(ne: 'रद्द', en: 'Cancel')),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: Text(copy(ne: 'फेरि खोल्नुहोस्', en: 'Unblock')),
+                ),
+              ],
+            ),
+          );
+    if (confirmed != true || !mounted) return;
+    try {
+      if (blocking) {
+        await blockUnplacedChat(
+          widget.api,
+          unplacedId: widget.unplacedId,
+          withUserId: widget.withUserId,
+        );
+      } else {
+        await unblockUnplacedChat(
+          widget.api,
+          unplacedId: widget.unplacedId,
+          withUserId: widget.withUserId,
+        );
+      }
+      if (!mounted) return;
+      await _load();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _error = friendlyError(error, nepali: context.usesNepali));
+    }
+  }
+
+  Future<void> _reportMessage(String messageId) async {
+    final copy = context.launchText;
+    final submittedMsg = copy(ne: 'उजुरी पठाइयो', en: 'Report submitted');
+    var reason = '';
+    final submitted = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, update) => AlertDialog(
+          title: Text(copy(ne: 'उजुरी', en: 'Report message')),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                copy(
+                  ne: 'यो सन्देश र कारण समीक्षकलाई पठाइनेछ।',
+                  en: 'This message and reason will be shared with a moderator.',
+                ),
+              ),
+              TextField(
+                key: const Key('unplaced-report-reason'),
+                maxLength: 1000,
+                decoration: InputDecoration(
+                  labelText: copy(ne: 'उजुरीको कारण', en: 'Report reason'),
+                ),
+                onChanged: (value) => update(() => reason = value),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(copy(ne: 'रद्द', en: 'Cancel')),
+            ),
+            FilledButton(
+              key: const Key('unplaced-report-submit'),
+              onPressed: reason.trim().isEmpty
+                  ? null
+                  : () => Navigator.pop(ctx, reason.trim()),
+              child: Text(copy(ne: 'पठाउनुहोस्', en: 'Submit report')),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (submitted == null || !mounted) return;
+    try {
+      await reportUnplacedChatMessage(
+        widget.api,
+        messageId,
+        submitted,
+        unplacedId: widget.unplacedId,
+        withUserId: widget.withUserId,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(submittedMsg)),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _error = friendlyError(error, nepali: context.usesNepali));
+    }
+  }
+
+  Widget _buildComposer(BuildContext context) {
+    final copy = context.launchText;
+    final colors = context.colors;
+    if (_blockedByMe) {
+      return SafeArea(
+        top: false,
+        child: Padding(
+          key: const Key('unplaced-chat-blocked-line'),
+          padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                copy(
+                  ne: 'तपाईंले यो व्यक्तिलाई रोक्नुभएको छ।',
+                  en: 'You blocked this person.',
+                ),
+                textAlign: TextAlign.center,
+              ),
+              TextButton(
+                key: const Key('unplaced-chat-unblock'),
+                onPressed: _toggleBlock,
+                child: Text(copy(ne: 'फेरि खोल्नुहोस्', en: 'Unblock')),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    if (_blocked) {
+      return SafeArea(
+        top: false,
+        child: Padding(
+          key: const Key('unplaced-chat-blocked-neutral'),
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+          child: Text(
+            copy(
+              ne: 'अहिले यो कुराकानीमा सन्देश पठाउन सकिँदैन।',
+              en: 'Messages cannot be sent in this chat right now.',
+            ),
+            textAlign: TextAlign.center,
+            style: TextStyle(color: colors.muted),
+          ),
+        ),
+      );
+    }
+    if (!_canWrite) {
+      return SafeArea(
+        top: false,
+        child: Padding(
+          key: const Key('unplaced-chat-closed'),
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+          child: Text(
+            copy(
+              ne: 'यो कुराकानी अहिले बन्द छ।',
+              en: 'This chat is closed right now.',
+            ),
+            textAlign: TextAlign.center,
+            style: TextStyle(color: colors.muted),
+          ),
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.all(12),
+      child: Row(
+        children: [
+          Expanded(
+            child: TextField(
+              key: const Key('unplaced-chat-input'),
+              controller: _ctrl,
+              minLines: 1,
+              maxLines: 3,
+              decoration: InputDecoration(
+                hintText: copy(
+                  ne: 'सन्देश लेख्नुहोस्…',
+                  en: 'Write a message…',
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          IconButton(
+            key: const Key('unplaced-chat-send'),
+            tooltip: copy(ne: 'पठाउनुहोस्', en: 'Send'),
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            onPressed: _sending ? null : _send,
+            icon: AppIcon(AppGlyph.send, color: colors.accent),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final copy = context.launchText;
     final colors = context.colors;
+    final theme = Theme.of(context);
+    final role = widget.unplacedId == null ? _role : null;
+    final headerTitle = cleanTextOrNull(_counterpartName ?? widget.title) ??
+        (role != null
+            ? _roleLabel(context, role)
+            : copy(ne: 'कुरा गर्नुहोस्', en: 'Chat'));
+    final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final barHeight = (role != null ? 56.0 : 48.0) * textScale.clamp(1.0, 2.2);
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.title ?? copy(ne: 'कुरा गर्नुहोस्', en: 'Chat')),
+        toolbarHeight: barHeight < kToolbarHeight ? kToolbarHeight : barHeight,
+        title: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              headerTitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            if (role != null)
+              Text(
+                _roleLabel(context, role),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
+              ),
+          ],
+        ),
+        actions: [
+          PopupMenuButton<String>(
+            key: const Key('unplaced-chat-menu'),
+            icon: AppIcon(AppGlyph.more, color: colors.text),
+            onSelected: (value) {
+              if (value == 'Block' || value == 'Unblock') {
+                _toggleBlock();
+              }
+            },
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                key: const Key('unplaced-chat-menu-block'),
+                value: _blockedByMe ? 'Unblock' : 'Block',
+                child: Text(
+                  _blockedByMe
+                      ? copy(
+                          ne: 'सन्देश फेरि खोल्नुहोस्',
+                          en: 'Unblock messages',
+                        )
+                      : copy(
+                          ne: 'सन्देश रोक्नुहोस्',
+                          en: 'Block messages',
+                        ),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
       body: SafeArea(
         child: Column(
@@ -1044,67 +1372,85 @@ class _UnplacedChatScreenState extends State<_UnplacedChatScreen> {
                       padding: EdgeInsets.all(20),
                       child: FamilyLoadingBody(cardCount: 2),
                     )
-                  : ListView.builder(
-                      padding: const EdgeInsets.all(16),
-                      itemCount: _messages.length,
-                      itemBuilder: (ctx, i) {
-                        final m = _messages[i];
-                        return Align(
-                          alignment: m.isMine
-                              ? Alignment.centerRight
-                              : Alignment.centerLeft,
-                          child: Container(
-                            margin: const EdgeInsets.only(bottom: 8),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 10,
+                  : _messages.isEmpty
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(20),
+                            child: Text(
+                              copy(
+                                ne: 'अहिले कुनै सन्देश छैन।',
+                                en: 'No messages yet.',
+                              ),
+                              style: TextStyle(color: colors.muted),
                             ),
-                            decoration: BoxDecoration(
-                              color: m.isMine ? colors.softPeach : colors.stone,
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            child: Text(m.text),
                           ),
-                        );
-                      },
-                    ),
+                        )
+                      : ListView.builder(
+                          padding: const EdgeInsets.all(16),
+                          itemCount: _messages.length,
+                          itemBuilder: (ctx, i) {
+                            final m = _messages[i];
+                            return Align(
+                              alignment: m.isMine
+                                  ? Alignment.centerRight
+                                  : Alignment.centerLeft,
+                              child: GestureDetector(
+                                onLongPress: () => _reportMessage(m.id),
+                                child: Container(
+                                  margin: const EdgeInsets.only(bottom: 8),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 10,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: m.isMine
+                                        ? colors.softPeach
+                                        : colors.stone,
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Flexible(child: Text(m.text)),
+                                      if (!m.isMine) ...[
+                                        const SizedBox(width: 4),
+                                        IconButton(
+                                          key: Key('unplaced-report-${m.id}'),
+                                          tooltip: copy(
+                                            ne: 'उजुरी',
+                                            en: 'Report message',
+                                          ),
+                                          constraints: const BoxConstraints(
+                                            minWidth: 48,
+                                            minHeight: 48,
+                                          ),
+                                          padding: EdgeInsets.zero,
+                                          iconSize: 18,
+                                          onPressed: () => _reportMessage(m.id),
+                                          icon: Icon(
+                                            Icons.flag_outlined,
+                                            color: colors.muted,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
             ),
             if (_error != null)
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                 child: Text(
                   _error!,
+                  textAlign: TextAlign.center,
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
               ),
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _ctrl,
-                      minLines: 1,
-                      maxLines: 3,
-                      decoration: InputDecoration(
-                        hintText: copy(
-                          ne: 'सन्देश लेख्नुहोस्…',
-                          en: 'Write a message…',
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  IconButton(
-                    tooltip: copy(ne: 'पठाउनुहोस्', en: 'Send'),
-                    constraints:
-                        const BoxConstraints(minWidth: 48, minHeight: 48),
-                    onPressed: _sending ? null : _send,
-                    icon: const Icon(Icons.send_rounded),
-                  ),
-                ],
-              ),
-            ),
+            _buildComposer(context),
           ],
         ),
       ),
