@@ -304,9 +304,9 @@ function JoinBranchesContent({ accessToken, family, isOwner }: BranchContextValu
           {/* Hero picker strip matching p4 */}
           <section
             aria-label="Select branches to join"
-            className="grid gap-3 rounded-[20px] bg-[#F3F0EB] p-4 sm:p-5 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)] lg:items-center"
+            className="grid min-w-0 gap-3 rounded-[20px] bg-[#F3F0EB] p-4 sm:p-5 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)] lg:items-center"
           >
-            <div className="space-y-2 rounded-[16px] bg-white p-4 shadow-warm">
+            <div className="min-w-0 space-y-2 rounded-[16px] bg-white p-4 shadow-warm">
               <Field label="Branch to merge in" htmlFor="join-source-select">
                 <Select
                   id="join-source-select"
@@ -338,7 +338,7 @@ function JoinBranchesContent({ accessToken, family, isOwner }: BranchContextValu
               </span>
             </div>
 
-            <div className="space-y-2 rounded-[16px] bg-white p-4 shadow-warm">
+            <div className="min-w-0 space-y-2 rounded-[16px] bg-white p-4 shadow-warm">
               <Field label="Main branch kept" htmlFor="join-into-select">
                 <Select
                   id="join-into-select"
@@ -372,7 +372,7 @@ function JoinBranchesContent({ accessToken, family, isOwner }: BranchContextValu
               </span>
             </div>
 
-            <div className="rounded-[16px] bg-[#E7F0E6] p-4">
+            <div className="min-w-0 rounded-[16px] bg-[#E7F0E6] p-4">
               <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#2B5930]">
                 Joined result
               </p>
@@ -399,10 +399,10 @@ function JoinBranchesContent({ accessToken, family, isOwner }: BranchContextValu
           )}
 
           {/* Two columns matching p4 */}
-          <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
+          <div className="grid min-w-0 gap-6 lg:grid-cols-2 lg:items-start">
             <section
               aria-labelledby="what-happens-heading"
-              className="space-y-3 rounded-[20px] bg-[#F3F0EB] p-4 sm:p-6"
+              className="min-w-0 space-y-3 rounded-[20px] bg-[#F3F0EB] p-4 sm:p-6"
             >
               <h2 id="what-happens-heading" className="text-lg font-bold text-[#1F1A17]">
                 What happens after joining
@@ -459,7 +459,7 @@ function JoinBranchesContent({ accessToken, family, isOwner }: BranchContextValu
 
             <section
               aria-labelledby="join-admins-heading"
-              className="space-y-4 rounded-[20px] bg-[#F3F0EB] p-4 sm:p-6"
+              className="min-w-0 space-y-4 rounded-[20px] bg-[#F3F0EB] p-4 sm:p-6"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 id="join-admins-heading" className="text-lg font-bold text-[#1F1A17]">
@@ -496,7 +496,7 @@ function JoinBranchesContent({ accessToken, family, isOwner }: BranchContextValu
                             disabled={disabled}
                             aria-pressed={kept}
                             onClick={() => toggleKeepAdmin(admin.personId)}
-                            className={`flex min-h-[60px] w-full items-center justify-between gap-3 rounded-[16px] border p-3.5 text-left shadow-warm transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+                            className={`flex min-h-[60px] w-full flex-col items-start gap-2.5 rounded-[16px] border p-3.5 text-left shadow-warm transition-colors disabled:cursor-not-allowed disabled:opacity-60 sm:flex-row sm:items-center sm:justify-between sm:gap-3 ${
                               kept
                                 ? 'border-[#A8182D] bg-white'
                                 : 'border-transparent bg-white/80 hover:bg-white'
@@ -519,10 +519,10 @@ function JoinBranchesContent({ accessToken, family, isOwner }: BranchContextValu
                                 size="sm"
                               />
                               <div className="min-w-0">
-                                <p className="truncate text-sm font-semibold text-[#1F1A17]">
+                                <p className="break-words text-sm font-semibold text-[#1F1A17]">
                                   {admin.nameEnglish}
                                 </p>
-                                <p className="truncate text-xs text-[#6B5F54]">
+                                <p className="break-words text-xs text-[#6B5F54]">
                                   Currently {admin.fromBranchName} admin
                                 </p>
                               </div>
@@ -552,8 +552,8 @@ function JoinBranchesContent({ accessToken, family, isOwner }: BranchContextValu
           </div>
 
           {/* Bottom confirmation bar matching p4 */}
-          <div className="flex flex-col gap-3 rounded-[20px] bg-white p-4 shadow-warm sm:flex-row sm:items-center sm:justify-between sm:p-5">
-            <p className="flex items-start gap-2 text-xs text-[#574D44]">
+          <div className="flex min-w-0 flex-col gap-3 rounded-[20px] bg-white p-4 shadow-warm sm:flex-row sm:items-center sm:justify-between sm:p-5">
+            <p className="flex min-w-0 items-start gap-2 text-xs text-[#574D44]">
               <AlertTriangle
                 className="mt-0.5 h-4 w-4 shrink-0 text-[#7A5A1E]"
                 strokeWidth={1.65}
@@ -564,16 +564,17 @@ function JoinBranchesContent({ accessToken, family, isOwner }: BranchContextValu
                 before anything moves.
               </span>
             </p>
-            <div className="flex flex-wrap gap-2 sm:shrink-0">
+            <div className="flex min-w-0 flex-col gap-2 sm:shrink-0 sm:flex-row sm:flex-wrap">
               <Link
                 href="/family-branches"
-                className="inline-flex min-h-[44px] items-center justify-center rounded-full bg-[#F3F0EB] px-5 py-2 text-sm font-semibold text-[#1F1A17] hover:bg-[#E9E3DA] sm:min-h-[40px]"
+                className="inline-flex min-h-[44px] items-center justify-center rounded-full bg-[#F3F0EB] px-5 py-2 text-center text-sm font-semibold text-[#1F1A17] hover:bg-[#E9E3DA] sm:min-h-[40px]"
               >
                 Change branches
               </Link>
               <Button
                 variant="primary"
                 disabled={!readyToJoin}
+                className="max-w-full whitespace-normal text-center"
                 onClick={() => {
                   clearError();
                   setConfirmText('');

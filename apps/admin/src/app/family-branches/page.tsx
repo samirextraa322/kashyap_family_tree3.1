@@ -165,13 +165,13 @@ function BranchesMapContent({ accessToken, family }: BranchContextValue) {
             <div aria-hidden="true" className="h-6 w-[1.5px] bg-[#C5A25D]" />
           </div>
 
-          {/* Horizontal gold connector rail on wider screens */}
+          {/* Horizontal gold connector rail on single-row wide screens */}
           <div
             aria-hidden="true"
-            className="mx-auto hidden h-[1.5px] w-3/4 bg-[#C5A25D] sm:block"
+            className="mx-auto hidden h-[1.5px] w-3/4 bg-[#C5A25D] 2xl:block"
           />
 
-          <div className="mt-4 grid gap-4 sm:mt-0 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+          <div className="mt-4 grid gap-4 sm:grid-cols-2 2xl:mt-0 2xl:grid-cols-4">
             {branches.map((branch) => {
               const name = englishBranchName(branch);
               const isPrivateOutside = branch.isPrivate && !branch.isMember;
@@ -200,7 +200,7 @@ function BranchesMapContent({ accessToken, family }: BranchContextValue) {
                 <div key={branch.branchId} className="flex flex-col items-center">
                   <div
                     aria-hidden="true"
-                    className="hidden h-5 w-[1.5px] bg-[#C5A25D] sm:block"
+                    className="hidden h-5 w-[1.5px] bg-[#C5A25D] 2xl:block"
                   />
                   <article
                     className={`flex h-full w-full min-w-0 flex-col rounded-[16px] p-4 shadow-warm sm:p-5 ${cardBg}`}

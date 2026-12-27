@@ -8,6 +8,7 @@ const PHONE_RE = /\+?977\s*9\d{9}|98\d{8}/;
 const SHOT_DIR = path.join(os.homedir(), '.cache', 'kft-portal40');
 const SAVE_SHOTS = process.env.KFT_PORTAL_SHOTS === '1';
 
+const API = 'http://127.0.0.1:3999';
 const FAM_ID = '00000000-0000-4000-8000-000000000601';
 const B_POKHARA = '00000000-0000-4000-8000-000000001001';
 const B_KATHMANDU = '00000000-0000-4000-8000-000000001002';
@@ -310,12 +311,12 @@ test('p1 family home shows only real server counts, no invented without-a-place 
 
   await expect(page.getByRole('heading', { name: 'What needs you today' })).toBeVisible();
   await expect(page.getByText('New relatives')).toBeVisible();
-  await expect(page.getByText('Possible duplicates')).toBeVisible();
+  await expect(page.getByText('Possible duplicates', { exact: true })).toBeVisible();
   await expect(page.getByText('Branch needs admin')).toBeVisible();
   await expect(page.getByText('Without a place')).toHaveCount(0);
   await expect(page.getByText('158')).toHaveCount(0);
   await expect(page.getByText('Recent move can still be undone')).toBeVisible();
-  await expect(page.getByText('People hidden')).toBeVisible();
+  await expect(page.getByText(/People hidden/)).toBeVisible();
   await checkCleanPage(page);
   await shot(page, 'p1-family-home-1280.png');
 
@@ -342,7 +343,7 @@ test('p2 branches map renders open, private, and low-admin branches cleanly with
   await expect(page.getByRole('heading', { name: 'Branches of Gurung Family' })).toBeVisible();
   await expect(page.getByText('Pokhara branch')).toBeVisible();
   await expect(page.getByText('43 people')).toBeVisible();
-  await expect(page.getByText('People hidden')).toBeVisible();
+  await expect(page.getByText(/People hidden/)).toBeVisible();
   await expect(page.getByText('Only 1 admin')).toBeVisible();
   await expect(page.getByText('Owner summary')).toBeVisible();
   await expect(page.getByText('Add second admin')).toBeVisible();
@@ -362,7 +363,7 @@ test('p3 split branch shows preview by child, prevents double submit, and handle
   let createCalls = 0;
   let createMode: 'ok' | 'offline' = 'ok';
   await setupBase(page, { familyBranches: true, role: 'OWNER' });
-  await page.route(`**/family-branches/${B_KATHMANDU}`, (route) =>
+  await page.route(`${API}/family-branches/${B_KATHMANDU}`, (route) =>
     route.fulfill({
       json: {
         ...KATHMANDU,
@@ -404,7 +405,7 @@ test('p3 split branch shows preview by child, prevents double submit, and handle
     }
     return route.fulfill({ json: { familyId: FAM_ID, branches: [KATHMANDU], canCreate: true } });
   });
-  await page.route(`**/family-branches/${B_NEW}`, (route) =>
+  await page.route(`${API}/family-branches/${B_NEW}`, (route) =>
     route.fulfill({ json: { ...POKHARA, branchId: B_NEW, members: [] } }),
   );
 
@@ -466,7 +467,7 @@ test('p4 join two branches shows clear summary, requires typing JOIN, and protec
     await new Promise((r) => setTimeout(r, 120));
     return route.fulfill({ json: { ...POKHARA, members: [] } });
   });
-  await page.route(`**/family-branches/${B_POKHARA}`, (route) =>
+  await page.route(`${API}/family-branches/${B_POKHARA}`, (route) =>
     route.fulfill({ json: { ...POKHARA, members: [] } }),
   );
 
@@ -551,7 +552,7 @@ test('p6 branch admins warns under two and shows offers for private branch with 
       },
     }),
   );
-  await page.route(`**/family-branches/${B_CHITWAN}`, (route) =>
+  await page.route(`${API}/family-branches/${B_CHITWAN}`, (route) =>
     route.fulfill({
       json: {
         ...CHITWAN_LOW_ADMIN,
@@ -563,7 +564,7 @@ test('p6 branch admins warns under two and shows offers for private branch with 
       },
     }),
   );
-  await page.route(`**/family-branches/${B_DHARAN}`, (route) =>
+  await page.route(`${API}/family-branches/${B_DHARAN}`, (route) =>
     route.fulfill({ json: dharanNoAdmin }),
   );
   await page.route(`**/family-branches/${B_DHARAN}/admin-offers`, (route) =>
@@ -615,7 +616,7 @@ test('p6 branch admins warns under two and shows offers for private branch with 
 
 test('p10 private branch owner view shows only existence, name, first ancestor, and admin names with no refused buttons', async ({ page }) => {
   await setupBase(page, { familyBranches: true, role: 'OWNER' });
-  await page.route(`**/family-branches/${B_DHARAN}`, (route) =>
+  await page.route(`${API}/family-branches/${B_DHARAN}`, (route) =>
     route.fulfill({ json: { ...DHARAN_PRIVATE_OWNER, members: [] } }),
   );
 
@@ -669,7 +670,7 @@ test('non-owner family admin cannot open create or join pages', async ({ page })
 test('open branch detail allows archive with confirmation', async ({ page }) => {
   let archived = false;
   await setupBase(page, { familyBranches: true, role: 'OWNER' });
-  await page.route(`**/family-branches/${B_POKHARA}`, (route) =>
+  await page.route(`${API}/family-branches/${B_POKHARA}`, (route) =>
     route.fulfill({
       json: {
         ...POKHARA,

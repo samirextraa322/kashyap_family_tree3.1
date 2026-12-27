@@ -369,14 +369,14 @@ export function FamilyHome({
                 key={card.key}
                 className={`flex min-w-0 flex-col justify-between rounded-[20px] p-4 sm:p-5 ${tone.card}`}
               >
-                <div className="flex items-start justify-between gap-2">
+                <div className="flex flex-wrap items-start justify-between gap-2">
                   <span
                     aria-hidden="true"
                     className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full sm:h-9 sm:w-9 ${tone.iconBg}`}
                   >
                     <Icon className="h-4 w-4" strokeWidth={1.65} />
                   </span>
-                  <span className="rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-semibold text-[#574D44] sm:px-2.5 sm:py-1 sm:text-[11px]">
+                  <span className="max-w-full rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-semibold text-[#574D44] sm:px-2.5 sm:py-1 sm:text-[11px]">
                     {card.badge}
                   </span>
                 </div>
@@ -398,10 +398,10 @@ export function FamilyHome({
       )}
 
       {!loading && (
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] lg:items-start">
+        <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] lg:items-start">
           <section
             aria-labelledby="family-home-decisions"
-            className="rounded-[20px] bg-[#F3F0EB] p-4 sm:p-6"
+            className="min-w-0 rounded-[20px] bg-[#F3F0EB] p-4 sm:p-6"
           >
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
               <h2 id="family-home-decisions" className="text-lg font-bold text-[#1F1A17]">
@@ -520,10 +520,10 @@ export function FamilyHome({
             </p>
           </section>
 
-          <div className="space-y-4">
+          <div className="min-w-0 space-y-4">
             <section
               aria-labelledby="family-home-branches"
-              className="rounded-[20px] bg-[#F3F0EB] p-4 sm:p-6"
+              className="min-w-0 rounded-[20px] bg-[#F3F0EB] p-4 sm:p-6"
             >
               <div className="mb-4 flex items-center justify-between gap-2">
                 <h2 id="family-home-branches" className="text-lg font-bold text-[#1F1A17]">
@@ -584,7 +584,7 @@ export function FamilyHome({
                                 </span>
                               )}
                             </div>
-                            <p className="mt-0.5 truncate text-xs text-[#6B5F54]">
+                            <p className="mt-0.5 break-words text-xs text-[#6B5F54]">
                               {branch.peopleCount === null
                                 ? adminNames
                                   ? `${adminNames} · People hidden`
