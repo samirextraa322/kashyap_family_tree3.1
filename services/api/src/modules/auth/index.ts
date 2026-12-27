@@ -14,4 +14,5 @@ export type { AuthenticatedUser, UserRoleAssignment } from './decorators/current
 export { member, globalAdmin, canModerate, branchAccess, highestRole } from './membership.policy';
 export { PRIVILEGED_ROLES, PRIVILEGED_SESSION_MAX_AGE_MS, privilegedSessionExpired } from './privileged-session.policy';
 export { hiddenIds, withoutBranchHidden } from './family-wall';
+export { HALF_APPROVED_ALLOWLIST, isHalfApprovedRouteAllowed, isPureHalfApprovedAccount } from './half-approved-wall';
 export { SessionIssuer } from './session-issuer';

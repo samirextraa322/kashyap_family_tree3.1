@@ -1,0 +1,203 @@
+import { ForbiddenException } from '@nestjs/common';
+import type { DatabaseService } from '../../database/database.service';
+import { familyCodeJoinEnabled } from '../../platform/config/family-code-join';
+
+export interface AllowedRoute {
+  readonly method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  readonly path: string;
+}
+
+/**
+ * FAIL-CLOSED allow-list for a pure Stage 1 (half-approved) account: one with a WAITING
+ * family_code_join_requests row and NO active family membership, NO person_id, and NO role
+ * outside GUEST/REGISTERED_USER.
+ *
+ * Every authenticated HTTP route NOT listed here (including routes added in the future) is
+ * refused with 403 HALF_APPROVED_ACCESS_RESTRICTED inside JwtStrategy.validate().
+ * WebSocket upgrades (no HTTP request object) are also refused.
+ */
+export const HALF_APPROVED_ALLOWLIST: ReadonlyArray<AllowedRoute> = [
+  // Capabilities (read-only feature flags)
+  { method: 'GET', path: '/capabilities' },
+
+  // Own account & session management
+  { method: 'GET', path: '/auth/sessions' },
+  { method: 'POST', path: '/auth/sessions/:id/revoke' },
+  { method: 'GET', path: '/me' },
+  { method: 'GET', path: '/me/me' },
+  { method: 'PATCH', path: '/me' },
+  { method: 'PATCH', path: '/me/profile' },
+  { method: 'GET', path: '/me/export' },
+  { method: 'POST', path: '/me/onboarding' },
+  { method: 'GET', path: '/me/privacy' },
+  { method: 'PUT', path: '/me/privacy' },
+  { method: 'GET', path: '/me/preferences' },
+  { method: 'PUT', path: '/me/preferences' },
+  { method: 'GET', path: '/me/policies' },
+  { method: 'POST', path: '/me/policies/acknowledgements' },
+  { method: 'GET', path: '/me/sessions' },
+  { method: 'DELETE', path: '/me/sessions/:id' },
+  { method: 'POST', path: '/me/delete-challenge' },
+  { method: 'POST', path: '/me/delete' },
+  { method: 'POST', path: '/me/delete/keep' },
+  { method: 'GET', path: '/profile' },
+  { method: 'GET', path: '/profile/me' },
+  { method: 'PATCH', path: '/profile' },
+  { method: 'PATCH', path: '/profile/profile' },
+  { method: 'GET', path: '/profile/export' },
+  { method: 'POST', path: '/profile/onboarding' },
+  { method: 'GET', path: '/profile/privacy' },
+  { method: 'PUT', path: '/profile/privacy' },
+  { method: 'GET', path: '/profile/preferences' },
+  { method: 'PUT', path: '/profile/preferences' },
+  { method: 'GET', path: '/profile/policies' },
+  { method: 'POST', path: '/profile/policies/acknowledgements' },
+  { method: 'GET', path: '/profile/sessions' },
+  { method: 'DELETE', path: '/profile/sessions/:id' },
+  { method: 'POST', path: '/profile/delete-challenge' },
+  { method: 'POST', path: '/profile/delete' },
+  { method: 'POST', path: '/profile/delete/keep' },
+
+  // Own notifications & push tokens (neutral push text only; full_members_only excluded)
+  { method: 'GET', path: '/notifications' },
+  { method: 'GET', path: '/notifications/preferences' },
+  { method: 'PATCH', path: '/notifications/preferences' },
+  { method: 'POST', path: '/notifications/read-all' },
+  { method: 'POST', path: '/notifications/:id/read' },
+  { method: 'POST', path: '/notifications/:id/unread' },
+  { method: 'GET', path: '/notifications/deliveries/:deliveryId/target' },
+  { method: 'POST', path: '/notifications/:intentId/received' },
+  { method: 'GET', path: '/notifications/push-registration' },
+  { method: 'PUT', path: '/notifications/push-registration' },
+  { method: 'DELETE', path: '/notifications/push-registration' },
+
+  // Stage 0 & Stage 1 family-code join routes (admin routes intentionally NOT listed)
+  { method: 'POST', path: '/family-code-join/preview' },
+  { method: 'GET', path: '/family-code-join/tree' },
+  { method: 'POST', path: '/family-code-join/requests' },
+  { method: 'GET', path: '/family-code-join/me' },
+  { method: 'POST', path: '/family-code-join/requests/:id/withdraw' },
+  { method: 'POST', path: '/family-code-join/requests/:id/remind' },
+  { method: 'GET', path: '/family-code-join/requests/:id/feed' },
+  { method: 'GET', path: '/family-code-join/requests/:id/posts/:postId' },
+  { method: 'GET', path: '/family-code-join/requests/:id/events' },
+  { method: 'GET', path: '/family-code-join/requests/:id/events/:eventId' },
+  { method: 'GET', path: '/family-code-join/requests/:id/chats' },
+  { method: 'GET', path: '/family-code-join/requests/:id/chat' },
+  { method: 'POST', path: '/family-code-join/requests/:id/chat' },
+  { method: 'POST', path: '/family-code-join/requests/:id/chat/block' },
+  { method: 'POST', path: '/family-code-join/requests/:id/chat/unblock' },
+  { method: 'POST', path: '/family-code-join/requests/:id/chat/messages/:messageId/report' },
+];
+
+const normalizePath = (raw: string): string => {
+  const noQuery = raw.split('?')[0] ?? '';
+  if (!noQuery) return '/';
+  const collapsed = noQuery.replace(/\/+/g, '/');
+  if (collapsed.length > 1 && collapsed.endsWith('/')) return collapsed.slice(0, -1);
+  return collapsed.startsWith('/') ? collapsed : `/${collapsed}`;
+};
+
+const routeSegmentsMatch = (pattern: string, actual: string): boolean => {
+  const pSegs = pattern.split('/');
+  const aSegs = actual.split('/');
+  if (pSegs.length !== aSegs.length) return false;
+  for (let i = 0; i < pSegs.length; i++) {
+    const p = pSegs[i];
+    const a = aSegs[i];
+    if (p.startsWith(':')) {
+      if (!a || a === '.' || a === '..') return false;
+      continue;
+    }
+    if (p !== a) return false;
+  }
+  return true;
+};
+
+/** True only when (method, path) matches an explicit entry in HALF_APPROVED_ALLOWLIST. */
+export function isHalfApprovedRouteAllowed(method: string | undefined, rawPath: string | undefined): boolean {
+  if (!method || !rawPath) return false;
+  const upperMethod = method.toUpperCase();
+  const normalized = normalizePath(rawPath);
+  return HALF_APPROVED_ALLOWLIST.some(
+    (entry) => entry.method === upperMethod && (entry.path === normalized || routeSegmentsMatch(entry.path, normalized)),
+  );
+}
+
+/**
+ * True only when the account has an active WAITING family-code join request AND has no
+ * full family membership, no linked person_id, and no role outside GUEST / REGISTERED_USER.
+ *
+ * An account that is already a member of Family B and half-approved in Family A returns false
+ * here so its Family B access is completely unchanged (Family A stays walled from normal routes
+ * because waiting requests create no membership, person_id, or role).
+ */
+export async function isPureHalfApprovedAccount(
+  db: DatabaseService,
+  accountId: string,
+  personId: string | null,
+  roles: readonly string[],
+): Promise<boolean> {
+  if (!familyCodeJoinEnabled()) return false;
+  if (personId) return false;
+  if (roles.some((r) => r !== 'GUEST' && r !== 'REGISTERED_USER')) return false;
+  const res = await db.query<{ restricted: boolean; member: boolean }>(
+    `SELECT (
+              EXISTS (
+                SELECT 1 FROM family_code_join_requests r
+                 WHERE r.account_id = $1 AND r.status = 'WAITING'
+              )
+              OR EXISTS (
+                SELECT 1 FROM family_code_uses u
+                  JOIN family_codes c ON c.id = u.code_id
+                 WHERE u.account_id = $1
+                   AND u.ended_at IS NULL
+                   AND c.revoked_at IS NULL
+                   AND c.expires_at > CURRENT_TIMESTAMP
+              )
+            ) AS restricted,
+            EXISTS (
+              SELECT 1 FROM family_memberships fm
+               WHERE fm.account_id = $1 AND fm.status = 'ACTIVE'
+            ) AS member`,
+    [accountId],
+  );
+  const row = res.rows[0];
+  return Boolean(row?.restricted && !row.member);
+}
+
+export function throwHalfApprovedRestricted(): never {
+  throw new ForbiddenException({
+    errorCode: 'HALF_APPROVED_ACCESS_RESTRICTED',
+    message: 'Your request to join is still waiting for a family admin.',
+  });
+}
+
+type GuardRequest = {
+  method?: string;
+  route?: { path?: unknown };
+  path?: string;
+  originalUrl?: string;
+  url?: string;
+};
+
+/**
+ * Single global fail-closed enforcement point called from JwtStrategy.validate().
+ * Also called with request=undefined for WebSocket upgrades (always refused for pure Stage 1).
+ */
+export async function enforceHalfApprovedWall(
+  db: DatabaseService,
+  accountId: string,
+  personId: string | null,
+  roles: readonly string[],
+  request?: GuardRequest,
+): Promise<void> {
+  if (!(await isPureHalfApprovedAccount(db, accountId, personId, roles))) return;
+  if (!request) throwHalfApprovedRestricted();
+  const routePath = typeof request.route?.path === 'string'
+    ? request.route.path
+    : request.path || request.originalUrl || request.url;
+  if (!isHalfApprovedRouteAllowed(request.method, routePath)) {
+    throwHalfApprovedRestricted();
+  }
+}

@@ -3,6 +3,7 @@ import { DatabaseService } from '../../database/database.service';
 import { accountFamiliesSql, FIRST_FAMILY_ID, requestFamilySql } from '../../database/repositories/families';
 import { connectedPeople } from '../../database/repositories/family-door';
 import { anyPrivateBranch, BranchHidden, branchHidden, guardedAncestorsSql, hiddenChangeSql } from '../../database/repositories/branch-wall';
+import { familyCodeJoinEnabled } from '../../platform/config/family-code-join';
 
 /**
  * The wall for everything asked for by id. Before a request is handled, each id in its address, query and body
@@ -73,6 +74,7 @@ const BY_FAMILY: ReadonlyArray<readonly [table: string, family: string]> = [
   ['relation_path_drafts', 't.family_id'],
   ['unplaced_memberships', 't.family_id'],
   ['unplaced_invites', 't.family_id'],
+  ['family_code_join_requests', 't.family_id'],
 ];
 
 /** Records of people rather than of one family: [table, SQL for the accounts behind it]. */
@@ -131,6 +133,7 @@ const BY_BRANCH: ReadonlyArray<readonly [table: string, hidden: string]> = [
   ['relation_path_drafts', `${person('author_person_id')} OR ${account('author_user_id')}`],
   ['unplaced_memberships', `${person('inviter_person_id')} OR ${account('inviter_user_id')}`],
   ['unplaced_invites', `${person('inviter_person_id')} OR ${account('inviter_user_id')}`],
+  ['family_code_join_requests', `${person('target_person_id')} OR ${person('relative_person_id')}`],
 ];
 const BRANCH_HIDDEN_SQL = BY_BRANCH.map(([table, hidden]) => `SELECT t.id FROM ${table} t WHERE t.id = ANY($1::uuid[]) AND (${hidden})`).join(' UNION ');
 
@@ -222,6 +225,18 @@ function eachString(value: unknown, change: (text: string) => string, depth = 0)
 
 /** Puts the wall around one request. Safe to call again for the same request. `anyPrivate`: see branchHidden. */
 export async function wallRequest(db: DatabaseService, accountId: string | null, request: Request, anyPrivate?: boolean): Promise<void> {
+  // Stage 0 / Stage 1 family-code join routes validate family_code_uses and private branches
+  // themselves inside the transaction (always returning 404 outside the code's family).
+  // Skip pre-swapping targetPersonId/relativePersonId here so an account that is already a
+  // member of Family A can still ask to join Family B with Family B's valid code.
+  if (
+    familyCodeJoinEnabled() &&
+    typeof request.route?.path === 'string' &&
+    ((request.method === 'POST' && request.route.path === '/family-code-join/requests') ||
+      (request.method === 'GET' && request.route.path === '/family-code-join/tree'))
+  ) {
+    return;
+  }
   // The query is read from the address each time it is asked for, so one copy is changed and kept.
   const query = { ...(request.query as object | undefined) };
   const parts = [request.params, query, request.body];

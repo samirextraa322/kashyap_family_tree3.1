@@ -10,6 +10,7 @@ import { privilegedSessionExpired } from '../privileged-session.policy';
 import { UserRoleAssignment } from '../decorators/current-user.decorator';
 import { DatabaseService } from '../../../database/database.service';
 import { wallRequest } from '../family-wall';
+import { enforceHalfApprovedWall } from '../half-approved-wall';
 import { anyPrivateBranch } from '../../../database/repositories/branch-wall';
 import { authorityRoles } from '../../../common/authority/may-administer';
 
@@ -139,6 +140,9 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     }
     await this.mfa.enforce(user.id, session, authority, request?.method, request?.originalUrl || request?.url, factor);
     const branchIds = roleRecords.map((r) => r.branch_id).filter((b): b is string => b !== null);
+
+    // Global fail-closed wall for pure Stage 1 (half-approved) accounts (half-approved-wall.ts).
+    await enforceHalfApprovedWall(this.db, user.id, user.person_id ?? null, roles, request);
 
     // Ids of another family's records name nothing from here on (family-wall.ts).
     if (request) await wallRequest(this.db, user.id, request, anyPrivate);
