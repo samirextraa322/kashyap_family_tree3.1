@@ -240,6 +240,13 @@ class _ConnectServer {
 }
 
 void main() {
+  test('a code typed in the groups it is shown in is accepted', () {
+    const code = 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcde';
+    expect(connectCodeFromPaste(formatConnectCodeGroups(code).join(' ')), code);
+    expect(connectCodeFromPaste(formatConnectCodeGroups(code).join('\n')), code);
+    expect(connectCodeFromPaste('${code.substring(0, 42)} '), isNull);
+  });
+
   setUpAll(loadFonts);
 
   tearDown(() {

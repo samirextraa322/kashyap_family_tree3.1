@@ -27,6 +27,9 @@ String? connectCodeFromQr(String? text) =>
 String? connectCodeFromPaste(String? text) {
   final trimmed = (text ?? '').trim();
   if (trimmed.isEmpty) return null;
+  // Typed from the other screen, where the code is shown in groups of four.
+  final joined = trimmed.replaceAll(RegExp(r'\s+'), '');
+  if (RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(joined)) return joined;
   final candidates = <String>{};
   for (final match in _connectQrInTextPattern.allMatches(trimmed)) {
     candidates.add(match.group(1)!);
