@@ -11,6 +11,7 @@ import { normalizeEmail } from '../auth/email/email-auth.service';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
 import { AnalyticsService, daysSince } from '../analytics';
 import { assertAccountCanJoin, assertNoOpenClaim, assertPersonAvailable, identityTransaction, joinAccountToPerson, lockAccountAndPerson, profileStartedAt } from './person-join';
+import { branchHidden } from '../../database/repositories/branch-wall';
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 
@@ -41,7 +42,8 @@ export class PersonInvitationsService {
   }
   private async authority(tx: any, id: string, person: any, recipientId: string): Promise<void> {
     const actor = await this.actor(tx, id);
-    if (!await canReviewEvidenceContext(tx, { kind: 'CLAIM', target_person_id: person.id, requester_user_id: recipientId, branch_id: person.branch_id }, actor)) {
+    // A code made while a branch was open must not let anybody in once its issuer is kept out (branch-wall.ts).
+    if ((await branchHidden(tx, id)).persons.includes(person.id) || !await canReviewEvidenceContext(tx, { kind: 'CLAIM', target_person_id: person.id, requester_user_id: recipientId, branch_id: person.branch_id }, actor)) {
       throw new ForbiddenException('An independent authorized reviewer for this branch is required');
     }
   }

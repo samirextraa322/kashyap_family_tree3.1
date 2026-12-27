@@ -16,6 +16,13 @@ import { anyPrivateBranch, BranchHidden, branchHidden, guardedAncestorsSql, hidd
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 /** Ids come in short strings; a longer one is writing or a file. */
 const LONGEST = 2000;
+/**
+ * The database also reads an id written without some or all of its dashes, or inside braces, so a value that is
+ * one id written so is walled like the usual spelling.
+ */
+const SPELLED = /^\s*(?:\{(?:[0-9a-f]{4}-?){7}[0-9a-f]{4}\}|(?:[0-9a-f]{4}-?){7}[0-9a-f]{4})\s*$/i;
+const usual = (text: string) => text.replace(/[^0-9a-f]/gi, '').toLowerCase().replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
+const idsIn = (text: string): string[] => SPELLED.test(text) ? [usual(text)] : (text.match(UUID) ?? []).map((id) => id.toLowerCase());
 const secret = randomBytes(32);
 
 /** The same id for the same record while the server runs, and one nobody can work out. */
@@ -213,13 +220,13 @@ export async function wallRequest(db: DatabaseService, accountId: string | null,
   const asked = new Set<string>();
   for (const part of parts) {
     eachString(part, (text) => {
-      for (const id of text.match(UUID) ?? []) asked.add(id.toLowerCase());
+      for (const id of idsIn(text)) asked.add(id);
       return text;
     });
   }
   const ids = [...asked];
   let hidden = ids.length ? await otherFamilyIds(db, accountId, ids) : [];
-  const person = typeof request.params?.id === 'string' ? request.params.id.toLowerCase() : null;
+  const person = typeof request.params?.id === 'string' ? idsIn(request.params.id)[0] ?? null : null;
   if (person && hidden.includes(person) && request.method === 'GET' && typeof request.route?.path === 'string' && DOOR_ROUTES.test(request.route.path)) {
     if ((await connectedPeople(db, accountId, [person])).size) hidden = hidden.filter((id) => id.toLowerCase() !== person);
   }
@@ -234,7 +241,15 @@ export async function wallRequest(db: DatabaseService, accountId: string | null,
   }
   if (!hidden.length) return;
   const swapped = new Map(hidden.map((id) => [id.toLowerCase(), nothing(id)]));
-  const swap = (text: string) => text.replace(UUID, (id) => swapped.get(id.toLowerCase()) ?? id);
+  /** What the answer writes back in place of a stand-in: the caller's own words. */
+  const own = new Map([...swapped].map(([id, stand]) => [stand, id]));
+  const swap = (text: string) => {
+    if (!SPELLED.test(text)) return text.replace(UUID, (id) => swapped.get(id.toLowerCase()) ?? id);
+    const stand = swapped.get(usual(text));
+    if (!stand) return text;
+    own.set(stand, text);
+    return stand;
+  };
   for (const part of parts) eachString(part, swap);
   Object.defineProperty(request, 'query', { value: query, writable: true, configurable: true, enumerable: true });
   if (!res) return;
@@ -242,7 +257,7 @@ export async function wallRequest(db: DatabaseService, accountId: string | null,
   res.send = (body: unknown) => {
     if (typeof body !== 'string') return send(body);
     let text = body;
-    for (const [id, stand] of swapped) text = text.split(stand).join(id);
+    for (const [stand, id] of own) text = text.split(stand).join(id);
     return send(text);
   };
 }
