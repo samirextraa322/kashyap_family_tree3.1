@@ -26,6 +26,8 @@ export const PERSON_REFERENCES: Readonly<Record<string, 'MOVE' | 'HISTORY'>> = {
   'family_code_uses.account_person_id': 'MOVE',
   'family_code_uses.issuer_person_id': 'MOVE',
   'family_codes.issuer_person_id': 'MOVE',
+  'family_code_join_requests.first_approval_target_person_id': 'MOVE',
+  'family_code_join_requests.first_approval_relative_person_id': 'MOVE',
   'family_code_join_requests.issuer_person_id': 'MOVE',
   'family_code_join_requests.target_person_id': 'MOVE',
   'family_code_join_requests.relative_person_id': 'MOVE',
@@ -281,6 +283,11 @@ export async function moveRecordsForMerge(
         )`,
     [m.from, m.to],
   );
+  // A merge changes the proposed placement: require two fresh reviewers.
+  await run(`UPDATE family_code_join_requests SET first_approval_by = NULL, first_approval_at = NULL, first_approval_key = NULL, first_approval_target_person_id = NULL, first_approval_relative_person_id = NULL, first_approval_details = NULL
+    WHERE status = 'WAITING' AND $1::uuid IN (target_person_id, relative_person_id, first_approval_target_person_id, first_approval_relative_person_id)`, [m.from]);
+  await move('family_code_join_requests', 'first_approval_target_person_id');
+  await move('family_code_join_requests', 'first_approval_relative_person_id');
   await move('family_code_join_requests', 'issuer_person_id');
   await move('family_code_join_requests', 'target_person_id');
   await move('family_code_join_requests', 'relative_person_id');

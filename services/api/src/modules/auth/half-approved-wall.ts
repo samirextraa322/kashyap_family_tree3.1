@@ -1,3 +1,4 @@
+import { LIVE_FAMILY_CODE_WAITING } from '../../database/repositories/family-code-waiting';
 import { ForbiddenException } from '@nestjs/common';
 import type { DatabaseService } from '../../database/database.service';
 
@@ -89,6 +90,50 @@ export const HALF_APPROVED_ALLOWLIST: ReadonlyArray<AllowedRoute> = [
   { method: 'POST', path: '/family-code-join/requests/:id/chat/messages/:messageId/report' },
 ];
 
+/** Entry routes only: ended applicants keep the family read wall, but can start again. */
+export const ENDED_JOIN_ENTRY_ROUTES: ReadonlyArray<AllowedRoute> = [
+  { method: 'GET', path: '/genealogy/search' },
+  { method: 'GET', path: '/change-requests' },
+  { method: 'GET', path: '/change-requests/my-waiting' },
+  { method: 'GET', path: '/genealogy/link-requests' },
+  { method: 'GET', path: '/genealogy/link-requests/mine' },
+  { method: 'GET', path: '/claims/mine' },
+  { method: 'POST', path: '/genealogy/family-codes/redeem' },
+  { method: 'POST', path: '/families' },
+  { method: 'GET', path: '/families/mine' },
+  { method: 'GET', path: '/newcomers/waiting' },
+  { method: 'POST', path: '/newcomers/ask' },
+  { method: 'POST', path: '/newcomers/remind' },
+  { method: 'POST', path: '/relative-invitations/open' },
+  { method: 'POST', path: '/relative-invitations/answer' },
+  { method: 'GET', path: '/relative-invitations/progress' },
+  { method: 'POST', path: '/relative-invitations/withdraw' },
+  { method: 'GET', path: '/person-invitations/mine' },
+  { method: 'POST', path: '/person-invitations/redeem' },
+  { method: 'POST', path: '/distant-join/invites/accept' },
+  { method: 'POST', path: '/distant-join/unplaced/accept' },
+  { method: 'GET', path: '/distant-join/unplaced/me' },
+  { method: 'GET', path: '/distant-join/unplaced/me/invites' },
+  { method: 'GET', path: '/distant-join/unplaced/me/chats' },
+  { method: 'GET', path: '/distant-join/unplaced/me/chat' },
+  { method: 'POST', path: '/distant-join/unplaced/me/chat' },
+  { method: 'POST', path: '/distant-join/unplaced/me/chat/block' },
+  { method: 'POST', path: '/distant-join/unplaced/me/chat/unblock' },
+  { method: 'POST', path: '/distant-join/unplaced/me/chat/messages/:messageId/report' },
+  { method: 'POST', path: '/distant-join/paths/submit' },
+  { method: 'POST', path: '/distant-join/paths/drafts' },
+  { method: 'POST', path: '/change-requests/:id/withdraw' },
+  { method: 'POST', path: '/genealogy/link-requests/:id/withdraw' },
+  { method: 'POST', path: '/claims/:id/withdraw' },
+
+  { method: 'POST', path: '/distant-join/unplaced/me/leave' },
+  { method: 'GET', path: '/qr-join/me' },
+  { method: 'POST', path: '/qr-join/member/open' },
+  { method: 'POST', path: '/qr-join/member/ask' },
+  { method: 'POST', path: '/qr-join/member/finish' },
+  { method: 'POST', path: '/qr-join/member/stop' },
+];
+
 const normalizePath = (raw: string): string => {
   const noQuery = raw.split('?')[0] ?? '';
   if (!noQuery) return '/';
@@ -126,7 +171,7 @@ export function isHalfApprovedRouteAllowed(method: string | undefined, rawPath: 
 /**
  * True when the account has family-code join history AND has no
  * full family membership, no linked person_id, and no role outside GUEST / REGISTERED_USER.
- * Ended requests and code uses remain restricted across fresh logins and switch changes.
+ * Ended requests remain restricted across fresh logins and switch changes.
  * The feature switch gates entry points, never removes an existing access restriction.
  *
  * An account that is already a member of Family B and half-approved in Family A returns false
@@ -146,10 +191,6 @@ export async function isPureHalfApprovedAccount(
               EXISTS (
                 SELECT 1 FROM family_code_join_requests r
                  WHERE r.account_id = $1
-              )
-              OR EXISTS (
-                SELECT 1 FROM family_code_uses u
-                 WHERE u.account_id = $1
               )
             ) AS restricted,
             EXISTS (
@@ -193,6 +234,16 @@ export async function enforceHalfApprovedWall(
   const routePath = typeof request.route?.path === 'string'
     ? request.route.path
     : request.path || request.originalUrl || request.url;
+  const waiting = (await db.query<{ waiting: boolean }>(
+    `SELECT EXISTS (${LIVE_FAMILY_CODE_WAITING}) AS waiting`,
+    [accountId],
+  )).rows[0]?.waiting !== false;
+  if (waiting && request.method === 'POST' && routePath && normalizePath(routePath) === '/families') {
+    throw new ForbiddenException({ errorCode: 'WITHDRAW_FAMILY_CODE_REQUEST_FIRST', message: 'Withdraw your waiting family-code request before starting a family.' });
+  }
+  if (!waiting && request.method && routePath && ENDED_JOIN_ENTRY_ROUTES.some(
+    (entry) => entry.method === request.method && routeSegmentsMatch(entry.path, normalizePath(routePath)),
+  )) return;
   if (!isHalfApprovedRouteAllowed(request.method, routePath)) {
     throwHalfApprovedRestricted();
   }

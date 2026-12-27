@@ -14,6 +14,13 @@ export interface ActiveCodeUseRow {
 
 export interface JoinRequestRow {
   id: string;
+  first_approval_by: string | null;
+  first_approval_at: Date | null;
+  first_approval_key: string | null;
+  first_approval_target_person_id: string | null;
+  first_approval_relative_person_id: string | null;
+  first_approval_details: { decision: 'APPROVE' | 'OTHER_PLACE'; relationToRelative: 'CHILD' | 'PARENT' | 'SIBLING' | 'SPOUSE' | null;
+    proposedName: string | null; proposedNameLanguage: 'en' | 'ne' | null } | null;
   family_id: string;
   code_id: string;
   account_id: string;

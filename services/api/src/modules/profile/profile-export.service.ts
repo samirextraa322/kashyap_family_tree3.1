@@ -174,7 +174,7 @@ export class ProfileExportService {
     const familyCodeJoinRequests = (await this.db.query(
       `SELECT id, family_id AS "familyId", kind, status, relation_to_relative AS "relationToRelative",
               proposed_name AS "proposedName", proposed_name_language AS "proposedNameLanguage",
-              note, decision_reason AS "decisionReason",
+              note, decision_reason AS "decisionReason", first_approval_at AS "firstApprovalAt",
               created_at AS "createdAt", decided_at AS "decidedAt", ended_at AS "endedAt"
          FROM family_code_join_requests WHERE account_id = $1 ORDER BY created_at LIMIT $2`,
       [userId, cap + 1],

@@ -1,3 +1,4 @@
+import { LIVE_FAMILY_CODE_WAITING } from '../../database/repositories/family-code-waiting';
 import { closeQrAccount, endSessions } from '../../database/repositories/end-sessions';
 import { clearAfterSeparation } from '../../database/repositories/separate-account';
 import { familyCodeJoinEnabled } from '../../platform/config/family-code-join';
@@ -94,11 +95,10 @@ export function assertAccountCanJoin(user: JoiningAccount): void {
 export async function joinAccountToPerson(tx: PoolClient, users: UserRepository, userId: string, person: { id: string; branch_id: string | null }, grantedBy: string, familyCodeRequestId?: string): Promise<void> {
   // A disabled entry-point switch must not bypass an existing waiting review.
   const pending = await tx.query(
-    `SELECT r.id FROM family_code_join_requests r
-      WHERE r.account_id = $1 AND r.status = 'WAITING'
+    `${LIVE_FAMILY_CODE_WAITING}
         AND r.family_id = (SELECT family_id FROM persons WHERE id = $2)
         AND ($3::uuid IS NULL OR r.id <> $3::uuid)
-      LIMIT 1 FOR UPDATE`,
+      LIMIT 1 FOR UPDATE OF r`,
     [userId, person.id, familyCodeRequestId ?? null],
   );
   if (pending.rows.length) {

@@ -97,11 +97,12 @@ describe('CODE-50 read-surface sweep: Stage 0, Stage 1, after NO, after YES, and
     expect(prev1.status).toBe(200);
     await sweepNoFamilyALeak(user1, 'STAGE_0');
 
-    // Stage 0 cannot read normal member community posts or calendar events of Family B either
+    // Before a request exists, retain legacy route responses and family filtering.
     const s0Posts = await tf.call(user1, 'get', '/community/posts');
     expect(s0Posts.status).toBeGreaterThanOrEqual(400);
     const s0Cal = await tf.call(user1, 'get', '/calendar/events');
-    expect(s0Cal.status).toBeGreaterThanOrEqual(400);
+    expect(s0Cal.status).toBe(200);
+    expect(s0Cal.body).toEqual([]);
 
     // --- Stage 1: half-approved in Family B ---
     const req1 = await tf.call(user1, 'post', '/family-code-join/requests', {
@@ -126,6 +127,12 @@ describe('CODE-50 read-surface sweep: Stage 0, Stage 1, after NO, after YES, and
     expect(decNo.status).toBe(200);
     expect((await tf.call(user1, 'get', '/family-code-join/me')).status).toBe(401);
     expect((await tf.call(user1, 'get', `/family-code-join/requests/${req1.body.id}/feed`)).status).toBe(401);
+
+    const freshEnded = { token: await tf.f.token(user1.userId) };
+    await sweepNoFamilyALeak(freshEnded, 'ENDED_FRESH_LOGIN');
+    const endedSearch = await tf.call(freshEnded, 'get', '/genealogy/search?query=Madeup');
+    expect(endedSearch.status).toBe(200);
+    expect(endedSearch.body.items).toEqual([]);
 
     // --- After YES (approved): full member of Family B, still zero Family A leaks ---
     const user2 = await newAccount('SweepUserTwo');

@@ -1,6 +1,7 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import type { AloneDecisionDto } from '@kashyap/contracts';
+import { endSessions } from '../../database/repositories/end-sessions';
 import { uuid } from '../../common/validation/request-fields';
 import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
@@ -118,6 +119,27 @@ export class AloneDecisionsService {
             WHERE u.id = $1 AND u.status = 'PLACED' AND NOT EXISTS (SELECT 1 FROM unplaced_memberships o
                     WHERE o.account_id = u.account_id AND o.status IN ('WAITING', 'MIT_FRIEND'))`,
           [row.unplaced_id, row.unplaced_status ?? 'WAITING']);
+      }
+      const codeRequests = (await client.query<{ id: string; code_id: string; change_request_id: string | null }>(
+        `UPDATE family_code_join_requests SET status = 'WAITING', placed_person_id = NULL, placed_by_other_place = FALSE,
+          decided_by = NULL, decided_at = NULL, decision_reason = NULL, undo_until = NULL, ended_at = NULL,
+          first_approval_by = NULL, first_approval_at = NULL, first_approval_key = NULL, first_approval_target_person_id = NULL, first_approval_relative_person_id = NULL, first_approval_details = NULL, updated_at = CURRENT_TIMESTAMP
+          WHERE claim_id = $1 AND status = 'APPROVED' RETURNING id, code_id, change_request_id`, [row.claim_id],
+      )).rows;
+      for (const request of codeRequests) {
+        // Approval closes this use; undo restores the same waiting request's entry.
+        // Revoked/expired codes still fail the live-code checks.
+        await client.query(
+          'UPDATE family_code_uses SET ended_at = NULL, account_person_id = NULL WHERE code_id = $1 AND account_id = $2',
+          [request.code_id, row.account_id]);
+        if (request.change_request_id) await client.query(
+          "UPDATE genealogy_change_requests SET status = 'REJECTED', review_notes = 'Placement undone', updated_at = NOW() WHERE id = $1",
+          [request.change_request_id]);
+        await endSessions(client, row.account_id);
+        await this.audit.recordAuditIntent({
+          action: 'FAMILY_CODE_JOIN_UNDONE', entityType: 'FAMILY_CODE_JOIN', entityId: request.id, actorId: actor.id,
+          actorRole: 'ADMIN', oldValue: { status: 'APPROVED' }, newValue: { status: 'WAITING', recipientIds: [row.account_id] },
+        }, client);
       }
       await client.query('UPDATE sole_admin_decisions SET undone_at = CURRENT_TIMESTAMP, undone_by = $2 WHERE id = $1', [id, actor.id]);
       await this.audit.recordAuditIntent({

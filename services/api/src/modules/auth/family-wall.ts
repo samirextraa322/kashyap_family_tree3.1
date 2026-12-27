@@ -136,7 +136,7 @@ const BY_BRANCH: ReadonlyArray<readonly [table: string, hidden: string]> = [
   ['relation_path_drafts', `${person('author_person_id')} OR ${account('author_user_id')}`],
   ['unplaced_memberships', `${person('inviter_person_id')} OR ${account('inviter_user_id')}`],
   ['unplaced_invites', `${person('inviter_person_id')} OR ${account('inviter_user_id')}`],
-  ['family_code_join_requests', `${person('target_person_id')} OR ${person('relative_person_id')}`],
+  ['family_code_join_requests', `${person('target_person_id')} OR ${person('relative_person_id')} OR ${person('first_approval_target_person_id')} OR ${person('first_approval_relative_person_id')}`],
 ];
 const BRANCH_HIDDEN_SQL = BY_BRANCH.map(([table, hidden]) => `SELECT t.id FROM ${table} t WHERE t.id = ANY($1::uuid[]) AND (${hidden})`).join(' UNION ');
 

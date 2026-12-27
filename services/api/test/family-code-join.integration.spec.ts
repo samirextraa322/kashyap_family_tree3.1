@@ -9,6 +9,7 @@ import { joinAccountToPerson, lockAccountAndPerson } from '../src/modules/claims
 import { UserRepository } from '../src/database/repositories/user.repository';
 import { FamilyCodeJoinService } from '../src/modules/family-code-join';
 import { RETENTION_CATEGORIES } from '../src/modules/retention/retention.categories';
+import { accountFamiliesSql } from '../src/database/repositories/families';
 import { moveRecordsForMerge } from '../src/database/repositories/person-merge';
 import { RedisService } from '../src/redis/redis.service';
 
@@ -155,8 +156,10 @@ describe('CODE-50 family code join + half-approved stage (integration)', () => {
     const downSql = readFileSync(join(__dirname, '../../../database/migrations/162_family_code_join.down.sql'), 'utf8');
     const upSql = readFileSync(join(__dirname, '../../../database/migrations/162_family_code_join.sql'), 'utf8');
     await bf.db.transaction(async (tx) => {
+      await tx.query(readFileSync(join(__dirname, '../../../database/migrations/163_family_code_child_review.down.sql'), 'utf8'));
       await tx.query(downSql);
       await tx.query(upSql);
+      await tx.query(readFileSync(join(__dirname, '../../../database/migrations/163_family_code_child_review.sql'), 'utf8'));
       // Verify table and columns exist after re-applying.
       const col = await tx.query(
         `SELECT column_name FROM information_schema.columns
@@ -791,6 +794,22 @@ describe('CODE-50 family code join + half-approved stage (integration)', () => {
     return makeCode(await bf.signIn(name));
   };
 
+  it.each(['false', 'true'])('CODE-50 legacy code use preserves ordinary entry with join switch %s', async (flag) => {
+    const newcomer = await newUnlinkedAccount('LegacyReview');
+    const code = await makeReviewCode();
+    process.env.FAMILY_CODE_JOIN_ENABLED = flag;
+    try {
+      await bf.call(newcomer, 'post', '/genealogy/family-codes/redeem', { code: code.code }).expect(200);
+      expect((await bf.db.query('SELECT 1 FROM family_code_join_requests WHERE account_id=$1', [newcomer.userId])).rows).toHaveLength(0);
+      const search = await bf.call(newcomer, 'get', '/genealogy/search?query=Poksis').expect(200);
+      expect(Array.isArray(search.body.items)).toBe(true);
+      expect((await bf.db.query<{ family_id: string }>(accountFamiliesSql('$1::uuid'), [newcomer.userId])).rows.map((row) => row.family_id)).toContain(bf.family);
+      await bf.call(newcomer, 'get', '/genealogy/family-codes/mine').expect(200);
+    } finally {
+      process.env.FAMILY_CODE_JOIN_ENABLED = 'true';
+    }
+  });
+
   it('CODE-50-REVIEW ended users stay restricted after a fresh login', async () => {
     const newcomer = await newUnlinkedAccount('EndedReview');
     const code = await makeReviewCode();
@@ -801,8 +820,8 @@ describe('CODE-50 family code join + half-approved stage (integration)', () => {
     await bf.call(newcomer, 'post', `/family-code-join/requests/${joined.body.id}/withdraw`, {}).expect(200);
     newcomer.token = await bf.f.token(newcomer.userId);
     const res = await bf.call(newcomer, 'get', '/genealogy/search?q=Madeup');
-    expect(res.status).toBe(403);
-    expect(res.body.errorCode).toBe('HALF_APPROVED_ACCESS_RESTRICTED');
+    expect(res.status).toBe(200);
+    expect(res.body.items).toEqual([]);
   });
 
   it('CODE-50-REVIEW revoked code cannot be approved even without removeWaiting', async () => {
@@ -812,7 +831,7 @@ describe('CODE-50 family code join + half-approved stage (integration)', () => {
     const joined = await bf.call(newcomer, 'post', '/family-code-join/requests', {
       kind: 'ADD_SELF', relativePersonId: bf.p.Poksis, relationToRelative: 'CHILD', proposedName: 'Revoked Fictional',
     }).expect(201);
-    await bf.call(bf.who.Poksis, 'post', `/genealogy/family-codes/${code.id}/revoke`, {}).expect(200);
+    await bf.call(bf.who.Pokowner, 'post', `/genealogy/family-codes/${code.id}/revoke`, {}).expect(200);
     const res = await bf.call(bf.who.Pokowner, 'post', `/family-code-join/admin/requests/${joined.body.id}/decide`, { decision: 'APPROVE' });
     expect(res.status).toBe(404);
     expect((await bf.db.query('SELECT person_id FROM user_accounts WHERE id=$1', [newcomer.userId])).rows[0].person_id).toBeNull();
@@ -820,17 +839,31 @@ describe('CODE-50 family code join + half-approved stage (integration)', () => {
   });
 
   it('CODE-50-REVIEW branch admin cannot review a different public branch', async () => {
-    const branch = await bf.make('Review public branch', 'Narayan', ['Maina']);
+    const familyId = (await bf.db.query("INSERT INTO families(name_english) VALUES('Review isolated family') RETURNING id")).rows[0].id as string;
+    const branchId = (await bf.db.query("INSERT INTO branches(code,name_nepali,name_english,family_id) VALUES('B-REVIEW-ISOLATED','काल्पनिक','Review records',$1) RETURNING id", [familyId])).rows[0].id as string;
+    const members: Who[] = [];
+    for (const name of ['Reviewowner', 'Reviewanchor', 'Reviewancestor', 'Reviewadmin']) {
+      const member = await bf.f.member(`${name} Fictional`);
+      await bf.db.query('UPDATE persons SET family_id=$2,branch_id=$3 WHERE id=$1', [member.personId, familyId, branchId]);
+      await bf.db.query('UPDATE user_roles SET branch_id=$2 WHERE user_id=$1', [member.userId, branchId]);
+      await bf.db.query("INSERT INTO family_memberships(account_id,person_id,family_id,role,status) VALUES($1,$2,$3,$4,'ACTIVE')", [member.userId, member.personId, familyId, members.length === 0 ? 'OWNER' : 'MEMBER']);
+      members.push({ ...member, token: await bf.f.token(member.userId) });
+    }
+    const [owner, anchor, ancestor, admin] = members;
+    await bf.db.query("INSERT INTO parent_links(parent_id,child_id,parent_type,confidence,family_id) VALUES($1,$2,'BIOLOGICAL','VERIFIED',$3)", [ancestor.personId, admin.personId, familyId]);
+    const branch = await bf.call(owner, 'post', `/families/${familyId}/branches`, {
+      personId: ancestor.personId, nameEnglish: 'Review public branch', adminPersonIds: [admin.personId],
+    }).expect(201);
     const newcomer = await newUnlinkedAccount('BranchReview');
-    const code = await makeReviewCode();
+    const code = await makeCode(anchor);
     await bf.call(newcomer, 'post', '/family-code-join/preview', { code: code.code }).expect(200);
     const joined = await bf.call(newcomer, 'post', '/family-code-join/requests', {
-      kind: 'ADD_SELF', relativePersonId: bf.p.Poksis, relationToRelative: 'CHILD', proposedName: 'Branch Fictional',
+      kind: 'ADD_SELF', relativePersonId: anchor.personId, relationToRelative: 'CHILD', proposedName: 'Branch Fictional',
     }).expect(201);
-    await bf.call(bf.who.Maina, 'get', `/family-code-join/admin/requests/${joined.body.id}`).expect(404);
-    await bf.call(bf.who.Maina, 'post', `/family-code-join/admin/requests/${joined.body.id}/decide`, { decision: 'APPROVE' }).expect(404);
+    await bf.call(admin, 'get', `/family-code-join/admin/requests/${joined.body.id}`).expect(404);
+    await bf.call(admin, 'post', `/family-code-join/admin/requests/${joined.body.id}/decide`, { decision: 'APPROVE' }).expect(404);
     await bf.call(newcomer, 'post', `/family-code-join/requests/${joined.body.id}/withdraw`, {}).expect(200);
-    expect(branch.branchId).toBeTruthy();
+    expect(branch.body.branchId).toBeTruthy();
   });
 
   it.each(['account', 'target'])('CODE-50-REVIEW %s minor cannot use one-person approval', async (minorKind) => {
@@ -908,7 +941,8 @@ describe('CODE-50 family code join + half-approved stage (integration)', () => {
     }).expect(201);
     await bf.call(newcomer, 'get', `/family-code-join/requests/${joined.body.id}/feed`).expect(200);
     await bf.call(newcomer, 'post', `/family-code-join/requests/${joined.body.id}/withdraw`, {}).expect(200);
-    await bf.call(newcomer, 'get', '/distant-join/unplaced/me').expect(403);
+    const ended = await bf.call(newcomer, 'get', '/distant-join/unplaced/me').expect(404);
+    expect(ended.body).toEqual({ statusCode: 404, message: 'Not Found' });
   });
 
   it('CODE-50-REVIEW deceased target immediately loses waiting read access', async () => {
@@ -934,6 +968,114 @@ describe('CODE-50 family code join + half-approved stage (integration)', () => {
     expect(item.targetPersonId).toBeNull();
     expect(item.targetPersonName).toBeNull();
     await bf.call(newcomer, 'post', `/family-code-join/requests/${joined.body.id}/withdraw`, {}).expect(200);
+  });
+
+  it.each(['DECLINED', 'WITHDRAWN', 'EXPIRED', 'REVOKED'])('CODE-50 recovery: %s restores entry routes across login and switch changes without former-family reads', async (ended) => {
+    const newcomer = await newUnlinkedAccount(`Recovery${ended}`);
+    const { code, id: codeId } = await makeReviewCode();
+    await bf.call(newcomer, 'post', '/family-code-join/preview', { code });
+    const target = await bf.person(`RecoveryTarget${ended}`);
+    const waiting = await bf.call(newcomer, 'post', '/family-code-join/requests', { kind: 'CLAIM_EXISTING', targetPersonId: target });
+    expect(waiting.status).toBe(201);
+    const oldStart = process.env.FAMILIES_START_ENABLED;
+    process.env.FAMILIES_START_ENABLED = 'true';
+    try {
+      const startBody = { clientRequestId: randomUUID(), nameEnglish: 'Fictional Recovery Family' };
+      const blocked = await bf.call(newcomer, 'post', '/families', startBody);
+      expect(blocked.body.errorCode).toBe('WITHDRAW_FAMILY_CODE_REQUEST_FIRST');
+      if (ended === 'EXPIRED') await bf.db.query("UPDATE family_codes SET expires_at = NOW() - INTERVAL '1 minute' WHERE id = $1", [codeId]);
+      else if (ended === 'REVOKED') await bf.db.query('UPDATE family_codes SET revoked_at = NOW() WHERE id = $1', [codeId]);
+      else await bf.db.query('UPDATE family_code_join_requests SET status = $2, ended_at = NOW() WHERE id = $1', [waiting.body.id, ended]);
+      for (const flag of ['true', 'false']) {
+        process.env.FAMILY_CODE_JOIN_ENABLED = flag;
+        const fresh = { userId: newcomer.userId, token: await bf.f.token(newcomer.userId) };
+        expect((await bf.call(fresh, 'get', '/families/mine')).status).toBe(200);
+        expect((await bf.call(fresh, 'get', '/person-invitations/mine')).status).toBe(200);
+        const forbidden = await bf.call(fresh, 'get', `/community/posts?familyId=${bf.family}`);
+        expect(forbidden.status).toBe(403);
+        expect(forbidden.body.errorCode).toBe('HALF_APPROVED_ACCESS_RESTRICTED');
+        if (flag === 'true') {
+          const summary = await bf.call(fresh, 'get', '/family-code-join/me');
+          expect(summary.body.items[0]).toMatchObject({ targetPersonName: null, issuerFirstName: null, familyNameEnglish: null });
+          expect((await bf.call(fresh, 'get', `/family-code-join/requests/${waiting.body.id}/feed`)).status).toBe(404);
+        }
+      }
+      const fresh = { token: await bf.f.token(newcomer.userId) };
+      expect((await bf.call(fresh, 'post', '/families', startBody)).status).toBe(201);
+    } finally {
+      process.env.FAMILY_CODE_JOIN_ENABLED = 'true';
+      if (oldStart === undefined) delete process.env.FAMILIES_START_ENABLED; else process.env.FAMILIES_START_ENABLED = oldStart;
+    }
+  });
+
+  it('CODE-50 adult ADD_SELF approval uses shared undo, archives its unused record and restores the waiting wall', async () => {
+    const newcomer = await newUnlinkedAccount('UndoFamilyCode');
+    const { code } = await makeReviewCode();
+    await bf.call(newcomer, 'post', '/family-code-join/preview', { code });
+    const waiting = await bf.call(newcomer, 'post', '/family-code-join/requests', {
+      kind: 'ADD_SELF', relativePersonId: bf.p.Pokowner, relationToRelative: 'CHILD', proposedName: 'Fictional Undo Child', proposedNameLanguage: 'en',
+    });
+    expect(waiting.status).toBe(201);
+    const approved = await bf.call(bf.who.Pokowner, 'post', `/family-code-join/admin/requests/${waiting.body.id}/decide`, { decision: 'APPROVE' });
+    expect(approved.status).toBe(200);
+    const seam = (await bf.db.query('SELECT * FROM family_code_join_requests WHERE id = $1', [waiting.body.id])).rows[0];
+    expect(seam.claim_id).toBeTruthy(); expect(seam.change_request_id).toBeTruthy(); expect(seam.undo_until).toBeTruthy();
+    const list = await bf.call(bf.who.Pokowner, 'get', `/claims/alone-decisions?familyId=${bf.family}`);
+    expect(list.status).toBe(200);
+    const decision = list.body.find((d: { personId: string }) => d.personId === approved.body.placedPersonId);
+    expect(decision).toBeTruthy();
+    const undone = await bf.call(bf.who.Pokowner, 'post', `/claims/alone-decisions/${decision.id}/undo`);
+    expect(undone.status).toBe(201);
+    expect((await bf.db.query('SELECT status, first_approval_by FROM family_code_join_requests WHERE id = $1', [waiting.body.id])).rows[0])
+      .toMatchObject({ status: 'WAITING', first_approval_by: null });
+    expect((await bf.db.query('SELECT is_archived FROM persons WHERE id = $1', [approved.body.placedPersonId])).rows[0].is_archived).toBe(true);
+    expect((await bf.call(newcomer, 'get', '/me')).status).toBe(401);
+    const fresh = { token: await bf.f.token(newcomer.userId) };
+    expect((await bf.call(fresh, 'get', '/community/posts')).status).toBe(403);
+    expect((await bf.call(fresh, 'get', `/family-code-join/requests/${waiting.body.id}/feed`)).status).toBe(200);
+    expect((await bf.db.query("SELECT 1 FROM audit_outbox WHERE action = 'FAMILY_CODE_JOIN_UNDONE' AND entity_id = $1", [waiting.body.id])).rows).toHaveLength(1);
+  });
+
+  it('CODE-50 child: saves first admin yes, rejects repetition, and lets an active recorded parent finish', async () => {
+    const newcomer = await newUnlinkedAccount('TwoYesChild');
+    const target = await bf.person('TwoYesTarget', 'MALE', 'LIVING', '2020-01-01');
+    await bf.db.query("INSERT INTO parent_links(parent_id,child_id,parent_type,confidence,family_id) VALUES($1,$2,'BIOLOGICAL','VERIFIED',$3)",
+      [bf.who.Poksis.personId, target, bf.family]);
+    const { code } = await makeReviewCode();
+    await bf.call(newcomer, 'post', '/family-code-join/preview', { code });
+    const waiting = await bf.call(newcomer, 'post', '/family-code-join/requests', { kind: 'CLAIM_EXISTING', targetPersonId: target });
+    expect(waiting.status).toBe(201);
+    const url = `/family-code-join/admin/requests/${waiting.body.id}/decide`;
+    const first = await bf.call(bf.who.Pokowner, 'post', url, { decision: 'APPROVE' });
+    expect(first.status).toBe(200);
+    expect(first.body).toMatchObject({ status: 'WAITING', reviewState: 'ONE_MORE_ADMIN_NEEDED' });
+    expect((await bf.db.query('SELECT person_id FROM user_accounts WHERE id = $1', [newcomer.userId])).rows[0].person_id).toBeNull();
+    const repeat = await bf.call(bf.who.Pokowner, 'post', url, { decision: 'APPROVE' });
+    expect(repeat.body.errorCode).toBe('SECOND_REVIEWER_MUST_DIFFER');
+    const second = await bf.call(bf.who.Poksis, 'post', url, { decision: 'APPROVE' });
+    expect(second.status).toBe(200); expect(second.body.status).toBe('APPROVED');
+  });
+
+  it('CODE-50 expired request can be replaced with a new code in the same family', async () => {
+    const newcomer = await newUnlinkedAccount('ExpiredRetry');
+    const target = await bf.person('ExpiredRetryTarget');
+    const oldCode = await makeReviewCode();
+    await bf.call(newcomer, 'post', '/family-code-join/preview', { code: oldCode.code }).expect(200);
+    const old = await bf.call(newcomer, 'post', '/family-code-join/requests', { kind: 'CLAIM_EXISTING', targetPersonId: target }).expect(201);
+    await bf.db.query("UPDATE family_codes SET expires_at = NOW() - INTERVAL '1 minute' WHERE id = $1", [oldCode.id]);
+    const freshCode = await makeReviewCode();
+    await bf.call(newcomer, 'post', '/family-code-join/preview', { code: freshCode.code }).expect(200);
+    const retry = await bf.call(newcomer, 'post', '/family-code-join/requests', { kind: 'CLAIM_EXISTING', targetPersonId: target });
+    expect(retry.status).toBe(201);
+    expect(retry.body.id).not.toBe(old.body.id);
+    expect((await bf.db.query('SELECT status FROM family_code_join_requests WHERE id = $1', [old.body.id])).rows[0].status).toBe('ENDED_CODE_REVOKED');
+  });
+
+  it('migration 163 down and up is reversible', async () => {
+    await bf.db.transaction(async (tx) => {
+      await tx.query(readFileSync(join(__dirname, '../../../database/migrations/163_family_code_child_review.down.sql'), 'utf8'));
+      await tx.query(readFileSync(join(__dirname, '../../../database/migrations/163_family_code_child_review.sql'), 'utf8'));
+    });
   });
 
 });

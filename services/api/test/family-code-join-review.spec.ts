@@ -80,6 +80,7 @@ describe('CODE-50 security regressions', () => {
     const familyId = '33333333-3333-4333-8333-333333333333';
     const req = { id: requestId, account_id: accountId, family_id: familyId, status: 'WAITING', kind: 'CLAIM_EXISTING', target_person_id: accountId };
     const query = jest.fn(async (sql: string) => {
+      if (sql.includes('SELECT family_id FROM family_code_join_requests')) return { rows: [{ family_id: familyId }] };
       if (sql.includes('SELECT * FROM family_code_join_requests')) return { rows: [req] };
       if (sql.includes(' AS minor FROM user_accounts')) return { rows: [{ minor: scenario === 'minor account' }] };
       return { rows: [] };

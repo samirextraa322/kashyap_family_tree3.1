@@ -1,3 +1,4 @@
+import { LIVE_FAMILY_CODE_WAITING } from '../../database/repositories/family-code-waiting';
 import {
   BadRequestException,
   ConflictException,
@@ -22,6 +23,8 @@ import type {
   FamilyCodePreviewDto,
 } from '@kashyap/contracts';
 import { accountMinorSql, isLivingMinor } from '../../common/privacy/known-minor';
+import { childApproval, childConfirmers } from './family-code-child-review';
+import { holdFamilyAdmins, mayDecideAlone, recordAloneDecision, ALONE_NOTE } from '../../database/repositories/second-person';
 import { Gender } from '@kashyap/contracts';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
 import { DatabaseService } from '../../database/database.service';
@@ -362,6 +365,18 @@ export class FamilyCodeJoinService {
         throw new ConflictException({ errorCode: 'ALREADY_A_MEMBER', message: 'You are already a member of this family' });
       }
 
+      // An expired/revoked old request cannot reserve this account's place forever. Replacing it
+      // stays inside the same account-locked transaction, so no intermediate session/access grant occurs.
+      const obsolete = (await tx.query<{ code_id: string }>(
+        `UPDATE family_code_join_requests r SET status = 'ENDED_CODE_REVOKED', ended_at = CURRENT_TIMESTAMP,
+           updated_at = CURRENT_TIMESTAMP
+          WHERE r.account_id = $1 AND r.family_id = $2 AND r.status = 'WAITING'
+            AND r.id NOT IN (${LIVE_FAMILY_CODE_WAITING}) RETURNING r.code_id`, [actor.id, anchor.family_id],
+      )).rows;
+      for (const old of obsolete) await tx.query(
+        'UPDATE family_code_uses SET ended_at = COALESCE(ended_at, CURRENT_TIMESTAMP) WHERE account_id = $1 AND code_id = $2',
+        [actor.id, old.code_id]);
+
       const openExisting = (await tx.query<{ id: string }>(
         `SELECT id FROM family_code_join_requests
           WHERE account_id = $1 AND family_id = $2 AND status = 'WAITING'
@@ -517,7 +532,14 @@ export class FamilyCodeJoinService {
       )).rows;
       const items: FamilyCodeJoinRequestDto[] = [];
       for (const r of rows) {
-        items.push(await this.loadRequestDto(tx, r.id));
+        const dto = await this.loadRequestDto(tx, r.id);
+        if (dto.status !== 'WAITING' && dto.status !== 'APPROVED') {
+          dto.familyNameNepali = null; dto.familyNameEnglish = null;
+          dto.targetPersonId = null; dto.targetPersonName = null;
+          dto.relativePersonId = null; dto.relativePersonName = null;
+          dto.issuerPersonId = null; dto.issuerFirstName = null; dto.placedPersonId = null;
+        }
+        items.push(dto);
       }
       return { items };
     });
@@ -940,8 +962,10 @@ export class FamilyCodeJoinService {
               targetPersonId: anchor,
               excludeAccountId: row.account_id,
             });
-        if (!allowed) continue;
-        items.push(await this.loadRequestDto(tx, row.id));
+        const parentSecond = !allowed && !!row.first_approval_by &&
+          (await childConfirmers(tx, row, row.first_approval_target_person_id ?? row.target_person_id)).includes(actor.id);
+        if (!allowed && !parentSecond) continue;
+        items.push(await this.loadRequestDto(tx, row.id, actor.id));
       }
       if (!famAdmin && !items.length) {
         // Confirm caller has some admin/branch-admin authority in this family, else 404.
@@ -975,8 +999,8 @@ export class FamilyCodeJoinService {
         targetPersonId: anchor,
         excludeAccountId: row.account_id,
       });
-      if (!allowed) throw requestNotFound();
-      return this.loadRequestDto(tx, row.id);
+      if (!allowed && !(row.first_approval_by && (await childConfirmers(tx, row, row.first_approval_target_person_id ?? row.target_person_id)).includes(actor.id))) throw requestNotFound();
+      return this.loadRequestDto(tx, row.id, actor.id);
     });
   }
 
@@ -1003,6 +1027,9 @@ export class FamilyCodeJoinService {
 
     await identityTransaction(this.db, async (tx) => {
       await assertAccountActive(tx, actor.id, true);
+      const family = (await tx.query<{ family_id: string }>('SELECT family_id FROM family_code_join_requests WHERE id = $1', [requestId])).rows[0];
+      if (!family) throw requestNotFound();
+      await holdFamilyAdmins(tx, family.family_id);
       // Match code revocation's lock order (code before request).
       await tx.query(
         `SELECT c.id FROM family_codes c JOIN family_code_join_requests r ON r.code_id = c.id
@@ -1020,7 +1047,11 @@ export class FamilyCodeJoinService {
         targetPersonId: anchor,
         excludeAccountId: req.account_id,
       });
-      if (!allowed) throw requestNotFound();
+      const parentTarget = input.decision === 'OTHER_PLACE' && input.existingPersonId
+        ? uuid(input.existingPersonId, 'existingPersonId').toLowerCase() : req.target_person_id;
+      const parentSecond = !allowed && !!req.first_approval_by && input.decision !== 'DECLINE' && !!parentTarget
+        && (await childConfirmers(tx, req, parentTarget)).includes(actor.id);
+      if (!allowed && !parentSecond) throw requestNotFound();
 
       if (req.status !== 'WAITING') {
         throw new ConflictException({
@@ -1060,13 +1091,27 @@ export class FamilyCodeJoinService {
         `SELECT ${accountMinorSql('u')} AS minor FROM user_accounts u WHERE u.id = $1 FOR UPDATE`,
         [req.account_id],
       )).rows[0];
-      if (applicant?.minor) {
-        throw new ConflictException({ errorCode: 'CHILD_REVIEW_REQUIRED', message: 'A child record requires the two-person review process' });
-      }
+      const confirmChild = async (targetId: string | null, placement: FamilyCodeJoinAdminDecisionDto): Promise<boolean> => {
+        const confirmers = await childConfirmers(tx, req, targetId);
+        const outcome = await childApproval(tx, req, actor.id, {
+          decision: placement.decision as 'APPROVE' | 'OTHER_PLACE', existingPersonId: placement.existingPersonId ?? null,
+          relativePersonId: placement.relativePersonId ?? null, relationToRelative: placement.relationToRelative ?? null,
+          proposedName: placement.proposedName ?? null, proposedNameLanguage: placement.proposedNameLanguage ?? null,
+        }, confirmers);
+        if (outcome === 'WAITING') await this.emitSimpleNotice(tx, FCJOIN_NOTICE_WAITING, req.id, actor.id,
+          [...confirmers.filter((id) => id !== actor.id), req.account_id], { reviewState: 'ONE_MORE_ADMIN_NEEDED' });
+        return outcome === 'APPROVED';
+      };
 
       // APPROVE or OTHER_PLACE: make full member through the EXISTING joinAccountToPerson() code.
       const isOtherPlace = input.decision === 'OTHER_PLACE';
       let placedPersonId: string;
+      let changeRequestId: string | null = null;
+      const createdPersonIds: string[] = [];
+      const unplaced = (await tx.query<{ id: string; status: string }>(
+        `SELECT id, status FROM unplaced_memberships WHERE account_id = $1 AND family_id = $2
+          AND status IN ('WAITING', 'MIT_FRIEND') FOR UPDATE`, [req.account_id, req.family_id],
+      )).rows[0];
 
       if (
         (isOtherPlace && input.existingPersonId) ||
@@ -1079,7 +1124,7 @@ export class FamilyCodeJoinService {
           targetPersonId: targetId,
           excludeAccountId: req.account_id,
         });
-        if (!canTarget) throw personNotFound();
+        if (!canTarget && !parentSecond) throw personNotFound();
 
         const { user, person } = await lockAccountAndPerson(tx, req.account_id, targetId);
         if (!user || !user.is_active || user.is_suspended || user.deleted_at) {
@@ -1100,9 +1145,9 @@ export class FamilyCodeJoinService {
           throw new ConflictException({ errorCode: 'PLACE_NOT_FREE', message: 'This person has already joined' });
         }
 
-        if (isLivingMinor({ ...person, birth_date_ad: person.birth_date_ad_text })) {
-          throw new ConflictException({ errorCode: 'CHILD_REVIEW_REQUIRED', message: 'A child record requires the two-person review process' });
-        }
+        if (applicant?.minor || isLivingMinor({ ...person, birth_date_ad: person.birth_date_ad_text })) {
+          if (!(await confirmChild(targetId, isOtherPlace ? { decision: 'OTHER_PLACE', existingPersonId: targetId } : { decision: 'APPROVE' }))) return;
+        } else if (!allowed) throw requestNotFound();
         await joinAccountToPerson(tx, this.users, req.account_id, person, actor.id, req.id);
         placedPersonId = person.id;
       } else {
@@ -1159,6 +1204,16 @@ export class FamilyCodeJoinService {
           throw new ConflictException({ errorCode: 'ACCOUNT_ALREADY_LINKED', message: 'This account is already linked to a person' });
         }
 
+        if (!allowed) throw requestNotFound();
+        if (applicant?.minor && !(await confirmChild(null, isOtherPlace ? { decision: 'OTHER_PLACE', relativePersonId: relative.id, relationToRelative: relation, proposedName: name, proposedNameLanguage: lang } : { decision: 'APPROVE' }))) return;
+        changeRequestId = (await tx.query<{ id: string }>(
+          `INSERT INTO genealogy_change_requests (target_person_id, requester_user_id, request_type, status,
+             proposed_changes, reason, reviewed_by, reviewed_at)
+           VALUES ($1, $2, $3, 'APPROVED', $4::jsonb, $5, $6, CURRENT_TIMESTAMP) RETURNING id`,
+          [relative.id, req.account_id, 'ADD_ME', JSON.stringify({ relationToRelative: relation, relativePersonId: relative.id, ...(lang === 'ne' ? { primaryNameNepali: name } : { primaryNameEnglish: name }) }),
+            reason ?? 'Family code placement', actor.id],
+        )).rows[0].id;
+
         if (relation === 'SIBLING') {
           // Correct parentage only: link to existing verified parent(s), NEVER invent a parent or gender.
           const parents = (await tx.query<{ parent_id: string; parent_type: string }>(
@@ -1178,9 +1233,9 @@ export class FamilyCodeJoinService {
             `INSERT INTO persons (
                gender, living_status, branch_id, family_id, generation, version,
                created_via, birth_source, is_minor_protected
-             ) VALUES ($1, 'LIVING', $2, $3, $4, 1, 'proposal', 'self_reported', FALSE)
+             ) VALUES ($1, 'LIVING', $2, $3, $4, 1, 'proposal', 'self_reported', $5)
              RETURNING id, branch_id`,
-            [Gender.UNKNOWN, relative.branch_id, req.family_id, relative.generation],
+            [Gender.UNKNOWN, relative.branch_id, req.family_id, relative.generation, applicant?.minor ?? false],
           )).rows[0];
           const parts = name.trim().split(/\s+/);
           await tx.query(
@@ -1199,6 +1254,7 @@ export class FamilyCodeJoinService {
           }
           await joinAccountToPerson(tx, this.users, req.account_id, created, actor.id, req.id);
           placedPersonId = created.id;
+          createdPersonIds.push(created.id);
         } else {
           // Reuse existing applyAddition for CHILD / PARENT / SPOUSE (no invented gender or other parent).
           const requestType = relation === 'CHILD' ? 'ADD_CHILD' : relation === 'PARENT' ? 'ADD_PARENT' : 'ADD_SPOUSE';
@@ -1215,7 +1271,7 @@ export class FamilyCodeJoinService {
               branch_id: relative.branch_id,
               generation: relative.generation ?? 1,
             },
-            changeRequestId: req.id,
+            changeRequestId: changeRequestId!,
             actor: {
               id: actor.id,
               roles: actor.roles,
@@ -1226,7 +1282,7 @@ export class FamilyCodeJoinService {
               createdVia: 'proposal',
               birthSource: 'self_reported',
               trust: 'verifier',
-              minorProtected: false,
+              minorProtected: applicant?.minor ?? false,
             },
           });
           if (!createdId) {
@@ -1234,11 +1290,28 @@ export class FamilyCodeJoinService {
           }
           await joinAccountToPerson(tx, this.users, req.account_id, { id: createdId, branch_id: relative.branch_id }, actor.id, req.id);
           placedPersonId = createdId;
+          createdPersonIds.push(createdId);
         }
       }
 
-      // Seam for kft-WHO 7-day placement undo: undo_until and placed_person_id are recorded here.
-      // Do NOT implement a second undo mechanism in this module.
+      const admins = await activeFamilyAdmins(tx, req.family_id, { targetPersonId: placedPersonId, excludeAccountId: req.account_id });
+      const alone = await mayDecideAlone(tx, {
+        actorId: actor.id, applicantId: req.account_id, familyId: req.family_id, branchAdmins: admins, others: admins,
+      });
+      const claimId = (await tx.query<{ id: string }>(
+        `INSERT INTO profile_claims (target_person_id, claimant_user_id, status, via, relationship_description,
+           statement_of_truth, reviewed_by, reviewed_at)
+         VALUES ($1, $2, 'APPROVED', 'invitation', $3, TRUE, $4, CURRENT_TIMESTAMP) RETURNING id`,
+        [placedPersonId, req.account_id, alone ? ALONE_NOTE : 'Family code join approved', actor.id],
+      )).rows[0].id;
+      // Adult one-admin approval is final even with other admins; all these placements have the same undo.
+      await recordAloneDecision(tx, { familyId: req.family_id, claimId, accountId: req.account_id,
+        personId: placedPersonId, decidedBy: actor.id, createdPersonIds, unplaced });
+      if (unplaced) await tx.query(
+        `UPDATE unplaced_memberships SET status = 'PLACED', placed_person_id = $2, placed_by = $3,
+          ended_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = $1`,
+        [unplaced.id, placedPersonId, actor.id]);
+
       await tx.query(
         `UPDATE family_code_join_requests
             SET status = 'APPROVED',
@@ -1248,10 +1321,12 @@ export class FamilyCodeJoinService {
                 decided_at = CURRENT_TIMESTAMP,
                 decision_reason = $5,
                 undo_until = $6,
+                claim_id = $7,
+                change_request_id = $8,
                 ended_at = CURRENT_TIMESTAMP,
                 updated_at = CURRENT_TIMESTAMP
           WHERE id = $1`,
-        [req.id, placedPersonId, isOtherPlace, actor.id, reason, undoUntil],
+        [req.id, placedPersonId, isOtherPlace, actor.id, reason, undoUntil, claimId, changeRequestId],
       );
 
       // End any competing waiting requests for that exact person at once.
@@ -1283,7 +1358,7 @@ export class FamilyCodeJoinService {
       );
     });
 
-    return this.db.transaction((tx) => this.loadRequestDto(tx, requestId));
+    return this.db.transaction((tx) => this.loadRequestDto(tx, requestId, actor.id));
   }
 
   // --- Admin chat with waiting requester ---
@@ -1652,7 +1727,7 @@ export class FamilyCodeJoinService {
     return row?.full_name ?? null;
   }
 
-  private async loadRequestDto(tx: PoolClient, requestId: string): Promise<FamilyCodeJoinRequestDto> {
+  private async loadRequestDto(tx: PoolClient, requestId: string, viewerId?: string): Promise<FamilyCodeJoinRequestDto> {
     const row = (await tx.query<JoinRequestRow & {
       family_name_nepali: string | null;
       family_name_english: string | null;
@@ -1672,21 +1747,32 @@ export class FamilyCodeJoinService {
       [requestId],
     )).rows[0];
     if (!row) throw requestNotFound();
-    // Request summaries are also readable by outsiders through /me after branch changes.
-    const hidden = new Set((await branchHidden(tx, null)).persons);
+    // Requesters use the outside-branch view; reviewers see only their own branch permissions.
+    const hidden = new Set((await branchHidden(tx, viewerId ?? null)).persons);
     const visible = (id: string | null) => id && !hidden.has(id) ? id : null;
-    const targetId = visible(row.target_person_id);
-    const relativeId = visible(row.relative_person_id);
-    const issuerId = visible(row.issuer_person_id);
+    const live = row.status === 'APPROVED' || (row.status === 'WAITING' && !!(await findActiveCodeUse(tx, row.account_id, row.family_id, row.code_id)));
+    const targetId = live ? visible(row.target_person_id) : null;
+    const relativeId = live ? visible(row.relative_person_id) : null;
+    const issuerId = live ? visible(row.issuer_person_id) : null;
     return {
       id: row.id,
+      reviewState: !live || row.status !== 'WAITING' ? 'COMPLETED' : row.first_approval_by ? 'ONE_MORE_ADMIN_NEEDED' : 'WAITING_FIRST_APPROVAL',
+      firstApprovalAt: iso(row.first_approval_at),
+      firstApprovalPlacement: live && row.first_approval_details ? {
+        decision: row.first_approval_details.decision,
+        ...(visible(row.first_approval_target_person_id) ? { existingPersonId: visible(row.first_approval_target_person_id)! } : {}),
+        ...(visible(row.first_approval_relative_person_id) ? { relativePersonId: visible(row.first_approval_relative_person_id)! } : {}),
+        ...(row.first_approval_details.relationToRelative ? { relationToRelative: row.first_approval_details.relationToRelative } : {}),
+        ...(row.first_approval_details.proposedName ? { proposedName: row.first_approval_details.proposedName } : {}),
+        ...(row.first_approval_details.proposedNameLanguage ? { proposedNameLanguage: row.first_approval_details.proposedNameLanguage } : {}),
+      } : null,
       familyId: row.family_id,
-      familyNameNepali: row.family_name_nepali,
-      familyNameEnglish: row.family_name_english,
+      familyNameNepali: live ? row.family_name_nepali : null,
+      familyNameEnglish: live ? row.family_name_english : null,
       codeId: row.code_id,
       accountId: row.account_id,
       kind: row.kind,
-      status: row.status,
+      status: !live && row.status === 'WAITING' ? 'ENDED_CODE_REVOKED' : row.status,
       targetPersonId: targetId,
       targetPersonName: await this.personPrimaryName(tx, targetId),
       relativePersonId: relativeId,
@@ -1697,7 +1783,7 @@ export class FamilyCodeJoinService {
       note: row.note,
       issuerPersonId: issuerId,
       issuerFirstName: issuerId ? firstNameOf(row.issuer_first_name) : null,
-      placedPersonId: visible(row.placed_person_id),
+      placedPersonId: live ? visible(row.placed_person_id) : null,
       placedByOtherPlace: row.placed_by_other_place,
       decisionReason: row.decision_reason,
       undoUntil: iso(row.undo_until),

@@ -24,6 +24,7 @@ const MAIN_ADMINS = `('${Role.SUPER_ADMIN}', '${Role.CENTRAL_ADMIN}')`;
  *    Central Admin has the first family for that, and no role of theirs gives them another;
  *  - an account with none of these sees the family that let it in (invite, family code, relative invitation);
  *  - and somebody nobody let in, who never had anything to do with another family, sees the first, as before.
+ * Code-join history gives no ordinary family read access: its dedicated routes check a live code instead.
  * Whoever joined as "place not known yet" sees no family by these last two, also after leaving or being ended.
  */
 export function accountFamiliesSql(account: string): string {
@@ -41,12 +42,14 @@ export function accountFamiliesSql(account: string): string {
           UNION SELECT rp.family_id FROM relative_invitations ri JOIN persons rp ON rp.id = ri.target_person_id WHERE ri.opened_by = ${account}
         ) door
        WHERE NOT EXISTS (SELECT 1 FROM own_families)
+         AND NOT EXISTS (SELECT 1 FROM family_code_join_requests h WHERE h.account_id = ${account})
          AND NOT EXISTS (SELECT 1 FROM family_memberships gone WHERE gone.account_id = ${account} AND gone.family_id = door.family_id AND gone.status = 'ENDED')
          AND NOT EXISTS (SELECT 1 FROM unplaced_memberships up WHERE up.account_id = ${account} AND up.family_id = door.family_id AND up.status <> 'PLACED'))
     SELECT family_id FROM own_families
     UNION SELECT family_id FROM let_in
     UNION SELECT ${first}
      WHERE NOT EXISTS (SELECT 1 FROM own_families) AND NOT EXISTS (SELECT 1 FROM let_in)
+       AND NOT EXISTS (SELECT 1 FROM family_code_join_requests h WHERE h.account_id = ${account})
        AND NOT EXISTS (SELECT 1 FROM family_memberships past WHERE past.account_id = ${account} AND past.family_id <> ${first})
        AND NOT EXISTS (SELECT 1 FROM unplaced_memberships up WHERE up.account_id = ${account} AND up.status <> 'PLACED')`;
 }

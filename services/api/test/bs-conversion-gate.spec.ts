@@ -83,6 +83,7 @@ describe('E2-2 BS conversion gate (AC-BS-SWITCH-1)', () => {
         chatAttachmentUploads: true,
         chatVoiceMessages: true,
         familyCodes: false,
+        familyCodeJoin: false,
         accessInvitesEnforced: false,
         chatInlineAttachments: true,
         communityReactionType: 'like',

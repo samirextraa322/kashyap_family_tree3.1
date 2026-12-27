@@ -106,6 +106,6 @@ export const RETENTION_CATEGORIES: readonly RetentionCategory[] = [
     key: 'closed_family_code_join_requests', table: 'family_code_join_requests', pk: 'id',
     where: `personal_data_redacted_at IS NULL AND status <> 'WAITING'
       AND COALESCE(ended_at, updated_at) < $1::timestamptz - interval '2 years'`,
-    set: `proposed_name = NULL, note = NULL, decision_reason = NULL, personal_data_redacted_at = $1::timestamptz`,
+    set: `first_approval_by = NULL, first_approval_at = NULL, first_approval_key = NULL, first_approval_target_person_id = NULL, first_approval_relative_person_id = NULL, first_approval_details = NULL, proposed_name = NULL, note = NULL, decision_reason = NULL, personal_data_redacted_at = $1::timestamptz`,
   },
 ];
