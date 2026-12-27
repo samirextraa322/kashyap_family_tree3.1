@@ -1,3 +1,4 @@
+import { branchHidden } from '../../database/repositories/branch-wall';
 import { assertNotOnTrial, onTrialSql } from '../../database/repositories/qr-trial';
 import {
   BadRequestException,
@@ -500,6 +501,8 @@ export class LinkService {
   async canSeePerson(tx: PoolClient, accountId: string, personId: string, options: { asSearched?: boolean } = {}): Promise<boolean> {
     const account = await this.loadAccount(tx, accountId);
     const person = await this.loadPerson(tx, personId);
+    // A private family branch first (branch-wall.ts), for answers to a write as much as for reads.
+    if ((await branchHidden(tx, accountId)).persons.includes(personId)) return false;
     return !!account && !!person && (await this.canProposerSeeTarget(tx, account, person, options));
   }
 
@@ -509,7 +512,8 @@ export class LinkService {
     const seen = new Set<string>();
     if (!account || !personIds.length) return seen;
     const viewer = await this.viewerOf(tx, account);
-    for (const id of personIds) {
+    const behind = new Set((await branchHidden(tx, accountId)).persons);
+    for (const id of personIds.filter((one) => !behind.has(one))) {
       const person = await this.loadPerson(tx, id);
       if (person && !person.is_archived && this.seesPerson(viewer, person)) seen.add(id);
     }

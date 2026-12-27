@@ -8,7 +8,8 @@ import { Gender } from '@kashyap/contracts';
 import { BS_CALENDAR_YEARS, getCurrentBsDate } from '@kashyap/localization';
 import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
-import { ADDITION_FOR_ADMIN, tellAdditionReviewers } from '../../database/repositories/addition-reviewers';
+import { ADDITION_FOR_ADMIN, ADDITION_FOR_BRANCH, ADDITION_NOT_CHECKED, additionReviewers, tellAdditionReviewers } from '../../database/repositories/addition-reviewers';
+import { additionBranch, anyPrivateBranch } from '../../database/repositories/branch-wall';
 import { notIndependentSql } from '../../database/repositories/brought-in';
 import { onTrialSql } from '../../database/repositories/qr-trial';
 import { familiesStartEnabled } from '../../platform/config/families-start';
@@ -142,11 +143,41 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
         [EXPIRED_LOOK_BACK_DAYS, ADDITION_FOR_ADMIN],
       )).rows;
       for (const { id } of rows) await this.tellAdmins(client, id);
+      await this.lookAtStuck(client);
     });
   }
 
-  private tellAdmins(client: PoolClient, requestId: string): Promise<void> {
-    return tellAdditionReviewers(client, this.audit, requestId, NOTICES_PER_DAY);
+  private async tellAdmins(client: PoolClient, requestId: string): Promise<void> {
+    if (await this.closeIfStuck(client, requestId)) return;
+    if (await anyPrivateBranch(client)) {
+      // A private branch's own admins have no records queue: they are asked where a relative is asked.
+      const { admins } = await additionBranch(client, requestId);
+      const theirs = admins.length ? (await additionReviewers(client, requestId)).filter((id) => admins.includes(id)) : [];
+      if (theirs.length && !(await client.query('SELECT 1 FROM audit_outbox WHERE action = $1 AND entity_id = $2', [ADDITION_FOR_BRANCH, requestId])).rowCount) {
+        const asker = (await client.query('SELECT requester_user_id AS id FROM genealogy_change_requests WHERE id = $1', [requestId])).rows[0];
+        await this.audit.recordAuditIntent({
+          action: ADDITION_FOR_BRANCH, entityType: 'CHANGE_REQUEST', entityId: requestId, actorId: asker.id, actorRole: 'MEMBER',
+          oldValue: null, newValue: { recipientIds: theirs },
+        }, client);
+      }
+    }
+    await tellAdditionReviewers(client, this.audit, requestId, NOTICES_PER_DAY);
+  }
+
+  /** The additions waiting inside private branches, looked at again: admins come and go. */
+  private async lookAtStuck(client: PoolClient): Promise<void> {
+    if (!(await anyPrivateBranch(client))) return;
+    const waiting = (await client.query<{ id: string }>(
+      `SELECT id FROM genealogy_change_requests WHERE status = 'PENDING' AND request_type LIKE 'ADD%'
+          AND NOT COALESCE(relative_state = 'OPEN' AND relative_expires_at > NOW(), FALSE)
+        ORDER BY updated_at LIMIT 200 FOR UPDATE SKIP LOCKED`)).rows;
+    for (const { id } of waiting) await this.closeIfStuck(client, id);
+  }
+
+  /** Does this member look after the private branch the addition is inside, and may they decide it now? */
+  private async decidesForBranch(client: PoolClient, userId: string, requestId: string): Promise<boolean> {
+    if (!(await anyPrivateBranch(client))) return false;
+    return (await additionBranch(client, requestId)).admins.includes(userId) && (await additionReviewers(client, requestId)).includes(userId);
   }
 
   /**
@@ -228,8 +259,35 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
    */
   async route(client: PoolClient, proposal: Proposal): Promise<Route> {
     const route = await this.askRelatives(client, proposal);
-    if (route.confirmation === 'ADMIN') await this.tellAdmins(client, proposal.id);
+    if (route.confirmation !== 'ADMIN') return route;
+    // Nobody could ever decide it: said now, and nothing is kept. The words name no branch and nobody.
+    if (await this.nobodyCanDecide(client, proposal.id)) throw nobodyCanCheck();
+    await this.tellAdmins(client, proposal.id);
     return route;
+  }
+
+  private async nobodyCanDecide(client: PoolClient, requestId: string): Promise<boolean> {
+    if (!(await anyPrivateBranch(client)) || !(await additionBranch(client, requestId)).inside) return false;
+    return (await additionReviewers(client, requestId)).length === 0;
+  }
+
+  /** A waiting addition inside a private branch that nobody can decide any more is ended, and its sender told. */
+  private async closeIfStuck(client: PoolClient, requestId: string): Promise<boolean> {
+    if (!(await this.nobodyCanDecide(client, requestId))) return false;
+    const row = (await client.query(
+      `UPDATE genealogy_change_requests SET status = 'WITHDRAWN', relative_state = NULL, relative_expires_at = NULL,
+              version = version + 1, updated_at = NOW()
+        WHERE id = $1 AND status = 'PENDING' RETURNING requester_user_id`, [requestId])).rows[0];
+    if (!row) return false;
+    await client.query(
+      `INSERT INTO workflow_state_transitions (entity_type, entity_id, from_state, to_state, actor_user_id, reason_notes)
+       VALUES ('CHANGE_REQUEST', $1, 'PENDING', 'WITHDRAWN', $2, 'Nobody could check it')`, [requestId, row.requester_user_id]);
+    await this.audit.recordAuditIntent({
+      action: ADDITION_NOT_CHECKED, entityType: 'CHANGE_REQUEST', entityId: requestId, actorId: row.requester_user_id,
+      actorRole: 'MEMBER', oldValue: null, newValue: { recipientIds: [row.requester_user_id] },
+    }, client);
+    await closeAdditionsWaitingFor(client, this.audit, [requestId], 'NOT_POSSIBLE', row.requester_user_id);
+    return true;
   }
 
   private async askRelatives(client: PoolClient, proposal: Proposal): Promise<Route> {
@@ -607,16 +665,32 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
           ORDER BY r.relative_state IS NULL, r.created_at LIMIT 100`,
         [viewer.personId, userId],
       )).rows;
+      // And, for an admin of a private branch, everything that waits inside it.
+      const branchRows = new Set<string>();
+      const looksAfter = (await anyPrivateBranch(client)) && (await client.query(
+        `SELECT 1 FROM family_branch_admins a JOIN family_branches b ON b.id = a.branch_id AND b.is_private WHERE a.account_id = $1 LIMIT 1`,
+        [userId])).rowCount;
+      if (looksAfter) {
+        const inside = (await client.query<ChangeRequestRecord>(
+          `SELECT * FROM genealogy_change_requests
+            WHERE status = 'PENDING' AND request_type IN ('ADD_PARENT', 'ADD_CHILD', 'ADD_SPOUSE') AND requester_user_id <> $1
+            ORDER BY created_at LIMIT 200`, [userId])).rows;
+        for (const row of inside) {
+          if (!(await this.decidesForBranch(client, userId, row.id))) continue;
+          branchRows.add(row.id);
+          if (!rows.some((each) => each.id === row.id)) rows.push(row);
+        }
+      }
       const items = [];
-      // Nobody a private branch hides from this member (branch-wall.ts).
-      const behind = await branchHidden(client, userId);
       // One number for each person asking, so the list can be shown together without saying who they are.
       const groups = new Map<string, number>();
       for (const row of rows) {
         const proposal = toProposal(row);
-        if (behind.accounts.includes(proposal.requesterUserId) || behind.persons.includes(proposal.targetPersonId!)) continue;
-        if (!(await this.mayConfirm(client, viewer, proposal))) continue;
-        if (row.relative_state === null && !(await this.neverAsked(client, row))) continue;
+        const asBranchAdmin = branchRows.has(row.id);
+        if (!asBranchAdmin) {
+          if (!(await this.mayConfirm(client, viewer, proposal))) continue;
+          if (row.relative_state === null && !(await this.neverAsked(client, row))) continue;
+        }
         const requester = await this.adultMember(client, proposal.requesterUserId);
         if (!requester) continue;
         const changes = proposal.changes;
@@ -654,10 +728,12 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
       const viewer = await this.adultMember(client, userId, true);
       if (!viewer) throw unknownRequest();
       const proposal = toProposal(row);
-      if (!(await this.mayConfirm(client, viewer, proposal))) throw unknownRequest();
+      const branchAdmin = row.status === 'PENDING' && await this.decidesForBranch(client, userId, id);
+      if (row.status === 'APPROVED' && row.relative_decided_by === userId) return { status: 'ALREADY_DONE' as const };
+      if (!branchAdmin && !(await this.mayConfirm(client, viewer, proposal))) throw unknownRequest();
       if (row.status === 'APPROVED' && row.relative_state !== null) return { status: 'ALREADY_DONE' as const };
-      const older = await this.neverAsked(client, row);
-      if (!older && !isOpen(row)) throw unknownRequest();
+      const older = !branchAdmin && await this.neverAsked(client, row);
+      if (!branchAdmin && !older && !isOpen(row)) throw unknownRequest();
 
       const target = (await client.query('SELECT * FROM persons WHERE id = $1 AND is_archived = FALSE FOR UPDATE', [proposal.targetPersonId])).rows[0];
       // Checked again now: the tree may have changed since it was sent, and hidden records count here.
@@ -666,9 +742,9 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
           WHERE requester_user_id = $1 AND relative_state = 'CONFIRMED' AND relative_decided_at > NOW() - INTERVAL '30 days'`,
         [proposal.requesterUserId],
       );
-      if (recent.rows[0].n >= CONFIRMED_PER_MONTH ||
-          !target || (!older && target.version !== row.base_version) || !(await this.allowedInTree(client, proposal)) ||
-          (await this.similarPeople(client, proposal)).length > 0) {
+      // A branch admin's yes is an admin's decision: the limits on relatives do not apply to it.
+      if (!target || (!branchAdmin && (recent.rows[0].n >= CONFIRMED_PER_MONTH || (!older && target.version !== row.base_version) ||
+          !(await this.allowedInTree(client, proposal)) || (await this.similarPeople(client, proposal)).length > 0))) {
         await client.query("UPDATE genealogy_change_requests SET relative_state = 'ADMIN', updated_at = NOW() WHERE id = $1", [id]);
         await this.record(client, 'FAMILY_ADD_REFERRED', id, userId);
         await this.tellAdmins(client, id);
@@ -686,7 +762,7 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
         origin: {
           createdVia: 'proposal',
           birthSource: 'self_reported',
-          trust: 'mutual_consent',
+          trust: branchAdmin ? 'verifier' : 'mutual_consent',
           minorProtected:
             proposal.type !== 'ADD_PARENT' &&
             isMinorProtectedOnCreate({
@@ -717,13 +793,26 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** "This is not right": it waits for an admin. The sender is not told who said so. */
-  async object(id: string, userId: string): Promise<{ status: 'SENT_TO_ADMIN' }> {
+  async object(id: string, userId: string): Promise<{ status: 'SENT_TO_ADMIN' | 'REFUSED' }> {
     if (!isUuid(id)) throw unknownRequest();
     return this.db.transaction(async (client) => {
       const row = (await client.query('SELECT * FROM genealogy_change_requests WHERE id = $1 FOR UPDATE', [id])).rows[0] as
         ChangeRequestRecord & { relative_decided_by?: string | null } | undefined;
       const viewer = row ? await this.adultMember(client, userId, true) : null;
-      if (!row || !viewer || !(await this.mayConfirm(client, viewer, toProposal(row)))) throw unknownRequest();
+      if (!row || !viewer) throw unknownRequest();
+      if (row.status === 'PENDING' && await this.decidesForBranch(client, userId, id)) {
+        await client.query(
+          `UPDATE genealogy_change_requests SET status = 'REJECTED', relative_state = 'OBJECTED', relative_decided_by = $2,
+                  relative_decided_at = NOW(), version = version + 1, updated_at = NOW() WHERE id = $1`, [id, userId]);
+        await client.query(
+          `INSERT INTO workflow_state_transitions (entity_type, entity_id, from_state, to_state, actor_user_id, reason_notes)
+           VALUES ('CHANGE_REQUEST', $1, 'PENDING', 'REJECTED', $2, 'Refused by a branch admin')`, [id, userId]);
+        await this.record(client, 'CHANGE_REQUEST_REJECTED', id, userId);
+        await closeAdditionsWaitingFor(client, this.audit, [id], 'NOT_POSSIBLE', userId);
+        return { status: 'REFUSED' as const };
+      }
+      if (row.status === 'REJECTED' && row.relative_decided_by === userId) return { status: 'REFUSED' as const };
+      if (!(await this.mayConfirm(client, viewer, toProposal(row)))) throw unknownRequest();
       if (row.relative_state === 'OBJECTED' && row.relative_decided_by === userId) return { status: 'SENT_TO_ADMIN' as const };
       if (!isOpen(row) && !(await this.neverAsked(client, row))) throw unknownRequest();
       await client.query(
@@ -794,6 +883,9 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
 
   private async mayConfirm(client: Query, viewer: Member, p: Proposal, known?: Member): Promise<boolean> {
     if (viewer.userId === p.requesterUserId || !this.confirmableShape(p)) return false;
+    // Nobody confirms about somebody a private branch hides from them.
+    const behind = await branchHidden(client, viewer.userId);
+    if (behind.accounts.includes(p.requesterUserId) || behind.persons.includes(p.targetPersonId!)) return false;
     const requester = known ?? await this.adultMember(client, p.requesterUserId);
     if (!requester || !(await this.requesterMayPropose(client, requester, p.targetPersonId!))) return false;
     const found = await client.query(
@@ -1019,6 +1111,15 @@ export function toProposal(row: ChangeRequestRecord): Proposal {
 
 function isOpen(row: ChangeRequestRecord): boolean {
   return row.status === 'PENDING' && row.relative_state === 'OPEN' && new Date(row.relative_expires_at ?? 0) > new Date();
+}
+
+/** Plain, and the same whatever the reason: it says nothing about who is in the family. */
+function nobodyCanCheck(): ConflictException {
+  return new ConflictException({
+    errorCode: 'ADDITION_NOBODY_CAN_CHECK',
+    message: 'Nobody can check this addition just now, so it was not sent. Please try again later.',
+    messageNepali: 'अहिले यो थपाइ हेर्न सक्ने कोही हुनुहुन्न, त्यसैले पठाइएन। कृपया पछि फेरि प्रयास गर्नुहोस्।',
+  });
 }
 
 /** The same answer for an unknown request and one the viewer may not decide. */

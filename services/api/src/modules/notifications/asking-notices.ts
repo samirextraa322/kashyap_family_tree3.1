@@ -27,7 +27,7 @@ export interface AskingNotice extends Said {
 
 /** The notices that ask their reader for something. */
 export const ASKING_ACTIONS = [
-  'FAMILY_ADD_TO_CONFIRM', 'FAMILY_ADD_FOR_ADMIN', 'JOIN_CLAIM_FOR_ADMIN', 'LINK_REQUEST_PROPOSED', 'LINK_REQUEST_REMINDER',
+  'FAMILY_ADD_TO_CONFIRM', 'FAMILY_ADD_FOR_ADMIN', 'FAMILY_ADD_FOR_BRANCH_ADMIN', 'JOIN_CLAIM_FOR_ADMIN', 'LINK_REQUEST_PROPOSED', 'LINK_REQUEST_REMINDER',
   'RELATIVE_INVITE_TO_CONFIRM', 'RELATIVE_INVITE_REMINDER',
 ];
 
@@ -44,10 +44,10 @@ const WAITING_CLAIM = ['PENDING_TIER1', 'PENDING_TIER2', 'RESUBMITTED', 'ESCALAT
 
 /** Null while the request still waits for this reader. */
 function settledAs(row: Row): Said | null {
-  if (row.action === 'FAMILY_ADD_TO_CONFIRM' || row.action === 'FAMILY_ADD_FOR_ADMIN') {
+  if (row.action === 'FAMILY_ADD_TO_CONFIRM' || row.action === 'FAMILY_ADD_FOR_ADMIN' || row.action === 'FAMILY_ADD_FOR_BRANCH_ADMIN') {
     if (!row.add_status) return OVER;
     if (row.add_status === 'WITHDRAWN') return row.closed_because && row.closed_because !== 'FIRST_TAKEN_BACK' ? OVER : TAKEN_BACK;
-    if (row.action === 'FAMILY_ADD_FOR_ADMIN') return WAITING_ADD.includes(row.add_status) ? null : ANSWERED;
+    if (row.action !== 'FAMILY_ADD_TO_CONFIRM') return WAITING_ADD.includes(row.add_status) ? null : ANSWERED;
     if (row.add_status !== 'PENDING' || row.relative_state !== 'OPEN') return ANSWERED;
     return row.relative_over ? OVER : null;
   }
@@ -79,7 +79,7 @@ const SELECT = `SELECT n.id, n.action, o.entity_id,
     EXISTS (SELECT 1 FROM audit_outbox x WHERE x.action = 'LINK_CLOSED_ALREADY_CONNECTED' AND x.entity_id = l.id::text) AS link_left_over,
     i.status AS invite_status, i.expires_at <= NOW() AS invite_over
   FROM notification_inbox n JOIN audit_outbox o ON o.id = n.outbox_id
-  LEFT JOIN genealogy_change_requests r ON n.action IN ('FAMILY_ADD_TO_CONFIRM', 'FAMILY_ADD_FOR_ADMIN') AND r.id::text = o.entity_id
+  LEFT JOIN genealogy_change_requests r ON n.action IN ('FAMILY_ADD_TO_CONFIRM', 'FAMILY_ADD_FOR_ADMIN', 'FAMILY_ADD_FOR_BRANCH_ADMIN') AND r.id::text = o.entity_id
   LEFT JOIN profile_claims c ON n.action = 'JOIN_CLAIM_FOR_ADMIN' AND c.id::text = o.entity_id
   LEFT JOIN link_requests l ON n.action IN ('LINK_REQUEST_PROPOSED', 'LINK_REQUEST_REMINDER') AND l.id::text = o.entity_id
   LEFT JOIN relative_invitations i ON n.action IN ('RELATIVE_INVITE_TO_CONFIRM', 'RELATIVE_INVITE_REMINDER') AND i.id::text = o.entity_id`;

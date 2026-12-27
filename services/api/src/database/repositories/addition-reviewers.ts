@@ -1,9 +1,14 @@
+import { additionBranch, anyPrivateBranch, branchHidden } from './branch-wall';
 import { inFamilySql, requestFamilySql } from './families';
 import type { PoolClient } from 'pg';
 import type { AuditOutboxRepository } from './audit-outbox.repository';
 
 /** The notice to the family admins that an addition waits for them. */
 export const ADDITION_FOR_ADMIN = 'FAMILY_ADD_FOR_ADMIN';
+/** The same to the admins of a private branch, who answer it where a relative answers. */
+export const ADDITION_FOR_BRANCH = 'FAMILY_ADD_FOR_BRANCH_ADMIN';
+/** The sender's addition was ended: nobody could check it. */
+export const ADDITION_NOT_CHECKED = 'FAMILY_ADD_NOT_CHECKED';
 
 type Query = { query(text: string, params?: unknown[]): Promise<{ rows: { id: string }[] }> };
 
@@ -13,6 +18,9 @@ type Query = { query(text: string, params?: unknown[]): Promise<{ rows: { id: st
  * person's parent, child or spouse. Without a branch only the main admin can open it. Nobody while it still waits for a relative or once it is decided.
  */
 export async function additionReviewers(db: Query, requestId: string): Promise<string[]> {
+  // Inside a private branch its own admins decide too, and nobody who may not see the person or the sender.
+  const walled = await anyPrivateBranch(db);
+  const branchAdmins = walled ? (await additionBranch(db, requestId)).admins : [];
   // A newcomer's "add me" has no target: the relative named (or who invited them) decides the branch, and
   // brothers and sisters are kept out too, as when it is carried out.
   const found = await db.query(
@@ -27,9 +35,9 @@ export async function additionReviewers(db: Query, requestId: string): Promise<s
       WHERE r.id = $1 AND r.status = 'PENDING'
         AND ${inFamilySql('u.id', `COALESCE(t.family_id, ${requestFamilySql('r')})`)}
         AND COALESCE(r.relative_state = 'OPEN' AND r.relative_expires_at > NOW(), FALSE) = FALSE
-        AND EXISTS (SELECT 1 FROM user_roles a WHERE a.user_id = u.id
+        AND (u.id = ANY($2::uuid[]) OR EXISTS (SELECT 1 FROM user_roles a WHERE a.user_id = u.id
               AND (a.role = 'SUPER_ADMIN' OR (a.role IN ('BRANCH_ADMIN', 'BRANCH_VERIFIER')
-                    AND a.branch_id = t.branch_id)))
+                    AND a.branch_id = t.branch_id))))
         AND (u.person_id IS NULL OR u.person_id IS DISTINCT FROM r.decides_id)
         AND NOT EXISTS (SELECT 1 FROM parent_links l
               WHERE (l.parent_id = u.person_id AND l.child_id = r.decides_id)
@@ -40,9 +48,19 @@ export async function additionReviewers(db: Query, requestId: string): Promise<s
         AND NOT (r.request_type = 'ADD_ME' AND EXISTS (SELECT 1 FROM parent_links a JOIN parent_links b ON a.parent_id = b.parent_id
               WHERE a.child_id = u.person_id AND b.child_id = r.decides_id))
       ORDER BY u.id`,
-    [requestId],
+    [requestId, branchAdmins],
   );
-  return found.rows.map((row) => row.id);
+  const ids = found.rows.map((row) => row.id);
+  if (!walled || !ids.length) return ids;
+  const about = (await db.query(
+    `SELECT target_person_id AS id FROM genealogy_change_requests WHERE id = $1
+     UNION ALL SELECT requester_user_id FROM genealogy_change_requests WHERE id = $1`, [requestId])).rows.map((row) => row.id);
+  const seeing: string[] = [];
+  for (const id of ids) {
+    const behind = await branchHidden(db, id);
+    if (!about.some((one) => behind.persons.includes(one) || behind.accounts.includes(one))) seeing.push(id);
+  }
+  return seeing;
 }
 
 /** The notice to the family admins that somebody's "this is me" has waited for them. */

@@ -313,6 +313,7 @@ describe('ChangeRequestsService (Genealogy Change Governance & Workflow)', () =>
         expect.objectContaining({ gender: Gender.UNKNOWN }),
         undefined,
         expect.anything(),
+        expect.objectContaining({ askedBy: expect.any(String) }),
       );
       expect(insertedGenders).toEqual([Gender.UNKNOWN]);
     });

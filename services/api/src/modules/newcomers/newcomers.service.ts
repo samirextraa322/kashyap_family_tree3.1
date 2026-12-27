@@ -454,7 +454,7 @@ export class NewcomersService implements OnModuleInit, OnModuleDestroy {
           primaryNameNepali: asked.primaryNameNepali, primaryNameEnglish: asked.primaryNameEnglish,
           birthDateBs: asked.birthDateBs, birthDateAd: asked.birthDateAd, gender: asked.gender,
         };
-        if (input.differentPerson !== true) await this.assertNobodyAlike(tx, changes, subject.family_id);
+        if (input.differentPerson !== true) await this.assertNobodyAlike(tx, changes, subject.family_id, actor.id);
         if (!subject.branch_id) throw new ConflictException('That record has no branch yet');
         personId = (await applyAddition(tx, this.linkRepo, {
           requestType: `ADD_${relation}`, changes, targetPerson: subject, changeRequestId: id, actor: reviewer,
@@ -656,14 +656,14 @@ export class NewcomersService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  private async assertNobodyAlike(tx: PoolClient, changes: AdditionChanges, familyId: string): Promise<void> {
+  private async assertNobodyAlike(tx: PoolClient, changes: AdditionChanges, familyId: string, askedBy: string): Promise<void> {
     const found = await this.duplicates.evaluateProposedPerson({
       names: [
         ...(changes.primaryNameNepali ? [{ language: 'ne' as const, fullName: changes.primaryNameNepali, isPrimary: true }] : []),
         ...(changes.primaryNameEnglish ? [{ language: 'en' as const, fullName: changes.primaryNameEnglish, isPrimary: true }] : []),
       ],
       gender: Gender.UNKNOWN,
-    } as Parameters<DuplicateService['evaluateProposedPerson']>[0], undefined, tx, { scope: 'system', crossBranch: true, familyId });
+    } as Parameters<DuplicateService['evaluateProposedPerson']>[0], undefined, tx, { scope: 'system', crossBranch: true, familyId, askedBy });
     if (found.some((candidate) => candidate.score >= 0.7)) {
       throw new ConflictException({
         errorCode: 'DUPLICATE_CANDIDATE_DETECTED',

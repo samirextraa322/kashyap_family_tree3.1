@@ -18,7 +18,7 @@ import { claimDisputeNotice, notificationCategoryEnabled } from './notification-
 import { communityNoticeEligibility, POST_ANSWERED_ACTION, POST_COMMENTED_ACTION, postAnswers } from '../community/community-notice-eligibility';
 import { eligibleDirectConversationIds } from '../chat/direct-chat-safety';
 import { isSafetyNotice, SAFETY_NOTICES } from '../../database/repositories/safety-notices';
-import { ADDITION_FOR_ADMIN, CLAIM_FOR_ADMIN } from '../../database/repositories/addition-reviewers';
+import { ADDITION_FOR_ADMIN, ADDITION_FOR_BRANCH, ADDITION_NOT_CHECKED, CLAIM_FOR_ADMIN } from '../../database/repositories/addition-reviewers';
 
 type Category = 'WORKFLOW' | 'CHAT' | 'EVENT' | 'BROADCAST' | 'BIRTHDAY' | 'REMEMBRANCE';
 type Preference = 'inAppEnabled' | 'workflowEnabled' | 'chatEnabled' | 'familyEventsEnabled';
@@ -54,6 +54,8 @@ export const FAMILY_ADD_MESSAGE =
 export const FAMILY_ADD_NOT_RIGHT_MESSAGE =
   'तपाईंको थप अहिले थपिएको छैन। अब परिवारको व्यवस्थापकले हेर्नुहुनेछ। (Your addition is not added yet. A family admin will look at it next.)';
 export const FAMILY_ADD_CONFIRMED_MESSAGE = 'तपाईंको थप पुष्टि भयो। (Your addition was confirmed)';
+export const FAMILY_ADD_NOT_CHECKED_MESSAGE =
+  'तपाईंको थपाइ हेर्न सक्ने कोही नभएकाले थपिएन। (Nobody could check your addition, so it was not added.)';
 export const FAMILY_ADD_FOR_ADMIN_MESSAGE =
   'परिवारमा थप्ने एउटा अनुरोध व्यवस्थापकको जाँचको पर्खाइमा छ। (An addition is waiting for a family admin to check.)';
 
@@ -237,6 +239,12 @@ export class NotificationInboxService {
     };
     if (action === 'CHANGE_REQUEST_CONFIRMED_BY_RELATIVE') return {
       category: 'WORKFLOW', destination: '/change-requests', message: FAMILY_ADD_CONFIRMED_MESSAGE,
+    };
+    if (action === ADDITION_FOR_BRANCH) return {
+      category: 'WORKFLOW', destination: '/link-requests', message: FAMILY_ADD_MESSAGE,
+    };
+    if (action === ADDITION_NOT_CHECKED) return {
+      category: 'WORKFLOW', destination: '/change-requests', message: FAMILY_ADD_NOT_CHECKED_MESSAGE,
     };
     if (action === ADDITION_FOR_ADMIN) return {
       category: 'WORKFLOW', destination: '/change-requests', message: FAMILY_ADD_FOR_ADMIN_MESSAGE,
@@ -560,10 +568,10 @@ export class NotificationInboxService {
     }
     // Taken back or answered meanwhile: the notice list says so, where the other page would be empty.
     if (row.outbox_id && ASKING_ACTIONS.includes(action) && await askingIsSettled(this.db, row.outbox_id, userId)) return { kind: 'inbox' };
-    if (action.startsWith('LINK_REQUEST_') || action === 'FAMILY_ADD_TO_CONFIRM' || RELATIVE_INVITE_MESSAGES[action] || isSafetyNotice(action)) {
+    if (action.startsWith('LINK_REQUEST_') || action === 'FAMILY_ADD_TO_CONFIRM' || action === ADDITION_FOR_BRANCH || RELATIVE_INVITE_MESSAGES[action] || isSafetyNotice(action)) {
       return { kind: 'familyConnections' };
     }
-    if (action === 'CHANGE_REQUEST_CONFIRMED_BY_RELATIVE' || action === 'FAMILY_ADD_OBJECTED') return { kind: 'myRequests' };
+    if (action === 'CHANGE_REQUEST_CONFIRMED_BY_RELATIVE' || action === 'FAMILY_ADD_OBJECTED' || action === ADDITION_NOT_CHECKED) return { kind: 'myRequests' };
     if (isFamilyNotice(action)) return { kind: 'family' };
     return { kind: 'inbox' };
   }

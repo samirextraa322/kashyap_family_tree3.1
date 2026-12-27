@@ -586,7 +586,7 @@ export class GenealogyService {
             evalDto,
             actorViewer,
             client,
-            { scope: 'system', crossBranch: true },
+            { scope: 'system', crossBranch: true, askedBy: actor.id },
           );
 
           const strongMatches = matches.filter((m) => m.score >= 0.70);

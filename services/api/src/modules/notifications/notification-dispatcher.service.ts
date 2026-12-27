@@ -4,9 +4,9 @@ import { randomUUID } from 'crypto';
 import { Injectable, Logger, Inject, Optional, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { SMS_PROVIDER, ISmsProvider } from '../auth/sms/sms-provider.interface';
 import { DatabaseService } from '../../database/database.service';
-import { NotificationInboxService, chatNoticeMessage, FAMILY_ADD_MESSAGE, FAMILY_ADD_CONFIRMED_MESSAGE, FAMILY_ADD_NOT_RIGHT_MESSAGE, FAMILY_ADD_FOR_ADMIN_MESSAGE, RELATIVE_INVITE_MESSAGES } from './notification-inbox.service';
+import { NotificationInboxService, chatNoticeMessage, FAMILY_ADD_MESSAGE, FAMILY_ADD_CONFIRMED_MESSAGE, FAMILY_ADD_NOT_RIGHT_MESSAGE, FAMILY_ADD_FOR_ADMIN_MESSAGE, FAMILY_ADD_NOT_CHECKED_MESSAGE, RELATIVE_INVITE_MESSAGES } from './notification-inbox.service';
 import { isSafetyNotice, SAFETY_NOTICES } from '../../database/repositories/safety-notices';
-import { ADDITION_FOR_ADMIN, additionReviewers, CLAIM_FOR_ADMIN, claimReviewers } from '../../database/repositories/addition-reviewers';
+import { ADDITION_FOR_ADMIN, ADDITION_FOR_BRANCH, ADDITION_NOT_CHECKED, additionReviewers, CLAIM_FOR_ADMIN, claimReviewers } from '../../database/repositories/addition-reviewers';
 import { LINK_REMINDER, REMINDER_ACTIONS, reminderTarget } from '../../database/repositories/request-reminders';
 import { NotificationFollowsService } from './notification-follows.service';
 import { broadcastEligibility } from './broadcast-eligibility';
@@ -330,11 +330,15 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
       );
       const chosen: unknown = record.new_value?.recipientIds;
       if (waiting.rows.length && Array.isArray(chosen)) recipientUserIds.push(...chosen.filter((id): id is string => typeof id === 'string' && isUuid(id)));
-    } else if (action === ADDITION_FOR_ADMIN && isUuid(record.entity_id)) {
+    } else if ((action === ADDITION_FOR_ADMIN || action === ADDITION_FOR_BRANCH) && isUuid(record.entity_id)) {
       // Those chosen when it was sent who may still decide it now.
       const chosen: unknown = record.new_value?.recipientIds;
       const allowed = await additionReviewers(this.db, record.entity_id);
       if (Array.isArray(chosen)) recipientUserIds.push(...allowed.filter((id) => chosen.includes(id)));
+    } else if (action === ADDITION_NOT_CHECKED && isUuid(record.entity_id)) {
+      // The sender alone: it is their own addition that was ended.
+      recipientUserIds.push(...(await this.db.query<{ id: string }>(
+        "SELECT requester_user_id AS id FROM genealogy_change_requests WHERE id = $1 AND status = 'WITHDRAWN'", [record.entity_id])).rows.map((r) => r.id));
     } else if (action === 'FAMILY_ADD_OBJECTED' && isUuid(record.entity_id)) {
       // The sender, while it still waits after that "Not right". Never whoever said it.
       recipientUserIds.push(...(await this.db.query<{ id: string }>(
@@ -408,7 +412,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
     const results: NotificationDispatchResult[] = [];
 
     // Nothing about somebody a private branch hides reaches a person outside it. Family notices name nobody.
-    const walled = !isFamilyNotice(action) && await anyPrivateBranch(this.db);
+    const walled = !isFamilyNotice(action) && action !== ADDITION_NOT_CHECKED && await anyPrivateBranch(this.db);
     const about = walled ? await this.accountsBehind(record) : [];
 
     for (const userId of new Set(recipientUserIds)) {
@@ -957,6 +961,10 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
         return `${FAMILY_NOTICES[action].ne} (${FAMILY_NOTICES[action].en})`;
       case ADDITION_FOR_ADMIN:
         return FAMILY_ADD_FOR_ADMIN_MESSAGE;
+      case ADDITION_FOR_BRANCH:
+        return FAMILY_ADD_MESSAGE;
+      case ADDITION_NOT_CHECKED:
+        return FAMILY_ADD_NOT_CHECKED_MESSAGE;
       case 'CHANGE_REQUEST_REJECTED':
         return 'वंशवृक्ष संशोधन अनुरोध अस्वीकृत भएको छ। (Change request rejected)';
       case 'CHAT_MESSAGE_CREATED':

@@ -1,3 +1,4 @@
+import { branchHidden } from '../../database/repositories/branch-wall';
 import {
   Injectable,
   Optional,
@@ -69,7 +70,7 @@ export class DuplicateService {
     dto: EvaluatePersonDto,
     viewer?: ViewerContext,
     client?: PoolClient,
-    options: { scope?: 'viewer' | 'system'; crossBranch?: boolean; familyId?: string } = {},
+    options: { scope?: 'viewer' | 'system'; crossBranch?: boolean; familyId?: string; askedBy?: string } = {},
   ): Promise<Array<{ person: PersonSummaryDto; score: number; signals: any }>> {
     // `viewer` scope (default when a viewer is given) only scores Persons that viewer may see (E3-1);
     // `system` is for authoritative server-side checks that must also catch hidden duplicates.
@@ -103,8 +104,11 @@ export class DuplicateService {
       },
     );
 
+    // Whoever gets the answer never learns of somebody a private branch hides from them (branch-wall.ts).
+    const askedBy = options.askedBy ?? (scope === 'viewer' ? viewer?.userId : undefined);
+    const behind = new Set(askedBy ? (await branchHidden(client ?? this.db, askedBy)).persons : []);
     const results = await Promise.all(
-      matches.map(async (m) => {
+      matches.filter((match) => !behind.has(match.person_id)).map(async (m) => {
         const person = await this.personRepo.findById(m.person_id);
         if (!person) return null;
         const [names, branchRes] = await Promise.all([

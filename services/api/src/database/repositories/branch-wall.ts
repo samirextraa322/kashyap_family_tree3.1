@@ -137,3 +137,36 @@ export const guardedAncestorsSql = (account: string): string => `WITH RECURSIVE
   SELECT r.person_id FROM broots r WHERE r.is_private AND r.is_first AND r.branch_id NOT IN (
     SELECT m.branch_id FROM bmembers m JOIN family_memberships fm ON fm.person_id = m.person_id
      WHERE fm.account_id = ${account} AND fm.status = 'ACTIVE' AND m.sure)`;
+
+export interface AdditionBranch {
+  /** The person added to, or the member who asks, belongs to a private branch. */
+  inside: boolean;
+  /** Accounts that look after a private branch holding the person added to. */
+  admins: string[];
+}
+
+/** Which private branches an addition waiting for somebody's yes is inside. */
+export async function additionBranch(db: Queryable, requestId: string): Promise<AdditionBranch> {
+  const found = (await db.query(
+    `WITH RECURSIVE
+      req AS (SELECT CASE WHEN r.request_type = 'ADD_ME'
+                     THEN COALESCE(r.proposed_changes->>'invitedPersonId', r.proposed_changes->>'relativePersonId')::uuid
+                     ELSE r.target_person_id END AS target, r.requester_user_id AS asker
+                FROM genealogy_change_requests r WHERE r.id = $1),
+      walled AS (SELECT DISTINCT family_id FROM family_branches WHERE status = 'ACTIVE' AND is_private),
+      ${branchMembershipCtes('SELECT family_id FROM walled')},
+      asker AS (
+        SELECT fm.person_id AS id FROM family_memberships fm, req WHERE fm.account_id = req.asker AND fm.status = 'ACTIVE'
+        UNION SELECT u.person_id FROM user_accounts u, req WHERE u.id = req.asker),
+      holds AS (SELECT DISTINCT m.branch_id FROM bmembers m, req WHERE m.private AND m.person_id = req.target)
+    SELECT EXISTS (SELECT 1 FROM holds)
+             OR EXISTS (SELECT 1 FROM bmembers m JOIN asker ON asker.id = m.person_id WHERE m.private) AS inside,
+           ARRAY(SELECT DISTINCT a.account_id::text FROM family_branch_admins a
+                   JOIN holds h ON h.branch_id = a.branch_id
+                   JOIN family_memberships fm ON fm.account_id = a.account_id AND fm.status = 'ACTIVE'
+                   JOIN bmembers m ON m.branch_id = a.branch_id AND m.person_id = fm.person_id AND m.sure) AS admins`,
+    [requestId],
+  )) as { rows?: AdditionBranch[] };
+  const row = found.rows?.[0];
+  return { inside: row?.inside === true, admins: row?.admins ?? [] };
+}

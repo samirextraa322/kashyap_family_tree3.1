@@ -220,7 +220,7 @@ export class ChangeRequestsService {
           throw new ConflictException({ errorCode: 'MEMORIAL_ALREADY_PENDING', message: 'A memorial proposal for this person is already awaiting review' });
         }
       } else {
-        await this.assertNoLikelyDuplicate(client, memorialPayload);
+        await this.assertNoLikelyDuplicate(client, memorialPayload, requesterUserId);
       }
     }
     let baseVersion = 0;
@@ -385,7 +385,7 @@ export class ChangeRequestsService {
     }
   }
 
-  private async assertNoLikelyDuplicate(client: PoolClient, payload: ReturnType<typeof validateMemorialPayload>): Promise<void> {
+  private async assertNoLikelyDuplicate(client: PoolClient, payload: ReturnType<typeof validateMemorialPayload>, askedBy: string): Promise<void> {
     const np = payload.newPerson!;
     const candidates = await this.duplicateService.evaluateProposedPerson(
       {
@@ -398,7 +398,7 @@ export class ChangeRequestsService {
       } as Parameters<DuplicateService['evaluateProposedPerson']>[0],
       undefined,
       client,
-      { scope: 'system', crossBranch: true },
+      { scope: 'system', crossBranch: true, askedBy },
     );
     // Same bar as admin person creation: a strong match blocks a new Person until the submitter confirms.
     if (candidates.some((c) => c.score >= 0.7) && !payload.confirmNotDuplicate) {
@@ -409,8 +409,8 @@ export class ChangeRequestsService {
     }
   }
 
-  private async createMemorialPerson(client: PoolClient, payload: ReturnType<typeof validateMemorialPayload>, requesterId: string): Promise<string> {
-    await this.assertNoLikelyDuplicate(client, payload);
+  private async createMemorialPerson(client: PoolClient, payload: ReturnType<typeof validateMemorialPayload>, requesterId: string, askedBy: string): Promise<string> {
+    await this.assertNoLikelyDuplicate(client, payload, askedBy);
     const np = payload.newPerson!;
     const created = await client.query(
       `INSERT INTO persons (gender, living_status, branch_id, generation, version, family_id)
@@ -856,7 +856,7 @@ export class ChangeRequestsService {
           branchId: changes.branchId || null,
           birthYearBs: changes.birthYearBs,
         };
-        const dupCandidates = await this.duplicateService.evaluateProposedPerson(evalDto as any, undefined, client);
+        const dupCandidates = await this.duplicateService.evaluateProposedPerson(evalDto as any, undefined, client, { askedBy: reviewer.id });
         if (dupCandidates.length > 0 && dupCandidates.some((c) => c.score >= 0.95) && !changes.forceCreate) {
           throw new ConflictException({
             errorCode: ErrorCode.DUPLICATE_CANDIDATE_DETECTED,
@@ -913,7 +913,7 @@ export class ChangeRequestsService {
               message: `Branch mismatch: You do not possess administrative authority for branch ${destBranch}`,
             });
           }
-          memorialPersonId = await this.createMemorialPerson(client, payload, gcr.requester_user_id);
+          memorialPersonId = await this.createMemorialPerson(client, payload, gcr.requester_user_id, reviewer.id);
         }
         const memorialPerson = await assertPersonCanTakeMemorial(client, memorialPersonId);
         assertMemorialDatesAgainstPerson(payload, memorialPerson);
