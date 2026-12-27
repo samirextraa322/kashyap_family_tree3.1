@@ -57,10 +57,10 @@ bool validBirthDate(String value, String calendar) {
 /// How to type a date, shown while the box is empty.
 String dateTypingHint(BuildContext context, {required bool bs}) => bs
     ? context.launchText(
-        ne: 'साल महिना गते, जस्तै 2040 05 14',
+        ne: 'साल महिना गते, जस्तै २०४० ०५ १४',
         en: 'Year month day, like 2040 05 14')
     : context.launchText(
-        ne: 'साल महिना दिन, जस्तै 1983 08 30',
+        ne: 'साल महिना दिन, जस्तै १९८३ ०८ ३०',
         en: 'Year month day, like 1983 08 30');
 
 /// The typed date in words, or null until it is a whole date.

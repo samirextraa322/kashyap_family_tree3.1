@@ -109,6 +109,7 @@ class SoftPill extends StatelessWidget {
             color: background ?? context.colors.marigoldSoft,
             borderRadius: BorderRadius.circular(16)),
         child: Text(text,
+            textAlign: TextAlign.center,
             style: Theme.of(context)
                 .textTheme
                 .labelMedium
