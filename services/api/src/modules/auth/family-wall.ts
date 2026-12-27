@@ -30,6 +30,7 @@ const BY_FAMILY: ReadonlyArray<readonly [table: string, family: string]> = [
   ['branches', 't.family_id'],
   ['families', 't.id'],
   ['family_branches', 't.family_id'],
+  ['family_branch_changes', 't.family_id'],
   ['parent_links', 't.family_id'],
   ['spouse_links', 't.family_id'],
   ['community_posts', 't.family_id'],

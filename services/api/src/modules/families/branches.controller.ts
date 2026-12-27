@@ -78,4 +78,46 @@ export class FamilyBranchesController {
   privacy(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: unknown) {
     return this.branches.setPrivacy(user.id, id, body);
   }
+
+  @Post('family-branches/:id/move')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Put a person and everybody below them into this branch' })
+  move(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: unknown) {
+    return this.branches.move(user.id, id, body);
+  }
+
+  @Post('family-branches/:id/join')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Join this branch into another' })
+  join(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: unknown) {
+    return this.branches.join(user.id, id, body);
+  }
+
+  @Post('family-branches/:id/archive')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Put a branch away' })
+  archive(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.branches.archive(user.id, id);
+  }
+
+  @Post('family-branch-changes/:id/undo')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Undo a change of branches, within 7 days' })
+  undo(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.branches.undo(user.id, id);
+  }
+
+  @Get('families/:familyId/branch-changes')
+  @Header('Cache-Control', 'private, no-store')
+  changes(@CurrentUser() user: AuthenticatedUser, @Param('familyId') familyId: string) {
+    return this.branches.changes(user.id, familyId);
+  }
 }
