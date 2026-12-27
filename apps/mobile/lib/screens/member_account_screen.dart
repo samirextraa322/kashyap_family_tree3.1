@@ -407,7 +407,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
       if (personId != null && defaultTargetPlatform == TargetPlatform.android)
         LinkRow(
           key: const ValueKey('profile-family-book'),
-          icon: Icons.auto_stories_outlined,
+          icon: Icons.menu_book_outlined,
           title: copy(ne: 'वंशावली पुस्तक', en: 'Family book'),
           onTap: () => _open(FamilyBookScreen(
             apiService: widget.api,

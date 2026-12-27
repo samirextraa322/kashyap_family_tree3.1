@@ -296,7 +296,7 @@ class _ConnectAskScreenState extends State<ConnectAskScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-              FamilyPageTopBar(
+              ConnectPageTopBar(
                 title: copy(
                   ne: 'जीवनसाथीको परिवारसँग जोड्नुहोस्',
                   en: "Connect with my spouse's family",
@@ -466,7 +466,7 @@ class _ConnectAskScreenState extends State<ConnectAskScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                FamilyPageTopBar(
+                ConnectPageTopBar(
                   title: copy(ne: 'तपाईंको कोड', en: 'Your code'),
                   onBack: _leaveCodePage,
                   backKey: const Key('connect-code-back'),

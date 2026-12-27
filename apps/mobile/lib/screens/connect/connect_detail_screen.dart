@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../localization/launch_copy.dart';
@@ -33,10 +35,13 @@ class ConnectDetailScreen extends StatefulWidget {
   State<ConnectDetailScreen> createState() => _ConnectDetailScreenState();
 }
 
-class _ConnectDetailScreenState extends State<ConnectDetailScreen> {
+class _ConnectDetailScreenState extends State<ConnectDetailScreen>
+    with WidgetsBindingObserver {
   late final int _session;
   FamilyConnection? _connection;
   bool _busy = false;
+  bool _dialogOpen = false;
+  int _generation = 0;
   String? _error;
   Future<FamilyConnection> Function()? _lastAction;
   bool _lostAnswer = false;
@@ -49,23 +54,39 @@ class _ConnectDetailScreenState extends State<ConnectDetailScreen> {
     _session = widget.api.pushSessionGeneration;
     _connection = widget.initial;
     widget.api.sessionChanges.addListener(_changed);
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_current) unawaited(_reloadQuietly(checkRoute: false));
+    });
   }
 
   @override
   void didUpdateWidget(covariant ConnectDetailScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.initial.connectionId != widget.initial.connectionId) {
+      _generation++;
       _connection = widget.initial;
       _error = null;
       _lostAnswer = false;
       _lastAction = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_current) unawaited(_reloadQuietly(checkRoute: false));
+      });
     }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.api.sessionChanges.removeListener(_changed);
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_reloadQuietly());
+    }
   }
 
   void _changed() {
@@ -74,8 +95,55 @@ class _ConnectDetailScreenState extends State<ConnectDetailScreen> {
     }
   }
 
+  Future<void> _reloadQuietly({bool checkRoute = true}) async {
+    if (!_current || _busy || _dialogOpen || _lostAnswer) return;
+    if (checkRoute && ModalRoute.of(context)?.isCurrent == false) return;
+    final target = _connection;
+    if (target == null) return;
+    final targetId = target.connectionId;
+    final gen = ++_generation;
+    try {
+      final list = await loadFamilyConnections(widget.api);
+      if (!mounted ||
+          !_current ||
+          gen != _generation ||
+          _busy ||
+          _dialogOpen ||
+          _lostAnswer) {
+        return;
+      }
+      if (checkRoute && ModalRoute.of(context)?.isCurrent == false) return;
+      final match =
+          list.where((c) => c.connectionId == targetId).firstOrNull;
+      if (match != null) {
+        setState(() => _connection = match);
+      }
+    } catch (_) {
+      // A quiet reload never wipes the page or clears error/retry state.
+    }
+  }
+
+  Future<bool> _confirmDialog({
+    required String title,
+    required String body,
+    required String yesLabel,
+  }) async {
+    _dialogOpen = true;
+    try {
+      return await showConnectConfirmDialog(
+        context,
+        title: title,
+        body: body,
+        yesLabel: yesLabel,
+      );
+    } finally {
+      _dialogOpen = false;
+    }
+  }
+
   Future<void> _run(Future<FamilyConnection> Function() action) async {
     if (!_current || _busy) return;
+    _generation++;
     _lastAction = action;
     setState(() {
       _busy = true;
@@ -116,8 +184,7 @@ class _ConnectDetailScreenState extends State<ConnectDetailScreen> {
     final c = _connection;
     if (c == null || _busy || _lostAnswer || !_current) return;
     final copy = context.launchText;
-    final sure = await showConnectConfirmDialog(
-      context,
+    final sure = await _confirmDialog(
       title: copy(
         ne: 'यो सम्बन्धमा आपत्ति जनाउने?',
         en: 'Object to this connection?',
@@ -142,8 +209,7 @@ class _ConnectDetailScreenState extends State<ConnectDetailScreen> {
     final c = _connection;
     if (c == null || _busy || _lostAnswer || !_current) return;
     final copy = context.launchText;
-    final sure = await showConnectConfirmDialog(
-      context,
+    final sure = await _confirmDialog(
       title: copy(
         ne: '७ दिन नकुरी छिट्टै खोल्ने?',
         en: 'Open early before 7 days?',
@@ -164,8 +230,7 @@ class _ConnectDetailScreenState extends State<ConnectDetailScreen> {
   Future<void> _makeNewCode() async {
     if (_busy || _lostAnswer || !_current) return;
     final copy = context.launchText;
-    final sure = await showConnectConfirmDialog(
-      context,
+    final sure = await _confirmDialog(
       title: copy(
         ne: 'नयाँ कोड बनाउने?',
         en: 'Make a new code?',
@@ -188,8 +253,7 @@ class _ConnectDetailScreenState extends State<ConnectDetailScreen> {
     if (c == null || _busy || _lostAnswer || !_current) return;
     final copy = context.launchText;
     final isOpen = c.state == FamilyConnectionState.open;
-    final sure = await showConnectConfirmDialog(
-      context,
+    final sure = await _confirmDialog(
       title: !isOpen
           ? copy(ne: 'अनुरोध रद्द गर्ने?', en: 'Cancel this request?')
           : copy(ne: 'परिवारको सम्बन्ध हटाउने?', en: 'Disconnect these families?'),
@@ -250,18 +314,10 @@ class _ConnectDetailScreenState extends State<ConnectDetailScreen> {
         ),
       );
     }
-    final nepali = context.usesNepali;
     final colors = context.colors;
     final theme = Theme.of(context);
     final title = connectTitle(context, c);
-    final personName = c.personName(nepali);
-    final spouseName = c.spouseName(nepali);
-    final coupleLine = personName != null && spouseName != null
-        ? copy(
-            ne: '$personName र $spouseNameको विवाहबाट',
-            en: 'Through $personName and $spouseName',
-          )
-        : null;
+    final coupleLine = connectCoupleLine(context, c);
     final ended = c.state == FamilyConnectionState.expired ||
         c.state == FamilyConnectionState.declined ||
         c.state == FamilyConnectionState.withdrawn ||
@@ -269,15 +325,19 @@ class _ConnectDetailScreenState extends State<ConnectDetailScreen> {
 
     return Scaffold(
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: pageInsets(
-            context,
-            const EdgeInsets.fromLTRB(20, 8, 20, 24),
-          ),
-          child: Column(
+        child: RefreshIndicator(
+          key: const Key('connect-detail-refresh'),
+          onRefresh: _reloadQuietly,
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: pageInsets(
+              context,
+              const EdgeInsets.fromLTRB(20, 8, 20, 24),
+            ),
+            child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              FamilyPageTopBar(
+              ConnectPageTopBar(
                 title: copy(ne: 'परिवार जोड्ने विवरण', en: 'Family connection'),
                 onBack: () => Navigator.pop(context, true),
                 backKey: const Key('connect-detail-back'),
@@ -379,6 +439,7 @@ class _ConnectDetailScreenState extends State<ConnectDetailScreen> {
           ),
         ),
       ),
+    ),
     );
   }
 
