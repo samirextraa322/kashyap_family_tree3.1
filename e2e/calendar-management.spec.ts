@@ -129,7 +129,10 @@ test('ordinary admin edit validates bounds and retains uncertain intent until ex
   await page.getByRole('article',{name:'Server resolved event',exact:true}).getByRole('button',{name:/Edit event/}).click();
   dialog=page.getByRole('dialog',{name:/Edit event/});
   await expect(dialog.getByLabel('Event details',{exact:true})).toHaveValue('Resolved details');
-  await dialog.getByLabel('Event details',{exact:true}).fill('');await dialog.getByLabel('Event venue',{exact:true}).fill('');
+  await dialog.getByLabel('Event details',{exact:true}).fill('');
+  await expect(dialog.getByLabel('Event details',{exact:true})).toHaveValue('');
+  await dialog.getByLabel('Event venue',{exact:true}).fill('');
+  await expect(dialog.getByLabel('Event details',{exact:true})).toHaveValue('');
   await dialog.getByRole('button',{name:/Save changes/}).click();await expect(dialog).toHaveCount(0);
   expect(patches).toHaveLength(2);expect(patches[1]).toEqual({version:5,title:'Server resolved event',description:'',location:''});
 });
