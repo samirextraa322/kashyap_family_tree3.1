@@ -1090,47 +1090,72 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   }
 
   /// Round "find me" above the 56 px round red "+" button at the lower right.
+  /// "Find me" is shown only when the member is out of view, zoomed too small
+  /// to read, or viewing someone else's tree.
   Widget _floatingButtons(BuildContext context) {
     final copy = context.launchText;
     final add = copy(ne: 'नातेदार थप्नुहोस्', en: 'Add relative');
     final canAdd =
         widget.apiService.authToken != null && _treeRoot?.nameOnly != true;
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final still = MediaQuery.disableAnimationsOf(context);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         if (!_listView)
-          SizedBox(
-            width: 48,
-            height: 48,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: context.colors.surface,
-                boxShadow: [
-                  BoxShadow(
-                    color: context.colors.shadow.withValues(alpha: dark ? .35 : .14),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
+          ValueListenableBuilder<Matrix4>(
+            valueListenable: _transform,
+            builder: (context, _, __) {
+              final show = _shouldShowFindMe(_viewportSize());
+              return IgnorePointer(
+                ignoring: !show,
+                child: ExcludeSemantics(
+                  excluding: !show,
+                  child: AnimatedOpacity(
+                    opacity: show ? 1 : 0,
+                    duration: Duration(milliseconds: still ? 0 : 180),
+                    child: Padding(
+                      padding: EdgeInsets.only(bottom: canAdd ? 10 : 0),
+                      child: SizedBox(
+                        width: 48,
+                        height: 48,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: context.colors.surface,
+                            boxShadow: [
+                              BoxShadow(
+                                color: context.colors.shadow
+                                    .withValues(alpha: dark ? .35 : .14),
+                                blurRadius: 8,
+                                offset: const Offset(0, 2),
+                              ),
+                            ],
+                          ),
+                          child: IconButton(
+                            key: const ValueKey('tree-find-me'),
+                            tooltip: widget.myPersonId == null || _away
+                                ? copy(
+                                    ne: 'बीचमा ल्याउनुहोस्',
+                                    en: 'Back to the middle')
+                                : copy(
+                                    ne: 'मलाई देखाउनुहोस्', en: 'Find me'),
+                            onPressed: () {
+                              _moved = false;
+                              _fit(showClose: true);
+                            },
+                            icon: AppIcon(AppGlyph.target,
+                                size: 20, color: context.colors.text),
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
-                ],
-              ),
-              child: IconButton(
-                key: const ValueKey('tree-find-me'),
-                tooltip: widget.myPersonId == null || _away
-                    ? copy(ne: 'बीचमा ल्याउनुहोस्', en: 'Back to the middle')
-                    : copy(ne: 'मलाई देखाउनुहोस्', en: 'Find me'),
-                onPressed: () {
-                  _moved = false;
-                  _fit(showClose: true);
-                },
-                icon: AppIcon(AppGlyph.target,
-                    size: 20, color: context.colors.text),
-              ),
-            ),
+                ),
+              );
+            },
           ),
-        if (canAdd && !_listView) const SizedBox(height: 10),
         if (canAdd)
           _roundAddButton(
             context,
@@ -1152,6 +1177,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         _treeRoot!.spouses.isEmpty &&
         _treeRoot!.children.isEmpty &&
         _treeRoot!.ancestors.isEmpty;
+    final still = MediaQuery.disableAnimationsOf(context);
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -1163,24 +1189,68 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
             quiet: alone,
             onPressed: () => _addRelative(_treeRoot!),
           ),
-        if (canAdd && !_listView) const SizedBox(width: 8),
         if (!_listView)
-          FloatingActionButton.small(
-            key: const ValueKey('tree-find-me'),
-            heroTag: null,
-            backgroundColor: context.colors.sheet,
-            foregroundColor: context.colors.text,
-            tooltip: widget.myPersonId == null || _away
-                ? copy(ne: 'बीचमा ल्याउनुहोस्', en: 'Back to the middle')
-                : copy(ne: 'मलाई देखाउनुहोस्', en: 'Find me'),
-            onPressed: () {
-              _moved = false;
-              _fit(showClose: true);
+          ValueListenableBuilder<Matrix4>(
+            valueListenable: _transform,
+            builder: (context, _, __) {
+              final show = _shouldShowFindMe(_viewportSize());
+              return IgnorePointer(
+                ignoring: !show,
+                child: ExcludeSemantics(
+                  excluding: !show,
+                  child: AnimatedOpacity(
+                    opacity: show ? 1 : 0,
+                    duration: Duration(milliseconds: still ? 0 : 180),
+                    child: Padding(
+                      padding: EdgeInsets.only(left: canAdd ? 8 : 0),
+                      child: FloatingActionButton.small(
+                        key: const ValueKey('tree-find-me'),
+                        heroTag: null,
+                        backgroundColor: context.colors.sheet,
+                        foregroundColor: context.colors.text,
+                        tooltip: widget.myPersonId == null || _away
+                            ? copy(
+                                ne: 'बीचमा ल्याउनुहोस्',
+                                en: 'Back to the middle')
+                            : copy(ne: 'मलाई देखाउनुहोस्', en: 'Find me'),
+                        onPressed: () {
+                          _moved = false;
+                          _fit(showClose: true);
+                        },
+                        child: const AppIcon(AppGlyph.target),
+                      ),
+                    ),
+                  ),
+                ),
+              );
             },
-            child: const AppIcon(AppGlyph.target),
           ),
       ],
     );
+  }
+
+  /// True only when the reader is out of view, zoomed too small to read, or
+  /// the tree is centred on someone else.
+  bool _shouldShowFindMe(Size viewport) {
+    if (_listView || _way != null || _openPending || _treeRoot == null) {
+      return false;
+    }
+    if (_away) return true;
+    final plan = _plan;
+    if (plan == null) return false;
+    final matrix = _transform.value;
+    final scale = matrix.getMaxScaleOnAxis();
+    if (scale < _readableScale - 0.001) return true;
+    final targetPath = widget.myPersonId != null
+        ? (_pathOf(widget.myPersonId!) ?? _me)
+        : _me;
+    final myCard = plan.cards[targetPath];
+    if (myCard == null) return true;
+    final screenCard = MatrixUtils.transformRect(matrix, myCard);
+    return screenCard.left < -1 ||
+        screenCard.right > viewport.width + 1 ||
+        screenCard.top < -1 ||
+        screenCard.bottom > viewport.height + 1;
   }
 
   Widget _roundAddButton(
@@ -1565,36 +1635,20 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
       ringGround: colors.background,
       ringStroke: treeRingGold(context),
       faces: faces,
+      bandStyle: TreeBandStyle(
+        sideways: _sideways,
+        dark: dark,
+        nepali: context.usesNepali,
+        isSelf: isSelf,
+        focusName: focusName,
+        labelStyle: Theme.of(context).textTheme.bodySmall,
+        forPicture: _forPicture,
+      ),
+      view: _transform,
+      viewMatrix: () => _transform.value,
+      viewport: _viewportSize,
       lit: way == null ? null : (line) => treeLineLit(line, way, people),
       slots: drawing.inOrder(root, way),
-    );
-    // Soft generation bands behind the tree, painted only (no extra widgets).
-    final bandsLayer = Positioned.fill(
-      child: IgnorePointer(
-        child: ValueListenableBuilder<Matrix4>(
-          valueListenable: _transform,
-          builder: (context, matrix, _) {
-            final plan = _smallPlan;
-            if (!mounted || plan == null || plan.bands.isEmpty) {
-              return const SizedBox.shrink();
-            }
-            return CustomPaint(
-              painter: TreeBandsPainter(
-                plan: plan,
-                view: matrix,
-                viewport: _viewportSize(),
-                sideways: _sideways,
-                dark: dark,
-                nepali: context.usesNepali,
-                isSelf: isSelf,
-                focusName: focusName,
-                labelStyle: Theme.of(context).textTheme.bodySmall,
-                forPicture: _forPicture,
-              ),
-            );
-          },
-        ),
-      ),
     );
     // Farther off the same places hold round pictures: the cards keep their
     // room, so nothing moves when one takes over from the other.
@@ -1602,7 +1656,6 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     final far = level != TreeLevel.near && plan != null;
     final still = MediaQuery.disableAnimationsOf(context);
     return Stack(children: [
-      if (!far) bandsLayer,
       Visibility(
           visible: !far,
           maintainState: true,
@@ -1767,54 +1820,58 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         );
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
-      child: Center(
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: colors.surface,
-            borderRadius: BorderRadius.circular(24),
-            boxShadow: [
-              BoxShadow(
-                color: colors.shadow.withValues(alpha: dark ? .32 : .12),
-                blurRadius: 8,
-                offset: const Offset(0, 2),
-              ),
-            ],
-          ),
-          child: Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              key: key,
-              borderRadius: BorderRadius.circular(24),
-              onTap: onPressed,
-              child: Container(
-                height: 48,
-                padding: const EdgeInsets.fromLTRB(6, 0, 10, 0),
-                alignment: Alignment.center,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      SizedBox(
-                        width: 26,
-                        height: 17,
-                        child: Stack(
-                          children: [
-                            Positioned(left: 0, top: 0, child: dot(c1)),
-                            Positioned(left: 9, top: 0, child: dot(c2)),
-                          ],
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          key: key,
+          borderRadius: BorderRadius.circular(24),
+          onTap: onPressed,
+          child: SizedBox(
+            height: 48,
+            child: Center(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: colors.surface,
+                  borderRadius: BorderRadius.circular(19),
+                  boxShadow: [
+                    BoxShadow(
+                      color:
+                          colors.shadow.withValues(alpha: dark ? .32 : .12),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: Container(
+                  height: 38,
+                  padding: const EdgeInsets.fromLTRB(6, 0, 10, 0),
+                  alignment: Alignment.center,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: 26,
+                          height: 17,
+                          child: Stack(
+                            children: [
+                              Positioned(left: 0, top: 0, child: dot(c1)),
+                              Positioned(left: 9, top: 0, child: dot(c2)),
+                            ],
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        text,
-                        maxLines: 1,
-                        style: _chipWords.copyWith(
-                          fontSize: 13,
-                          color: colors.text,
+                        const SizedBox(width: 5),
+                        Text(
+                          text,
+                          maxLines: 1,
+                          style: _chipWords.copyWith(
+                            fontSize: 13,
+                            color: colors.text,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -1919,21 +1976,23 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     });
   }
 
-  /// Room to move past the edge. The viewer will not go farther off than the
-  /// drawing with this room fills the screen, so a long narrow family needs
-  /// more of it to be seen whole.
+  /// Room to move past the edge. Extra room at the bottom and right guarantees
+  /// nobody ever stays stuck behind the floating red "+" button.
   EdgeInsets _margin() {
     final plan = _plan;
     const usual = 240.0;
+    const extraRight = 96.0;
+    const extraBottom = 112.0;
     if (plan == null || plan.cards.length < 20) {
-      return const EdgeInsets.all(usual);
+      return const EdgeInsets.fromLTRB(
+          usual, usual, usual + extraRight, usual + extraBottom);
     }
     final screen = _viewportSize(), lowest = _lowestScale;
     double room(double view, double full) =>
         math.max(usual, (view / lowest - full) / 2);
-    return EdgeInsets.symmetric(
-        horizontal: room(screen.width, plan.size.width),
-        vertical: room(screen.height, plan.size.height));
+    final h = room(screen.width, plan.size.width);
+    final v = room(screen.height, plan.size.height);
+    return EdgeInsets.fromLTRB(h, v, h + extraRight, v + extraBottom);
   }
 
   /// Opens with every name readable, around the person in focus.
@@ -1957,8 +2016,9 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         !viewport.hasSize) {
       return;
     }
-    double fit(Size size) => math.min(viewport.size.width / size.width,
-        viewport.size.height / size.height);
+    final usableHeight = math.max(1.0, viewport.size.height - 20);
+    double fit(Size size) =>
+        math.min(viewport.size.width / size.width, usableHeight / size.height);
     // Rather fewer generations than small names or half cards.
     if (open &&
         !_ownDepth &&
@@ -2036,15 +2096,34 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
           .toDouble();
     }
 
-    final target = _matrix(
-      Offset(
-        place(viewport.size.width, graph.size.width, shown.left, shown.right,
-            me.center.dx),
-        place(math.max(0, viewport.size.height - 20), graph.size.height,
-            shown.top, shown.bottom, me.center.dy),
-      ),
-      scale,
-    );
+    var dx = place(viewport.size.width, graph.size.width, shown.left,
+        shown.right, me.center.dx);
+    var dy = place(math.max(0, viewport.size.height - 20), graph.size.height,
+        shown.top, shown.bottom, me.center.dy);
+    final canAdd =
+        widget.apiService.authToken != null && _treeRoot?.nameOnly != true;
+    if (canAdd) {
+      // Keep the closest family clear of the round red "+" button on opening
+      // whenever there is room above or to the left.
+      final maxBottom = viewport.size.height - 76.0;
+      if (shown.bottom * scale + dy > maxBottom) {
+        final shiftUp = (shown.bottom * scale + dy) - maxBottom;
+        final roomAbove = shown.top * scale + dy;
+        if (roomAbove > 0) {
+          dy -= math.min(shiftUp, roomAbove);
+        }
+      }
+      final maxRight = viewport.size.width - 72.0;
+      if (shown.bottom * scale + dy > maxBottom &&
+          shown.right * scale + dx > maxRight) {
+        final shiftLeft = (shown.right * scale + dx) - maxRight;
+        final roomLeft = shown.left * scale + dx;
+        if (roomLeft > 0) {
+          dx -= math.min(shiftLeft, roomLeft);
+        }
+      }
+    }
+    final target = _matrix(Offset(dx, dy), scale);
     if (!open) {
       _glide(_transform.value.clone(), target);
       return;
