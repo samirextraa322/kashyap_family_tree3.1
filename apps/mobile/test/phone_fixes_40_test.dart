@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +12,7 @@ import 'package:kashyap_mobile/screens/connect/connect_answer_screen.dart';
 import 'package:kashyap_mobile/screens/connect/connect_ask_screen.dart';
 import 'package:kashyap_mobile/screens/connect/connect_detail_screen.dart';
 import 'package:kashyap_mobile/screens/family_group_screen.dart';
+import 'package:kashyap_mobile/screens/member_account_screen.dart';
 import 'package:kashyap_mobile/screens/new_family/family_page_parts.dart';
 import 'package:kashyap_mobile/services/family_connections.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
@@ -679,6 +682,41 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(HeaderBack), findsOneWidget);
         expect(find.byType(FamilyPageTopBar), findsNothing);
+      }
+    });
+  });
+
+  group('Step 5: Family book row icon weight', () {
+    testWidgets('uses Icons.menu_book_outlined like other book rows',
+        (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 2000);
+      addTearDown(tester.view.reset);
+
+      final api = _makeApi((req) async {
+        if (req.url.path == '/profile/me') {
+          return jsonResponse({
+            'personId': 'p-1',
+            'phoneNumber': '',
+            'person': {'primaryNameEnglish': 'Maya Example'},
+          });
+        }
+        return jsonResponse({'items': []});
+      });
+
+      try {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        await tester.pumpWidget(_app(MemberAccountScreen(api: api)));
+        await tester.pumpAndSettle();
+
+        final row = find.byKey(const ValueKey('profile-family-book'));
+        expect(row, findsOneWidget);
+        final icon = tester.widget<Icon>(
+          find.descendant(of: row, matching: find.byType(Icon)).first,
+        );
+        expect(icon.icon, Icons.menu_book_outlined);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
       }
     });
   });
