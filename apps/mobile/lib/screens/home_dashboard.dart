@@ -977,8 +977,15 @@ class _HomeDashboardState extends State<HomeDashboard>
           item
     ];
     final primaryDate = eligibleDates.firstOrNull;
-    final secondaryDate =
-        eligibleDates.length > 1 ? eligibleDates[1] : null;
+    // Prefer an unanswered invitation for the second Coming up card so it is
+    // not hidden behind closer birthdays or already-answered events.
+    final secondaryDate = eligibleDates.length > 1
+        ? eligibleDates
+                .skip(1)
+                .where((item) => _asksMe(item))
+                .firstOrNull ??
+            eligibleDates[1]
+        : null;
     // Events needing a reply are answered right inside "Coming up"; only
     // non-event waiting items (join replies, additions, link requests, proxies)
     // remain separate when present.

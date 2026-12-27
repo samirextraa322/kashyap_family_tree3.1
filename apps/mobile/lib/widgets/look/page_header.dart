@@ -65,8 +65,8 @@ class PageHeader extends StatelessWidget {
     // Large words (or a narrow screen with 3 buttons) get the whole width:
     // the buttons move above them.
     final screenWidth = MediaQuery.sizeOf(context).width;
-    final large = MediaQuery.textScalerOf(context).scale(10) > 12 ||
-        (buttons.length >= 3 && screenWidth < 360);
+    final textLarge = MediaQuery.textScalerOf(context).scale(10) > 12;
+    final large = textLarge || (buttons.length >= 3 && screenWidth < 360);
     final row = large
         ? Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -86,8 +86,13 @@ class PageHeader extends StatelessWidget {
                 child,
               ])
         // Title and buttons start on one line on every tab, however long
-        // the words are.
-        : Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+        // the words are. Home puts its small greeting beside the buttons and
+        // its date row below.
+        : Row(
+            crossAxisAlignment: below == null
+                ? CrossAxisAlignment.start
+                : CrossAxisAlignment.center,
+            children: [
             if (back != null)
               Padding(padding: const EdgeInsets.only(right: 10), child: back),
             Expanded(child: child),
@@ -119,9 +124,11 @@ class PageHeader extends StatelessWidget {
                     minHeight: math.max(heightOn(context), top + 72)),
                 child: Padding(
                     // Large words leave no room to spare above the page.
-                    padding: large
+                    // When only a narrow screen stacked 3 buttons, keep the
+                    // top offset so those buttons align with the other tabs.
+                    padding: textLarge
                         ? EdgeInsets.fromLTRB(20, top, 14, 0)
-                        : EdgeInsets.fromLTRB(20, top + 10, 14, 14),
+                        : EdgeInsets.fromLTRB(20, top + 10, 14, large ? 0 : 14),
                     child: words)),
           ]);
         }));
