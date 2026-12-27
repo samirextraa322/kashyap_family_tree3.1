@@ -1,0 +1,409 @@
+import { randomUUID } from 'crypto';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import { Role } from '@kashyap/contracts';
+import { branchFamily, BranchFamily, Who } from './helpers/branch-family';
+import { readSurface } from './helpers/read-surface';
+
+const UNKNOWN = '00000000-0000-4000-8000-0000000000ff';
+
+/**
+ * PLACE-46 integration tests (real PostgreSQL):
+ *  - Switch off (FAMILY_DISTANT_JOIN_ENABLED): all new routes return 404, capability false
+ *  - Part A: distant relative already in tree requires second yes; wrong callers refused; races safe
+ *  - Part B: step-by-step path proposes missing people via change_requests only; forgotten names stay "Name not known"
+ *  - Part C: "place not known yet" — under 18 refused, limit 5 waiting, full read-surface sweep,
+ *    chat with inviter, invited-only posts/events, two admins racing, private branch hidden, leave/end,
+ *    migration 160 down & up.
+ * Fictional names only.
+ */
+describe('PLACE-46: distant relatives and place not known yet (PostgreSQL)', () => {
+  let t: BranchFamily;
+  let dharan: string;
+  let surface: ReturnType<typeof readSurface>;
+  const savedFlag = process.env.FAMILY_DISTANT_JOIN_ENABLED;
+
+  const adultAccount = async (name: string, birthAd = '1990-05-10'): Promise<Who> => {
+    const email = `${name.toLowerCase().replace(/[^a-z0-9]/g, '')}-${randomUUID().slice(0, 8)}@example.org`;
+    const userId = await t.f.account(
+      { personalProfile: { fullName: name, nameLanguage: 'en', birthDate: { calendar: 'AD', value: birthAd } } },
+      Role.REGISTERED_USER,
+    );
+    await t.db.query(
+      `INSERT INTO account_email_identities (user_id, email, verified_at)
+       VALUES ($1, $2, NOW()) ON CONFLICT DO NOTHING`,
+      [userId, email],
+    );
+    const token = await t.f.token(userId);
+    return { userId, personId: '', token };
+  };
+
+  const minorAccount = async (name: string): Promise<Who> => {
+    const year = new Date().getUTCFullYear() - 12;
+    return adultAccount(name, `${year}-06-15`);
+  };
+
+  const noAgeAccount = async (): Promise<Who> => {
+    const userId = await t.f.account({}, Role.REGISTERED_USER);
+    await t.db.query(
+      `INSERT INTO account_email_identities (user_id, email, verified_at)
+       VALUES ($1, $2, NOW()) ON CONFLICT DO NOTHING`,
+      [userId, `noage-${randomUUID().slice(0, 8)}@example.org`],
+    );
+    const token = await t.f.token(userId);
+    return { userId, personId: '', token };
+  };
+
+  beforeAll(async () => {
+    process.env.FAMILY_DISTANT_JOIN_ENABLED = 'true';
+    t = await branchFamily('distant_join_place46');
+    surface = readSurface(() => t as never, UNKNOWN);
+    ({ dharan } = await t.branches());
+    (t as unknown as { A: unknown }).A = { father: t.p.Pokowner, grandfather: t.p.Topgrand };
+    await t.must(t.who.Pokowner, 'post', `/family-branches/${dharan}/admins`, { personId: t.p.Prvadmin });
+  }, 240000);
+
+  afterAll(async () => {
+    if (savedFlag === undefined) delete process.env.FAMILY_DISTANT_JOIN_ENABLED;
+    else process.env.FAMILY_DISTANT_JOIN_ENABLED = savedFlag;
+    await t?.close();
+  });
+
+  describe('feature switch FAMILY_DISTANT_JOIN_ENABLED', () => {
+    it('returns 404 on every new route and reports capability false while off', async () => {
+      process.env.FAMILY_DISTANT_JOIN_ENABLED = 'false';
+      try {
+        const caps = await t.call(t.who.Pokowner, 'get', '/capabilities');
+        expect(caps.body.familyDistantJoin).toBe(false);
+
+        const checks: Array<['get' | 'post', string, object?]> = [
+          ['post', '/distant-join/invites', { targetPersonId: t.p.Narayan }],
+          ['post', '/distant-join/invites/accept', { token: 'a'.repeat(43) }],
+          ['get', '/distant-join/second-yes'],
+          ['get', `/distant-join/second-yes/${UNKNOWN}`],
+          ['post', `/distant-join/second-yes/${UNKNOWN}/answer`, { decision: 'YES' }],
+          ['get', '/distant-join/paths/drafts'],
+          ['post', '/distant-join/paths/drafts', { steps: [] }],
+          ['post', '/distant-join/paths/submit', { steps: [] }],
+          ['post', '/distant-join/unplaced/invites', {}],
+          ['post', '/distant-join/unplaced/accept', { token: 'a'.repeat(43) }],
+          ['get', '/distant-join/unplaced/me'],
+          ['get', '/distant-join/unplaced/me/invites'],
+          ['get', '/distant-join/unplaced/me/chat'],
+          ['post', '/distant-join/unplaced/me/chat', { text: 'hello' }],
+          ['post', '/distant-join/unplaced/me/leave'],
+          ['get', `/distant-join/families/${t.family}/unplaced`],
+          ['post', `/distant-join/unplaced/${UNKNOWN}/place-existing`, { personId: t.p.Narayan }],
+          ['post', `/distant-join/unplaced/${UNKNOWN}/end`, {}],
+        ];
+        for (const [method, path, body] of checks) {
+          const res = await t.call(t.who.Pokowner, method, path, body);
+          expect(res.status).toBe(404);
+        }
+      } finally {
+        process.env.FAMILY_DISTANT_JOIN_ENABLED = 'true';
+      }
+      const capsOn = await t.call(t.who.Pokowner, 'get', '/capabilities');
+      expect(capsOn.body.familyDistantJoin).toBe(true);
+    });
+  });
+
+  describe('Part A: distant relative already in tree requires second yes', () => {
+    it('refuses close family on the distant route so close family stays as today', async () => {
+      const res = await t.call(t.who.Pokowner, 'post', '/distant-join/invites', {
+        targetPersonId: t.p.Poksis,
+      });
+      expect(res.status).toBe(409);
+      expect(res.body.errorCode).toBe('USE_CLOSE_RELATIVE_INVITE');
+    });
+
+    it('requires a second yes from a closer relative or admin, blocks inviter/newcomer/unrelated, and handles two answering at once', async () => {
+      const targetId = await t.person('MohanTarget');
+      await t.parent('Narayan', 'MohanTarget');
+      await t.person('MohanSib');
+      await t.parent('Narayan', 'MohanSib');
+      const closer = await t.signIn('MohanSib');
+      await t.person('Unrelated');
+      const stranger = await t.signIn('Unrelated');
+      const newcomer = await adultAccount('Mohan Applicant');
+
+      const issued = await t.must(t.who.Pokowner, 'post', '/distant-join/invites', {
+        targetPersonId: targetId,
+        way: 'QR',
+        relationPath: [
+          { name: 'Pokowner', relation: 'SELF', personId: t.p.Pokowner, isInTree: true },
+          { name: null, relation: 'PARENT', isInTree: false },
+          { name: 'Mohan Fictional', relation: 'CHILD', isInTree: false },
+        ],
+      });
+      expect(issued.token).toBeTruthy();
+
+      // Newcomer says "this is me" -> WAITING_SECOND (NOT joined yet).
+      const accepted = await t.must(newcomer, 'post', '/distant-join/invites/accept', { token: issued.token });
+      expect(accepted.status).toBe('WAITING_SECOND');
+      const personBefore = (await t.db.query('SELECT is_claimed, claimed_user_id FROM persons WHERE id = $1', [targetId])).rows[0];
+      expect(personBefore.is_claimed).toBe(false);
+      expect(personBefore.claimed_user_id).toBeNull();
+
+      // Wrong people cannot give the second yes.
+      const byInviter = await t.call(t.who.Pokowner, 'post', `/distant-join/second-yes/${issued.id}/answer`, { decision: 'YES' });
+      expect(byInviter.status).toBe(403);
+      expect(byInviter.body.errorCode).toBe('SECOND_YES_SELF_NOT_ALLOWED');
+
+      const byNewcomer = await t.call(newcomer, 'post', `/distant-join/second-yes/${issued.id}/answer`, { decision: 'YES' });
+      expect(byNewcomer.status).toBe(403);
+
+      const byStranger = await t.call(stranger, 'post', `/distant-join/second-yes/${issued.id}/answer`, { decision: 'YES' });
+      expect(byStranger.status).toBe(403);
+      expect(byStranger.body.errorCode).toBe('SECOND_YES_NOT_ALLOWED');
+
+      // Closer relative sees it in pending list.
+      const list = await t.must(closer, 'get', '/distant-join/second-yes');
+      expect(list.some((r: { id: string }) => r.id === issued.id)).toBe(true);
+
+      // Two eligible people (closer relative + another admin) answer at the exact same moment.
+      await t.person('SecondAdmin');
+      const secondAdmin = await t.signIn('SecondAdmin');
+      await t.db.query(
+        `UPDATE family_memberships SET role = 'ADMIN' WHERE account_id = $1 AND family_id = $2`,
+        [secondAdmin.userId, t.family],
+      );
+
+      const [r1, r2] = await Promise.all([
+        t.call(closer, 'post', `/distant-join/second-yes/${issued.id}/answer`, { decision: 'YES' }),
+        t.call(secondAdmin, 'post', `/distant-join/second-yes/${issued.id}/answer`, { decision: 'YES' }),
+      ]);
+      expect([r1.status, r2.status].sort()).toEqual([200, 409]);
+
+      const personAfter = (await t.db.query('SELECT is_claimed, claimed_user_id FROM persons WHERE id = $1', [targetId])).rows[0];
+      expect(personAfter.is_claimed).toBe(true);
+      expect(personAfter.claimed_user_id).toBe(newcomer.userId);
+    });
+
+    it('keeps person unclaimed on SOMEONE_ELSE and NOT_SURE', async () => {
+      const targetId = await t.person('SitaTarget');
+      await t.parent('Narayan', 'SitaTarget');
+      await t.person('SitaParent');
+      await t.parent('SitaParent', 'SitaTarget');
+      const closer = await t.signIn('SitaParent');
+      const applicant = await adultAccount('Sita Applicant');
+
+      const issued = await t.must(t.who.Poksis, 'post', '/distant-join/invites', { targetPersonId: targetId });
+      await t.must(applicant, 'post', '/distant-join/invites/accept', { token: issued.token });
+      const ans = await t.must(closer, 'post', `/distant-join/second-yes/${issued.id}/answer`, { decision: 'SOMEONE_ELSE' });
+      expect(ans.status).toBe('SOMEONE_ELSE');
+
+      const person = (await t.db.query('SELECT is_claimed FROM persons WHERE id = $1', [targetId])).rows[0];
+      expect(person.is_claimed).toBe(false);
+    });
+  });
+
+  describe('Part B: step-by-step path proposes missing people via change_requests only', () => {
+    it('enforces max hops and rejects circular paths', async () => {
+      const tooLong = Array.from({ length: 10 }, (_, idx) => ({
+        name: `Step ${idx}`,
+        relation: idx === 0 ? 'SELF' : 'CHILD',
+        isInTree: false,
+      }));
+      const rLong = await t.call(t.who.Pokowner, 'post', '/distant-join/paths/submit', { steps: tooLong });
+      expect(rLong.status).toBe(400);
+      expect(rLong.body.errorCode).toBe('PATH_TOO_LONG');
+
+      const circular = [
+        { name: 'Me', relation: 'SELF', personId: t.p.Pokowner, isInTree: true },
+        { name: 'Again', relation: 'PARENT', personId: t.p.Pokowner, isInTree: true },
+      ];
+      const rCirc = await t.call(t.who.Pokowner, 'post', '/distant-join/paths/submit', { steps: circular });
+      expect(rCirc.status).toBe(400);
+      expect(rCirc.body.errorCode).toBe('PATH_CIRCULAR');
+    });
+
+    it('creates change requests only for missing steps, stores forgotten name as "Name not known", never writes persons directly', async () => {
+      const beforePersons = (await t.db.query('SELECT count(*)::int AS n FROM persons')).rows[0].n;
+      const submitted = await t.must(t.who.Pokowner, 'post', '/distant-join/paths/submit', {
+        targetName: 'Mohan Chaudhary',
+        steps: [
+          { name: 'Pokowner', relation: 'SELF', personId: t.p.Pokowner, isInTree: true },
+          { name: 'Harka', relation: 'PARENT', personId: t.p.Harka, isInTree: true },
+          { name: null, relation: 'PARENT', isInTree: false, fillInLater: true },
+          { name: 'Gopal Fictional', relation: 'CHILD', isInTree: false },
+          { name: 'Mohan Fictional', relation: 'CHILD', isInTree: false },
+        ],
+      });
+      expect(submitted.status).toBe('SUBMITTED');
+      expect(submitted.changeRequestIds).toHaveLength(3);
+
+      const afterPersons = (await t.db.query('SELECT count(*)::int AS n FROM persons')).rows[0].n;
+      expect(afterPersons).toBe(beforePersons);
+
+      const crs = (await t.db.query(
+        'SELECT status, proposed_changes FROM genealogy_change_requests WHERE id = ANY($1::uuid[]) ORDER BY created_at ASC',
+        [submitted.changeRequestIds],
+      )).rows;
+      expect(crs).toHaveLength(3);
+      for (const cr of crs) expect(cr.status).toBe('PENDING');
+      const unknown = crs.find((c: { proposed_changes: { nameUnknown?: boolean } }) => c.proposed_changes.nameUnknown);
+      expect(unknown.proposed_changes.primaryNameEnglish).toBe('Name not known');
+      expect(unknown.proposed_changes.primaryNameNepali).toBe('नाम थाहा छैन');
+    });
+  });
+
+  describe('Part C: "Place not known yet"', () => {
+    it('blocks under-18 and unknown-age accounts from joining without a place', async () => {
+      const inv = await t.must(t.who.Pokowner, 'post', '/distant-join/unplaced/invites', { kind: 'NEEDS_PLACE' });
+      const minor = await minorAccount('Young Fictional');
+      const rMinor = await t.call(minor, 'post', '/distant-join/unplaced/accept', { token: inv.token });
+      expect(rMinor.status).toBe(403);
+      expect(rMinor.body.errorCode).toBe('MINOR_NOT_ALLOWED');
+
+      const noAge = await noAgeAccount();
+      const rNoAge = await t.call(noAge, 'post', '/distant-join/unplaced/accept', { token: inv.token });
+      expect(rNoAge.status).toBe(403);
+      expect(rNoAge.body.errorCode).toBe('ADULT_AGE_NOT_KNOWN');
+    });
+
+    it('enforces max 5 waiting per inviter', async () => {
+      await t.person('LimitInviter');
+      const inviter = await t.signIn('LimitInviter');
+      for (let i = 0; i < 5; i++) {
+        const inv = await t.must(inviter, 'post', '/distant-join/unplaced/invites', { kind: 'NEEDS_PLACE' });
+        const acc = await adultAccount(`Waiter ${i} Fictional`);
+        const joined = await t.must(acc, 'post', '/distant-join/unplaced/accept', { token: inv.token });
+        expect(joined.status).toBe('WAITING');
+      }
+      const sixth = await t.call(inviter, 'post', '/distant-join/unplaced/invites', { kind: 'NEEDS_PLACE' });
+      expect(sixth.status).toBe(409);
+      expect(sixth.body.errorCode).toBe('UNPLACED_LIMIT_REACHED');
+    });
+
+    it('gives zero family sight on EVERY read address, allows only chat with inviter and invited-by-name posts/events', async () => {
+      const inv = await t.must(t.who.Pokowner, 'post', '/distant-join/unplaced/invites', { kind: 'NEEDS_PLACE' });
+      const salma = await adultAccount('Salma Fictional');
+      const me = await t.must(salma, 'post', '/distant-join/unplaced/accept', { token: inv.token });
+      expect(me.status).toBe('WAITING');
+
+      const accRow = (await t.db.query('SELECT person_id FROM user_accounts WHERE id = $1', [salma.userId])).rows[0];
+      expect(accRow.person_id).toBeNull();
+      const fmCount = (await t.db.query('SELECT count(*)::int AS n FROM family_memberships WHERE account_id = $1', [salma.userId])).rows[0].n;
+      expect(fmCount).toBe(0);
+
+      const openPost = (await t.must(t.who.Poksis, 'post', '/community/posts', { title: 'SecretFamPost', content: 'SecretFamWords', category: 'DISCUSSION' })).id;
+      const invitedPost = (await t.must(t.who.Poksis, 'post', '/community/posts', { title: 'SalmaInvitedPost', content: 'Welcome Salma', category: 'DISCUSSION' })).id;
+      await t.db.query("UPDATE community_posts SET status='PUBLISHED' WHERE id = ANY($1::uuid[])", [[openPost, invitedPost]]);
+      await t.must(t.who.Poksis, 'post', `/distant-join/posts/${invitedPost}/invite`, { unplacedId: me.id });
+
+      const openEvent = (await t.must(t.who.Poksis, 'post', '/calendar/events', {
+        title: 'SecretFamEvent', description: 'Private', location: 'Home', eventType: 'GENERAL_EVENT',
+        audienceScope: 'COMMUNITY', startsAt: new Date(Date.now() + 3 * 86_400_000).toISOString(), reminderOffsets: [],
+      })).id;
+      const invitedEvent = (await t.must(t.who.Poksis, 'post', '/calendar/events', {
+        title: 'SalmaInvitedEvent', description: 'Dinner', location: 'Courtyard', eventType: 'GENERAL_EVENT',
+        audienceScope: 'INVITED_ONLY', startsAt: new Date(Date.now() + 4 * 86_400_000).toISOString(), reminderOffsets: [],
+      })).id;
+      await t.db.query('INSERT INTO event_invitations (event_id, invited_user_id) VALUES ($1, $2)', [invitedEvent, salma.userId]);
+
+      const leaked: string[] = [];
+      const secrets = ['SecretFamPost', 'SecretFamEvent', 'Pokchild', 'Pokowner', 'Prvadmin', t.p.Pokchild, t.p.Prvadmin, openPost, openEvent];
+      for (const route of surface.readRoutes()) {
+        if (route.startsWith('/distant-join/unplaced/me') || route === '/capabilities' || route === '/health' || route.startsWith('/auth')) continue;
+        const count = (route.match(/:\w+/g) ?? []).length;
+        const url = route.replace(/:\w+/g, () => count === 1 ? t.p.Pokowner : t.family);
+        const res = await t.call(salma, 'get', url);
+        const text = JSON.stringify(res.body ?? {});
+        for (const secret of secrets) {
+          if (text.includes(secret) && !url.includes(secret)) {
+            leaked.push(`${route} leaked ${secret}`);
+          }
+        }
+      }
+      expect(leaked).toEqual([]);
+
+      const myInvites = await t.must(salma, 'get', '/distant-join/unplaced/me/invites');
+      const titles = myInvites.items.map((i: { title: string }) => i.title).sort();
+      expect(titles).toEqual(['SalmaInvitedEvent', 'SalmaInvitedPost']);
+
+      const sent = await t.must(salma, 'post', '/distant-join/unplaced/me/chat', { text: 'Hello from Salma' });
+      expect(sent.text).toBe('Hello from Salma');
+      const inviterChat = await t.must(t.who.Pokowner, 'get', `/distant-join/unplaced/${me.id}/chat`);
+      expect(inviterChat.messages.some((m: { text: string }) => m.text === 'Hello from Salma')).toBe(true);
+
+      const left = await t.must(salma, 'post', '/distant-join/unplaced/me/leave');
+      expect(left.left).toBe(true);
+    }, 600000);
+
+    it('hides unplaced members invited by a private branch from outside admins', async () => {
+      await t.must(t.who.Prvadmin, 'post', `/family-branches/${dharan}/privacy`, { private: true });
+      try {
+        const inv = await t.must(t.who.Prvadmin, 'post', '/distant-join/unplaced/invites', { kind: 'NEEDS_PLACE' });
+        const hiddenGuest = await adultAccount('PrivateGuest Fictional');
+        await t.must(hiddenGuest, 'post', '/distant-join/unplaced/accept', { token: inv.token });
+
+        const ownerView = await t.must(t.who.Pokowner, 'get', `/distant-join/families/${t.family}/unplaced`);
+        expect(ownerView.members.some((m: { name: string }) => m.name === 'PrivateGuest Fictional')).toBe(false);
+
+        const badPath = await t.call(t.who.Pokowner, 'post', '/distant-join/paths/submit', {
+          steps: [{ name: 'Hidden', relation: 'SELF', personId: t.p.Prvcousin, isInTree: true }],
+        });
+        expect(badPath.status).toBe(404);
+      } finally {
+        await t.db.query("UPDATE family_branches SET privacy_changed_at = NOW() - INTERVAL '25 hours' WHERE id = $1", [dharan]);
+        await t.must(t.who.Prvadmin, 'post', `/family-branches/${dharan}/privacy`, { private: false });
+      }
+    });
+
+    it('prevents two admins from placing the same unplaced member at once, enforces one account per person, and supports admin end', async () => {
+      const inv = await t.must(t.who.Pokowner, 'post', '/distant-join/unplaced/invites', { kind: 'NEEDS_PLACE' });
+      const guest = await adultAccount('RaceGuest Fictional');
+      const unplaced = await t.must(guest, 'post', '/distant-join/unplaced/accept', { token: inv.token });
+
+      const freeSpot = await t.person('FreeSpot');
+      await t.parent('Narayan', 'FreeSpot');
+
+      const taken = await t.call(t.who.Pokowner, 'post', `/distant-join/unplaced/${unplaced.id}/place-existing`, {
+        personId: t.p.Poksis,
+      });
+      expect(taken.status).toBe(409);
+      expect(taken.body.errorCode).toBe('PERSON_ALREADY_CLAIMED');
+
+      await t.person('RaceAdmin');
+      const secondAdmin = await t.signIn('RaceAdmin');
+      await t.db.query(
+        `UPDATE family_memberships SET role = 'ADMIN' WHERE account_id = $1 AND family_id = $2`,
+        [secondAdmin.userId, t.family],
+      );
+
+      const [p1, p2] = await Promise.all([
+        t.call(t.who.Pokowner, 'post', `/distant-join/unplaced/${unplaced.id}/place-existing`, { personId: freeSpot }),
+        t.call(secondAdmin, 'post', `/distant-join/unplaced/${unplaced.id}/place-existing`, { personId: freeSpot }),
+      ]);
+      expect([p1.status, p2.status].sort()).toEqual([200, 409]);
+
+      const inv2 = await t.must(t.who.Pokowner, 'post', '/distant-join/unplaced/invites', { kind: 'MIT_FRIEND' });
+      const mit = await adultAccount('Binita Fictional');
+      const mitRow = await t.must(mit, 'post', '/distant-join/unplaced/accept', { token: inv2.token });
+      expect(mitRow.status).toBe('MIT_FRIEND');
+      const ended = await t.must(t.who.Pokowner, 'post', `/distant-join/unplaced/${mitRow.id}/end`, { reason: 'No longer needed' });
+      expect(ended.status).toBe('ENDED');
+    });
+  });
+
+  describe('Migration 160 down and up', () => {
+    it('rolls back cleanly and reapplies cleanly', async () => {
+      const root = join(__dirname, '../../../database/migrations');
+      const downSql = readFileSync(join(root, '160_distant_join.down.sql'), 'utf8');
+      const upSql = readFileSync(join(root, '160_distant_join.sql'), 'utf8');
+      await t.db.query(downSql);
+      const gone = await t.db.query(
+        `SELECT count(*)::int AS n FROM information_schema.tables
+          WHERE table_name IN ('unplaced_memberships', 'unplaced_invites', 'distant_relative_joins', 'relation_path_drafts', 'post_direct_invites')`,
+      );
+      expect(gone.rows[0].n).toBe(0);
+      await t.db.query(upSql);
+      const back = await t.db.query(
+        `SELECT count(*)::int AS n FROM information_schema.tables
+          WHERE table_name IN ('unplaced_memberships', 'unplaced_invites', 'distant_relative_joins', 'relation_path_drafts', 'post_direct_invites')`,
+      );
+      expect(back.rows[0].n).toBe(5);
+    });
+  });
+});

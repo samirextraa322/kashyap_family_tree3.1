@@ -30,6 +30,7 @@ import { CapabilitiesModule } from './modules/capabilities/capabilities.module';
 import { AnalyticsExceptionFilter, AnalyticsModule } from './modules/analytics';
 import { RetentionModule } from './modules/retention';
 import { FamiliesModule } from './modules/families/families.module';
+import { DistantJoinModule } from './modules/distant-join/distant-join.module';
 import { PrivacyRequestsModule } from './modules/privacy-requests';
 
 @Module({
@@ -72,6 +73,7 @@ import { PrivacyRequestsModule } from './modules/privacy-requests';
     GenealogyImportModule,
     CapabilitiesModule,
     FamiliesModule,
+    DistantJoinModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: AppThrottlerGuard },

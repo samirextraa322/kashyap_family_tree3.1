@@ -69,6 +69,10 @@ const BY_FAMILY: ReadonlyArray<readonly [table: string, family: string]> = [
   ['genealogy_import_batches', '(SELECT family_id FROM branches WHERE id = t.branch_id)'],
   ['genealogy_change_requests', requestFamilySql('t')],
   ['link_samples', '(SELECT family_id FROM branches WHERE id = t.branch_id)'],
+  ['distant_relative_joins', 't.family_id'],
+  ['relation_path_drafts', 't.family_id'],
+  ['unplaced_memberships', 't.family_id'],
+  ['unplaced_invites', 't.family_id'],
 ];
 
 /** Records of people rather than of one family: [table, SQL for the accounts behind it]. */
@@ -123,6 +127,10 @@ const BY_BRANCH: ReadonlyArray<readonly [table: string, hidden: string]> = [
   ['elder_question_answers', `${person('elder_person_id')} OR ${account('asker_user_id')}`],
   ['genealogy_change_requests', hiddenChangeSql('t', '$2::uuid[]', '$3::uuid[]')],
   ['access_invites', `${person('issuer_person_id')} OR ${account('issuer_account_id')}`],
+  ['distant_relative_joins', `${person('target_person_id')} OR ${person('inviter_person_id')}`],
+  ['relation_path_drafts', `${person('author_person_id')} OR ${account('author_user_id')}`],
+  ['unplaced_memberships', `${person('inviter_person_id')} OR ${account('inviter_user_id')}`],
+  ['unplaced_invites', `${person('inviter_person_id')} OR ${account('inviter_user_id')}`],
 ];
 const BRANCH_HIDDEN_SQL = BY_BRANCH.map(([table, hidden]) => `SELECT t.id FROM ${table} t WHERE t.id = ANY($1::uuid[]) AND (${hidden})`).join(' UNION ');
 

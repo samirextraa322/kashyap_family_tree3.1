@@ -45,7 +45,8 @@ export function accountFamiliesSql(account: string): string {
     UNION SELECT family_id FROM let_in
     UNION SELECT ${first}
      WHERE NOT EXISTS (SELECT 1 FROM own_families) AND NOT EXISTS (SELECT 1 FROM let_in)
-       AND NOT EXISTS (SELECT 1 FROM family_memberships past WHERE past.account_id = ${account} AND past.family_id <> ${first})`;
+       AND NOT EXISTS (SELECT 1 FROM family_memberships past WHERE past.account_id = ${account} AND past.family_id <> ${first})
+       AND NOT EXISTS (SELECT 1 FROM unplaced_memberships up WHERE up.account_id = ${account} AND up.status IN ('WAITING', 'MIT_FRIEND'))`;
 }
 
 /** SQL: may the account see what belongs to the family in `family`? */
