@@ -151,12 +151,6 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
         toolbarHeight: MediaQuery.textScalerOf(context)
             .scale(kToolbarHeight)
             .clamp(kToolbarHeight, 92),
-        leading: IconButton(
-          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-          onPressed: () => Navigator.maybeOf(context)?.pop(),
-          icon: const AppIcon(AppGlyph.back, size: 24),
-        ),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,

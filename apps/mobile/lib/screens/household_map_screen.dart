@@ -131,13 +131,6 @@ class _HouseholdMapState extends State<HouseholdMapScreen> {
     final copy = context.launchText;
     final groups = _groupedPoints(context);
     return Scaffold(appBar:AppBar(
-      leading: Navigator.maybeOf(context)?.canPop() == true
-          ? IconButton(
-              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-              onPressed: () => Navigator.maybeOf(context)?.pop(),
-              icon: const AppIcon(AppGlyph.back, size: 24),
-            )
-          : null,
       title:Text(copy(ne:'परिवार बस्ने ठाउँ',en:'Family areas')),
     ),
     body:_loading?const LoadingRows.page():PullToRefresh(onRefresh:_load,label:copy(ne:'नक्सा फेरि लोड गर्नुहोस्',en:'Refresh map'),child:ListView(physics:const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.all(20),children:[

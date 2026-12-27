@@ -264,13 +264,6 @@ class _MyFamilyScreenState extends State<MyFamilyScreen> {
         );
     return Scaffold(
       appBar: AppBar(
-        leading: Navigator.maybeOf(context)?.canPop() == true
-            ? IconButton(
-                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                onPressed: () => Navigator.maybeOf(context)?.pop(),
-                icon: const AppIcon(AppGlyph.back, size: 24),
-              )
-            : null,
         title: Text(copy(ne: 'मेरा नातेदार', en: 'My relatives')),
       ),
       body: ListView(children: [

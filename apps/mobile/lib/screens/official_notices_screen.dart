@@ -148,13 +148,6 @@ class _OfficialNoticesScreenState extends State<OfficialNoticesScreen> {
     final errorMessage = _errorKey == null ? null : _errorMessage(context, _errorKey!);
     return Scaffold(
       appBar: AppBar(
-        leading: Navigator.maybeOf(context)?.canPop() == true
-            ? IconButton(
-                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                onPressed: () => Navigator.maybeOf(context)?.pop(),
-                icon: const AppIcon(AppGlyph.back, size: 24),
-              )
-            : null,
         title: Text(copy(ne: 'प्रशासनिक सूचनाहरू', en: 'Official notices')),
       ),
       body: !_sameSession

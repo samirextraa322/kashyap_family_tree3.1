@@ -45,28 +45,21 @@ class FamilyPageTopBar extends StatelessWidget {
     final large = usesLargeFamilyText(context);
     final backButton = onBack == null
         ? null
-        : Semantics(
-            button: true,
-            label: MaterialLocalizations.of(context).backButtonTooltip,
-            excludeSemantics: true,
-            child: SizedBox(
-              width: 48,
-              height: 48,
-              child: Material(
-                color: colors.stone,
-                shape: const CircleBorder(),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  key: backKey,
-                  onTap: onBack,
-                  child: Center(
-                    child: AppIcon(
-                      AppGlyph.back,
-                      size: 22,
-                      color: colors.text,
-                    ),
-                  ),
-                ),
+        : IconButton(
+            key: backKey,
+            tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+            style: IconButton.styleFrom(
+              backgroundColor: colors.stone,
+              foregroundColor: colors.text,
+              minimumSize: const Size(48, 48),
+            ),
+            onPressed: onBack,
+            icon: Semantics(
+              label: MaterialLocalizations.of(context).backButtonTooltip,
+              child: AppIcon(
+                AppGlyph.back,
+                size: 24,
+                color: colors.text,
               ),
             ),
           );

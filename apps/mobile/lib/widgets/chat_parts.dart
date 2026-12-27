@@ -581,14 +581,3 @@ class ChatJumpToNewestButton extends StatelessWidget {
     );
   }
 }
-
-/// The one back arrow of the chat pages; null where there is no page to go back to.
-Widget? chatBackButton(BuildContext context) =>
-    Navigator.maybeOf(context)?.canPop() == true
-        ? IconButton(
-            tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-            onPressed: () => Navigator.maybeOf(context)?.pop(),
-            icon: const AppIcon(AppGlyph.back, size: 24),
-          )
-        : null;

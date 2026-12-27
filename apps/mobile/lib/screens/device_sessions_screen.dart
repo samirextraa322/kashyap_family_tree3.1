@@ -3,7 +3,6 @@ import '../localization/launch_copy.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
-import '../widgets/look/app_icon.dart';
 import '../widgets/look/quiet_loading.dart';
 import '../widgets/look/look_parts.dart';
 
@@ -141,13 +140,6 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
     final destructive = Theme.of(context).colorScheme.error;
     return Scaffold(
       appBar: AppBar(
-        leading: Navigator.maybeOf(context)?.canPop() == true
-            ? IconButton(
-                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                onPressed: () => Navigator.maybeOf(context)?.pop(),
-                icon: const AppIcon(AppGlyph.back, size: 24),
-              )
-            : null,
         title: Text(copy(ne: 'मेरा फोन र यन्त्र', en: 'My devices')),
       ),
       body: RefreshIndicator(

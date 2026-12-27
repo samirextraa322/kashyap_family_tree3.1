@@ -4,7 +4,6 @@ import '../localization/launch_copy.dart';
 import '../models/person.dart';
 import '../services/close_family.dart';
 import '../services/genealogy_api_service.dart';
-import '../widgets/chat_parts.dart';
 import '../widgets/person_avatar.dart';
 import '../widgets/person_finder.dart';
 import '../widgets/look/app_icon.dart';
@@ -69,7 +68,6 @@ class _NewMessageScreenState extends State<NewMessageScreen> {
     const go = AppIcon(AppGlyph.next);
     return Scaffold(
       appBar: AppBar(
-          leading: chatBackButton(context),
           title: Text(copy(ne: 'नयाँ सन्देश', en: 'New message'))),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),

@@ -5,7 +5,6 @@ import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
 import '../services/relative_invitations.dart';
 import '../widgets/heritage.dart';
-import '../widgets/look/app_icon.dart';
 
 class PersonInvitationScreen extends StatefulWidget {
   const PersonInvitationScreen({super.key, required this.api, this.onLinked});
@@ -138,13 +137,6 @@ class _PersonInvitationScreenState extends State<PersonInvitationScreen> {
     final copy = context.launchText;
     return Scaffold(
         appBar: AppBar(
-            leading: Navigator.maybeOf(context)?.canPop() == true
-                ? IconButton(
-                    tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                    onPressed: () => Navigator.maybeOf(context)?.pop(),
-                    icon: const AppIcon(AppGlyph.back, size: 24),
-                  )
-                : null,
             title:
                 Text(copy(ne: 'परिवारको निमन्त्रणा', en: 'Family invitation'))),
         body: SafeArea(

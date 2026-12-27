@@ -7,7 +7,6 @@ import '../services/genealogy_api_service.dart';
 import '../services/phone_guard.dart';
 import '../services/qr_join.dart';
 import '../theme/app_theme.dart';
-import '../widgets/look/app_icon.dart';
 import '../widgets/look/quiet_loading.dart';
 import '../widgets/look/look_parts.dart';
 
@@ -141,13 +140,6 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
         );
     return Scaffold(
       appBar: AppBar(
-        leading: Navigator.maybeOf(context)?.canPop() == true
-            ? IconButton(
-                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                onPressed: () => Navigator.maybeOf(context)?.pop(),
-                icon: const AppIcon(AppGlyph.back, size: 24),
-              )
-            : null,
         title: Text(labels['title']!),
       ),
       body: SingleChildScrollView(
