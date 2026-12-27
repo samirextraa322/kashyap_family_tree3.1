@@ -78,14 +78,14 @@ export interface ChangeRequestRecord {
 }
 
 /** The record whose branch answers: a newcomer's "add me" has no target, but may name a relative. */
-function reviewPersonId(req: ChangeRequestRecord): string | null {
+export function reviewPersonId(req: ChangeRequestRecord): string | null {
   if (req.request_type !== 'ADD_ME') return req.target_person_id ?? null;
   const asked = (req.proposed_changes ?? {}) as { invitedPersonId?: string; relativePersonId?: string };
   return asked.invitedPersonId ?? asked.relativePersonId ?? null;
 }
 
 /** The branch a request about somebody not yet in the tree would write into. */
-function proposedBranchId(req: ChangeRequestRecord): string | null {
+export function proposedBranchId(req: ChangeRequestRecord): string | null {
   const changes = (req.proposed_changes ?? {}) as { branchId?: unknown; newPerson?: { branchId?: unknown } };
   const branchId = req.request_type === 'NEW_PERSON' ? changes.branchId
     : req.request_type === 'MEMORIAL' ? changes.newPerson?.branchId : null;
@@ -1211,7 +1211,7 @@ export class ChangeRequestsService {
   }
 
   /** The review's own checks of who may decide a request, as a yes or no. */
-  private readonly decides: Decides = async (client, actor, req) => {
+  readonly decides: Decides = async (client, actor, req) => {
     try {
       assertMayAnswerNewcomer(req, actor);
       await this.validateBranchAuthority(client, actor, req);

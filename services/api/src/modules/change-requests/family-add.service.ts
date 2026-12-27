@@ -936,7 +936,7 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
         .map(nameKey).some((key) => key && wanted.has(key)));
   }
 
-  private async similarPeople(client: PoolClient, p: Proposal): Promise<string[]> {
+  async similarPeople(client: PoolClient, p: Proposal): Promise<string[]> {
     const changes = p.changes;
     const names = ([['ne', changes.primaryNameNepali], ['en', changes.primaryNameEnglish]] as const)
       .filter(([, fullName]) => !!fullName)
