@@ -48,6 +48,18 @@ void main() {
     expect(type('1990'), '1990');
   });
 
+  test('a dash after the year or month stays, and alone means nothing', () {
+    expect(type('2040-'), '2040-');
+    expect(type('२०४०-'), '2040-');
+    expect(type('2040-5-'), '2040-05-');
+    expect(type('204005-'), '2040-05-');
+    expect(type('2040--05'), '2040-05');
+    expect(type('-'), '');
+    expect(erase('2040-'), '2040');
+    expect(typedDate('2040-'), '2040');
+    expect(typedDate(' 2040-05-14 '), '2040-05-14');
+  });
+
   test('erasing never gets stuck on a dash', () {
     var text = '2040-05-14';
     for (var i = 0; i < 10 && text.isNotEmpty; i++) {

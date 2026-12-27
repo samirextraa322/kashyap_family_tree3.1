@@ -89,7 +89,7 @@ class _MyBirthDateCardState extends State<MyBirthDateCard> {
 
   Future<void> _save() async {
     if (!_current || _saving) return;
-    final value = _typed.text.trim();
+    final value = typedDate(_typed.text);
     final whole = RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value);
     if (!whole && !(_bs && RegExp(r'^\d{4}$').hasMatch(value))) {
       setState(() => _result = _Result.invalid);

@@ -31,10 +31,17 @@ class DateTypingFormatter extends TextInputFormatter {
     }
     var all = digits.toString();
     if (all.length > 8) all = all.substring(0, 8);
+    // A dash typed after the year or the month stays: when it vanished, the box looked as if it
+    // took a year and nothing more.
+    final dash = growing &&
+        parts.length > 1 &&
+        parts.last.isEmpty &&
+        (all.length == 4 || all.length == 6);
     final text = [
       all.substring(0, all.length.clamp(0, 4)),
       if (all.length > 4) all.substring(4, all.length.clamp(4, 6)),
       if (all.length > 6) all.substring(6),
+      if (dash) '',
     ].join('-');
     return TextEditingValue(
         text: text, selection: TextSelection.collapsed(offset: text.length));
@@ -42,6 +49,9 @@ class DateTypingFormatter extends TextInputFormatter {
 }
 
 const dateTyping = [DateTypingFormatter()];
+
+/// What was typed, without a dash that nothing follows yet: "2040-" is the year 2040.
+String typedDate(String text) => text.trim().replaceFirst(RegExp(r'-+$'), '');
 
 /// A whole typed date that could be a real day.
 bool validBirthDate(String value, String calendar) {
