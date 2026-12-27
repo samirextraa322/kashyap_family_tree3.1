@@ -390,27 +390,25 @@ void main() {
       await show(tester, dashboard(server));
     }
 
-    testWidgets('invite comes before the photo, right below My family',
+    testWidgets('solo family always shows Grow your tree with invite above photo',
         (tester) async {
       await home(tester, solo: true);
-      expect(key('home-next-invite'), findsOneWidget);
-      expect(key('home-next-photo'), findsNothing);
-      final step = tester.getTopLeft(key('home-next-invite')).dy;
-      expect(step,
-          greaterThan(tester.getTopLeft(find.text('My family')).dy));
-      expect(step - tester.getBottomLeft(key('home-section-myFamily')).dy,
-          lessThan(40));
+      expect(find.byKey(const ValueKey('home-card-of-day-grow')), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-grow-invite')), findsOneWidget);
+      expect(find.text('Add your photo'), findsOneWidget);
+      expect(
+          tester.getTopLeft(find.byKey(const ValueKey('home-grow-invite'))).dy,
+          lessThan(tester.getTopLeft(find.text('Add your photo')).dy));
     });
 
-    testWidgets('a bigger family keeps the old order and place',
+    testWidgets('bigger family keeps combined Grow your tree card below Family news',
         (tester) async {
       await home(tester, solo: false);
-      expect(key('home-next-photo'), findsOneWidget);
-      expect(key('home-next-invite'), findsNothing);
+      expect(find.byKey(const ValueKey('home-card-of-day-grow')), findsOneWidget);
+      expect(find.text('Add your photo'), findsOneWidget);
       expect(
-          tester.getTopLeft(key('home-next-photo')).dy -
-              tester.getBottomLeft(key('home-section-myFamily')).dy,
-          greaterThan(100));
+          tester.getTopLeft(find.byKey(const ValueKey('home-card-of-day-grow'))).dy,
+          greaterThan(tester.getTopLeft(find.byKey(const ValueKey('home-feed-top'))).dy));
     });
   });
 

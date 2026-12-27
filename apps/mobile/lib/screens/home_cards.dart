@@ -16,7 +16,11 @@ class HomeHeroCard extends StatelessWidget {
       required this.button,
       this.ask,
       this.photo,
-      this.date});
+      this.date,
+      this.onTap});
+
+  /// Optional action when tapping the card body outside its buttons.
+  final VoidCallback? onTap;
 
   /// An event's day, beside the words.
   final Widget? date;
@@ -33,7 +37,7 @@ class HomeHeroCard extends StatelessWidget {
   final Widget? photo;
 
   /// Small enough for the name to lead the card, with one thin ring.
-  static const faceSize = 80.0;
+  static const faceSize = 68.0;
 
   @override
   Widget build(BuildContext context) {
@@ -88,16 +92,20 @@ class HomeHeroCard extends StatelessWidget {
           ],
           Align(alignment: AlignmentDirectional.centerStart, child: button),
         ]);
+    final inner = Padding(
+      padding: EdgeInsets.fromLTRB(
+          16, large ? 10 : 16, 16, person == null ? 14 : 0),
+      child: person == null ? words : _withPhoto(context, words, person),
+    );
     return SoftCard(
         margin: EdgeInsets.zero,
         clipBehavior: Clip.antiAlias,
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(
-              16, large ? 10 : 16, 16, person == null ? 14 : 0),
-          child: person == null
-              ? words
-              : _withPhoto(context, words, person),
-        ));
+        child: onTap == null
+            ? inner
+            : InkWell(
+                onTap: onTap,
+                child: inner,
+              ));
   }
 
   Widget _withPhoto(BuildContext context, Widget words, Widget person) {

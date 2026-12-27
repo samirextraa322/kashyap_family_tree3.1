@@ -11,7 +11,9 @@ import '../theme/app_theme.dart';
 import '../services/relative_invitations.dart';
 import '../widgets/heritage.dart';
 import '../widgets/invite_relative.dart';
+import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
+import 'new_family/distant_join_flows.dart';
 
 const inviteDownloadUrl = String.fromEnvironment('INVITE_DOWNLOAD_URL');
 const inviteShareChannel = MethodChannel('kashyap/share');
@@ -195,6 +197,9 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
   /// The server says personal links are switched off.
   bool _linksOff = false;
 
+  /// PLACE-46: distant relatives & place not known yet.
+  bool _distantOn = false;
+
   bool get _current => mounted && widget.api.pushSessionGeneration == _session;
 
   @override
@@ -233,7 +238,10 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
     final server = await widget.api.capabilities();
     // No answer is not "switched off".
     if (_current && !identical(server, Capabilities.none)) {
-      setState(() => _linksOff = !server.relativeInvites);
+      setState(() {
+        _linksOff = !server.relativeInvites;
+        _distantOn = server.familyDistantJoin;
+      });
     }
   }
 
@@ -920,6 +928,32 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
                 ),
               ),
             if (_codesOn) ..._familyCodes(context),
+            if (_distantOn) ...[
+              const SizedBox(height: 12),
+              SoftCard(
+                margin: EdgeInsets.zero,
+                clipBehavior: Clip.antiAlias,
+                child: LinkRow(
+                  key: const Key('access-invite-distant'),
+                  glyph: AppGlyph.tree,
+                  title: copy(
+                    ne: 'उहाँको नाता के पर्छ?',
+                    en: 'How are they related?',
+                  ),
+                  subtitle: copy(
+                    ne: 'टाढाका आफन्त वा स्थान थाहा नभएका व्यक्तिलाई जोड्नुहोस्',
+                    en: 'Invite a distant relative or someone without a known place',
+                  ),
+                  onTap: () => Navigator.push<void>(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => DistantInviteChoiceScreen(api: widget.api),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
             if (_emailOn) ...[
               HeritageHeading(
                 copy(ne: 'इमेलबाट अनुमति दिनुहोस्', en: 'Allow by email'),

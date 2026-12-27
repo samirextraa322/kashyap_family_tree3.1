@@ -20,6 +20,7 @@ import 'connect/connect_detail_screen.dart';
 import 'connect/connect_shared.dart';
 import 'my_family_screen.dart';
 import 'new_family/family_page_parts.dart';
+import 'new_family/distant_join_flows.dart';
 
 const _buttonSize = Size.fromHeight(52);
 
@@ -45,6 +46,7 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
   String? _problem;
   bool _connectOn = false;
   bool _branchesOn = false;
+  bool _distantOn = false;
   bool _earlierOpen = false;
   List<FamilyConnection> _connections = const [];
   String? _connectionsProblem;
@@ -80,6 +82,7 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
         _family = null;
         _connectOn = false;
         _branchesOn = false;
+        _distantOn = false;
         _earlierOpen = false;
         _connections = const [];
       });
@@ -134,10 +137,12 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
       }
       var connectOn = _connectOn;
       var branchesOn = _branchesOn;
+      var distantOn = _distantOn;
       try {
         final caps = await widget.api.capabilities();
         connectOn = caps.familiesConnect;
         branchesOn = caps.familyBranches;
+        distantOn = caps.familyDistantJoin;
       } catch (_) {
         // Keep previously known capabilities on a transient error.
       }
@@ -171,6 +176,7 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
         _family = family;
         _connectOn = connectOn;
         _branchesOn = branchesOn;
+        _distantOn = distantOn;
         _problem = null;
         if (connections != null && connGen == _connectionsGen) {
           _connections = connections;
@@ -241,12 +247,14 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
       if (!_current || familyGen != _familyGen) return;
       var connectOn = false;
       var branchesOn = false;
+      var distantOn = false;
       List<FamilyConnection> connections = const [];
       String? connectionsProblem;
       try {
         final caps = await widget.api.capabilities();
         connectOn = caps.familiesConnect;
         branchesOn = caps.familyBranches;
+        distantOn = caps.familyDistantJoin;
       } catch (_) {
         connectOn = false;
         branchesOn = false;
@@ -266,6 +274,7 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
         _family = family;
         _connectOn = connectOn;
         _branchesOn = branchesOn;
+        _distantOn = distantOn;
         if (connGen == _connectionsGen) {
           _connections = connections;
           _connectionsProblem = connectionsProblem;
@@ -605,6 +614,37 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
             key: ValueKey('review-${family.id}'),
             api: widget.api,
             familyId: family.id),
+      if (_distantOn && (family.role == 'OWNER' || family.role == 'ADMIN')) ...[
+        const SizedBox(height: 12),
+        SoftCard(
+          margin: EdgeInsets.zero,
+          clipBehavior: Clip.antiAlias,
+          child: LinkRow(
+            key: const Key('family-waiting-place-row'),
+            glyph: AppGlyph.addPerson,
+            title: copy(
+              ne: 'स्थान खोज्न बाँकी',
+              en: 'Waiting for a place',
+            ),
+            subtitle: copy(
+              ne: 'वृक्षमा स्थान नराखिएका सदस्यहरू हेर्नुहोस्',
+              en: 'View members who joined without a tree place',
+            ),
+            onTap: _busy
+                ? null
+                : () => Navigator.push<void>(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => FindTheirPlaceFlowScreen(
+                          api: widget.api,
+                          familyId: family.id,
+                          familyName: family.name(nepali),
+                        ),
+                      ),
+                    ),
+          ),
+        ),
+      ],
       if (needsAnswer.isNotEmpty) ...[
         const SizedBox(height: 16),
         SoftCard(

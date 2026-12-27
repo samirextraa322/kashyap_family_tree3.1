@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kashyap_mobile/config/app_layout.dart';
 import 'package:kashyap_mobile/screens/events/event_summary.dart';
+import 'package:kashyap_mobile/screens/home/home_feed_cards.dart';
 import 'package:kashyap_mobile/screens/person_search_screen.dart';
 import 'package:kashyap_mobile/theme/app_theme.dart';
 import 'package:kashyap_mobile/widgets/look/page_header.dart';
@@ -126,30 +127,53 @@ void main() {
         (tester) async {
       await _open(tester, language: language, width: width, scale: scale);
       final heights = <double>{}, titles = <double>{}, buttons = <double>{};
+      final buttonSizes = <Size>{};
+      double? homeHeaderBottom;
+      double? homeContentTop;
       for (final tab in AppTab.values) {
         await _tab(tester, tab);
         final header = find.byType(PageHeader);
-        heights.add(tester.getSize(header).height);
-        // The title is the largest writing on the header.
-        final words = tester
-            .widgetList<RichText>(find.descendant(
-                of: header, matching: find.byType(RichText)))
-            .where((w) => RegExp(r'[A-Za-z\u0900-\u097F]{2}')
-                .hasMatch(w.text.toPlainText()))
-            .toList()
-          ..sort((a, b) => (b.text.style?.fontSize ?? 0)
-              .compareTo(a.text.style?.fontSize ?? 0));
-        titles.add(tester.getRect(find.byWidget(words.first)).top);
-        buttons.add(tester
-            .getRect(find
-                .descendant(of: header, matching: find.byType(IconButton))
-                .last)
-            .center
-            .dy);
+        final headerRect = tester.getRect(header);
+        if (tab == AppTab.home) {
+          homeHeaderBottom = headerRect.bottom;
+          final firstContent = find.byWidgetPredicate((w) =>
+              w.key == const ValueKey('home-to-review') ||
+              w.key == const ValueKey('home-waiting') ||
+              w.key == const ValueKey('home-section-nextInFamily'));
+          homeContentTop = tester
+              .widgetList(firstContent)
+              .map((w) => tester.getRect(find.byWidget(w)).top)
+              .reduce((a, b) => a < b ? a : b);
+        } else {
+          heights.add(headerRect.height);
+          // The title is the largest writing on the header.
+          final words = tester
+              .widgetList<RichText>(find.descendant(
+                  of: header, matching: find.byType(RichText)))
+              .where((w) => RegExp(r'[A-Za-z\u0900-\u097F]{2}')
+                  .hasMatch(w.text.toPlainText()))
+              .toList()
+            ..sort((a, b) => (b.text.style?.fontSize ?? 0)
+                .compareTo(a.text.style?.fontSize ?? 0));
+          titles.add(tester.getRect(find.byWidget(words.first)).top);
+        }
+        final topButtons = tester.widgetList<IconButton>(
+            find.descendant(of: header, matching: find.byType(IconButton)));
+        expect(topButtons, isNotEmpty, reason: tab.name);
+        for (final btn in topButtons) {
+          final rect = tester.getRect(find.byWidget(btn));
+          buttons.add(rect.center.dy);
+          buttonSizes.add(rect.size);
+        }
       }
       expect(heights, hasLength(1), reason: '$heights');
       expect(titles, hasLength(1), reason: '$titles');
       expect(buttons, hasLength(1), reason: '$buttons');
+      expect(buttonSizes, hasLength(1), reason: '$buttonSizes');
+      expect(homeContentTop, greaterThanOrEqualTo(homeHeaderBottom!),
+          reason: 'Home content begins below its header');
+      expect(homeContentTop! - homeHeaderBottom, lessThanOrEqualTo(24),
+          reason: 'Home content begins close below its header');
     });
   }
 
@@ -173,8 +197,12 @@ void main() {
   testWidgets('Home: the three answers look alike until one is given',
       (tester) async {
     await _open(tester, language: 'en', width: 390, scale: 1);
-    Finder chip(String answer) => find.byWidgetPredicate((w) =>
-        w is ChoiceChip && '${(w.key as ValueKey?)?.value}'.endsWith(answer));
+    final strip = find.byType(HomeComingUpStrip);
+    Finder chip(String answer) => find.descendant(
+        of: strip,
+        matching: find.byWidgetPredicate((w) =>
+            w is ChoiceChip &&
+            '${(w.key as ValueKey?)?.value}'.endsWith(answer)));
     ChoiceChip of(String answer) => tester.widget(chip(answer).first);
     final answers = ['GOING', 'MAYBE', 'DECLINED'];
     await tester.scrollUntilVisible(chip('MAYBE'), 200,
@@ -185,7 +213,11 @@ void main() {
       expect(of(answer).backgroundColor, isNull);
     }
     expect({for (final a in answers) of(a).labelStyle?.color}, hasLength(1));
-    expect(tester.widget<EventReplyButtons>(find.byType(EventReplyButtons)).red,
+    expect(
+        tester
+            .widget<EventReplyButtons>(
+                find.descendant(of: strip, matching: find.byType(EventReplyButtons)))
+            .red,
         isTrue);
   });
 

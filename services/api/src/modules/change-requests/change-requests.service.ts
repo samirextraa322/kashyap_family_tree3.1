@@ -741,6 +741,21 @@ export class ChangeRequestsService {
         return { status: 'ALREADY_APPROVED', gcr };
       }
 
+      // Dependency guard: a missing relative hanging on an earlier addition cannot be approved until the earlier one is approved.
+      if (gcr.waits_for_id && gcr.status === ChangeRequestStatus.ON_HOLD) {
+        const parentReq = (await client.query<{ status: string }>(
+          'SELECT status FROM genealogy_change_requests WHERE id = $1',
+          [gcr.waits_for_id],
+        )).rows[0];
+        if (!parentReq || parentReq.status !== ChangeRequestStatus.APPROVED) {
+          throw new ConflictException({
+            errorCode: 'WAITS_FOR_EARLIER_RELATIVE',
+            message: 'Approve the earlier relative first before approving this one.',
+            messageNepali: 'यो अनुमोदन गर्नुअघि अघिल्लो आफन्तलाई अनुमोदन गर्नुहोस्।',
+          });
+        }
+      }
+
       // Check reviewable states: PENDING, RESUBMITTED, ESCALATED
       const reviewableStates = [
         ChangeRequestStatus.PENDING,
@@ -1320,7 +1335,20 @@ export class ChangeRequestsService {
 
   private async validateBranchAuthority(client: any, actor: AuthenticatedUser, req: ChangeRequestRecord) {
     if (isMainAdmin(actor)) return;
-    const personId = reviewPersonId(req);
+    let personId = reviewPersonId(req);
+    if (!personId && req.waits_for_id) {
+      personId = (await client.query(
+        `WITH RECURSIVE chain AS (
+           SELECT id, target_person_id, waits_for_id, 0 AS depth FROM genealogy_change_requests WHERE id = $1
+           UNION ALL
+           SELECT r.id, r.target_person_id, r.waits_for_id, c.depth + 1
+             FROM genealogy_change_requests r JOIN chain c ON r.id = c.waits_for_id
+            WHERE c.target_person_id IS NULL AND c.depth < 12
+         )
+         SELECT target_person_id FROM chain WHERE target_person_id IS NOT NULL ORDER BY depth ASC LIMIT 1`,
+        [req.waits_for_id],
+      )).rows[0]?.target_person_id ?? null;
+    }
     const branchId: string | null | undefined = personId
       ? (await client.query('SELECT branch_id FROM persons WHERE id = $1', [personId])).rows[0]?.branch_id
       : proposedBranchId(req);

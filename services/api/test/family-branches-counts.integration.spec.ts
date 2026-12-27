@@ -20,6 +20,7 @@ describe('A private branch: nothing outside changes when something is added insi
   /** Everything this viewer can read, by address, with what changes from one minute to the next taken out. */
   const readAll = async (who: Who) => {
     const out: Record<string, string> = {};
+    const urls: string[] = [];
     const steady = (text: string) => text
       .replace(/\d{4}-\d\d-\d\dT[\d:.]+Z?/g, 'TIME')
       .replace(/"(requestId|traceId|correlationId|path|serverTime|nextCursor|sig|expiresAt)":"[^"]*"/g, '"$1":""');
@@ -32,10 +33,18 @@ describe('A private branch: nothing outside changes when something is added insi
       for (const values of !count ? [[]] : things.map((thing) => Array(count).fill(thing))) {
         let n = 0;
         const url = route.replace(/:\w+/g, () => values[n++]) + (query && `?${query}`);
-        const answer = await t.call(who, 'get', url);
-        out[url] = `${answer.status} ${steady(JSON.stringify(answer.body) + (answer.body && Object.keys(answer.body).length ? '' : answer.text ?? ''))}`;
+        urls.push(url);
       }
     }
+    // Several at a time: one after another took this test to its limit of fifteen minutes.
+    const read = async (url: string) => {
+      const answer = await t.call(who, 'get', url);
+      out[url] = `${answer.status} ${steady(JSON.stringify(answer.body) + (answer.body && Object.keys(answer.body).length ? '' : answer.text ?? ''))}`;
+    };
+    const waiting = [...urls];
+    await Promise.all(Array.from({ length: 6 }, async () => {
+      for (let url = waiting.shift(); url; url = waiting.shift()) await read(url);
+    }));
     for (const [name, url, body] of [
       ['audience', '/calendar/events/preview', { audienceScope: 'FAMILY' }],
       ['notice', '/notifications/broadcasts/preview', { scope: 'ALL', familyId: t.family }],
@@ -80,6 +89,7 @@ describe('A private branch: nothing outside changes when something is added insi
 
   beforeAll(async () => {
     t = await branchFamily('family_branches_counts');
+    await t.f.app.listen(0); // One open door for all: many requests at once need it.
     surface = readSurface(() => t as never, UNKNOWN);
     (t as unknown as { A: unknown }).A = { father: t.p.Pokowner, grandfather: t.p.Harka };
     ({ dharan } = await t.branches());

@@ -167,6 +167,8 @@ export type DeliveryTarget =
   | { kind: 'family' }
   /** "To review" on My family. An app that does not know the word opens the inbox. */
   | { kind: 'toReview' }
+  | { kind: 'secondYes' }
+  | { kind: 'waitingForPlace' }
   | { kind: 'inbox' };
 
 const UUID_PATTERN = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
@@ -219,6 +221,9 @@ export class NotificationInboxService {
         : action === 'CALENDAR_EVENT_RSVP_REMINDER' ? 'कार्यक्रमको जवाफ दिनुहोस्। (Please reply to a family event)'
         : action === 'CALENDAR_EVENT_PHOTOS_ADDED' ? 'कार्यक्रममा नयाँ फोटो थपिए। (New event photos were added)'
         : 'कार्यक्रम अपडेट उपलब्ध छ। (An event update is available)',
+    };
+    if (['DISTANT_SECOND_YES_NEEDED', 'DISTANT_SECOND_YES_ANSWERED', 'UNPLACED_MEMBER_WAITING'].includes(action)) return {
+      category: 'WORKFLOW', destination: '/distant-join', message: `${FAMILY_NOTICES[action].ne} (${FAMILY_NOTICES[action].en})`,
     };
     if (isFamilyNotice(action)) return {
       category: 'WORKFLOW', destination: '/family', message: `${FAMILY_NOTICES[action].ne} (${FAMILY_NOTICES[action].en})`,
@@ -587,6 +592,8 @@ export class NotificationInboxService {
     }
     if (action === CLAIM_FOR_ADMIN || action === ADDITION_FOR_ADMIN) return { kind: 'toReview' };
     if (action === 'CHANGE_REQUEST_CONFIRMED_BY_RELATIVE' || action === 'FAMILY_ADD_OBJECTED' || action === ADDITION_NOT_CHECKED) return { kind: 'myRequests' };
+    if (action === 'DISTANT_SECOND_YES_NEEDED') return { kind: 'secondYes' };
+    if (action === 'UNPLACED_MEMBER_WAITING') return { kind: 'waitingForPlace' };
     if (isFamilyNotice(action)) return { kind: 'family' };
     return { kind: 'inbox' };
   }

@@ -19,6 +19,7 @@ import 'calendar_event_detail_screen.dart';
 import 'person_search_screen.dart';
 import 'our_roots_screen.dart';
 import 'person_detail_screen.dart';
+import 'new_family/distant_join_flows.dart';
 import 'official_notices_screen.dart';
 import 'link_requests_screen.dart';
 import 'member_disputes_screen.dart';
@@ -64,7 +65,8 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
       // Taken back or answered: the line says so, and there is no page to open.
       if(notice['settled']==true){}
       // Waiting requests are answered under "To review" on My family.
-      else if(notice['action']=='FAMILY_ADD_FOR_ADMIN'||notice['action']=='JOIN_CLAIM_FOR_ADMIN'){await Navigator.push(context,MaterialPageRoute(builder:(_)=>FamilyGroupScreen(api:widget.apiService)));}
+      else if(notice['action']=='FAMILY_ADD_FOR_ADMIN'||notice['action']=='JOIN_CLAIM_FOR_ADMIN'||notice['action']=='UNPLACED_MEMBER_WAITING'||notice['action']=='DISTANT_SECOND_YES_ANSWERED'){await Navigator.push(context,MaterialPageRoute(builder:(_)=>FamilyGroupScreen(api:widget.apiService)));}
+      else if(notice['action']=='DISTANT_SECOND_YES_NEEDED'){await Navigator.push(context,MaterialPageRoute(builder:(_)=>SecondYesFlowScreen(api:widget.apiService)));}
       // A family admin decides on the admin website; this app has no page for it.
       else if(notice['action']=='FAMILY_SAFETY_LATER_JOINS'){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(context.launchText(ne:'यसको निर्णय एडमिन वेबसाइट खोलेर गर्नुहोस्।',en:'Open the admin website to decide this.'))));}
       else if('${notice['action']}'.startsWith('CULTURE_ARTICLE_')){await Navigator.push(context,MaterialPageRoute(builder:(_)=>OurRootsScreen(api:widget.apiService,learnFirst:true)));}
@@ -87,7 +89,7 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
       else if(target=='/broadcasts'){await Navigator.push(context,MaterialPageRoute(builder:(_)=>OfficialNoticesScreen(
         apiService:widget.apiService, initialNoticeId:notice['broadcastId'] is String?notice['broadcastId'] as String:null)));}
       else if(target=='/change-requests'){await Navigator.push(context,MaterialPageRoute(builder:(_)=>MyChangeRequestsScreen(api:widget.apiService)));}
-      else if(target=='/family'){await Navigator.push(context,MaterialPageRoute(builder:(_)=>FamilyGroupScreen(api:widget.apiService)));}
+      else if(target=='/family'||target=='/distant-join'){await Navigator.push(context,MaterialPageRoute(builder:(_)=>FamilyGroupScreen(api:widget.apiService)));}
       else if(target=='/link-requests'){await Navigator.push(context,MaterialPageRoute(builder:(_)=>LinkRequestsScreen(api:widget.apiService)));}
       else if(target=='/claims'){
         // Notifications intentionally omit private person IDs. Let the member

@@ -265,6 +265,7 @@ final _chatMessages = RegExp(r'^/chat/conversations/([^/?]+)/messages$');
 const _chatListPath = '/chat/conversations';
 const _maxCachedMessages = 30;
 const _homeFeedPaths = {
+  '/community/posts?limit=2',
   '/community/posts?limit=10',
   '/genealogy/link-requests',
   '/genealogy/link-requests?relations=all',

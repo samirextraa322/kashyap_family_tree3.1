@@ -96,6 +96,7 @@ describe('E2-2 BS conversion gate (AC-BS-SWITCH-1)', () => {
         familiesStart: false,
         familiesConnect: false,
         familyBranches: false,
+        familyDistantJoin: false,
         calendarDatasetVersion: BS_CALENDAR_DATASET_VERSION,
       });
       expect(on).toMatchObject({ bsConversionApproved: true });

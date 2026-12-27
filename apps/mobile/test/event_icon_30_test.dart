@@ -228,6 +228,8 @@ void main() {
       press(tester, find.text('View tree', skipOffstage: false));
 
   Future<void> relative(WidgetTester tester) async {
+    await tester.tap(find.byKey(const ValueKey('home-search-button')));
+    await tester.pumpAndSettle();
     final field =
         find.byKey(const Key('family-search-query'), skipOffstage: false);
     await Scrollable.ensureVisible(tester.element(field), alignment: .2);

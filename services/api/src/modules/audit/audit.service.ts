@@ -1,7 +1,7 @@
 import { branchHidden, hiddenChangeSql } from '../../database/repositories/branch-wall';
 import { hiddenIds } from '../auth';
 import { administeredFamilies } from '../../common/authority/may-administer';
-import { inFamilySql, reportedInFamiliesSql, requestFamilySql, sharesFamilySql, FIRST_FAMILY_ID } from '../../database/repositories/families';
+import { inFamilySql, requestFamilySql, mayModerateMessageSql, chatMessageHiddenByBranchSql, FIRST_FAMILY_ID } from '../../database/repositories/families';
 import { Injectable, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { AttentionDto, AttentionKey, Role } from '@kashyap/contracts';
 import { canModerate } from '../auth';
@@ -118,8 +118,8 @@ export class AuditService {
   await add('comments',moderatorAll,moderator,`FROM (SELECT DISTINCT r.comment_id FROM community_comment_reports r
     JOIN community_comments c ON c.id=r.comment_id JOIN community_posts p ON p.id=c.post_id
     WHERE r.status='OPEN' AND p.deleted_at IS NULL AND ($1 OR COALESCE(p.branch_id,p.family_id)=ANY($2::uuid[])) AND ${mine('p.family_id')} AND ${from('c.author_user_id')}) reported`);
-  await add('messages',moderatorAll,own,`FROM chat_message_reports WHERE status='OPEN' AND ($1 OR ${reportedInFamiliesSql('(SELECT sender_id FROM chat_messages WHERE id=message_id)','$2')})
-    AND ${sharesFamilySql('$3::uuid','(SELECT sender_id FROM chat_messages WHERE id=message_id)')} AND ${from('(SELECT sender_id FROM chat_messages WHERE id=message_id)')}`);
+  await add('messages',moderatorAll,own,`FROM chat_message_reports r JOIN chat_messages m ON m.id=r.message_id
+    WHERE r.status='OPEN' AND ${mayModerateMessageSql('$3::uuid','m','$1','$2')} AND NOT ${chatMessageHiddenByBranchSql('m','$4','$5')}`);
   // The same rows as the page of event and photo reports (ContentReportsService.listReports).
   await add('reports',central,[...branchAdmin,...own],`FROM content_reports r JOIN calendar_events e ON e.id=r.event_id
     WHERE r.status='OPEN' AND e.recurrence_rule_id IS NULL AND ($1 OR COALESCE(e.branch_id,e.family_id)=ANY($2::uuid[])) AND ${mine('e.family_id')} AND ${from('e.host_user_id')}`);

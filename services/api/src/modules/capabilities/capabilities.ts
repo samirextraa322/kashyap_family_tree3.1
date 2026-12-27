@@ -10,6 +10,7 @@ import { relativeInvitesEnabled } from '../../platform/config/relative-invites';
 import { familiesStartEnabled } from '../../platform/config/families-start';
 import { familiesConnectEnabled } from '../../platform/config/families-connect';
 import { familyBranchesEnabled } from '../../platform/config/family-branches';
+import { familyDistantJoinEnabled } from '../../platform/config/family-distant-join';
 import { BS_CALENDAR_DATASET_VERSION } from '@kashyap/localization';
 
 export interface Capabilities {
@@ -33,6 +34,8 @@ export interface Capabilities {
   familiesConnect: boolean;
   /** FAMILIES: branches that start from an ancestor can be made and looked after. */
   familyBranches: boolean;
+  /** PLACE-46: distant relatives (second yes, step-by-step path) and "place not known yet". */
+  familyDistantJoin: boolean;
   /** Signing in needs an invite, so the app offers members the "allow by email" page. */
   accessInvitesEnforced: boolean;
   bsConversionApproved: boolean;
@@ -82,6 +85,7 @@ export function capabilities(
     familiesStart: familiesStartEnabled(env),
     familiesConnect: familiesConnectEnabled(env),
     familyBranches: familyBranchesEnabled(env),
+    familyDistantJoin: familyDistantJoinEnabled(env),
     accessInvitesEnforced: env.AUTH_ACCESS_INVITES_ENFORCED === 'true',
     bsConversionApproved,
     communityReactionType: communityReactionConfig(env).type,

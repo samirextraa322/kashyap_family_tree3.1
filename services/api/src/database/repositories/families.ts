@@ -24,6 +24,7 @@ const MAIN_ADMINS = `('${Role.SUPER_ADMIN}', '${Role.CENTRAL_ADMIN}')`;
  *    Central Admin has the first family for that, and no role of theirs gives them another;
  *  - an account with none of these sees the family that let it in (invite, family code, relative invitation);
  *  - and somebody nobody let in, who never had anything to do with another family, sees the first, as before.
+ * Whoever joined as "place not known yet" sees no family by these last two, also after leaving or being ended.
  */
 export function accountFamiliesSql(account: string): string {
   const first = `'${FIRST_FAMILY_ID}'::uuid`;
@@ -40,12 +41,14 @@ export function accountFamiliesSql(account: string): string {
           UNION SELECT rp.family_id FROM relative_invitations ri JOIN persons rp ON rp.id = ri.target_person_id WHERE ri.opened_by = ${account}
         ) door
        WHERE NOT EXISTS (SELECT 1 FROM own_families)
-         AND NOT EXISTS (SELECT 1 FROM family_memberships gone WHERE gone.account_id = ${account} AND gone.family_id = door.family_id AND gone.status = 'ENDED'))
+         AND NOT EXISTS (SELECT 1 FROM family_memberships gone WHERE gone.account_id = ${account} AND gone.family_id = door.family_id AND gone.status = 'ENDED')
+         AND NOT EXISTS (SELECT 1 FROM unplaced_memberships up WHERE up.account_id = ${account} AND up.family_id = door.family_id AND up.status <> 'PLACED'))
     SELECT family_id FROM own_families
     UNION SELECT family_id FROM let_in
     UNION SELECT ${first}
      WHERE NOT EXISTS (SELECT 1 FROM own_families) AND NOT EXISTS (SELECT 1 FROM let_in)
-       AND NOT EXISTS (SELECT 1 FROM family_memberships past WHERE past.account_id = ${account} AND past.family_id <> ${first})`;
+       AND NOT EXISTS (SELECT 1 FROM family_memberships past WHERE past.account_id = ${account} AND past.family_id <> ${first})
+       AND NOT EXISTS (SELECT 1 FROM unplaced_memberships up WHERE up.account_id = ${account} AND up.status <> 'PLACED')`;
 }
 
 /** SQL: may the account see what belongs to the family in `family`? */
@@ -76,6 +79,35 @@ export const reportedInFamiliesSql = (account: string, families: string): string
  */
 export const mayModerateSenderSql = (viewer: string, sender: string, central: string, families: string): string =>
   `(${sharesFamilySql(viewer, sender)} AND (${central} OR ${reportedInFamiliesSql(sender, families)}))`;
+
+/**
+ * SQL: may this moderator read and decide a report about this chat message (`messageAlias` on `chat_messages`)?
+ * Covers both normal member chats and chats inside an unplaced membership (`direct_key = 'unplaced:<id>:...'`),
+ * where the unplaced sender has no person or family membership yet.
+ */
+export const mayModerateMessageSql = (viewer: string, messageAlias: string, central: string, families: string): string =>
+  `(${mayModerateSenderSql(viewer, `${messageAlias}.sender_id`, central, families)}
+    OR EXISTS (
+      SELECT 1 FROM chat_conversations uc
+        JOIN unplaced_memberships um ON uc.direct_key LIKE 'unplaced:' || um.id::text || ':%'
+       WHERE uc.id = ${messageAlias}.conversation_id
+         AND ${inFamilySql(viewer, 'um.family_id')}
+         AND ((${central} AND ${firstFamilySql('um.family_id')}) OR um.family_id = ANY(${families}::uuid[]))
+    ))`;
+
+/**
+ * SQL: true when a chat message is hidden from a viewer because its sender OR the inviter of its unplaced
+ * membership is behind a private branch (`hiddenPersons` and `hiddenAccounts` are uuid[] parameters).
+ */
+export const chatMessageHiddenByBranchSql = (messageAlias: string, hiddenPersons: string, hiddenAccounts: string): string =>
+  `(${messageAlias}.sender_id = ANY(${hiddenAccounts}::uuid[])
+    OR EXISTS (
+      SELECT 1 FROM chat_conversations hc
+        JOIN unplaced_memberships hm ON hc.direct_key LIKE 'unplaced:' || hm.id::text || ':%'
+       WHERE hc.id = ${messageAlias}.conversation_id
+         AND ((hm.inviter_person_id IS NOT NULL AND hm.inviter_person_id = ANY(${hiddenPersons}::uuid[]))
+           OR hm.inviter_user_id = ANY(${hiddenAccounts}::uuid[]))
+    ))`;
 
 /**
  * SQL that finds a row when these accounts (a uuid[] parameter) have no family all of them belong to. A group of

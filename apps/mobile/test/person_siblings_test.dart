@@ -240,8 +240,8 @@ void main() {
       expect(xChild, lessThan(xSib));
       expect(xSib, lessThan(xAdd));
 
-      // Invite appears ONLY for the relative returned by the server (parent-1), never for siblings.
-      expect(find.byKey(const ValueKey('home-invite-parent-1')), findsOneWidget);
+      // Approved HOME-46 layout removed repeated Invite buttons under My family avatars.
+      expect(find.byKey(const ValueKey('home-invite-parent-1')), findsNothing);
       expect(find.byKey(const ValueKey('home-invite-sib-1')), findsNothing);
       expect(find.byKey(const ValueKey('home-invite-sib-2')), findsNothing);
     });

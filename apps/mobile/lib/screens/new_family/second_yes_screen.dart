@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../localization/launch_copy.dart';
+import '../../services/friendly_error.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/heritage.dart';
 import '../../widgets/look/look_parts.dart';
@@ -37,7 +38,7 @@ class SecondYesScreen extends StatefulWidget {
 
 class _SecondYesScreenState extends State<SecondYesScreen> {
   bool _busy = false;
-  bool _actionFailed = false;
+  String? _actionError;
   Future<void> Function()? _lastAction;
 
   Future<void> _run(Future<void> Function()? action) async {
@@ -45,13 +46,13 @@ class _SecondYesScreenState extends State<SecondYesScreen> {
     _lastAction = action;
     setState(() {
       _busy = true;
-      _actionFailed = false;
+      _actionError = null;
     });
     try {
       await action();
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
-      setState(() => _actionFailed = true);
+      setState(() => _actionError = friendlyError(error, nepali: context.usesNepali));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -242,14 +243,11 @@ class _SecondYesScreenState extends State<SecondYesScreen> {
                     en: 'Tap "Yes, this is ${info.personName}" only when sure. If wrong, you can stop it.',
                   ),
                 ),
-                if (_actionFailed) ...[
+                if (_actionError != null) ...[
                   const SizedBox(height: 16),
                   FamilyErrorCard(
                     key: const Key('second-yes-action-error'),
-                    message: copy(
-                      ne: 'तपाईंको जवाफ पठाउन सकिएन। कृपया फेरि प्रयास गर्नुहोस्।',
-                      en: 'Your answer was not sent. Please try again.',
-                    ),
+                    message: _actionError!,
                     busy: _busy,
                     retryKey: const Key('second-yes-action-retry'),
                     onRetry: _lastAction == null

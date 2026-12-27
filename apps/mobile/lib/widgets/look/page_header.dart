@@ -28,7 +28,8 @@ class PageHeader extends StatelessWidget {
       {super.key,
       required this.child,
       this.actions = const [],
-      this.leading});
+      this.leading,
+      this.below});
 
   /// With the usual size of words; larger words make it taller.
   static const height = 150.0;
@@ -48,6 +49,9 @@ class PageHeader extends StatelessWidget {
   /// A way back, on a page opened on top of another.
   final Widget? leading;
 
+  /// Full-width line directly under the title and buttons, inside the header.
+  final Widget? below;
+
   @override
   Widget build(BuildContext context) {
     final top = MediaQuery.paddingOf(context).top;
@@ -58,29 +62,53 @@ class PageHeader extends StatelessWidget {
             child: _Round(child: action)),
     ];
     final back = leading == null ? null : _Round(child: leading!);
-    // Large words get the whole width: the buttons move above them.
-    final large = MediaQuery.textScalerOf(context).scale(10) > 12;
-    final words = large
+    // Large words (or a narrow screen with 3 buttons) get the whole width:
+    // the buttons move above them.
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final textLarge = MediaQuery.textScalerOf(context).scale(10) > 12;
+    final large = textLarge || (buttons.length >= 3 && screenWidth < 360);
+    final row = large
         ? Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
                 if (back != null || buttons.isNotEmpty)
-                  Row(children: [
-                    if (back != null) back,
-                    const Spacer(),
-                    ...buttons,
-                  ]),
+                  Wrap(
+                    alignment: WrapAlignment.end,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 0,
+                    runSpacing: 6,
+                    children: [
+                      if (back != null) back,
+                      ...buttons,
+                    ],
+                  ),
                 child,
               ])
         // Title and buttons start on one line on every tab, however long
-        // the words are.
-        : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        // the words are. Home puts its small greeting beside the buttons and
+        // its date row below.
+        : Row(
+            crossAxisAlignment: below == null
+                ? CrossAxisAlignment.start
+                : CrossAxisAlignment.center,
+            children: [
             if (back != null)
               Padding(padding: const EdgeInsets.only(right: 10), child: back),
             Expanded(child: child),
             ...buttons,
           ]);
+    final words = below == null
+        ? row
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              row,
+              const SizedBox(height: 2),
+              below!,
+            ],
+          );
     return AnnotatedRegion<SystemUiOverlayStyle>(
         value: pageBars(context),
         child: LayoutBuilder(builder: (context, box) {
@@ -96,9 +124,11 @@ class PageHeader extends StatelessWidget {
                     minHeight: math.max(heightOn(context), top + 72)),
                 child: Padding(
                     // Large words leave no room to spare above the page.
-                    padding: large
+                    // When only a narrow screen stacked 3 buttons, keep the
+                    // top offset so those buttons align with the other tabs.
+                    padding: textLarge
                         ? EdgeInsets.fromLTRB(20, top, 14, 0)
-                        : EdgeInsets.fromLTRB(20, top + 10, 14, 14),
+                        : EdgeInsets.fromLTRB(20, top + 10, 14, large ? 0 : 14),
                     child: words)),
           ]);
         }));

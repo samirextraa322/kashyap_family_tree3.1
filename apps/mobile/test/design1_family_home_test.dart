@@ -580,7 +580,9 @@ void main() {
       await tester.pumpWidget(_home(_Backend().api()));
       await tester.pumpAndSettle();
       expect(find.text('Namaste, Sita'), findsOneWidget);
-      expect(find.text('9 Poush · Thu, 24 Dec'), findsOneWidget);
+      expect(find.text('9 Poush'), findsOneWidget);
+      expect(find.text('Thu, 24 Dec'), findsOneWidget);
+      expect(find.text('2083 BS'), findsOneWidget);
       expect(find.textContaining('Checking'), findsNothing);
       expect(find.byKey(const ValueKey('home-guidance')), findsNothing);
       expect(find.byKey(const ValueKey('home-add-family')), findsOneWidget);
@@ -760,13 +762,13 @@ void main() {
       expect(find.text('Maya'), findsOneWidget);
       expect(find.text('Child'), findsOneWidget);
       expect(find.text('Generation 5'), findsNothing);
-      expect(_y(tester, find.text('Upcoming')),
+      expect(_y(tester, find.text('Coming up')),
           lessThan(_y(tester, find.text('My family'))));
       expect(_y(tester, find.text('My family')),
           lessThan(_y(tester, find.text('Family news'))));
     });
 
-    testWidgets('a later event appears in Family news instead of the today/tomorrow hero',
+    testWidgets('a later event appears in Coming up when nothing is today/tomorrow',
         (tester) async {
       final backend = _Backend()
         ..events = [
@@ -774,17 +776,17 @@ void main() {
         ];
       await tester.pumpWidget(_home(backend.api()));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('home-next-card')), findsNothing);
+      expect(find.byKey(const ValueKey('home-next-card')), findsOneWidget);
       expect(find.text('Fictional gathering'), findsOneWidget);
       expect(find.byType(RoundFrame), findsNothing);
     });
 
-    testWidgets('an empty month shows the Family news footer and composer',
+    testWidgets('an empty month shows the Family news composer and Our roots',
         (tester) async {
       await tester.pumpWidget(_home(_Backend().api()));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('home-composer')), findsOneWidget);
-      expect(find.byKey(const ValueKey('home-feed-footer')), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-our-roots')), findsOneWidget);
       expect(find.byKey(const ValueKey('home-next-card')), findsNothing);
     });
 

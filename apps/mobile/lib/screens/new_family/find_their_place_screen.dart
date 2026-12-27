@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../localization/launch_copy.dart';
+import '../../services/friendly_error.dart';
 import '../../services/friendly_time.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/heritage.dart';
@@ -42,7 +43,7 @@ class FindTheirPlaceScreen extends StatefulWidget {
 
 class _FindTheirPlaceScreenState extends State<FindTheirPlaceScreen> {
   bool _busy = false;
-  bool _actionFailed = false;
+  String? _actionError;
   Future<void> Function()? _lastAction;
 
   Future<void> _run(Future<void> Function()? action) async {
@@ -50,13 +51,13 @@ class _FindTheirPlaceScreenState extends State<FindTheirPlaceScreen> {
     _lastAction = action;
     setState(() {
       _busy = true;
-      _actionFailed = false;
+      _actionError = null;
     });
     try {
       await action();
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
-      setState(() => _actionFailed = true);
+      setState(() => _actionError = friendlyError(error, nepali: context.usesNepali));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -158,14 +159,11 @@ class _FindTheirPlaceScreenState extends State<FindTheirPlaceScreen> {
                     ),
                   ],
                 ),
-                if (_actionFailed) ...[
+                if (_actionError != null) ...[
                   const SizedBox(height: 14),
                   FamilyErrorCard(
                     key: const Key('find-place-action-error'),
-                    message: copy(
-                      ne: 'अहिले पूरा गर्न सकिएन। फेरि प्रयास गर्नुहोस्।',
-                      en: 'Could not finish that step. Please try again.',
-                    ),
+                    message: _actionError!,
                     busy: _busy,
                     retryKey: const Key('find-place-action-retry'),
                     onRetry: _lastAction == null
