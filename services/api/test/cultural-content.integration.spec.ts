@@ -312,6 +312,20 @@ describe('Culture stories and weekly questions (PostgreSQL/HTTP)', () => {
     expect(items.map((r: { action: string }) => r.action).sort()).toEqual(['CULTURAL_QUESTION_ADDED', 'CULTURAL_QUESTION_CHANGED', 'CULTURAL_QUESTION_MOVED']);
   });
 
+  it('an edit never changes whose question it is, and another family’s question does not exist for the editor', async () => {
+    const shared = (await db.query('SELECT id, text_nepali FROM cultural_weekly_questions WHERE family_id IS NULL LIMIT 1')).rows[0];
+    await post('admin', `/questions/${shared.id}`, { textNepali: shared.text_nepali, isActive: true }).expect(201);
+    expect((await db.query('SELECT family_id FROM cultural_weekly_questions WHERE id=$1', [shared.id])).rows[0].family_id).toBeNull();
+    const family = (await db.query("INSERT INTO families (name_english) VALUES ('Madeup other family') RETURNING id")).rows[0].id;
+    const theirs = (await db.query(
+      "INSERT INTO cultural_weekly_questions (text_nepali, sort_order, family_id) VALUES ('बनावटी अर्को प्रश्न?', 99, $1) RETURNING id", [family])).rows[0].id;
+    await post('admin', `/questions/${theirs}`, { textNepali: 'बदलिएको?', isActive: false }).expect(404);
+    await post('admin', `/questions/${theirs}/move`, { direction: 'up' }).expect(404);
+    expect((await db.query('SELECT text_nepali, is_active, family_id FROM cultural_weekly_questions WHERE id=$1', [theirs])).rows[0])
+      .toEqual({ text_nepali: 'बनावटी अर्को प्रश्न?', is_active: true, family_id: family });
+    await db.query('DELETE FROM cultural_weekly_questions WHERE id=$1', [theirs]);
+  });
+
   it('rolls publication back when the audit record cannot be written', async () => {
     const d = await create();
     await step(d, 'writer', 'SUBMIT');

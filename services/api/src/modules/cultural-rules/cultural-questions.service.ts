@@ -90,6 +90,10 @@ export class CulturalQuestionsService {
     });
   }
 
+  /**
+   * Whose question it is never changes. A main admin may change the app's own questions, which every family
+   * reads, and their own family's; another family's does not exist for them.
+   */
   async edit(id: string, u: AuthenticatedUser, b: Record<string, unknown>) {
     allowedFields(b, ['textNepali', 'textEnglish', 'isActive', 'topic']);
     uuid(id);
@@ -98,10 +102,9 @@ export class CulturalQuestionsService {
     return this.change(u, async (c) => {
       const row = (await c.query<Question>(
         `UPDATE cultural_weekly_questions SET text_nepali=$2,text_english=$3,is_active=$4,updated_by=$5,updated_at=NOW(),
-           topic=CASE WHEN $6 THEN $7 ELSE topic END,
-           family_id=COALESCE(family_id,$8)
-         WHERE id=$1 RETURNING ${COLUMNS}`,
-        [id, textNepali, textEnglish, b.isActive, u.id, b.topic !== undefined, topic, await familyForWrite(c, u.id)],
+           topic=CASE WHEN $6 THEN $7 ELSE topic END
+         WHERE id=$1 AND ${forReader('$5::uuid')} RETURNING ${COLUMNS}`,
+        [id, textNepali, textEnglish, b.isActive, u.id, b.topic !== undefined, topic],
       )).rows[0];
       if (!row) throw new NotFoundException('Question not found');
       await this.record(c, u, 'CULTURAL_QUESTION_CHANGED', id, { textNepali, textEnglish, isActive: b.isActive, topic: row.topic });
