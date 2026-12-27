@@ -930,6 +930,12 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
       case 'FAMILY_ADMIN_ADDED':
       case 'FAMILY_ADMIN_REMOVED':
       case 'FAMILY_OWNER_CHANGED':
+      case 'FAMILY_CONNECTION_TO_REVIEW':
+      case 'FAMILY_CONNECTION_DECLINED':
+      case 'FAMILY_CONNECTION_OBJECTED':
+      case 'FAMILY_CONNECTION_OBJECTION_WITHDRAWN':
+      case 'FAMILY_CONNECTION_OPENED':
+      case 'FAMILY_CONNECTION_ENDED':
         return `${FAMILY_NOTICES[action].ne} (${FAMILY_NOTICES[action].en})`;
       case ADDITION_FOR_ADMIN:
         return FAMILY_ADD_FOR_ADMIN_MESSAGE;

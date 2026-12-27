@@ -340,6 +340,7 @@ export class PersonRepository {
     filter: PersonSearchQueryDto,
     viewer?: any,
     familyScopeIds?: string[],
+    connectedIds?: string[],
   ): Promise<PersonSearchResponseDto & { familyOnlyIds?: string[] }> {
     const page = Math.max(1, filter.page || 1);
     const limit = Math.min(100, Math.max(1, filter.limit || 20));
@@ -355,7 +356,7 @@ export class PersonRepository {
     // Someone known by name only must not be found by anything else about them.
     const aboutMore = filter.branchId || filter.livingStatus || filter.gender || filter.moolGhar?.trim();
     const nameOnlyMatch = () => aboutMore ? 'FALSE' : q ? nameMatchCondition(q, params) : 'TRUE';
-    const usual = appendPersonVisibilityConditions(viewer, params, conditions, { includeArchived: filter.includeArchived, alsoVisible, nameOnlyMatch });
+    const usual = appendPersonVisibilityConditions(viewer, params, conditions, { includeArchived: filter.includeArchived, alsoVisible, nameOnlyMatch, connected: connectedIds });
     // COALESCE: an unclaimed row makes the "own record" test NULL, and NOT NULL would not mark it.
     const familyOnlySql = usual ? `NOT COALESCE(${usual}, FALSE)` : 'FALSE';
     let paramIdx = params.length + 1;

@@ -2,6 +2,7 @@ import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { LivingStatus, PersonDetailDto, PrivacyVisibility, Role } from '@kashyap/contracts';
 import { DatabaseService } from '../../database/database.service';
+import { connectedPeople } from '../../database/repositories/family-door';
 import { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
 import { MediaStorageService } from '../../media/media-storage.service';
 import type { AuthenticatedUser } from '../auth';
@@ -188,6 +189,14 @@ export class PersonPhotoService {
     const rows = (await this.db.query<PersonPhotoRow>(CANDIDATES_SQL, [ids, viewer.userId])).rows;
     if (rows.length === 0) return [];
     const context = this.familyCircles ? await this.familyCircles.withCircles(viewer) : viewer;
-    return rows.filter((row) => this.canSeePhoto(row, context));
+    // A person of a connected family: the circle the connection gives, and no role of the viewer's own family.
+    const across = await connectedPeople(this.db, viewer.userId, rows.map((row) => row.id));
+    return rows.filter((row) => {
+      const through = across.get(row.id);
+      return this.canSeePhoto(row, through ? {
+        userId: viewer.userId, personId: viewer.personId ?? viewer.userId, roles: [], isVerifiedMember: true,
+        circles: { seen: new Map([[row.id, through.circle]]), immediate: new Set() },
+      } : context);
+    });
   }
 }

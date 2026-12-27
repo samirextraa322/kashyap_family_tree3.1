@@ -36,6 +36,7 @@ import { DatabaseService } from '../../database/database.service';
 import { PrivacyEngineService, ViewerContext } from './privacy/privacy-engine.service';
 import { FamilyCirclesService } from './privacy/family-circles.service';
 import { TreeReader } from './tree-reader';
+import { connectedCards, connectedDetail, connectedTree } from './connected-view';
 import { PersonPhotoService } from './person-photo.service';
 import { DuplicateService } from './duplicate.service';
 import { bsOnlyLabel, isBsOnlyDate } from './bs-only-date';
@@ -967,6 +968,14 @@ export class GenealogyService {
       viewer = await this.withCircles(viewer);
       const canonicalRes = await this.personRepo!.resolveCanonicalPerson(id);
       const person = canonicalRes.person;
+      // Somebody of a connected family is shown as a short card, whatever roles the viewer holds in their own.
+      const across = person && !canonicalRes.wasRedirected ? await connectedCards(this.db!, viewer?.userId) : undefined;
+      if (across?.has(person!.id)) {
+        const detail = await connectedDetail(this.db!, across, person!.id);
+        await this.personPhotos?.addPhotoVersions(
+          [detail, ...[...detail.parents, ...detail.spouses, ...detail.children].map((link) => link.person)], viewer);
+        return detail;
+      }
       if (!person || (this.privacyEngine && !this.privacyEngine.isRecordVisible(person, viewer))) throw this.personNotFound();
 
       const activeId = person.id;
@@ -1218,7 +1227,10 @@ export class GenealogyService {
     if (this.isDatabaseAvailable) {
       viewer = await this.withCircles(viewer);
       const root = (await this.personRepo!.resolveCanonicalPerson(query.rootPersonId)).person;
-      const tree = root && await new TreeReader(this.db!, this.privacyEngine!, viewer).read(root.id, ascDepth, descDepth);
+      const across = root ? await connectedCards(this.db!, viewer?.userId) : undefined;
+      const tree = root && (across?.has(root.id)
+        ? await connectedTree(this.db!, across, root.id, ascDepth, descDepth)
+        : await new TreeReader(this.db!, this.privacyEngine!, viewer).read(root.id, ascDepth, descDepth));
       if (!tree) throw this.personNotFound();
       await this.personPhotos?.addPhotoVersions(treeNodes(tree), viewer);
       return tree;

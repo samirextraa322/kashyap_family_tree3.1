@@ -1,6 +1,7 @@
 import { createHmac, randomBytes } from 'crypto';
 import { DatabaseService } from '../../database/database.service';
 import { accountFamiliesSql, FIRST_FAMILY_ID, requestFamilySql } from '../../database/repositories/families';
+import { connectedPeople } from '../../database/repositories/family-door';
 
 /**
  * The wall for everything asked for by id. Before a request is handled, each id in its address, query and body
@@ -85,7 +86,15 @@ export async function hiddenIds(db: DatabaseService, accountId: string | null, i
   return (await db.query<{ id: string }>(HIDDEN_SQL, [ids, accountId])).rows.map((r) => r.id);
 }
 
+/**
+ * The only addresses through which a person of a connected family is read by id: their page, their photo and the
+ * tree from them. Every other route, and every write, stays walled for them.
+ */
+const DOOR_ROUTES = /\/genealogy\/people\/:id(\/photo|\/tree)?$/;
+
 type Request = {
+  method?: string;
+  route?: { path?: unknown };
   params?: Record<string, unknown>;
   query?: unknown;
   body?: unknown;
@@ -115,7 +124,11 @@ export async function wallRequest(db: DatabaseService, accountId: string | null,
       return text;
     });
   }
-  const hidden = await hiddenIds(db, accountId, [...asked]);
+  let hidden = await hiddenIds(db, accountId, [...asked]);
+  const person = typeof request.params?.id === 'string' ? request.params.id.toLowerCase() : null;
+  if (person && hidden.includes(person) && request.method === 'GET' && typeof request.route?.path === 'string' && DOOR_ROUTES.test(request.route.path)) {
+    if ((await connectedPeople(db, accountId, [person])).size) hidden = hidden.filter((id) => id.toLowerCase() !== person);
+  }
   if (!hidden.length) return;
   const swapped = new Map(hidden.map((id) => [id.toLowerCase(), nothing(id)]));
   const swap = (text: string) => text.replace(UUID, (id) => swapped.get(id.toLowerCase()) ?? id);

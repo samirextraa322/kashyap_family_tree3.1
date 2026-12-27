@@ -21,7 +21,11 @@ export function appendPersonVisibilityConditions(
   viewer: PersonVisibilityViewer | undefined,
   params: unknown[],
   conditions: string[],
-  options: { includeArchived?: boolean; alsoVisible?: string; nameOnlyMatch?: () => string } = {},
+  options: {
+    includeArchived?: boolean; alsoVisible?: string; nameOnlyMatch?: () => string;
+    /** People of connected families this viewer sees (family-door.ts); the one way past the family condition. */
+    connected?: string[];
+  } = {},
 ): string | undefined {
   const isSuperAdmin = viewer?.roles?.some((r) => r === 'SUPER_ADMIN' || r === 'CENTRAL_ADMIN');
   let branchAdminBranches: string[] = [];
@@ -47,8 +51,13 @@ export function appendPersonVisibilityConditions(
   }
 
   // Everything below is inside the viewer's families, also for a main admin, whose own is the first.
-  conditions.push(inFamilySql(viewer?.userId ? `$${params.push(viewer.userId)}::uuid` : 'NULL::uuid', 'p.family_id'));
-  if (isSuperAdmin) return undefined;
+  const family = inFamilySql(viewer?.userId ? `$${params.push(viewer.userId)}::uuid` : 'NULL::uuid', 'p.family_id');
+  const orConnected = (own: string) =>
+    options.connected?.length ? `((${own}) OR p.id = ANY($${params.push(options.connected)}::uuid[]))` : own;
+  if (isSuperAdmin) {
+    conditions.push(orConnected(family));
+    return undefined;
+  }
   // PUBLIC pages (never a living child's), the viewer's own record, their family circles, and an admin's branches.
   const open = [`(p.profile_visibility = 'PUBLIC' AND NOT ${livingMinorSql('p')})`];
   if (viewer?.userId) {
@@ -62,9 +71,8 @@ export function appendPersonVisibilityConditions(
     if (line.length) open.push(`(p.id = ANY($${params.push(line)}::uuid[]) AND (${options.nameOnlyMatch?.() ?? 'TRUE'}))`);
     if (branchAdminBranches.length > 0) open.push(`p.branch_id = ANY($${params.push(branchAdminBranches)})`);
   }
-  conditions.push(`(${open.join(' OR ')})`);
-  if (!options.alsoVisible || !viewer?.userId) return undefined;
-  const usual = conditions.pop() as string;
-  conditions.push(`(${usual} OR (${options.alsoVisible}))`);
-  return usual;
+  const usual = `(${open.join(' OR ')})`;
+  const alsoVisible = viewer?.userId ? options.alsoVisible : undefined;
+  conditions.push(orConnected(`${family} AND ${alsoVisible ? `(${usual} OR (${alsoVisible}))` : usual}`));
+  return alsoVisible ? usual : undefined;
 }

@@ -7,6 +7,7 @@ import { familyInviterPersonId } from './family-inviter';
 import { FAMILY_SUGGESTIONS_MAX_DISTANCE } from './family-suggestions.service';
 import { KinshipReadPort } from './privacy/kinship-read';
 import { FamilyCirclesService } from './privacy/family-circles.service';
+import { connectedCards } from './connected-view';
 import { normalizeSearchQuery } from './search-normalization';
 import { PersonSearchQueryDto, PersonSearchResponseDto } from '@kashyap/contracts';
 
@@ -25,11 +26,21 @@ export class SearchService {
 
   async searchPersons(filter: PersonSearchQueryDto, viewer?: ViewerContext): Promise<PersonSearchResponseDto> {
     if (this.familyCircles) viewer = await this.familyCircles.withCircles(viewer);
-    const result = await this.personRepo.searchPersons(filter, viewer, await this.familyScope(filter, viewer));
+    const across = await this.acrossFamilies(filter, viewer);
+    const result = await this.personRepo.searchPersons(filter, viewer, await this.familyScope(filter, viewer), [...across.keys()]);
     const familyOnly = new Set(result.familyOnlyIds);
 
     // Apply explicit search projection with privacy masking
     const projectedItems = result.items.map((item) => {
+      const card = across.get(item.id)?.card;
+      if (card) {
+        return {
+          id: card.id, primaryNameNepali: card.primaryNameNepali, primaryNameEnglish: card.primaryNameEnglish,
+          gender: card.gender, livingStatus: card.livingStatus, generation: card.generation, branchId: '', branchName: '',
+          birthYearBs: card.birthYearBs, isClaimed: false, similarityScore: item.similarityScore, version: 0,
+          fromConnectedFamily: true,
+        };
+      }
       const shown = this.privacyEngine.filterSearchItem(item, viewer);
       // Seen only because a relative invited the account: no birth or death year.
       if (familyOnly.has(item.id)) {
@@ -48,6 +59,19 @@ export class SearchService {
       limit: result.limit,
       hasMore: (result.page - 1) * result.limit + projectedItems.length < result.total,
     };
+  }
+
+  /**
+   * People of connected families are found by a name of at least two letters and by nothing else: any other
+   * filter would probe what their card does not show.
+   */
+  private async acrossFamilies(filter: PersonSearchQueryDto, viewer?: ViewerContext) {
+    const otherFilters = filter.branchId || filter.livingStatus || filter.gender || filter.moolGhar ||
+      (filter.generation !== undefined && filter.generation !== null) || filter.includeArchived;
+    if (!this.db || otherFilters || !filter.query || [...normalizeSearchQuery(filter.query).replace(/[%_\\\s]/g, '')].length < 2) {
+      return new Map<string, never>() as Awaited<ReturnType<typeof connectedCards>>;
+    }
+    return connectedCards(this.db, viewer?.userId);
   }
 
   /**
