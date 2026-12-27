@@ -35,6 +35,33 @@ Status: **Proposed. Not legal advice.** The Privacy Owner must have a qualified 
 | Backups | all | Postgres PITR 7 days, daily snapshots 35 days | Expire | RPO 15 min |
 | Import batches (raw payload) | C3 | Until promotion + 90 days | Delete the payload, keep the report and hash | Consent ref kept |
 
+### SOLO-50 processing inventory
+
+`sole_admin_decisions` is C2 claim-governance metadata: family, claim, applicant, target person,
+admin and decision/undo timestamps, optional prior waiting membership/status, and ids/versions of
+records created by the decision. It contains no contact details or free-text evidence. It follows
+the claim governance-record retention above; the seven-day undo window is an action deadline,
+not a new deletion schedule. The existing two-year closed-claim payload policy also scrubs
+`created_persons` and the prior waiting-membership snapshot after both the decision and closed claim
+are two years old; open disputes stay untouched. This uses the existing retention switch, off by
+default. Claim/account hard deletion
+cascades the decision; self-service account deletion explicitly removes the applicant's decisions
+and clears their admin/undo attribution on other decisions because account rows are soft-deleted.
+The existing audit trail and family tree remain under their existing policies.
+
+The account export includes only the applicant's decision id and decision/undo timestamps. It
+excludes other accounts, person ids and the created-record snapshot. Family and private-branch
+walls register decision ids as belonging to their family and target/applicant. On person merge,
+`person_id` follows the claim to the survivor; `created_persons` retains historical ids/versions,
+so changed or archived records stop cleanup and cannot cause the survivor to be archived.
+
+Read inventory: authenticated `GET /claims/alone-decisions?familyId=...` is limited to eligible
+family/branch admins; `POST /claims/alone-decisions/:id/undo` uses the same authority checks and
+seven-day deadline. `GET /distant-join/unplaced/:id/alone?personId=...` is a family/branch-admin
+placement preview behind the existing distant-join switch. The shared read sweep supplies real
+family and waiting-membership ids, with planted decisions and positive/negative isolation checks
+in `family-walls.integration.spec.ts`.
+
 **Account deletion flow** (PRF-09, store requirement):
 
 1. Request (in-app or web URL), confirmed by OTP.

@@ -38,6 +38,7 @@ export interface AccountDataExport {
   unplacedMemberships: Row[];
   relationPathDrafts: Row[];
   distantJoins: Row[];
+  aloneDecisions: Row[];
   notificationPreferences: Row | null;
   truncated: string[];
   notes: string[];
@@ -169,6 +170,11 @@ export class ProfileExportService {
               opened_at AS "openedAt", second_decided_at AS "decidedAt"
          FROM distant_relative_joins WHERE opened_by = $1 ORDER BY created_at LIMIT $2`, [userId, cap + 1])).rows;
 
+    // Only the applicant's decision metadata. No admin, other person, or cleanup snapshot ids.
+    const aloneDecisions = (await this.db.query(
+      `SELECT id, decided_at AS "decidedAt", undone_at AS "undoneAt"
+         FROM sole_admin_decisions WHERE account_id = $1 ORDER BY decided_at, id LIMIT $2`, [userId, cap + 1])).rows;
+
     const notificationPreferences = (await this.db.query(
       `SELECT push_enabled AS "pushEnabled", sms_enabled AS "smsEnabled",
               family_events_enabled AS "familyEventsEnabled", community_posts_enabled AS "communityPostsEnabled"
@@ -191,6 +197,7 @@ export class ProfileExportService {
       unplacedMemberships: capped('unplacedMemberships', unplacedMemberships),
       relationPathDrafts: capped('relationPathDrafts', relationPathDrafts),
       distantJoins: capped('distantJoins', distantJoins),
+      aloneDecisions: capped('aloneDecisions', aloneDecisions),
       notificationPreferences,
       truncated,
       notes: [
@@ -212,6 +219,7 @@ export class ProfileExportService {
           unplacedMemberships: result.unplacedMemberships.length,
           relationPathDrafts: result.relationPathDrafts.length,
           distantJoins: result.distantJoins.length,
+          aloneDecisions: result.aloneDecisions.length,
         },
         truncated,
       },

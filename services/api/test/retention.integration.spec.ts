@@ -169,4 +169,29 @@ describe('R1-2 retention jobs (real PostgreSQL)', () => {
     const again = await retention.purge();
     expect(Object.values(again).every((n) => n === 0)).toBe(true);
   }, 120_000);
+
+  it('SOLO-50: scrubs old closed undo payloads, keeps recent and disputed decisions, and is idempotent', async () => {
+    const made: Array<{ id: string; claimId: string }> = [];
+    for (const [age, status] of [[900, 'APPROVED'], [30, 'APPROVED'], [900, 'DISPUTED']] as const) {
+      const target = (await q(`INSERT INTO persons(family_id,branch_id,generation,gender,living_status)
+        SELECT family_id,branch_id,3,'MALE','LIVING' FROM persons WHERE id=$1 RETURNING id`, [personId])).rows[0].id;
+      const claimId: string = (await q(`INSERT INTO profile_claims(target_person_id,claimant_user_id,status,relationship_description,updated_at)
+        VALUES($1,$2,$3,'Fictional retention claim',${days(age)}) RETURNING id`, [target, u2, status])).rows[0].id;
+      const decision: string = (await q(`INSERT INTO sole_admin_decisions(family_id,claim_id,account_id,person_id,decided_at,created_persons,unplaced_status)
+        SELECT family_id,$1,$2,id,${days(age)},jsonb_build_array(jsonb_build_object('id',id,'version',version)),'WAITING'
+        FROM persons WHERE id=$3 RETURNING id`, [claimId, u2, target])).rows[0].id;
+      made.push({ id: decision, claimId });
+    }
+    expect((await retention.dryRun()).closed_alone_decision_payloads).toBe(1);
+    expect((await q('SELECT created_persons FROM sole_admin_decisions WHERE id=$1', [made[0].id])).rows[0].created_persons).toHaveLength(1);
+    expect((await retention.purge()).closed_alone_decision_payloads).toBe(1);
+    expect((await q('SELECT created_persons,unplaced_status,claim_id FROM sole_admin_decisions WHERE id=$1', [made[0].id])).rows[0])
+      .toEqual({ created_persons: [], unplaced_status: null, claim_id: made[0].claimId });
+    for (const decision of made.slice(1)) {
+      expect((await q('SELECT created_persons,unplaced_status FROM sole_admin_decisions WHERE id=$1', [decision.id])).rows[0])
+        .toMatchObject({ created_persons: [expect.objectContaining({ id: expect.any(String) })], unplaced_status: 'WAITING' });
+    }
+    expect((await retention.purge()).closed_alone_decision_payloads).toBe(0);
+  });
+
 });

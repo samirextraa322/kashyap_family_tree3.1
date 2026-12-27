@@ -79,6 +79,24 @@ describe('Two families that are not connected', () => {
     expect(t.planted.filter((label) => !seen.includes(label))).toEqual([]);
   }, 120000);
 
+  it('SOLO-50: the new reads reach planted data for A and reveal nothing to B', async () => {
+    const list = `/claims/alone-decisions?familyId=${t.A.family}`;
+    const placing = `/distant-join/unplaced/${t.A.ids.ZalUnplaced}/alone?personId=${t.A.father}`;
+    const own = await t.call(t.A.chief, 'get', list);
+    expect(own.status).toBe(200);
+    expect(own.body.map((d: { id: string }) => d.id)).toContain(t.A.ids.ZalAloneDecision);
+    const preview = await t.call(t.A.chief, 'get', placing);
+    expect(preview.status).toBe(200);
+    expect(typeof preview.body.alone).toBe('boolean');
+    for (const who of [t.B.member, t.B.owner, await t.B.newcomer('Bemsolo')]) {
+      for (const url of [list, placing]) {
+        const res = await t.call(who, 'get', url);
+        expect(res.status).toBeGreaterThanOrEqual(400);
+        expect(t.seenIn(JSON.stringify(res.body), url)).toEqual([]);
+      }
+    }
+  });
+
   it('reading, as a member of family B', async () => {
     expect(await readAll(t.B.member)).toEqual(KNOWN_READ_LEAKS);
   }, 120000);
@@ -122,6 +140,7 @@ describe('Two families that are not connected', () => {
         await ask(name, who, `write to the host of ${event}`, to('post', '/chat/event-organizers/ID', () => ({})), i[event]);
         await ask(name, who, `start the group of ${event}`, to('post', '/chat/event-groups/ID', () => ({})), i[event]);
       }
+      await ask(name, who, 'undo an alone decision', to('post', '/claims/alone-decisions/ID/undo', () => ({})), i.ZalAloneDecision);
       await ask(name, who, 'report a kept story', to('post', '/elder-answers/ID/report', () => ({ reason })), i.ZalStory);
       for (const [label, person, account] of [['a relative of A', A.father, ''], ['a member of A', A.asha.personId, A.asha.userId], ['a public member of A', A.open.personId, A.open.userId]]) {
         const about = (what: string, send: Send) => ask(name, who, `${what} ${label}`, send, person);
