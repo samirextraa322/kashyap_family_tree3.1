@@ -77,6 +77,16 @@ export async function connectedDetail(db: DatabaseService, cards: Map<string, Co
   const parentLink = (link: Link, personId: string) =>
     ({ id: link.id, personId, parentType: link.type as ParentType, person: cards.get(personId)!.card });
   const married = new Map(mates(links, id).map((l) => [l.a === id ? l.b : l.a, l]));
+  const parents = links.filter((l) => l.kind === 'P' && l.b === id).map((l) => parentLink(l, l.a));
+  const parentIds = new Set(parents.map((p) => p.personId));
+  const seenSiblings = new Set<string>();
+  const siblings = links
+    .filter((l) => {
+      if (l.kind !== 'P' || l.b === id || !parentIds.has(l.a) || seenSiblings.has(l.b)) return false;
+      seenSiblings.add(l.b);
+      return true;
+    })
+    .map((l) => parentLink(l, l.b));
   return {
     ...card,
     names,
@@ -86,8 +96,9 @@ export async function connectedDetail(db: DatabaseService, cards: Map<string, Co
     privacy: {
       phoneVisibility: PrivacyVisibility.PRIVATE, addressVisibility: PrivacyVisibility.PRIVATE, dobVisibility: PrivacyVisibility.PRIVATE,
     },
-    parents: links.filter((l) => l.kind === 'P' && l.b === id).map((l) => parentLink(l, l.a)),
+    parents,
     children: links.filter((l) => l.kind === 'P' && l.a === id).map((l) => parentLink(l, l.b)),
+    siblings,
     spouses: [...married].map(([spouse, l]) => ({
       id: l.id, spousePersonId: spouse, status: (l.type ?? 'CURRENT') as SpouseStatus, person: cards.get(spouse)!.card,
     })),

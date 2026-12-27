@@ -89,6 +89,13 @@ export interface PersonDetailDto extends PersonSummaryDto {
     parentType: ParentType;
     person: PersonSummaryDto;
   }>;
+  /** People who share at least one verified BIOLOGICAL or ADOPTIVE parent; optional so older apps keep working. */
+  siblings?: Array<{
+    id: string;
+    personId: string;
+    parentType: ParentType;
+    person: PersonSummaryDto;
+  }>;
   canonicalPersonId?: string; // Populated if this ID was merged
   /** Whether distant relatives see the name. Only for those who may edit the record, and only without an account. */
   showInFamilyLine?: boolean;

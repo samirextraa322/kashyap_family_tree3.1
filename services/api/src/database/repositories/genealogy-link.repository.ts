@@ -14,6 +14,14 @@ export interface ParentLinkRecord {
   confidence: string;
 }
 
+export interface SiblingLinkRecord {
+  id: string;
+  parent_id: string;
+  child_id: string;
+  parent_type: ParentType;
+  created_at: Date | string;
+}
+
 export interface SpouseLinkRecord {
   id: string;
   person_id: string;
@@ -77,6 +85,31 @@ export class GenealogyLinkRepository {
     const res = await this.executeQuery<ParentLinkRecord>(
       'SELECT * FROM parent_links WHERE parent_id = $1 ORDER BY created_at ASC',
       [parentId],
+      client,
+    );
+    return res.rows;
+  }
+
+  /**
+   * Verified biological/adoptive sibling links sharing an unarchived parent with `childId`.
+   * Returns one row per (parent, sibling) pair so callers can filter out parents hidden from
+   * the viewer before deduplicating by `child_id`. Never orders by birth date or gender.
+   */
+  async getSiblingLinksByChildId(childId: string, client?: PoolClient): Promise<SiblingLinkRecord[]> {
+    const res = await this.executeQuery<SiblingLinkRecord>(
+      `SELECT sib_p.id, sib_p.parent_id, sib_p.child_id, sib_p.parent_type, sib_p.created_at
+         FROM parent_links me_p
+         JOIN persons par ON par.id = me_p.parent_id AND par.is_archived = FALSE
+         JOIN parent_links sib_p ON sib_p.parent_id = me_p.parent_id
+         JOIN persons sib ON sib.id = sib_p.child_id AND sib.is_archived = FALSE
+        WHERE me_p.child_id = $1
+          AND me_p.confidence = 'VERIFIED'
+          AND me_p.parent_type IN ('BIOLOGICAL', 'ADOPTIVE')
+          AND sib_p.confidence = 'VERIFIED'
+          AND sib_p.parent_type IN ('BIOLOGICAL', 'ADOPTIVE')
+          AND sib_p.child_id <> $1
+        ORDER BY sib_p.child_id ASC, sib_p.id ASC`,
+      [childId],
       client,
     );
     return res.rows;

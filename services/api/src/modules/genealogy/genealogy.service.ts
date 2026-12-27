@@ -1,5 +1,6 @@
 import { hiddenIds } from '../auth';
 import { inFamilySql } from '../../database/repositories/families';
+import { branchHidden } from '../../database/repositories/branch-wall';
 import { highestRole } from '../auth';
 import { isLivingMinor, MinorFacts } from '../../common/privacy/known-minor';
 import { assertLifeDates, isoDay } from './life-dates';
@@ -984,18 +985,19 @@ export class GenealogyService {
       if (across?.has(person!.id)) {
         const detail = await connectedDetail(this.db!, across, person!.id);
         await this.personPhotos?.addPhotoVersions(
-          [detail, ...[...detail.parents, ...detail.spouses, ...detail.children].map((link) => link.person)], viewer);
+          [detail, ...[...detail.parents, ...detail.spouses, ...detail.children, ...(detail.siblings ?? [])].map((link) => link.person)], viewer);
         return detail;
       }
       if (!person || (this.privacyEngine && !this.privacyEngine.isRecordVisible(person, viewer))) throw this.personNotFound();
 
       const activeId = person.id;
 
-      const [names, parentLinks, childLinks, spouseLinks, branchRes, phoneRes] = await Promise.all([
+      const [names, parentLinks, childLinks, spouseLinks, siblingLinks, branchRes, phoneRes, behind] = await Promise.all([
         this.personRepo!.findNamesByPersonId(activeId),
         this.linkRepo!.getParentsByChildId(activeId),
         this.linkRepo!.getChildrenByParentId(activeId),
         this.linkRepo!.getSpousesByPersonId(activeId),
+        this.linkRepo!.getSiblingLinksByChildId(activeId),
         person.branch_id
           ? this.db!.query('SELECT name_nepali, name_english FROM branches WHERE id = $1', [person.branch_id])
           : Promise.resolve({ rows: [] }),
@@ -1018,6 +1020,7 @@ export class GenealogyService {
               [person.claimed_user_id],
             )
           : Promise.resolve({ rows: [] }),
+        branchHidden(this.db!, viewer?.userId),
       ]);
       const phoneRow = phoneRes.rows[0];
 
@@ -1059,6 +1062,30 @@ export class GenealogyService {
           status: sl.status,
           marriageDateBs: sl.marriage_date_bs,
           person: (await this.getPersonSummary(sl.spouse_id, viewer))!,
+        })),
+      );
+
+      // Only parents the viewer may actually see (privacy engine + private branch wall) can reveal siblings.
+      const hiddenPersons = new Set(behind.persons);
+      const visibleParentIds = new Set(
+        parentSummaries
+          .filter((p) => p.person !== null && !hiddenPersons.has(p.personId))
+          .map((p) => p.personId),
+      );
+      const seenSiblingIds = new Set<string>();
+      const visibleSiblingLinks = siblingLinks.filter((sl) => {
+        if (!visibleParentIds.has(sl.parent_id) || hiddenPersons.has(sl.child_id) || seenSiblingIds.has(sl.child_id)) {
+          return false;
+        }
+        seenSiblingIds.add(sl.child_id);
+        return true;
+      });
+      const siblingSummaries = await Promise.all(
+        visibleSiblingLinks.map(async (sl) => ({
+          id: sl.id,
+          personId: sl.child_id,
+          parentType: sl.parent_type,
+          person: (await this.getPersonSummary(sl.child_id, viewer))!,
         })),
       );
 
@@ -1113,9 +1140,10 @@ export class GenealogyService {
           dobVisibility: person.dob_visibility,
           profileVisibility: person.profile_visibility,
         },
-        parents: parentSummaries.filter((p) => p.person !== null),
-        spouses: spouseSummaries.filter((s) => s.person !== null),
-        children: childSummaries.filter((c) => c.person !== null),
+        parents: parentSummaries.filter((p) => p.person !== null && !hiddenPersons.has(p.personId)),
+        spouses: spouseSummaries.filter((s) => s.person !== null && !hiddenPersons.has(s.spousePersonId)),
+        children: childSummaries.filter((c) => c.person !== null && !hiddenPersons.has(c.personId)),
+        siblings: siblingSummaries.filter((s) => s.person !== null && !s.person.isArchived),
       };
 
       const result = this.privacyEngine
@@ -1128,7 +1156,7 @@ export class GenealogyService {
             return safe;
           })();
       await this.personPhotos?.addPhotoVersions(
-        [result, ...[...result.parents, ...result.spouses, ...result.children].map((link) => link.person)],
+        [result, ...[...result.parents, ...result.spouses, ...result.children, ...(result.siblings ?? [])].map((link) => link.person)],
         viewer,
       );
       return result;
@@ -1170,6 +1198,16 @@ export class GenealogyService {
         parentType: ParentType.BIOLOGICAL,
         person: this.persons.get(cId) || ({} as any),
       })),
+      siblings: Array.from(
+        new Set(parentIds.flatMap((pId) => Array.from(this.parentLinks.get(pId) || [])).filter((sId) => sId !== id)),
+      )
+        .filter((sId) => !this.persons.get(sId)?.isArchived)
+        .map((sId) => ({
+          id: `sibling_${id}_${sId}`,
+          personId: sId,
+          parentType: ParentType.BIOLOGICAL,
+          person: this.persons.get(sId) || ({} as PersonSummaryDto),
+        })),
     };
   }
 
