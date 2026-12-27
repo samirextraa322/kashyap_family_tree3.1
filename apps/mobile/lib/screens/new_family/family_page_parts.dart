@@ -536,6 +536,7 @@ class FamilySecondaryButton extends StatelessWidget {
     this.buttonKey,
     this.background,
     this.foreground,
+    this.icon,
   });
 
   final String label;
@@ -543,19 +544,30 @@ class FamilySecondaryButton extends StatelessWidget {
   final Key? buttonKey;
   final Color? background;
   final Color? foreground;
+  final Widget? icon;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final style = FilledButton.styleFrom(
+      backgroundColor: background ?? colors.stone,
+      foregroundColor: foreground ?? colors.text,
+      disabledBackgroundColor: colors.field,
+      disabledForegroundColor: colors.muted,
+      minimumSize: const Size.fromHeight(52),
+    );
+    if (icon != null) {
+      return FilledButton.icon(
+        key: buttonKey,
+        style: style,
+        onPressed: onPressed,
+        icon: icon!,
+        label: Text(label, textAlign: TextAlign.center),
+      );
+    }
     return FilledButton(
       key: buttonKey,
-      style: FilledButton.styleFrom(
-        backgroundColor: background ?? colors.stone,
-        foregroundColor: foreground ?? colors.text,
-        disabledBackgroundColor: colors.field,
-        disabledForegroundColor: colors.muted,
-        minimumSize: const Size.fromHeight(52),
-      ),
+      style: style,
       onPressed: onPressed,
       child: Text(label, textAlign: TextAlign.center),
     );

@@ -5,8 +5,12 @@ import 'genealogy_api_service.dart';
 /// packages/contracts/src/families.ts. Behind the `familiesConnect` capability.
 
 const connectQrPrefix = 'kashyapfamily://connect#';
-final _connectCodePattern = RegExp(r'^[A-Za-z0-9_-]{43}$');
 final _connectQrPattern = RegExp(r'^kashyapfamily://connect#([A-Za-z0-9_-]{43})$');
+final _connectQrInTextPattern =
+    RegExp(r'kashyapfamily://connect#([A-Za-z0-9_-]{43})(?![A-Za-z0-9_-])');
+final _joinQrInTextPattern = RegExp(r'kashyapfamily://qr#[A-Za-z0-9_-]+');
+final _connectTokenInTextPattern =
+    RegExp(r'(?<![A-Za-z0-9_-])([A-Za-z0-9_-]{43})(?![A-Za-z0-9_-])');
 
 /// The QR link carrying a one-time connection code. Uses its own prefix so a
 /// join-code scanner can never confuse it with a family join QR code.
@@ -17,13 +21,34 @@ String connectQrLink(String code) => '$connectQrPrefix$code';
 String? connectCodeFromQr(String? text) =>
     _connectQrPattern.firstMatch(text ?? '')?.group(1);
 
-/// Extracts a connection code from pasted text (either the 43-character code
-/// itself or a full connection QR link), or null if invalid.
+/// Extracts a connection code from pasted text (a raw 43-character code, a
+/// connection QR link, or a message containing exactly one candidate), or null
+/// if none or more than one candidate is found. Join QR tokens are ignored.
 String? connectCodeFromPaste(String? text) {
   final trimmed = (text ?? '').trim();
   if (trimmed.isEmpty) return null;
-  if (_connectCodePattern.hasMatch(trimmed)) return trimmed;
-  return _connectQrPattern.firstMatch(trimmed)?.group(1);
+  final candidates = <String>{};
+  for (final match in _connectQrInTextPattern.allMatches(trimmed)) {
+    candidates.add(match.group(1)!);
+  }
+  final withoutQrLinks = trimmed
+      .replaceAll(_joinQrInTextPattern, ' ')
+      .replaceAll(_connectQrInTextPattern, ' ');
+  for (final match in _connectTokenInTextPattern.allMatches(withoutQrLinks)) {
+    candidates.add(match.group(1)!);
+  }
+  return candidates.length == 1 ? candidates.first : null;
+}
+
+/// Breaks a 43-character code into readable 4-character groups so it wraps
+/// cleanly between groups instead of mid-token.
+List<String> formatConnectCodeGroups(String code) {
+  final groups = <String>[];
+  for (var i = 0; i < code.length; i += 4) {
+    final end = i + 4 < code.length ? i + 4 : code.length;
+    groups.add(code.substring(i, end));
+  }
+  return groups;
 }
 
 enum FamilyConnectionState {

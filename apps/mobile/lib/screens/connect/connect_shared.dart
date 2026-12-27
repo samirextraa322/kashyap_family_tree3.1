@@ -11,7 +11,13 @@ import '../../theme/app_theme.dart';
 import '../../widgets/add_relative.dart';
 import '../../widgets/look/app_icon.dart';
 import '../../widgets/look/look_parts.dart';
+import '../../widgets/newcomer_question.dart';
+import '../link_request_create_screen.dart';
+import '../link_requests_screen.dart' show linkRequestSentMessage;
 import '../new_family/family_page_parts.dart';
+import '../new_family/start_choice_screen.dart';
+import '../start/ask_to_be_added_screen.dart';
+import '../start/start_family_screen.dart';
 
 /// Shared widgets and plain words for the family-connection pages, reusing the
 /// approved look of lib/screens/new_family/connect_families_screen.dart.
@@ -25,6 +31,24 @@ class ConnectScopeCard extends StatelessWidget {
     final copy = context.launchText;
     final colors = context.colors;
     final theme = Theme.of(context);
+    final large = usesLargeFamilyText(context);
+    final iconCircle = FamilyIconCircle(
+      child: Icon(
+        Icons.visibility_outlined,
+        size: 22,
+        color: colors.accent,
+      ),
+    );
+    final title = Text(
+      copy(
+        ne: 'दुवैतिरबाट देखिने व्यक्तिहरू मात्र',
+        en: 'Only these people will be seen',
+      ),
+      textAlign: large ? TextAlign.center : TextAlign.start,
+      style: theme.textTheme.titleMedium?.copyWith(
+        fontWeight: FontWeight.w700,
+      ),
+    );
     return SoftCard(
       margin: EdgeInsets.zero,
       child: Padding(
@@ -32,30 +56,19 @@ class ConnectScopeCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                FamilyIconCircle(
-                  child: Icon(
-                    Icons.visibility_outlined,
-                    size: 22,
-                    color: colors.accent,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    copy(
-                      ne: 'दुवैतिरबाट देखिने व्यक्तिहरू मात्र',
-                      en: 'Only these people will be seen',
-                    ),
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+            if (large) ...[
+              Center(child: iconCircle),
+              const SizedBox(height: 10),
+              title,
+            ] else
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  iconCircle,
+                  const SizedBox(width: 12),
+                  Expanded(child: title),
+                ],
+              ),
             const SizedBox(height: 14),
             _ScopeCheckItem(
               text: copy(ne: 'जीवनसाथी', en: 'The spouse'),
@@ -99,6 +112,24 @@ class ConnectNeverCard extends StatelessWidget {
     final copy = context.launchText;
     final colors = context.colors;
     final theme = Theme.of(context);
+    final large = usesLargeFamilyText(context);
+    final iconCircle = FamilyIconCircle(
+      child: Icon(
+        Icons.visibility_off_outlined,
+        size: 22,
+        color: colors.muted,
+      ),
+    );
+    final title = Text(
+      copy(
+        ne: 'कहिल्यै साझा हुँदैन',
+        en: 'Never shared',
+      ),
+      textAlign: large ? TextAlign.center : TextAlign.start,
+      style: theme.textTheme.titleMedium?.copyWith(
+        fontWeight: FontWeight.w700,
+      ),
+    );
     return SoftCard(
       margin: EdgeInsets.zero,
       child: Padding(
@@ -106,30 +137,19 @@ class ConnectNeverCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                FamilyIconCircle(
-                  child: Icon(
-                    Icons.visibility_off_outlined,
-                    size: 22,
-                    color: colors.muted,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    copy(
-                      ne: 'कहिल्यै साझा हुँदैन',
-                      en: 'Never shared',
-                    ),
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+            if (large) ...[
+              Center(child: iconCircle),
+              const SizedBox(height: 10),
+              title,
+            ] else
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  iconCircle,
+                  const SizedBox(width: 12),
+                  Expanded(child: title),
+                ],
+              ),
             const SizedBox(height: 12),
             Text(
               copy(
@@ -285,6 +305,13 @@ String connectStateSentence(BuildContext context, FamilyConnection c) {
   };
 }
 
+/// True when this connection needs attention from the current viewer and
+/// should stand at the top of My family under "Needs your answer".
+bool connectionNeedsAction(FamilyConnection c) =>
+    c.canConfirm ||
+    (c.canObject && c.state == FamilyConnectionState.waitingPeriod) ||
+    c.state == FamilyConnectionState.objected;
+
 /// Short state pill label for the list and detail header.
 String connectStateBadge(BuildContext context, FamilyConnection c) {
   final copy = context.launchText;
@@ -379,6 +406,131 @@ class ConnectNoMarriageCard extends StatelessWidget {
   }
 }
 
+/// Help card shown when the viewer does not belong to any family yet and has
+/// a spouse's code. Leads to the existing start page (join or start a family)
+/// instead of "Add spouse".
+class ConnectNoFamilyCard extends StatelessWidget {
+  const ConnectNoFamilyCard({
+    super.key,
+    required this.onGoStart,
+    this.busy = false,
+  });
+
+  final VoidCallback? onGoStart;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final colors = context.colors;
+    final theme = Theme.of(context);
+    return SoftCard(
+      key: const Key('connect-no-family'),
+      margin: EdgeInsets.zero,
+      color: colors.softPeach,
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              copy(
+                ne: 'कोड प्रयोग गर्नुअघि पहिले आफ्नो परिवारमा जोडिनुहोस् वा नयाँ परिवार सुरु गर्नुहोस्।',
+                en: 'Before using this code, join your family or start a new family first.',
+              ),
+              style: theme.textTheme.bodyMedium?.copyWith(color: colors.text),
+            ),
+            if (onGoStart != null) ...[
+              const SizedBox(height: 14),
+              FamilyPrimaryButton(
+                buttonKey: const Key('connect-go-start'),
+                label: copy(
+                  ne: 'परिवारमा जोडिनुहोस् वा सुरु गर्नुहोस्',
+                  en: 'Join or start a family',
+                ),
+                onPressed: busy ? null : onGoStart,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Opens the existing start choice page (join an existing family or start a
+/// new one) without persisting any entered connection code.
+Future<void> openStartFromConnect(
+  BuildContext context, {
+  required GenealogyApiService api,
+}) async {
+  Future<void> openInvited(BuildContext navContext) async {
+    await Navigator.push<void>(
+      navContext,
+      MaterialPageRoute<void>(
+        builder: (page) => Scaffold(
+          appBar: AppBar(),
+          body: SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: InvitedQuestion(
+                api: api,
+                centred: true,
+                onAddMe: () {
+                  Navigator.pop(page);
+                  Navigator.push<bool>(
+                    navContext,
+                    MaterialPageRoute<bool>(
+                      builder: (_) => AskToBeAddedScreen(api: api),
+                    ),
+                  );
+                },
+                onCodeAccepted: () async {
+                  Navigator.pop(page);
+                  final sent = await Navigator.push<String>(
+                    navContext,
+                    MaterialPageRoute<String>(
+                      builder: (_) => LinkRequestCreateScreen(
+                        api: api,
+                        ownPersonId: null,
+                        codeAccepted: true,
+                      ),
+                    ),
+                  );
+                  if (navContext.mounted && sent != null) {
+                    ScaffoldMessenger.maybeOf(navContext)?.showSnackBar(
+                      SnackBar(
+                        content: Text(linkRequestSentMessage(navContext, sent)),
+                      ),
+                    );
+                  }
+                },
+                onLater: () => Navigator.pop(page),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  await Navigator.push<void>(
+    context,
+    MaterialPageRoute<void>(
+      builder: (choiceContext) => StartChoiceScreen(
+        onInvited: () => openInvited(choiceContext),
+        onStartNew: () async {
+          final said = await openStartFamily(choiceContext, api);
+          if (said == joinInstead && choiceContext.mounted) {
+            await openInvited(choiceContext);
+          }
+        },
+        onLater: () => Navigator.pop(choiceContext),
+      ),
+    ),
+  );
+}
+
 /// Opens the existing Add Relative sheet locked to ADD_SPOUSE.
 Future<void> openAddSpouseFromConnect(
   BuildContext context, {
@@ -387,17 +539,37 @@ Future<void> openAddSpouseFromConnect(
   String? personName,
 }) async {
   var id = personId;
-  var name = personName ?? '';
-  if (id == null || id.isEmpty) {
+  var name = (personName ?? '').trim();
+  if (id == null || id.isEmpty || name.isEmpty) {
     try {
       final profile = await api.getMyProfile();
-      id = profile['personId'] as String?;
-      final personal = profile['personalProfile'];
-      if (name.isEmpty && personal is Map && personal['fullName'] is String) {
-        name = (personal['fullName'] as String).trim();
+      if (!context.mounted) return;
+      if (id == null || id.isEmpty) {
+        id = profile['personId'] as String?;
+      }
+      if (name.isEmpty) {
+        final person = profile['person'];
+        final nepali = context.usesNepali;
+        if (person is Map) {
+          final primary = person[
+                  nepali ? 'primaryNameNepali' : 'primaryNameEnglish']
+              as String?;
+          final fallback = person[
+                  nepali ? 'primaryNameEnglish' : 'primaryNameNepali']
+              as String?;
+          if (primary != null && primary.trim().isNotEmpty) {
+            name = primary.trim();
+          } else if (fallback != null && fallback.trim().isNotEmpty) {
+            name = fallback.trim();
+          }
+        }
+        final personal = profile['personalProfile'];
+        if (name.isEmpty && personal is Map && personal['fullName'] is String) {
+          name = (personal['fullName'] as String).trim();
+        }
       }
     } catch (_) {
-      id = null;
+      if (id == null || id.isEmpty) id = null;
     }
   }
   if (!context.mounted) return;
