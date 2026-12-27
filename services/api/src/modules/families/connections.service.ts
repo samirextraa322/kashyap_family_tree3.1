@@ -8,6 +8,7 @@ import { accountMinorSql, livingMinorSql } from '../../common/privacy/known-mino
 import { allowedFields, uuid } from '../../common/validation/request-fields';
 import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
+import { branchHidden, type BranchHidden } from '../../database/repositories/branch-wall';
 import {
   accountsOfPersonsSql, beingDeletedSql, blockedBetweenSql, connectedPeople, openConnectionSql, standingMarriageSql,
 } from '../../database/repositories/family-door';
@@ -385,10 +386,14 @@ export class FamilyConnectionsService implements OnModuleInit, OnModuleDestroy {
           ORDER BY c.asked_at DESC, c.id LIMIT 50`,
         [accountId, adminOf, [...new Set([...seen.values()].map((p) => p.connectionId))]])).rows;
       const seenNames = await this.names(tx, [...seen.keys()]);
+      const behind = rows.length ? await branchHidden(tx, accountId) : { persons: [], accounts: [] };
       const connections: FamilyConnectionDto[] = [];
-      for (const row of rows) connections.push(await this.dto(tx, accountId, mine, row, [...seen.values()]
-        .filter((p) => p.connectionId === row.id)
-        .map((p): ConnectedPersonDto => ({ personId: p.id, nameNepali: seenNames.get(p.id)!.ne, nameEnglish: seenNames.get(p.id)!.en, relation: p.relation }))));
+      for (const row of rows) {
+        const entry = await this.dto(tx, accountId, mine, row, [...seen.values()]
+          .filter((p) => p.connectionId === row.id)
+          .map((p): ConnectedPersonDto => ({ personId: p.id, nameNepali: seenNames.get(p.id)!.ne, nameEnglish: seenNames.get(p.id)!.en, relation: p.relation })), behind);
+        if (entry) connections.push(entry);
+      }
       return { connections };
     });
   }
@@ -399,7 +404,7 @@ export class FamilyConnectionsService implements OnModuleInit, OnModuleDestroy {
     return found;
   }
 
-  private async dto(tx: PoolClient, accountId: string, mine: Membership[], row: Row, people: ConnectedPersonDto[]): Promise<FamilyConnectionDto> {
+  private async dto(tx: PoolClient, accountId: string, mine: Membership[], row: Row, people: ConnectedPersonDto[], behind: BranchHidden): Promise<FamilyConnectionDto | null> {
     const inA = mine.find((m) => m.family_id === row.family_a);
     const inB = mine.find((m) => m.family_id === row.family_b);
     const side: Side = inB && (!inA || row.answered_by === accountId) ? 'b' : 'a';
@@ -413,6 +418,8 @@ export class FamilyConnectionsService implements OnModuleInit, OnModuleDestroy {
     const otherFamily = row.family_b && (row.confirmed_at || (side === 'b' && row.status !== 'DECLINED')) ? await this.familyName(tx, side === 'a' ? row.family_b : row.family_a) : { ne: null, en: null };
     const personId = side === 'a' ? row.a_person_id : row.b_person_id;
     const spouseId = side === 'a' ? row.a_spouse_id : row.b_spouse_id;
+    // Entries naming somebody a private branch hides from the viewer stay hidden (branch-wall.ts).
+    if ((personId && behind.persons.includes(personId)) || (spouseId && behind.persons.includes(spouseId))) return null;
     const names = party && personId && spouseId ? await this.names(tx, [personId, spouseId]) : null;
     const state: FamilyConnectionState = row.status === 'ASKED' ? (row.expired ? 'EXPIRED' : 'WAITING_ANSWER')
       : row.status !== 'ANSWERED' ? row.status
@@ -421,7 +428,7 @@ export class FamilyConnectionsService implements OnModuleInit, OnModuleDestroy {
     const waiting = answered(row) && !row.open;
     const unconfirmed = state === 'WAITING_CONFIRMATION';
     const canConfirm = unconfirmed && row.asked_by === accountId && await this.stillStands(tx, row);
-    const says = canConfirm ? await this.whoAnswered(tx, row) : null;
+    const says = canConfirm ? await this.whoAnswered(tx, row, behind) : null;
     const myObjection = !!row[`objected_${side}_at`];
     return {
       connectionId: row.id,
@@ -501,9 +508,10 @@ export class FamilyConnectionsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** The words of the answering side about itself. */
-  private async whoAnswered(tx: PoolClient, row: Row): Promise<FamilyConnectionOtherSideDto> {
+  private async whoAnswered(tx: PoolClient, row: Row, behind: BranchHidden): Promise<FamilyConnectionOtherSideDto> {
     const personId = (await this.memberships(tx, row.answered_by!)).find((m) => m.family_id === row.family_b)?.person_id;
-    const name = personId ? (await this.names(tx, [personId])).get(personId) : undefined;
+    const hidden = (!!personId && behind.persons.includes(personId)) || behind.accounts.includes(row.answered_by!);
+    const name = personId && !hidden ? (await this.names(tx, [personId])).get(personId) : undefined;
     const family = await this.familyName(tx, row.family_b!);
     return { personNameNepali: name?.ne ?? null, personNameEnglish: name?.en ?? null, familyNameNepali: family.ne, familyNameEnglish: family.en };
   }
