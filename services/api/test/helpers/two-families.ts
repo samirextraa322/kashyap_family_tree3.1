@@ -24,7 +24,7 @@ type Method = 'get' | 'post' | 'put' | 'patch' | 'delete';
 export async function twoFamilies(dbName: string) {
   const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'two-families-'));
   const settings: Record<string, string> = {
-    STORAGE_PATH: storage, RELATIVE_INVITES_ENABLED: 'true', SHRADDHA_REMINDERS_ENABLED: 'true', ALLOW_SIMULATED_NOTIFICATIONS: 'true',
+    FAMILY_DISTANT_JOIN_ENABLED: 'true', STORAGE_PATH: storage, RELATIVE_INVITES_ENABLED: 'true', SHRADDHA_REMINDERS_ENABLED: 'true', ALLOW_SIMULATED_NOTIFICATIONS: 'true',
     ACCESS_INVITE_HASH_KEY: 'isolated-two-families-key-32-bytes',
   };
   const before = Object.keys(settings).map((key) => [key, process.env[key]] as const);
@@ -186,7 +186,17 @@ export async function twoFamilies(dbName: string) {
   await f.moduleRef.get(ImageDerivativesService).processPending(10);
   await db.query("UPDATE persons SET birth_date_ad=(NOW()+INTERVAL '2 days' - INTERVAL '70 years')::date WHERE id=$1", [father]);
 
-  const A = { branch: f.branchId, grandfather, father, asha, bina, chief, open: open[0], invited, ids };
+  const familyA: string = (await db.query('SELECT family_id FROM persons WHERE id=$1', [chief.personId])).rows[0].family_id;
+  await db.query("UPDATE family_memberships SET role='OWNER' WHERE account_id=$1 AND family_id=$2", [chief.userId, familyA]);
+  const waitingAccount = await f.account(null, Role.REGISTERED_USER);
+  ids.ZalUnplaced = await id(`INSERT INTO unplaced_memberships(account_id,family_id,inviter_user_id,inviter_person_id,status)
+    VALUES($1,$2,$3,$4,'WAITING') RETURNING id`, [waitingAccount, familyA, chief.userId, chief.personId]);
+  const approvedClaim = await id(`INSERT INTO profile_claims(target_person_id,claimant_user_id,status,relationship_description,statement_of_truth)
+    VALUES($1,$2,'APPROVED','ZalAloneClaim',TRUE) RETURNING id`, [open[0].personId, open[0].userId]);
+  ids.ZalAloneDecision = await id(`INSERT INTO sole_admin_decisions(family_id,claim_id,account_id,person_id,decided_by)
+    VALUES($1,$2,$3,$4,$5) RETURNING id`, [familyA, approvedClaim, open[0].userId, open[0].personId, chief.userId]);
+
+  const A = { family: familyA, branch: f.branchId, grandfather, father, asha, bina, chief, open: open[0], invited, ids };
   const labels = new Map<string, string>([
     [A.branch, 'ZalBranch'], [grandfather, 'ZalGrandfather'], [father, 'ZalFather'], [asha.personId, 'ZalAsha'], [bina.personId, 'ZalBina'], [chief.personId, 'ZalChief'],
     [open[0].personId, 'ZalOpen'], [open[1].personId, 'ZalOpenTwo'], [open[2].personId, 'ZalOpenThree'],

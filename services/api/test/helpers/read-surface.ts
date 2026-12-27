@@ -27,12 +27,16 @@ export function readSurface(families: () => TwoFamilies, UNKNOWN: string) {
       [/^\/admin\/members\/:id/, each(A.asha.userId)],
       [/^\/change-requests\/:id\/evidence\/:/, [[i.ZalAsked, UNKNOWN]]],
       [/^\/change-requests\/:id/, each(i.ZalAsked)],
+      [/^\/distant-join\/families\/:familyId/, each(A.family ?? UNKNOWN)],
+      [/^\/distant-join\/unplaced\/:id/, each(i.ZalUnplaced ?? UNKNOWN)],
       [/^\/claims\/:id/, each(i.ZalClaim)],
       [/:personId|\/people\/:id|\/person\/:/, each(A.father, A.asha.personId, A.bina.personId, A.grandfather, A.open.personId)],
     ];
     return !count ? [[]] : known.find(([pattern]) => pattern.test(route))?.[1] ?? [Array(count).fill(UNKNOWN)];
   };
   const queries = (route: string): string => { const t = families(); return ({
+    '/claims/alone-decisions': `familyId=${t.A.family ?? UNKNOWN}`,
+    '/distant-join/unplaced/:id/alone': `personId=${t.A.father}`,
     '/admin/lookup': `type=PERSON&id=${t.A.father}`,
     '/calendar/invitees': 'q=Zal',
     '/calendar/period': `source=AD&view=MONTH&date=${new Date(Date.now() + 5 * 86_400_000 + 20_700_000 /* the day in Nepal */).toISOString().slice(0, 10)}`,

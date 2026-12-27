@@ -76,6 +76,14 @@ describe('Account deletion flow (PRF-09)', () => {
     await q("INSERT INTO parent_links(parent_id,child_id,confidence) VALUES($1,$2,'VERIFIED')", [parent, person]);
     await q('UPDATE user_accounts SET person_id=$2 WHERE id=$1', [userId, person]);
     const claim = (await q("INSERT INTO profile_claims(target_person_id,claimant_user_id,relationship_description,status) VALUES($1,$2,'Fictional claim','APPROVED') RETURNING id", [person, userId])).rows[0].id;
+    await q(`INSERT INTO sole_admin_decisions(family_id,claim_id,account_id,person_id,decided_by)
+      SELECT family_id,$1,$2,id,$2 FROM persons WHERE id=$3`, [claim, userId, person]);
+    const otherAccount = (await q('INSERT INTO user_accounts DEFAULT VALUES RETURNING id')).rows[0].id;
+    const otherClaim = (await q(`INSERT INTO profile_claims(target_person_id,claimant_user_id,status,relationship_description)
+      VALUES($1,$2,'APPROVED','Fictional other claim') RETURNING id`, [parent, otherAccount])).rows[0].id;
+    const attributedDecision = (await q(`INSERT INTO sole_admin_decisions(family_id,claim_id,account_id,person_id,decided_by,undone_by,undone_at)
+      SELECT family_id,$1,$2,id,$3,$3,NOW() FROM persons WHERE id=$4 RETURNING id`,
+      [otherClaim, otherAccount, userId, parent])).rows[0].id;
     const conversation = (await q('INSERT INTO chat_conversations(is_group,title,created_by) VALUES(TRUE,$1,$2) RETURNING id', ['Fictional group', userId])).rows[0].id;
     await q('INSERT INTO chat_participants(conversation_id,user_id) VALUES($1,$2)', [conversation, userId]);
     await q("INSERT INTO chat_messages(conversation_id,sender_id,message_text) VALUES($1,$2,'fictional message text')", [conversation, userId]);
@@ -118,6 +126,9 @@ describe('Account deletion flow (PRF-09)', () => {
     for (const table of ['user_sessions', 'push_token_registrations', 'devices', 'notification_preferences', 'user_roles']) {
       expect((await q(`SELECT 1 FROM ${table} WHERE user_id=$1`, [userId])).rows).toHaveLength(0);
     }
+    expect((await q('SELECT 1 FROM sole_admin_decisions WHERE account_id=$1', [userId])).rows).toHaveLength(0);
+    expect((await q('SELECT decided_by,undone_by FROM sole_admin_decisions WHERE id=$1', [attributedDecision])).rows)
+      .toEqual([{ decided_by: null, undone_by: null }]);
     const kept = (await q('SELECT * FROM persons WHERE id=$1', [person])).rows[0];
     expect(kept).toMatchObject({ is_claimed: false, claimed_user_id: null, ...before });
     expect((await q('SELECT 1 FROM person_names WHERE person_id=$1', [person])).rows).toHaveLength(1);
