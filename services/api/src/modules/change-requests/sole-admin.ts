@@ -1,9 +1,10 @@
 import { Role } from '@kashyap/contracts';
 import type { PoolClient } from 'pg';
+import type { DatabaseService } from '../../database/database.service';
 import { mayAdminister } from '../../common/authority/may-administer';
 import { FIRST_FAMILY_ID, inFamilySql } from '../../database/repositories/families';
 import { familiesStartEnabled } from '../../platform/config/families-start';
-import type { AuthenticatedUser } from '../auth/decorators/current-user.decorator';
+import type { AuthenticatedUser } from '../auth';
 import type { ChangeRequestRecord } from './change-requests.service';
 
 /**
@@ -12,7 +13,7 @@ import type { ChangeRequestRecord } from './change-requests.service';
  */
 
 /** Asks the review's own rules whether this account may decide this request. */
-export type Decides = (client: any, actor: AuthenticatedUser, req: ChangeRequestRecord) => Promise<boolean>;
+export type Decides = (client: PoolClient | DatabaseService, actor: AuthenticatedUser, req: ChangeRequestRecord) => Promise<boolean>;
 
 /** What a correction may hold and still count at once: what an approval writes, without anything about a death. */
 const PLAIN_FACTS = new Set([

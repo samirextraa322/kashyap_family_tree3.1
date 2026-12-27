@@ -3,7 +3,26 @@ import type { AuditOutboxRepository } from '../../database/repositories/audit-ou
 import { reconsiderMinorMark } from '../genealogy';
 
 /** A change to one of these can change whether somebody is a child. */
-const AGE_KEYS = ['birthDateBs', 'birthDateAd', 'birthYearBs', 'livingStatus'];
+const AGE_KEYS = ['birthDateBs', 'birthDateAd', 'birthYearBs', 'livingStatus'] as const;
+
+/** The stored proposal of an EDIT_PERSON, already validated on the way in. */
+export interface EditedFacts {
+  primaryNameNepali?: string;
+  primaryNameEnglish?: string;
+  gender?: string;
+  livingStatus?: string;
+  birthDateBs?: string;
+  birthDateAd?: string;
+  birthYearBs?: number;
+  deathDateBs?: string;
+  deathYearBs?: number;
+  birthPlace?: string | null;
+  occupation?: string | null;
+  education?: string | null;
+  biography?: string | null;
+  currentAddress?: string | null;
+  gotra?: string;
+}
 
 /**
  * Carrying out an accepted EDIT_PERSON, shared by the admin's approval and by a change nobody else could check.
@@ -12,7 +31,7 @@ const AGE_KEYS = ['birthDateBs', 'birthDateAd', 'birthYearBs', 'livingStatus'];
 export async function applyPersonEdit(
   client: PoolClient,
   auditOutboxRepo: AuditOutboxRepository,
-  input: { personId: string; changes: Record<string, any>; changeRequestId: string; actorId: string; actorRole: string },
+  input: { personId: string; changes: EditedFacts; changeRequestId: string; actorId: string; actorRole: string },
 ): Promise<void> {
   const { changes } = input;
   if (changes.primaryNameNepali) {
