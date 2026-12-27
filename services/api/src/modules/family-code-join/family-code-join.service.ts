@@ -21,6 +21,7 @@ import type {
   FamilyCodeNamesTreeDto,
   FamilyCodePreviewDto,
 } from '@kashyap/contracts';
+import { accountMinorSql, isLivingMinor } from '../../common/privacy/known-minor';
 import { Gender } from '@kashyap/contracts';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
 import { DatabaseService } from '../../database/database.service';
@@ -241,12 +242,13 @@ export class FamilyCodeJoinService {
 
       const stage: FamilyCodeJoinStage = isMember ? 'MEMBER' : waiting ? 'STAGE_1' : 'STAGE_0';
       const peopleCount = await countVisibleFamilyPeople(tx, codeRow.family_id, isMember ? actor.id : null);
+      const hiddenIssuer = (await branchHidden(tx, isMember ? actor.id : null)).persons.includes(codeRow.issuer_person_id);
 
       return {
         familyId: codeRow.family_id,
         familyNameNepali: codeRow.family_name_nepali,
         familyNameEnglish: codeRow.family_name_english,
-        inviterFirstName: firstNameOf(codeRow.issuer_first_name),
+        inviterFirstName: hiddenIssuer ? null : firstNameOf(codeRow.issuer_first_name),
         peopleCount,
         stage,
         ...(waiting ? { waitingRequestId: waiting.id } : {}),
@@ -341,14 +343,10 @@ export class FamilyCodeJoinService {
           ${kind === 'CLAIM_EXISTING' ? 'FOR UPDATE' : 'FOR SHARE'}`,
         [anchorPersonId],
       )).rows[0];
-      if (!anchor || anchor.is_archived) throw personNotFound();
-
-      const codeUse = await findActiveCodeUse(tx, actor.id, anchor.family_id);
-      if (!codeUse) throw personNotFound();
-
-      // Private branch wall: hidden people answer identically to nonexistent people.
+      // Do the same checks for missing and hidden anchors, avoiding the obvious early-return timing oracle.
+      const codeUse = await findActiveCodeUse(tx, actor.id, anchor?.family_id ?? null);
       const behind = await branchHidden(tx, null);
-      if (behind.persons.includes(anchor.id)) throw personNotFound();
+      if (!anchor || anchor.is_archived || !codeUse || behind.persons.includes(anchor.id)) throw personNotFound();
 
       // Serialize open/quota checks for this family.
       await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('fcjoin:family:' || $1, 0))", [anchor.family_id]);
@@ -613,8 +611,11 @@ export class FamilyCodeJoinService {
             AND p.status = 'PUBLISHED'
             AND p.audience = 'EVERYONE'
             AND p.full_members_only = FALSE
-            AND NOT (p.author_user_id = ANY($2::uuid[]))`,
-        [req.family_id, behind.accounts],
+            AND NOT (p.author_user_id = ANY($2::uuid[]))
+            AND NOT EXISTS (SELECT 1 FROM chat_blocks b
+              WHERE (b.blocker_id = $3 AND b.blocked_id = p.author_user_id)
+                 OR (b.blocker_id = p.author_user_id AND b.blocked_id = $3))`,
+        [req.family_id, behind.accounts, actor.id],
       )).rows[0];
 
       const rows = (await tx.query<{
@@ -633,9 +634,12 @@ export class FamilyCodeJoinService {
             AND p.audience = 'EVERYONE'
             AND p.full_members_only = FALSE
             AND NOT (p.author_user_id = ANY($2::uuid[]))
+            AND NOT EXISTS (SELECT 1 FROM chat_blocks b
+              WHERE (b.blocker_id = $5 AND b.blocked_id = p.author_user_id)
+                 OR (b.blocker_id = p.author_user_id AND b.blocked_id = $5))
           ORDER BY p.created_at DESC, p.id DESC
           LIMIT $3 OFFSET $4`,
-        [req.family_id, behind.accounts, limit, offset],
+        [req.family_id, behind.accounts, limit, offset, actor.id],
       )).rows;
 
       return {
@@ -678,8 +682,11 @@ export class FamilyCodeJoinService {
             AND p.status = 'PUBLISHED'
             AND p.audience = 'EVERYONE'
             AND p.full_members_only = FALSE
-            AND NOT (p.author_user_id = ANY($3::uuid[]))`,
-        [postId, req.family_id, behind.accounts],
+            AND NOT (p.author_user_id = ANY($3::uuid[]))
+            AND NOT EXISTS (SELECT 1 FROM chat_blocks b
+              WHERE (b.blocker_id = $4 AND b.blocked_id = p.author_user_id)
+                 OR (b.blocker_id = p.author_user_id AND b.blocked_id = $4))`,
+        [postId, req.family_id, behind.accounts, actor.id],
       )).rows[0];
       if (!row) throw postNotFound();
       return {
@@ -996,6 +1003,12 @@ export class FamilyCodeJoinService {
 
     await identityTransaction(this.db, async (tx) => {
       await assertAccountActive(tx, actor.id, true);
+      // Match code revocation's lock order (code before request).
+      await tx.query(
+        `SELECT c.id FROM family_codes c JOIN family_code_join_requests r ON r.code_id = c.id
+          WHERE r.id = $1 FOR SHARE OF c`,
+        [requestId],
+      );
       const req = (await tx.query<JoinRequestRow>(
         'SELECT * FROM family_code_join_requests WHERE id = $1 FOR UPDATE',
         [requestId],
@@ -1041,6 +1054,16 @@ export class FamilyCodeJoinService {
         return;
       }
 
+      // Lock the live code/use before granting access; revocation holds the code lock too.
+      if (!(await findActiveCodeUse(tx, req.account_id, req.family_id, req.code_id))) throw requestNotFound();
+      const applicant = (await tx.query<{ minor: boolean }>(
+        `SELECT ${accountMinorSql('u')} AS minor FROM user_accounts u WHERE u.id = $1 FOR UPDATE`,
+        [req.account_id],
+      )).rows[0];
+      if (applicant?.minor) {
+        throw new ConflictException({ errorCode: 'CHILD_REVIEW_REQUIRED', message: 'A child record requires the two-person review process' });
+      }
+
       // APPROVE or OTHER_PLACE: make full member through the EXISTING joinAccountToPerson() code.
       const isOtherPlace = input.decision === 'OTHER_PLACE';
       let placedPersonId: string;
@@ -1077,7 +1100,10 @@ export class FamilyCodeJoinService {
           throw new ConflictException({ errorCode: 'PLACE_NOT_FREE', message: 'This person has already joined' });
         }
 
-        await joinAccountToPerson(tx, this.users, req.account_id, person, actor.id);
+        if (isLivingMinor({ ...person, birth_date_ad: person.birth_date_ad_text })) {
+          throw new ConflictException({ errorCode: 'CHILD_REVIEW_REQUIRED', message: 'A child record requires the two-person review process' });
+        }
+        await joinAccountToPerson(tx, this.users, req.account_id, person, actor.id, req.id);
         placedPersonId = person.id;
       } else {
         // Create new person next to relative (either ADD_SELF approval or OTHER_PLACE beside a relative).
@@ -1171,7 +1197,7 @@ export class FamilyCodeJoinService {
             );
             await alignGenerations(tx, parent.parent_id, created.id, 1);
           }
-          await joinAccountToPerson(tx, this.users, req.account_id, created, actor.id);
+          await joinAccountToPerson(tx, this.users, req.account_id, created, actor.id, req.id);
           placedPersonId = created.id;
         } else {
           // Reuse existing applyAddition for CHILD / PARENT / SPOUSE (no invented gender or other parent).
@@ -1206,7 +1232,7 @@ export class FamilyCodeJoinService {
           if (!createdId) {
             throw new ConflictException({ errorCode: 'PLACEMENT_FAILED', message: 'Could not place this person' });
           }
-          await joinAccountToPerson(tx, this.users, req.account_id, { id: createdId, branch_id: relative.branch_id }, actor.id);
+          await joinAccountToPerson(tx, this.users, req.account_id, { id: createdId, branch_id: relative.branch_id }, actor.id, req.id);
           placedPersonId = createdId;
         }
       }
@@ -1395,11 +1421,11 @@ export class FamilyCodeJoinService {
     if (!validCode) throw requestNotFound();
 
     if (req.kind === 'CLAIM_EXISTING' && req.target_person_id) {
-      const target = (await tx.query<{ is_claimed: boolean; claimed_user_id: string | null; is_archived: boolean }>(
-        'SELECT is_claimed, claimed_user_id, is_archived FROM persons WHERE id = $1',
+      const target = (await tx.query<{ is_claimed: boolean; claimed_user_id: string | null; is_archived: boolean; living_status: string }>(
+        'SELECT is_claimed, claimed_user_id, is_archived, living_status FROM persons WHERE id = $1',
         [req.target_person_id],
       )).rows[0];
-      if (!target || target.is_archived || target.is_claimed || target.claimed_user_id) {
+      if (!target || target.living_status !== 'LIVING' || target.is_archived || target.is_claimed || target.claimed_user_id) {
         throw requestNotFound();
       }
     }
@@ -1646,6 +1672,12 @@ export class FamilyCodeJoinService {
       [requestId],
     )).rows[0];
     if (!row) throw requestNotFound();
+    // Request summaries are also readable by outsiders through /me after branch changes.
+    const hidden = new Set((await branchHidden(tx, null)).persons);
+    const visible = (id: string | null) => id && !hidden.has(id) ? id : null;
+    const targetId = visible(row.target_person_id);
+    const relativeId = visible(row.relative_person_id);
+    const issuerId = visible(row.issuer_person_id);
     return {
       id: row.id,
       familyId: row.family_id,
@@ -1655,17 +1687,17 @@ export class FamilyCodeJoinService {
       accountId: row.account_id,
       kind: row.kind,
       status: row.status,
-      targetPersonId: row.target_person_id,
-      targetPersonName: await this.personPrimaryName(tx, row.target_person_id),
-      relativePersonId: row.relative_person_id,
-      relativePersonName: await this.personPrimaryName(tx, row.relative_person_id),
+      targetPersonId: targetId,
+      targetPersonName: await this.personPrimaryName(tx, targetId),
+      relativePersonId: relativeId,
+      relativePersonName: await this.personPrimaryName(tx, relativeId),
       relationToRelative: row.relation_to_relative,
       proposedName: row.proposed_name,
       proposedNameLanguage: row.proposed_name_language,
       note: row.note,
-      issuerPersonId: row.issuer_person_id,
-      issuerFirstName: firstNameOf(row.issuer_first_name),
-      placedPersonId: row.placed_person_id,
+      issuerPersonId: issuerId,
+      issuerFirstName: issuerId ? firstNameOf(row.issuer_first_name) : null,
+      placedPersonId: visible(row.placed_person_id),
       placedByOtherPlace: row.placed_by_other_place,
       decisionReason: row.decision_reason,
       undoUntil: iso(row.undo_until),

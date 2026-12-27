@@ -4,6 +4,7 @@ import { accountFamiliesSql, FIRST_FAMILY_ID, requestFamilySql } from '../../dat
 import { connectedPeople } from '../../database/repositories/family-door';
 import { anyPrivateBranch, BranchHidden, branchHidden, guardedAncestorsSql, hiddenChangeSql } from '../../database/repositories/branch-wall';
 import { familyCodeJoinEnabled } from '../../platform/config/family-code-join';
+import { isHalfApprovedRouteAllowed } from './half-approved-wall';
 
 /**
  * The wall for everything asked for by id. Before a request is handled, each id in its address, query and body
@@ -227,13 +228,13 @@ function eachString(value: unknown, change: (text: string) => string, depth = 0)
 export async function wallRequest(db: DatabaseService, accountId: string | null, request: Request, anyPrivate?: boolean): Promise<void> {
   // Stage 0 / Stage 1 family-code join routes validate family_code_uses and private branches
   // themselves inside the transaction (always returning 404 outside the code's family).
-  // Skip pre-swapping targetPersonId/relativePersonId here so an account that is already a
-  // member of Family A can still ask to join Family B with Family B's valid code.
+  // Skip pre-swapping requester route ids so accounts with a membership elsewhere,
+  // including unplaced memberships, can use their dedicated, code-checked Family B routes.
   if (
     familyCodeJoinEnabled() &&
     typeof request.route?.path === 'string' &&
-    ((request.method === 'POST' && request.route.path === '/family-code-join/requests') ||
-      (request.method === 'GET' && request.route.path === '/family-code-join/tree'))
+    request.route.path.startsWith('/family-code-join/') &&
+    isHalfApprovedRouteAllowed(request.method, request.route.path)
   ) {
     return;
   }

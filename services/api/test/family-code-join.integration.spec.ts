@@ -785,4 +785,155 @@ describe('CODE-50 family code join + half-approved stage (integration)', () => {
     const pGender = (await bf.db.query<{ gender: string }>('SELECT gender FROM persons WHERE id = $1', [d3.body.placedPersonId])).rows[0];
     expect(pGender.gender).toBe('UNKNOWN');
   });
+  const makeReviewCode = async () => {
+    const name = `Reviewissuer${randomUUID().replace(/-/g, '')}`;
+    await bf.person(name);
+    return makeCode(await bf.signIn(name));
+  };
+
+  it('CODE-50-REVIEW ended users stay restricted after a fresh login', async () => {
+    const newcomer = await newUnlinkedAccount('EndedReview');
+    const code = await makeReviewCode();
+    await bf.call(newcomer, 'post', '/family-code-join/preview', { code: code.code }).expect(200);
+    const joined = await bf.call(newcomer, 'post', '/family-code-join/requests', {
+      kind: 'ADD_SELF', relativePersonId: bf.p.Poksis, relationToRelative: 'CHILD', proposedName: 'Ended Fictional',
+    }).expect(201);
+    await bf.call(newcomer, 'post', `/family-code-join/requests/${joined.body.id}/withdraw`, {}).expect(200);
+    newcomer.token = await bf.f.token(newcomer.userId);
+    const res = await bf.call(newcomer, 'get', '/genealogy/search?q=Madeup');
+    expect(res.status).toBe(403);
+    expect(res.body.errorCode).toBe('HALF_APPROVED_ACCESS_RESTRICTED');
+  });
+
+  it('CODE-50-REVIEW revoked code cannot be approved even without removeWaiting', async () => {
+    const newcomer = await newUnlinkedAccount('RevokedReview');
+    const code = await makeReviewCode();
+    await bf.call(newcomer, 'post', '/family-code-join/preview', { code: code.code }).expect(200);
+    const joined = await bf.call(newcomer, 'post', '/family-code-join/requests', {
+      kind: 'ADD_SELF', relativePersonId: bf.p.Poksis, relationToRelative: 'CHILD', proposedName: 'Revoked Fictional',
+    }).expect(201);
+    await bf.call(bf.who.Poksis, 'post', `/genealogy/family-codes/${code.id}/revoke`, {}).expect(200);
+    const res = await bf.call(bf.who.Pokowner, 'post', `/family-code-join/admin/requests/${joined.body.id}/decide`, { decision: 'APPROVE' });
+    expect(res.status).toBe(404);
+    expect((await bf.db.query('SELECT person_id FROM user_accounts WHERE id=$1', [newcomer.userId])).rows[0].person_id).toBeNull();
+    await bf.call(newcomer, 'post', `/family-code-join/requests/${joined.body.id}/withdraw`, {}).expect(200);
+  });
+
+  it('CODE-50-REVIEW branch admin cannot review a different public branch', async () => {
+    const branch = await bf.make('Review public branch', 'Narayan', ['Maina']);
+    const newcomer = await newUnlinkedAccount('BranchReview');
+    const code = await makeReviewCode();
+    await bf.call(newcomer, 'post', '/family-code-join/preview', { code: code.code }).expect(200);
+    const joined = await bf.call(newcomer, 'post', '/family-code-join/requests', {
+      kind: 'ADD_SELF', relativePersonId: bf.p.Poksis, relationToRelative: 'CHILD', proposedName: 'Branch Fictional',
+    }).expect(201);
+    await bf.call(bf.who.Maina, 'get', `/family-code-join/admin/requests/${joined.body.id}`).expect(404);
+    await bf.call(bf.who.Maina, 'post', `/family-code-join/admin/requests/${joined.body.id}/decide`, { decision: 'APPROVE' }).expect(404);
+    await bf.call(newcomer, 'post', `/family-code-join/requests/${joined.body.id}/withdraw`, {}).expect(200);
+    expect(branch.branchId).toBeTruthy();
+  });
+
+  it.each(['account', 'target'])('CODE-50-REVIEW %s minor cannot use one-person approval', async (minorKind) => {
+    const newcomer = await newUnlinkedAccount('MinorReview');
+    const target = await bf.person(`ReviewChild${minorKind}`, 'MALE', 'LIVING', minorKind === 'target' ? '2020-01-01' : '1990-01-01');
+    if (minorKind === 'account') {
+      await bf.db.query(`UPDATE user_accounts SET unlinked_profile = jsonb_set(unlinked_profile, '{personalProfile,birthDate,value}', '"2020-01-01"'::jsonb) WHERE id=$1`, [newcomer.userId]);
+    }
+    const code = await makeReviewCode();
+    await bf.call(newcomer, 'post', '/family-code-join/preview', { code: code.code }).expect(200);
+    const joined = await bf.call(newcomer, 'post', '/family-code-join/requests', { kind: 'CLAIM_EXISTING', targetPersonId: target }).expect(201);
+    const res = await bf.call(bf.who.Pokowner, 'post', `/family-code-join/admin/requests/${joined.body.id}/decide`, { decision: 'APPROVE' });
+    expect(res.status).toBe(409);
+    expect(res.body.errorCode).toBe('CHILD_REVIEW_REQUIRED');
+    expect((await bf.db.query('SELECT person_id FROM user_accounts WHERE id=$1', [newcomer.userId])).rows[0].person_id).toBeNull();
+    await bf.call(newcomer, 'post', `/family-code-join/requests/${joined.body.id}/withdraw`, {}).expect(200);
+  });
+
+  it('CODE-50-REVIEW pending account cannot join by an older invitation path', async () => {
+    const newcomer = await newUnlinkedAccount('AlternateReview');
+    const target = await bf.person('AlternateFictional');
+    const code = await makeReviewCode();
+    await bf.call(newcomer, 'post', '/family-code-join/preview', { code: code.code }).expect(200);
+    const joined = await bf.call(newcomer, 'post', '/family-code-join/requests', {
+      kind: 'ADD_SELF', relativePersonId: bf.p.Poksis, relationToRelative: 'CHILD', proposedName: 'Alternate Fictional',
+    }).expect(201);
+    await expect(bf.db.transaction(async (tx) => {
+      const { person } = await lockAccountAndPerson(tx, newcomer.userId, target);
+      await joinAccountToPerson(tx, users, newcomer.userId, person!, bf.who.Poksis.userId);
+    })).rejects.toMatchObject({ response: expect.objectContaining({ errorCode: 'FAMILY_CODE_REVIEW_REQUIRED' }) });
+    expect((await bf.db.query('SELECT person_id FROM user_accounts WHERE id=$1', [newcomer.userId])).rows[0].person_id).toBeNull();
+    await bf.call(newcomer, 'post', `/family-code-join/requests/${joined.body.id}/withdraw`, {}).expect(200);
+  });
+
+  it('CODE-50-REVIEW private issuer is not named by preview or request DTO', async () => {
+    const newcomer = await newUnlinkedAccount('PrivateIssuerReview');
+    const code = await makeCode(bf.who.Prvadmin);
+    const preview = await bf.call(newcomer, 'post', '/family-code-join/preview', { code: code.code }).expect(200);
+    expect(preview.body.inviterFirstName).toBeNull();
+    const joined = await bf.call(newcomer, 'post', '/family-code-join/requests', {
+      kind: 'ADD_SELF', relativePersonId: bf.p.Poksis, relationToRelative: 'CHILD', proposedName: 'Privateissuer Fictional',
+    }).expect(201);
+    expect(joined.body.issuerFirstName).toBeNull();
+    expect(joined.body.issuerPersonId).toBeNull();
+    await bf.call(newcomer, 'post', `/family-code-join/requests/${joined.body.id}/withdraw`, {}).expect(200);
+  });
+
+  it('CODE-50-REVIEW blocked authors are absent from feed, total and detail', async () => {
+    const newcomer = await newUnlinkedAccount('BlockedReview');
+    const post = await createFamilyPost(bf.who.Poksis, { title: 'Blocked fictional post', content: 'Fictional blocked content' });
+    const code = await makeReviewCode();
+    await bf.call(newcomer, 'post', '/family-code-join/preview', { code: code.code }).expect(200);
+    const joined = await bf.call(newcomer, 'post', '/family-code-join/requests', {
+      kind: 'ADD_SELF', relativePersonId: bf.p.Poksis, relationToRelative: 'CHILD', proposedName: 'Blocked Fictional',
+    }).expect(201);
+    const feed = `/family-code-join/requests/${joined.body.id}/feed`;
+    const before = await bf.call(newcomer, 'get', feed).expect(200);
+    await bf.db.query('INSERT INTO chat_blocks(blocker_id,blocked_id) VALUES($1,$2)', [bf.who.Poksis.userId, newcomer.userId]);
+    const after = await bf.call(newcomer, 'get', feed).expect(200);
+    expect(before.body.items.some((p: { id: string }) => p.id === post.id)).toBe(true);
+    expect(after.body.items.some((p: { id: string }) => p.id === post.id)).toBe(false);
+    expect(after.body.total).toBeLessThan(before.body.total);
+    await bf.call(newcomer, 'get', `/family-code-join/requests/${joined.body.id}/posts/${post.id}`).expect(404);
+    await bf.call(newcomer, 'post', `/family-code-join/requests/${joined.body.id}/withdraw`, {}).expect(200);
+  });
+
+  it('CODE-50-REVIEW mixed unplaced membership cannot reopen access after withdrawal', async () => {
+    const newcomer = await newUnlinkedAccount('MixedReview');
+    await bf.db.query(`INSERT INTO unplaced_memberships(family_id,account_id,inviter_user_id,inviter_person_id,status)
+      VALUES($1,$2,$3,$4,'WAITING')`, [bf.family, newcomer.userId, bf.who.Poksis.userId, bf.p.Poksis]);
+    const code = await makeReviewCode();
+    await bf.call(newcomer, 'post', '/family-code-join/preview', { code: code.code }).expect(200);
+    const joined = await bf.call(newcomer, 'post', '/family-code-join/requests', {
+      kind: 'ADD_SELF', relativePersonId: bf.p.Poksis, relationToRelative: 'CHILD', proposedName: 'Mixed Fictional',
+    }).expect(201);
+    await bf.call(newcomer, 'get', `/family-code-join/requests/${joined.body.id}/feed`).expect(200);
+    await bf.call(newcomer, 'post', `/family-code-join/requests/${joined.body.id}/withdraw`, {}).expect(200);
+    await bf.call(newcomer, 'get', '/distant-join/unplaced/me').expect(403);
+  });
+
+  it('CODE-50-REVIEW deceased target immediately loses waiting read access', async () => {
+    const newcomer = await newUnlinkedAccount('DeceasedReview');
+    const target = await bf.person('ReviewDeceasedFictional');
+    const code = await makeReviewCode();
+    await bf.call(newcomer, 'post', '/family-code-join/preview', { code: code.code }).expect(200);
+    const joined = await bf.call(newcomer, 'post', '/family-code-join/requests', { kind: 'CLAIM_EXISTING', targetPersonId: target }).expect(201);
+    await bf.db.query("UPDATE persons SET living_status='DECEASED' WHERE id=$1", [target]);
+    await bf.call(newcomer, 'get', `/family-code-join/requests/${joined.body.id}/feed`).expect(404);
+    await bf.call(newcomer, 'post', `/family-code-join/requests/${joined.body.id}/withdraw`, {}).expect(200);
+  });
+
+  it('CODE-50-REVIEW summaries redact a target moved behind a private branch', async () => {
+    const newcomer = await newUnlinkedAccount('MovedReview');
+    const target = await bf.person('ReviewMovedFictional');
+    const code = await makeReviewCode();
+    await bf.call(newcomer, 'post', '/family-code-join/preview', { code: code.code }).expect(200);
+    const joined = await bf.call(newcomer, 'post', '/family-code-join/requests', { kind: 'CLAIM_EXISTING', targetPersonId: target }).expect(201);
+    await bf.parent('Prvadmin', 'ReviewMovedFictional');
+    const summary = await bf.call(newcomer, 'get', '/family-code-join/me').expect(200);
+    const item = summary.body.items.find((r: { id: string }) => r.id === joined.body.id);
+    expect(item.targetPersonId).toBeNull();
+    expect(item.targetPersonName).toBeNull();
+    await bf.call(newcomer, 'post', `/family-code-join/requests/${joined.body.id}/withdraw`, {}).expect(200);
+  });
+
 });

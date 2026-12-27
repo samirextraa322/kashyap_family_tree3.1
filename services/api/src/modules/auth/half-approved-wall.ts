@@ -1,6 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
 import type { DatabaseService } from '../../database/database.service';
-import { familyCodeJoinEnabled } from '../../platform/config/family-code-join';
 
 export interface AllowedRoute {
   readonly method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -125,8 +124,10 @@ export function isHalfApprovedRouteAllowed(method: string | undefined, rawPath: 
 }
 
 /**
- * True only when the account has an active WAITING family-code join request AND has no
+ * True when the account has family-code join history AND has no
  * full family membership, no linked person_id, and no role outside GUEST / REGISTERED_USER.
+ * Ended requests and code uses remain restricted across fresh logins and switch changes.
+ * The feature switch gates entry points, never removes an existing access restriction.
  *
  * An account that is already a member of Family B and half-approved in Family A returns false
  * here so its Family B access is completely unchanged (Family A stays walled from normal routes
@@ -138,22 +139,17 @@ export async function isPureHalfApprovedAccount(
   personId: string | null,
   roles: readonly string[],
 ): Promise<boolean> {
-  if (!familyCodeJoinEnabled()) return false;
   if (personId) return false;
   if (roles.some((r) => r !== 'GUEST' && r !== 'REGISTERED_USER')) return false;
   const res = await db.query<{ restricted: boolean; member: boolean }>(
     `SELECT (
               EXISTS (
                 SELECT 1 FROM family_code_join_requests r
-                 WHERE r.account_id = $1 AND r.status = 'WAITING'
+                 WHERE r.account_id = $1
               )
               OR EXISTS (
                 SELECT 1 FROM family_code_uses u
-                  JOIN family_codes c ON c.id = u.code_id
                  WHERE u.account_id = $1
-                   AND u.ended_at IS NULL
-                   AND c.revoked_at IS NULL
-                   AND c.expires_at > CURRENT_TIMESTAMP
               )
             ) AS restricted,
             EXISTS (

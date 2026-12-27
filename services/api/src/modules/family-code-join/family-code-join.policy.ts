@@ -44,7 +44,13 @@ export function cleanRequiredName(value: unknown): string {
   if (typeof value !== 'string') {
     throw new BadRequestException({ errorCode: 'NAME_INVALID', message: 'Enter your name' });
   }
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(value)) {
+    throw new BadRequestException({ errorCode: 'TEXT_INVALID', message: 'Remove control characters' });
+  }
   const trimmed = value.normalize('NFC').replace(/\s+/g, ' ').trim();
+  if (/[<>]|(?:https?:|www\.)/iu.test(trimmed)) {
+    throw new BadRequestException({ errorCode: 'NAME_INVALID', message: 'Enter a name without links or markup' });
+  }
   if (!trimmed || ![...trimmed].some((ch) => /\p{L}/u.test(ch))) {
     throw new BadRequestException({ errorCode: 'NAME_INVALID', message: 'Enter your name' });
   }
@@ -61,6 +67,9 @@ export function cleanOptionalText(value: unknown, maxLength: number, errorCode =
   if (value === undefined || value === null) return null;
   if (typeof value !== 'string') {
     throw new BadRequestException({ errorCode: 'TEXT_INVALID', message: 'Expected text' });
+  }
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(value)) {
+    throw new BadRequestException({ errorCode: 'TEXT_INVALID', message: 'Remove control characters' });
   }
   const trimmed = value.normalize('NFC').replace(/\s+/g, ' ').trim();
   if (!trimmed) return null;

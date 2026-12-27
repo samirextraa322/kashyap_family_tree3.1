@@ -414,8 +414,10 @@ describe('family codes (integration)', () => {
 
   it('rolls back and applies again', async () => {
     const sql = (name: string) => readFileSync(path.resolve(__dirname, '../../../database/migrations', name), 'utf8');
+    await db.query(sql('162_family_code_join.down.sql'));
     await db.query(sql('116_family_codes.down.sql'));
     await db.query(sql('116_family_codes.sql'));
+    await db.query(sql('162_family_code_join.sql'));
     await create(father).expect(201);
   });
 });
