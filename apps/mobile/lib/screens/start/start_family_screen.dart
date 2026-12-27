@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../localization/launch_copy.dart';
 import '../../models/person.dart';
 import '../../services/families.dart';
+import '../../services/family_code_join.dart';
 import '../../services/friendly_error.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
@@ -371,6 +372,7 @@ class _StartFamilyScreenState extends State<StartFamilyScreen> {
     'ADULT_AGE_NOT_KNOWN',
     'ALREADY_IN_A_FAMILY',
     'JOIN_ALREADY_ASKED',
+    'WITHDRAW_FAMILY_CODE_REQUEST_FIRST',
     'FAMILY_LIMIT_REACHED',
     'FAMILY_TOO_SOON',
   };
@@ -400,6 +402,64 @@ class _StartFamilyScreenState extends State<StartFamilyScreen> {
     await Navigator.push(context,
         MaterialPageRoute<void>(builder: (_) => WaitingScreen(api: widget.api)));
     if (_current) await _open();
+  }
+
+  Future<void> _withdrawCodeRequest() async {
+    if (!_current || _sending) return;
+    final copy = context.launchText;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(
+          copy(
+            ne: 'अनुरोध फिर्ता लिने?',
+            en: 'Withdraw your request?',
+          ),
+        ),
+        content: Text(
+          copy(
+            ne: 'फिर्ता लिएपछि पारिवारिक कोडको प्रतीक्षा बन्द हुन्छ र तपाईं आफ्नै परिवार सुरु गर्न सक्नुहुन्छ।',
+            en: 'Your waiting family code request will end, and you can start your own family.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: Text(copy(ne: 'यहीँ राख्नुहोस्', en: 'Keep waiting')),
+          ),
+          FilledButton(
+            key: const Key('start-family-withdraw-confirm'),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(copy(ne: 'फिर्ता लिनुहोस्', en: 'Withdraw')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !_current) return;
+    setState(() => _sending = true);
+    try {
+      final items = await loadMyFamilyCodeJoinRequests(widget.api);
+      if (!_current) return;
+      final waiting = items.where((r) => r.status.isWaiting).firstOrNull;
+      if (waiting != null) {
+        await withdrawFamilyCodeJoinRequest(widget.api, waiting.id);
+        await widget.api.clearLocalFamilyData();
+        familyCodeJoinStatusPulse.value++;
+      }
+      if (!_current) return;
+      setState(() => _sending = false);
+      await _open();
+    } catch (error) {
+      if (!_current || !mounted) return;
+      setState(() => _sending = false);
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(
+            familyCodeJoinErrorText(error, nepali: context.usesNepali),
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> _goHome() async {
@@ -472,6 +532,16 @@ class _StartFamilyScreenState extends State<StartFamilyScreen> {
               en: 'Wait for the answer, or take the request back to start your own.'),
           copy(ne: 'मेरो अनुरोध हेर्नुहोस्', en: 'See my request'),
           _seeRequest,
+        ),
+      'WITHDRAW_FAMILY_CODE_REQUEST_FIRST' => (
+          copy(
+              ne: 'पहिले पारिवारिक कोडको अनुरोध फिर्ता लिनुहोस्',
+              en: 'Withdraw your family code request first'),
+          copy(
+              ne: 'तपाईंले पारिवारिक कोडबाट जोडिन अनुरोध गरिसक्नुभएको छ। आफ्नै परिवार सुरु गर्न पहिले त्यो अनुरोध फिर्ता लिनुहोस्।',
+              en: 'You already asked to join a family with a code. Withdraw that request first to start your own family.'),
+          copy(ne: 'अनुरोध फिर्ता लिनुहोस्', en: 'Withdraw request'),
+          _withdrawCodeRequest,
         ),
       'FAMILY_LIMIT_REACHED' => (
           copy(

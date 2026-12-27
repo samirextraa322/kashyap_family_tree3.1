@@ -188,8 +188,32 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
       final items = await loadMyFamilyCodeJoinRequests(widget.api);
       if (!_current) return;
       final waiting = items.where((r) => r.status.isWaiting).firstOrNull;
+      if (waiting != null && !_canFindFamily) {
+        // An approval may just have been undone: refresh profile cleanly so
+        // the account falls back to the half-approved shell with no error.
+        try {
+          final profile = await widget.api.getMyProfile();
+          if (!_current) return;
+          final onboarding = profile['onboarding'];
+          final unlinked = onboarding is Map &&
+              onboarding['completed'] == true &&
+              onboarding['familyStatus'] == 'UNLINKED';
+          if (unlinked) {
+            setState(() {
+              _profile = profile;
+              _canFindFamily = true;
+              _waitingCodeJoin = waiting;
+            });
+            return;
+          }
+        } catch (_) {
+          // Stay calm if the profile refresh fails transiently.
+          return;
+        }
+      }
       if (waiting?.id != _waitingCodeJoin?.id ||
-          waiting?.status != _waitingCodeJoin?.status) {
+          waiting?.status != _waitingCodeJoin?.status ||
+          waiting?.reviewState != _waitingCodeJoin?.reviewState) {
         setState(() => _waitingCodeJoin = waiting);
       }
     } catch (_) {

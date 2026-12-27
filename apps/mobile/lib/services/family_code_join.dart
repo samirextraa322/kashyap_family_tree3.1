@@ -107,6 +107,50 @@ enum FamilyCodeJoinStatus {
       this == endedAccountClosed;
 }
 
+enum FamilyCodeJoinReviewState {
+  waitingFirstApproval('WAITING_FIRST_APPROVAL'),
+  oneMoreAdminNeeded('ONE_MORE_ADMIN_NEEDED'),
+  completed('COMPLETED');
+
+  const FamilyCodeJoinReviewState(this.wire);
+  final String wire;
+
+  static FamilyCodeJoinReviewState fromWire(Object? value) =>
+      values.firstWhere(
+        (e) => e.wire == value,
+        orElse: () => waitingFirstApproval,
+      );
+}
+
+class FamilyCodeJoinFirstPlacement {
+  const FamilyCodeJoinFirstPlacement({
+    required this.decision,
+    this.existingPersonId,
+    this.relativePersonId,
+    this.relationToRelative,
+    this.proposedName,
+    this.proposedNameLanguage,
+  });
+
+  final String decision;
+  final String? existingPersonId;
+  final String? relativePersonId;
+  final FamilyCodeJoinRelation? relationToRelative;
+  final String? proposedName;
+  final String? proposedNameLanguage;
+
+  factory FamilyCodeJoinFirstPlacement.fromJson(Map<dynamic, dynamic> json) =>
+      FamilyCodeJoinFirstPlacement(
+        decision: '${json['decision'] ?? 'APPROVE'}',
+        existingPersonId: json['existingPersonId'] as String?,
+        relativePersonId: json['relativePersonId'] as String?,
+        relationToRelative:
+            FamilyCodeJoinRelation.fromWire(json['relationToRelative']),
+        proposedName: json['proposedName'] as String?,
+        proposedNameLanguage: json['proposedNameLanguage'] as String?,
+      );
+}
+
 class FamilyCodePreview {
   const FamilyCodePreview({
     required this.familyId,
@@ -254,6 +298,9 @@ class FamilyCodeJoinRequest {
     required this.accountId,
     required this.kind,
     required this.status,
+    this.reviewState = FamilyCodeJoinReviewState.waitingFirstApproval,
+    this.firstApprovalAt,
+    this.firstApprovalPlacement,
     this.targetPersonId,
     this.targetPersonName,
     this.relativePersonId,
@@ -281,6 +328,9 @@ class FamilyCodeJoinRequest {
   final String accountId;
   final String kind;
   final FamilyCodeJoinStatus status;
+  final FamilyCodeJoinReviewState reviewState;
+  final String? firstApprovalAt;
+  final FamilyCodeJoinFirstPlacement? firstApprovalPlacement;
   final String? targetPersonId;
   final String? targetPersonName;
   final String? relativePersonId;
@@ -301,6 +351,9 @@ class FamilyCodeJoinRequest {
 
   bool get isClaimExisting => kind == 'CLAIM_EXISTING';
   bool get isAddSelf => kind == 'ADD_SELF';
+  bool get needsOneMoreAdmin =>
+      status.isWaiting &&
+      reviewState == FamilyCodeJoinReviewState.oneMoreAdminNeeded;
 
   String familyName({required bool nepali}) {
     final preferred = nepali ? familyNameNepali : familyNameEnglish;
@@ -332,6 +385,13 @@ class FamilyCodeJoinRequest {
         accountId: '${json['accountId'] ?? ''}',
         kind: '${json['kind'] ?? 'CLAIM_EXISTING'}',
         status: FamilyCodeJoinStatus.fromWire(json['status']),
+        reviewState: FamilyCodeJoinReviewState.fromWire(json['reviewState']),
+        firstApprovalAt: json['firstApprovalAt'] as String?,
+        firstApprovalPlacement: json['firstApprovalPlacement'] is Map
+            ? FamilyCodeJoinFirstPlacement.fromJson(
+                json['firstApprovalPlacement'] as Map,
+              )
+            : null,
         targetPersonId: json['targetPersonId'] as String?,
         targetPersonName: json['targetPersonName'] as String?,
         relativePersonId: json['relativePersonId'] as String?,
@@ -942,11 +1002,28 @@ String familyCodeJoinErrorText(Object error, {required bool nepali}) {
           : 'Your account is already connected to a family.',
       'REQUEST_ALREADY_ANSWERED' ||
       'INVALID_REQUEST_STATE' ||
-      'ALREADY_DECIDED' =>
+      'ALREADY_DECIDED' ||
+      'REQUEST_ALREADY_DECIDED' =>
         nepali
             ? 'अर्को व्यवस्थापकले यसको जवाफ दिइसक्नुभएको छ।'
             : 'Another admin has already answered this request.',
-      'TOO_MANY_WAITING' => nepali
+      'CHILD_REVIEW_REQUIRED' => error.reason == 'NO_OTHER_CONFIRMING_ACCOUNT'
+          ? (nepali
+              ? '१८ वर्षमुनिका व्यक्तिका लागि अर्को व्यवस्थापक वा खाता भएका आमाबुबा चाहिन्छ। अहिले पुष्टि गर्ने अरू कोही हुनुहुन्न।'
+              : 'A person under 18 needs a second admin or a recorded parent with an account. No one else can confirm right now.')
+          : (nepali
+              ? '१८ वर्षमुनिका व्यक्तिका लागि सक्रिय व्यवस्थापक वा अभिलेख भएका आमाबुबाले पुष्टि गर्नुपर्छ।'
+              : 'An active admin or a recorded parent must confirm because this person is under 18.'),
+      'SECOND_REVIEWER_MUST_DIFFER' => nepali
+          ? 'तपाईंले पहिलो पटक ‘हो’ भनिसक्नुभयो। दोस्रो पटक अर्को व्यवस्थापक वा अभिलेख भएका आमाबुबाले ‘हो’ भन्नुपर्छ।'
+          : 'You already gave the first yes. Another admin or a recorded parent must give the second yes.',
+      'CHILD_PLACEMENT_CHANGED' => nepali
+          ? 'दुवै व्यवस्थापकले वृक्षमा एउटै ठाउँ छान्नुपर्छ। ठाउँ फेर्न उहाँले अनुरोध फिर्ता लिएर फेरि पठाउनुपर्छ।'
+          : 'Both admins must choose the same place in the tree. To change it, the person can withdraw and ask again.',
+      'WITHDRAW_FAMILY_CODE_REQUEST_FIRST' => nepali
+          ? 'तपाईंले पारिवारिक कोडबाट जोडिन अनुरोध गरिसक्नुभएको छ। आफ्नै परिवार सुरु गर्न पहिले त्यो अनुरोध फिर्ता लिनुहोस्।'
+          : 'You already asked to join a family with a code. Withdraw that request first to start your own family.',
+      'TOO_MANY_WAITING' || 'FAMILY_WAITING_LIMIT' => nepali
           ? 'अहिले धेरै अनुरोध प्रतीक्षामा छन्। कृपया पछि प्रयास गर्नुहोस्।'
           : 'Too many requests are waiting right now. Please try again later.',
       _ => friendlyError(error, nepali: nepali),

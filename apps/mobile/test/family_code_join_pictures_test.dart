@@ -169,12 +169,21 @@ Future<void> _snap(
   await tester.runAsync(() async {
     final ctx = key.currentContext!;
     await precacheImage(const AssetImage('assets/heritage/app_icon.png'), ctx);
+    for (final w in const [80, 92, 112, 128]) {
+      await precacheImage(
+        ResizeImage(const AssetImage('assets/heritage/app_icon.png'), width: w),
+        ctx,
+      );
+    }
     await precacheImage(
         const AssetImage('assets/heritage/header_morning.webp'), ctx);
     await precacheImage(
         const AssetImage('assets/heritage/header_evening.webp'), ctx);
+    await Future<void>.delayed(const Duration(milliseconds: 60));
   });
-  await tester.pump(const Duration(milliseconds: 250));
+  for (var i = 0; i < 4; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
 
   if (_outDir.isEmpty) return;
   await tester.runAsync(() async {
@@ -192,6 +201,18 @@ void main() {
   setUpAll(loadFonts);
 
   testWidgets('render code-50 approved widget screenshots', (tester) async {
+    final prevShadows = debugDisableShadows;
+    debugDisableShadows = false;
+    try {
+      await _renderAll(tester);
+    } finally {
+      debugDisableShadows = prevShadows;
+    }
+  });
+}
+
+Future<void> _renderAll(WidgetTester tester) async {
+
     final api = _api();
     addTearDown(api.dispose);
 
@@ -259,13 +280,64 @@ void main() {
       ),
     );
 
-    // 5. Waiting tree shell (EN light & NE dark)
+    // 5. Waiting tree shell (EN light, collapsed, child review, NE dark, 320px 2x)
+    final childWaiting = FamilyCodeJoinRequest(
+      id: 'req-1',
+      familyId: 'fam-1',
+      familyNameNepali: 'गुरुङ परिवार',
+      familyNameEnglish: 'Gurung family',
+      codeId: 'code-1',
+      accountId: 'u-kiran',
+      kind: 'ADD_SELF',
+      status: FamilyCodeJoinStatus.waiting,
+      reviewState: FamilyCodeJoinReviewState.oneMoreAdminNeeded,
+      firstApprovalAt: DateTime.now().toUtc().toIso8601String(),
+      relativePersonId: 'hari',
+      relativePersonName: 'Hari Gurung',
+      relationToRelative: FamilyCodeJoinRelation.child,
+      proposedName: 'Kiran Gurung',
+      issuerFirstName: 'Hari',
+      createdAt: DateTime.now().toUtc().toIso8601String(),
+    );
     await _snap(
       tester,
       'code-5-waiting-en-light',
       HalfApprovedShell(
         api: api,
         initialRequest: _request(),
+        initialTab: AppTab.tree,
+        initialTree: _tree(waiting: true),
+        initialPosts: const [],
+        initialEvents: const [],
+        enablePolling: false,
+        onApproved: () {},
+        onEnded: (_) {},
+        onSignOut: () async {},
+      ),
+    );
+    await _snap(
+      tester,
+      'code-5-waiting-collapsed-en-light',
+      HalfApprovedShell(
+        api: api,
+        initialRequest: _request(),
+        initialTab: AppTab.tree,
+        initialTree: _tree(waiting: true),
+        initialPosts: const [],
+        initialEvents: const [],
+        initialSheetCollapsed: true,
+        enablePolling: false,
+        onApproved: () {},
+        onEnded: (_) {},
+        onSignOut: () async {},
+      ),
+    );
+    await _snap(
+      tester,
+      'code-5-waiting-child-en-light',
+      HalfApprovedShell(
+        api: api,
+        initialRequest: childWaiting,
         initialTab: AppTab.tree,
         initialTree: _tree(waiting: true),
         initialPosts: const [],
@@ -294,8 +366,70 @@ void main() {
       locale: 'ne',
       brightness: Brightness.dark,
     );
+    await _snap(
+      tester,
+      'code-5-waiting-320-2x',
+      HalfApprovedShell(
+        api: api,
+        initialRequest: _request(),
+        initialTab: AppTab.tree,
+        initialTree: _tree(waiting: true),
+        initialPosts: const [],
+        initialEvents: const [],
+        enablePolling: false,
+        onApproved: () {},
+        onEnded: (_) {},
+        onSignOut: () async {},
+      ),
+      size: const Size(320, 740),
+      textScale: 2.0,
+    );
+    await _snap(
+      tester,
+      'code-5-ended-en-light',
+      HalfApprovedShell(
+        api: api,
+        initialRequest: FamilyCodeJoinRequest(
+          id: 'req-1',
+          familyId: 'fam-1',
+          codeId: 'code-1',
+          accountId: 'u-kiran',
+          kind: 'ADD_SELF',
+          status: FamilyCodeJoinStatus.declined,
+          proposedName: 'Kiran Gurung',
+          createdAt: DateTime.now().toUtc().toIso8601String(),
+        ),
+        enablePolling: false,
+        onApproved: () {},
+        onEnded: (_) {},
+        onSignOut: () async {},
+      ),
+    );
+    await _snap(
+      tester,
+      'code-5-ended-ne-dark',
+      HalfApprovedShell(
+        api: api,
+        initialRequest: FamilyCodeJoinRequest(
+          id: 'req-1',
+          familyId: 'fam-1',
+          codeId: 'code-1',
+          accountId: 'u-kiran',
+          kind: 'ADD_SELF',
+          status: FamilyCodeJoinStatus.declined,
+          proposedName: 'Kiran Gurung',
+          createdAt: DateTime.now().toUtc().toIso8601String(),
+        ),
+        enablePolling: false,
+        onApproved: () {},
+        onEnded: (_) {},
+        onSignOut: () async {},
+      ),
+      locale: 'ne',
+      brightness: Brightness.dark,
+    );
 
-    // 6. Admin review (EN light & NE dark)
+    // 6. Admin review (EN light, NE dark, child one more admin needed)
     await _snap(
       tester,
       'code-6-admin-en-light',
@@ -303,6 +437,16 @@ void main() {
         api: api,
         requestId: 'req-1',
         initialRequest: _request(),
+        initialTree: _tree(waiting: true),
+      ),
+    );
+    await _snap(
+      tester,
+      'code-6-admin-child-en-light',
+      AdminJoinReviewScreen(
+        api: api,
+        requestId: 'req-1',
+        initialRequest: childWaiting,
         initialTree: _tree(waiting: true),
       ),
     );
@@ -319,7 +463,18 @@ void main() {
       brightness: Brightness.dark,
     );
 
-    // 320px 2x text for 1 and 4
+    // 320px 2x text for 1, 2, 4, and 5
+    await _snap(
+      tester,
+      'code-2-tree-320-2x',
+      FindYourselfScreen(
+        api: api,
+        familyId: 'fam-1',
+        initialTree: _tree(),
+      ),
+      size: const Size(320, 740),
+      textScale: 2.0,
+    );
     await _snap(
       tester,
       'code-1-enter-320-2x',
@@ -350,5 +505,4 @@ void main() {
       size: const Size(320, 740),
       textScale: 2.0,
     );
-  });
 }

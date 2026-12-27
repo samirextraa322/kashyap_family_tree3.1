@@ -7,12 +7,16 @@ import '../../localization/launch_copy.dart';
 import '../../services/family_code_join.dart';
 import '../../services/friendly_time.dart';
 import '../../services/genealogy_api_service.dart';
+import '../../services/join_invitation.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/heritage.dart';
 import '../../widgets/look/app_logo.dart';
 import '../../widgets/look/look_parts.dart';
 import '../../widgets/look/page_header.dart';
 import '../new_family/family_page_parts.dart';
+import '../start/join_invitation_screen.dart';
+import '../start/start_family_screen.dart';
+import 'enter_family_code_screen.dart';
 import 'family_code_chat_screen.dart';
 import 'family_code_tree_view.dart';
 
@@ -34,6 +38,7 @@ class HalfApprovedShell extends StatefulWidget {
     this.initialTree,
     this.initialPosts,
     this.initialEvents,
+    this.initialSheetCollapsed = false,
     this.pollInterval = const Duration(seconds: 60),
     this.enablePolling = true,
   });
@@ -53,6 +58,7 @@ class HalfApprovedShell extends StatefulWidget {
   final FamilyCodeNamesTree? initialTree;
   final List<FamilyCodeJoinFeedPost>? initialPosts;
   final List<FamilyCodeJoinEvent>? initialEvents;
+  final bool initialSheetCollapsed;
   final Duration pollInterval;
   final bool enablePolling;
 
@@ -76,6 +82,7 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
   bool _busy = false;
   bool _clearedForEnd = false;
   bool _remindedToday = false;
+  bool _sheetCollapsed = false;
   Timer? _pollTimer;
 
   bool get _current => mounted && widget.api.pushSessionGeneration == _session;
@@ -87,6 +94,7 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
     _session = widget.api.pushSessionGeneration;
     _request = widget.initialRequest;
     _tab = widget.initialTab;
+    _sheetCollapsed = widget.initialSheetCollapsed;
     familyCodeJoinStatusPulse.addListener(_checkStatus);
 
     if (widget.initialTree != null) {
@@ -153,7 +161,9 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
       if (!_current) return;
       final latest = items.where((r) => r.id == _request.id).firstOrNull;
       if (latest == null) return;
-      if (latest.status != _request.status) {
+      if (latest.status != _request.status ||
+          latest.reviewState != _request.reviewState ||
+          latest.firstApprovalAt != _request.firstApprovalAt) {
         setState(() => _request = latest);
         if (latest.status.isApproved) {
           _pollTimer?.cancel();
@@ -322,8 +332,24 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
     }
     if (_request.status.isEnded) {
       return _EndedOutcomeScreen(
+        api: widget.api,
         status: _request.status,
         familyName: _request.familyName(nepali: context.usesNepali),
+        onSignOut: widget.onSignOut,
+        onNewRequest: (next) {
+          if (!_current) return;
+          setState(() {
+            _request = next;
+            _clearedForEnd = false;
+            _loadingTree = true;
+            _loadingFeed = true;
+            _loadingEvents = true;
+            _tab = AppTab.tree;
+          });
+          _loadTree();
+          _loadFeed();
+          _loadEvents();
+        },
         onNext: () => widget.onEnded(_request.status),
       );
     }
@@ -354,6 +380,16 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
 
   Widget _waitingBanner(BuildContext context) {
     final colors = context.colors;
+    final copy = context.launchText;
+    final text = _request.needsOneMoreAdmin
+        ? copy(
+            ne: 'एक जना व्यवस्थापकले ‘हो’ भन्नुभएको छ। अर्को एक जनाको बाँकी छ।',
+            en: 'One admin has said yes. One more is needed.',
+          )
+        : copy(
+            ne: 'व्यवस्थापकको स्वीकृति पर्खँदै। अहिले हेर्न सक्नुहुन्छ।',
+            en: 'Waiting for an admin. You can look around for now.',
+          );
     return Semantics(
       liveRegion: true,
       child: Container(
@@ -362,10 +398,7 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
         color: colors.marigoldSoft,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         child: Text(
-          context.launchText(
-            ne: 'व्यवस्थापकको स्वीकृति पर्खँदै। अहिले हेर्न सक्नुहुन्छ।',
-            en: 'Waiting for an admin. You can look around for now.',
-          ),
+          text,
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.bodySmall?.copyWith(
                 fontSize: 13.5,
@@ -388,6 +421,17 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
     final countText = localDigits('$count', nepali: nepali);
     final first = _request.requesterFirstName(nepali: nepali);
     final full = _request.requesterDisplayName(nepali: nepali);
+    final waitingDetail = _request.needsOneMoreAdmin
+        ? copy(
+            ne: 'एक जना व्यवस्थापकले ‘हो’ भन्नुभएको छ। अर्को एक जनाको बाँकी छ।',
+            en: 'One admin has said yes. One more is needed.',
+          )
+        : copy(
+            ne: 'व्यवस्थापकले ‘हो’ भनेपछि थोप्ले धर्को सिधा बन्छ।',
+            en: 'The dotted line becomes solid when an admin says yes.',
+          );
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final largeText = MediaQuery.textScalerOf(context).scale(14) > 20;
 
     return Column(
       children: [
@@ -401,114 +445,249 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
                     en: '$famName · $countText people',
                   )
                 : famName,
+            showLogo: true,
             compact: true,
           ),
         ),
         _waitingBanner(context),
         Expanded(
-          child: _loadingTree
-              ? const Padding(
-                  padding: EdgeInsets.all(20),
-                  child: FamilyLoadingBody(cardCount: 2),
-                )
-              : FamilyCodeNamesTreeView(
-                  nodes: _tree?.nodes ?? const [],
-                  highlightWaitingId: _request.id,
-                  bottomPadding: 20,
-                  onNodeTap: (node) {
-                    ScaffoldMessenger.of(context)
-                      ..hideCurrentSnackBar()
-                      ..showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            node.state == FamilyCodeTreeNodeState.closedBranch
-                                ? copy(
-                                    ne: 'यो निजी शाखा हो।',
-                                    en: 'This branch is private.',
-                                  )
-                                : node.name,
+          child: LayoutBuilder(
+            builder: (context, bodyBox) {
+              final maxSheetH = (bodyBox.maxHeight * (_sheetCollapsed ? 0.35 : 0.50))
+                  .clamp(72.0, bodyBox.maxHeight);
+              return Column(
+                children: [
+                  Expanded(
+                    child: _loadingTree
+                        ? const SingleChildScrollView(
+                            padding: EdgeInsets.all(20),
+                            child: FamilyLoadingBody(cardCount: 2),
+                          )
+                        : FamilyCodeNamesTreeView(
+                            nodes: _tree?.nodes ?? const [],
+                            highlightWaitingId: _request.id,
+                            bottomPadding: 20,
+                            onNodeTap: (node) {
+                              ScaffoldMessenger.of(context)
+                                ..hideCurrentSnackBar()
+                                ..showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      node.state ==
+                                              FamilyCodeTreeNodeState
+                                                  .closedBranch
+                                          ? copy(
+                                              ne: 'यो निजी शाखा हो।',
+                                              en: 'This branch is private.',
+                                            )
+                                          : node.name,
+                                    ),
+                                  ),
+                                );
+                            },
                           ),
-                        ),
-                      );
-                  },
-                ),
-        ),
-        DecoratedBox(
-          key: const Key('fcjoin-waiting-sheet'),
-          decoration: BoxDecoration(
-            color: colors.sheet,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-            boxShadow: [
-              BoxShadow(
-                color: colors.shadow.withValues(alpha: 0.14),
-                blurRadius: 24,
-                offset: const Offset(0, -6),
-              ),
-            ],
-          ),
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-              20,
-              18,
-              20,
-              18 + 72 + MediaQuery.paddingOf(context).bottom,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    FamilyCodeFaceCircle(
-                      name: full,
-                      toneKey: _request.id,
-                      size: 52,
-                      waiting: true,
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            copy(
-                              ne: 'तपाईं वृक्षमा हुनुहुन्छ, $first',
-                              en: 'You are in the tree, $first',
-                            ),
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            copy(
-                              ne: 'व्यवस्थापकले ‘हो’ भनेपछि थोप्ले धर्को सिधा बन्छ।',
-                              en: 'The dotted line becomes solid when an admin says yes.',
-                            ),
-                            style: theme.textTheme.bodySmall,
+                  ),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: maxSheetH),
+                    child: DecoratedBox(
+                      key: const Key('fcjoin-waiting-sheet'),
+                      decoration: BoxDecoration(
+                        color: colors.sheet,
+                        borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(24)),
+                        boxShadow: [
+                          BoxShadow(
+                            color: colors.shadow.withValues(alpha: 0.14),
+                            blurRadius: 20,
+                            offset: const Offset(0, -4),
                           ),
                         ],
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                FamilySecondaryButton(
-                  buttonKey: const Key('fcjoin-remind'),
-                  background: colors.softPeach.withValues(alpha: 0.65),
-                  label: _remindedToday
-                      ? copy(
-                          ne: 'आज सम्झना पठाइयो',
-                          en: 'Admin reminded today',
-                        )
-                      : copy(
-                          ne: 'व्यवस्थापकलाई सम्झाउनुहोस्',
-                          en: 'Remind the admin',
+                      child: SingleChildScrollView(
+                        padding: EdgeInsets.fromLTRB(
+                          16,
+                          _sheetCollapsed ? 6 : 12,
+                          12,
+                          (_sheetCollapsed ? 6 : 8) + bottomInset,
                         ),
-                  onPressed: _busy || _remindedToday ? null : _remind,
-                ),
-              ],
-            ),
+                        child: _sheetCollapsed
+                            ? InkWell(
+                                key: const Key('fcjoin-waiting-sheet-toggle'),
+                                borderRadius: BorderRadius.circular(14),
+                                onTap: () =>
+                                    setState(() => _sheetCollapsed = false),
+                                child: ConstrainedBox(
+                                  constraints:
+                                      const BoxConstraints(minHeight: 48),
+                                  child: Row(
+                                    children: [
+                                      if (!largeText) ...[
+                                        FamilyCodeFaceCircle(
+                                          name: full,
+                                          toneKey: _request.id,
+                                          size: 32,
+                                          waiting: true,
+                                        ),
+                                        const SizedBox(width: 10),
+                                      ],
+                                      Expanded(
+                                        child: Text(
+                                          _request.needsOneMoreAdmin
+                                              ? copy(
+                                                  ne: 'एक जनाको ‘हो’ भयो · अर्को बाँकी',
+                                                  en: 'One admin said yes · one more needed',
+                                                )
+                                              : copy(
+                                                  ne: 'तपाईं वृक्षमा हुनुहुन्छ, $first',
+                                                  en: 'You are in the tree, $first',
+                                                ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: theme.textTheme.titleSmall
+                                              ?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                      Icon(
+                                        Icons.expand_less,
+                                        color: colors.muted,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              )
+                            : Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.center,
+                                    children: [
+                                      if (!largeText) ...[
+                                        FamilyCodeFaceCircle(
+                                          name: full,
+                                          toneKey: _request.id,
+                                          size: 46,
+                                          waiting: true,
+                                        ),
+                                        const SizedBox(width: 12),
+                                      ],
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              copy(
+                                                ne: 'तपाईं वृक्षमा हुनुहुन्छ, $first',
+                                                en: 'You are in the tree, $first',
+                                              ),
+                                              style: theme.textTheme.titleMedium
+                                                  ?.copyWith(
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              waitingDetail,
+                                              style: theme.textTheme.bodySmall,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      IconButton(
+                                        key: const Key(
+                                            'fcjoin-waiting-sheet-toggle'),
+                                        tooltip: copy(
+                                            ne: 'सानो पार्नुहोस्', en: 'Hide'),
+                                        constraints: const BoxConstraints(
+                                          minWidth: 48,
+                                          minHeight: 48,
+                                        ),
+                                        onPressed: () => setState(
+                                            () => _sheetCollapsed = true),
+                                        icon: Icon(
+                                          Icons.expand_more,
+                                          color: colors.muted,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 10),
+                                  Wrap(
+                                    alignment: WrapAlignment.center,
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    children: [
+                                      _SheetChipButton(
+                                        buttonKey: const Key('fcjoin-remind'),
+                                        background: colors.softPeach
+                                            .withValues(alpha: 0.72),
+                                        foreground: colors.text,
+                                        label: _remindedToday
+                                            ? copy(
+                                                ne: 'आज सम्झना पठाइयो',
+                                                en: 'Reminded today',
+                                              )
+                                            : copy(
+                                                ne: 'सम्झाउनुहोस्',
+                                                en: 'Remind admin',
+                                              ),
+                                        onPressed: _busy || _remindedToday
+                                            ? null
+                                            : _remind,
+                                      ),
+                                      _SheetChipButton(
+                                        buttonKey: const Key(
+                                            'fcjoin-sheet-write-admin'),
+                                        background: colors.field,
+                                        foreground: colors.text,
+                                        label: copy(
+                                          ne: 'व्यवस्थापकलाई लेख्नुहोस्',
+                                          en: 'Write to an admin',
+                                        ),
+                                        onPressed: _busy ? null : _writeAdmin,
+                                      ),
+                                    ],
+                                  ),
+                                  Align(
+                                    alignment: Alignment.center,
+                                    child: TextButton(
+                                      key: const Key('fcjoin-sheet-withdraw'),
+                                      style: TextButton.styleFrom(
+                                        foregroundColor: colors.muted,
+                                        minimumSize: const Size(48, 48),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 14,
+                                          vertical: 4,
+                                        ),
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      onPressed: _busy ? null : _withdraw,
+                                      child: Text(
+                                        copy(
+                                            ne: 'फिर्ता लिनुहोस्',
+                                            en: 'Withdraw'),
+                                        style:
+                                            theme.textTheme.bodySmall?.copyWith(
+                                          fontWeight: FontWeight.w600,
+                                          color: colors.muted,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
         ),
       ],
@@ -575,10 +754,15 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    copy(
-                                      ne: 'व्यवस्थापकले ‘हो’ भनेपछि सबै सुविधा खुल्छन्।',
-                                      en: 'Once an admin says yes, everything opens up.',
-                                    ),
+                                    _request.needsOneMoreAdmin
+                                        ? copy(
+                                            ne: 'एक जना व्यवस्थापकले ‘हो’ भन्नुभएको छ। अर्को एक जनाको बाँकी छ।',
+                                            en: 'One admin has said yes. One more is needed.',
+                                          )
+                                        : copy(
+                                            ne: 'व्यवस्थापकले ‘हो’ भनेपछि सबै सुविधा खुल्छन्।',
+                                            en: 'Once an admin says yes, everything opens up.',
+                                          ),
                                     style: theme.textTheme.bodySmall,
                                   ),
                                 ],
@@ -696,6 +880,7 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
           compact: true,
           child: PageTitle(
             copy(ne: 'कार्यक्रम', en: 'Events'),
+            showLogo: true,
             compact: true,
           ),
         ),
@@ -741,6 +926,7 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
           compact: true,
           child: PageTitle(
             copy(ne: 'समुदाय', en: 'Community'),
+            showLogo: true,
             compact: true,
           ),
         ),
@@ -791,6 +977,7 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
           compact: true,
           child: PageTitle(
             copy(ne: 'प्रोफाइल', en: 'Profile'),
+            showLogo: true,
             compact: true,
           ),
         ),
@@ -819,10 +1006,15 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
                             Text(full, style: theme.textTheme.titleLarge),
                             const SizedBox(height: 2),
                             Text(
-                              copy(
-                                ne: '${_request.familyName(nepali: nepali)} · स्वीकृतिको प्रतीक्षामा',
-                                en: '${_request.familyName(nepali: nepali)} · waiting for approval',
-                              ),
+                              _request.needsOneMoreAdmin
+                                  ? copy(
+                                      ne: 'एक जना व्यवस्थापकले ‘हो’ भन्नुभएको छ। अर्को एक जनाको बाँकी छ।',
+                                      en: 'One admin has said yes. One more is needed.',
+                                    )
+                                  : copy(
+                                      ne: '${_request.familyName(nepali: nepali)} · स्वीकृतिको प्रतीक्षामा',
+                                      en: '${_request.familyName(nepali: nepali)} · waiting for approval',
+                                    ),
                               style: theme.textTheme.bodySmall,
                             ),
                           ],
@@ -961,43 +1153,99 @@ class _ApprovedOutcomeScreen extends StatelessWidget {
     final fam = request.familyName(nepali: nepali);
     final theme = Theme.of(context);
 
-    return Scaffold(
-      key: const Key('fcjoin-approved-page'),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Center(child: AppLogo(size: 64)),
-              const SizedBox(height: 22),
-              Text(
-                copy(
-                  ne: 'स्वागत छ, $first!',
-                  en: 'Welcome, $first!',
+    return Theme(
+      data: AppTheme.tabLook(Theme.of(context)),
+      child: Builder(
+        builder: (context) => Scaffold(
+          key: const Key('fcjoin-approved-page'),
+          backgroundColor: context.colors.background,
+          body: SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Center(child: AppLogo(size: 64)),
+                    const SizedBox(height: 22),
+                    Text(
+                      copy(
+                        ne: 'स्वागत छ, $first!',
+                        en: 'Welcome, $first!',
+                      ),
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.headlineMedium,
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      copy(
+                        ne: 'अब तपाईं $famको पूर्ण सदस्य हुनुहुन्छ।',
+                        en: 'You are now a full member of $fam.',
+                      ),
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        color: context.colors.muted,
+                      ),
+                    ),
+                    const SizedBox(height: 28),
+                    FamilyPrimaryButton(
+                      buttonKey: const Key('fcjoin-open-full-app'),
+                      label: copy(ne: 'एप खोल्नुहोस्', en: 'Open the app'),
+                      onPressed: onContinue,
+                    ),
+                  ],
                 ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SheetChipButton extends StatelessWidget {
+  const _SheetChipButton({
+    required this.buttonKey,
+    required this.label,
+    required this.background,
+    required this.foreground,
+    required this.onPressed,
+  });
+
+  final Key buttonKey;
+  final String label;
+  final Color background;
+  final Color foreground;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final disabled = onPressed == null;
+    final colors = context.colors;
+    return Material(
+      color: disabled ? colors.field : background,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        key: buttonKey,
+        borderRadius: BorderRadius.circular(18),
+        onTap: onPressed,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            child: Center(
+              widthFactor: 1,
+              child: Text(
+                label,
                 textAlign: TextAlign.center,
-                style: theme.textTheme.headlineMedium,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: disabled ? colors.muted : foreground,
+                    ),
               ),
-              const SizedBox(height: 10),
-              Text(
-                copy(
-                  ne: 'अब तपाईं $famको पूर्ण सदस्य हुनुहुन्छ।',
-                  en: 'You are now a full member of $fam.',
-                ),
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodyLarge?.copyWith(
-                  color: context.colors.muted,
-                ),
-              ),
-              const SizedBox(height: 28),
-              FamilyPrimaryButton(
-                buttonKey: const Key('fcjoin-open-full-app'),
-                label: copy(ne: 'एप खोल्नुहोस्', en: 'Open the app'),
-                onPressed: onContinue,
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -1007,81 +1255,220 @@ class _ApprovedOutcomeScreen extends StatelessWidget {
 
 class _EndedOutcomeScreen extends StatelessWidget {
   const _EndedOutcomeScreen({
+    required this.api,
     required this.status,
     required this.familyName,
+    required this.onSignOut,
+    required this.onNewRequest,
     required this.onNext,
   });
 
+  final GenealogyApiService api;
   final FamilyCodeJoinStatus status;
   final String familyName;
+  final Future<void> Function() onSignOut;
+  final ValueChanged<FamilyCodeJoinRequest> onNewRequest;
   final VoidCallback onNext;
+
+  Future<void> _useAnotherCode(BuildContext context) async {
+    final created = await Navigator.push<FamilyCodeJoinRequest>(
+      context,
+      MaterialPageRoute<FamilyCodeJoinRequest>(
+        builder: (_) => EnterFamilyCodeScreen(api: api),
+      ),
+    );
+    if (created != null && context.mounted) {
+      familyCodeJoinStatusPulse.value++;
+      onNewRequest(created);
+    }
+  }
+
+  Future<void> _useInvitation(BuildContext context) async {
+    final controller = TextEditingController();
+    String? error;
+    final token = await showDialog<String>(
+      context: context,
+      builder: (dialog) => StatefulBuilder(
+        builder: (dialog, setDialogState) {
+          final copy = dialog.launchText;
+          return AlertDialog(
+            title: Text(
+              copy(
+                ne: 'निम्तोको लिङ्क राख्नुहोस्',
+                en: 'Paste your invitation link',
+              ),
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  key: const Key('fcjoin-ended-invite-input'),
+                  controller: controller,
+                  minLines: 1,
+                  maxLines: 3,
+                  decoration: InputDecoration(
+                    hintText: copy(
+                      ne: 'आफन्तले पठाउनुभएको लिङ्क',
+                      en: 'Link your relative sent you',
+                    ),
+                    errorText: error,
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialog),
+                child: Text(copy(ne: 'रद्द गर्नुहोस्', en: 'Cancel')),
+              ),
+              FilledButton(
+                key: const Key('fcjoin-ended-invite-open'),
+                onPressed: () {
+                  final raw = controller.text.trim();
+                  final parsed = joinTokenIn(raw);
+                  if (parsed == null) {
+                    setDialogState(() {
+                      error = copy(
+                        ne: 'यसमा निम्तोको लिङ्क भेटिएन।',
+                        en: 'No invitation link was found there.',
+                      );
+                    });
+                    return;
+                  }
+                  Navigator.pop(dialog, parsed);
+                },
+                child: Text(copy(ne: 'खोल्नुहोस्', en: 'Open')),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    controller.dispose();
+    if (token == null || !context.mounted) return;
+    await Navigator.push<bool>(
+      context,
+      MaterialPageRoute<bool>(
+        fullscreenDialog: true,
+        builder: (_) => JoinInvitationScreen(api: api, token: token),
+      ),
+    );
+  }
+
+  Future<void> _startOwnFamily(BuildContext context) async {
+    await openStartFamily(context, api, onSignOut: onSignOut);
+  }
 
   @override
   Widget build(BuildContext context) {
     final copy = context.launchText;
     final theme = Theme.of(context);
+    final hasFamilyName = familyName.trim().isNotEmpty &&
+        familyName != 'Family' &&
+        familyName != 'परिवार';
     final (title, body) = switch (status) {
       FamilyCodeJoinStatus.withdrawn => (
           copy(ne: 'अनुरोध फिर्ता लिइयो', en: 'Request withdrawn'),
           copy(
-            ne: 'तपाईंको अनुरोध फिर्ता लिइयो। अर्को पारिवारिक कोड छ भने फेरि प्रयोग गर्न सक्नुहुन्छ।',
-            en: 'Your request has been withdrawn. You can enter a new family code anytime.',
+            ne: 'तपाईंको अनुरोध फिर्ता लिइयो। अर्को कोड, निम्तो प्रयोग गर्न वा आफ्नै परिवार सुरु गर्न सक्नुहुन्छ।',
+            en: 'Your request has been withdrawn. You can use another code, open an invitation, or start your own family.',
           ),
         ),
       FamilyCodeJoinStatus.endedCodeRevoked => (
           copy(ne: 'यो कोड बन्द गरियो', en: 'This code was turned off'),
           copy(
-            ne: 'परिवारले यो कोड बन्द गर्नुभयो। आफन्तसँग नयाँ कोड माग्न सक्नुहुन्छ।',
-            en: 'The family turned this code off. Ask a relative for a new code if you still need to join.',
+            ne: 'यो कोड अब चल्दैन। नयाँ कोड वा निम्तो प्रयोग गर्न, वा आफ्नै परिवार सुरु गर्न सक्नुहुन्छ।',
+            en: 'This code no longer works. You can use another code, open an invitation, or start your own family.',
           ),
         ),
       FamilyCodeJoinStatus.endedPlaceTaken => (
           copy(ne: 'यो ठाउँ पहिले नै लिइयो', en: 'This place is already taken'),
           copy(
-            ne: 'अरू कोही यही नाममा जोडिसक्नुभएको छ। अर्को कोड लिएर वा आफूलाई थपेर फेरि प्रयास गर्नुहोस्।',
-            en: 'Someone else has already joined in this place. You can ask for a new code or add yourself instead.',
+            ne: 'अरू कोही यही नाममा जोडिसक्नुभएको छ। अर्को कोड वा निम्तो प्रयोग गर्न, वा आफ्नै परिवार सुरु गर्न सक्नुहुन्छ।',
+            en: 'Someone else has already joined in this place. You can use another code, open an invitation, or start your own family.',
           ),
         ),
       _ => (
           copy(ne: 'यो अनुरोध स्वीकृत भएन', en: 'Request not approved'),
-          copy(
-            ne: 'व्यवस्थापकले $familyNameमा यो अनुरोध स्वीकृत गर्नुभएन। सही कोड छ भने फेरि प्रयास गर्न सक्नुहुन्छ, वा आफ्नै परिवार सुरु गर्न सक्नुहुन्छ।',
-            en: 'An admin could not approve this request for $familyName. You can try again with a new code, or start your own family.',
-          ),
+          hasFamilyName
+              ? copy(
+                  ne: 'व्यवस्थापकले $familyNameमा यो अनुरोध स्वीकृत गर्नुभएन। अर्को कोड वा निम्तो प्रयोग गर्न, वा आफ्नै परिवार सुरु गर्न सक्नुहुन्छ।',
+                  en: 'An admin could not approve this request for $familyName. You can use another code, open an invitation, or start your own family.',
+                )
+              : copy(
+                  ne: 'यो अनुरोध स्वीकृत भएन। अर्को कोड वा निम्तो प्रयोग गर्न, वा आफ्नै परिवार सुरु गर्न सक्नुहुन्छ।',
+                  en: 'This request was not approved. You can use another code, open an invitation, or start your own family.',
+                ),
         ),
     };
 
-    return Scaffold(
-      key: const Key('fcjoin-ended-page'),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Center(child: AppLogo(size: 56)),
-              const SizedBox(height: 22),
-              Text(
-                title,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.headlineSmall,
-              ),
-              const SizedBox(height: 10),
-              Text(
-                body,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodyLarge?.copyWith(
-                  color: context.colors.muted,
+    return Theme(
+      data: AppTheme.tabLook(Theme.of(context)),
+      child: Builder(
+        builder: (context) => Scaffold(
+          key: const Key('fcjoin-ended-page'),
+          backgroundColor: context.colors.background,
+          body: SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Center(child: AppLogo(size: 56)),
+                    const SizedBox(height: 22),
+                    Text(
+                      title,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.headlineSmall,
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      body,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        color: context.colors.muted,
+                      ),
+                    ),
+                    const SizedBox(height: 26),
+                    FamilyPrimaryButton(
+                      buttonKey: const Key('fcjoin-ended-use-code'),
+                      label: copy(
+                        ne: 'अर्को पारिवारिक कोड प्रयोग गर्नुहोस्',
+                        en: 'Use another family code',
+                      ),
+                      onPressed: () => _useAnotherCode(context),
+                    ),
+                    const SizedBox(height: 10),
+                    FamilySecondaryButton(
+                      buttonKey: const Key('fcjoin-ended-use-invite'),
+                      label: copy(
+                        ne: 'निम्तो प्रयोग गर्नुहोस्',
+                        en: 'Use an invitation',
+                      ),
+                      onPressed: () => _useInvitation(context),
+                    ),
+                    const SizedBox(height: 10),
+                    FamilySecondaryButton(
+                      buttonKey: const Key('fcjoin-ended-start-family'),
+                      label: copy(
+                        ne: 'आफ्नै परिवार सुरु गर्नुहोस्',
+                        en: 'Start my own family',
+                      ),
+                      onPressed: () => _startOwnFamily(context),
+                    ),
+                    const SizedBox(height: 6),
+                    FamilyTertiaryButton(
+                      buttonKey: const Key('fcjoin-ended-continue'),
+                      label: copy(ne: 'ठीक छ', en: 'Okay'),
+                      onPressed: onNext,
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 28),
-              FamilyPrimaryButton(
-                buttonKey: const Key('fcjoin-ended-continue'),
-                label: copy(ne: 'ठीक छ', en: 'Okay'),
-                onPressed: onNext,
-              ),
-            ],
+            ),
           ),
         ),
       ),

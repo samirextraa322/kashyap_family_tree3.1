@@ -14,11 +14,17 @@ import 'package:kashyap_mobile/screens/family_code_join/admin_join_review_screen
 import 'package:kashyap_mobile/screens/family_code_join/enter_family_code_screen.dart';
 import 'package:kashyap_mobile/screens/family_code_join/find_yourself_screen.dart';
 import 'package:kashyap_mobile/screens/family_code_join/half_approved_shell.dart';
+import 'package:kashyap_mobile/screens/personal_profile_onboarding.dart';
+import 'package:kashyap_mobile/screens/start/start_family_screen.dart';
+import 'package:kashyap_mobile/screens/tree_graph.dart';
+import 'package:kashyap_mobile/screens/tree_layout.dart';
+import 'package:kashyap_mobile/screens/tree_look_helpers.dart';
 import 'package:kashyap_mobile/services/family_code_join.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'package:kashyap_mobile/services/native_push_inbox_router.dart';
 import 'package:kashyap_mobile/services/review_features.dart';
 import 'package:kashyap_mobile/theme/app_theme.dart';
+import 'package:kashyap_mobile/widgets/look/app_logo.dart';
 import 'package:kashyap_mobile/widgets/newcomer_question.dart';
 import 'package:kashyap_mobile/widgets/review_queue.dart';
 
@@ -187,18 +193,35 @@ void main() {
     expect(extractFamilyCode('Code: BNS4 K7QX'), 'BNS4-K7QX');
   });
 
-  test('pushKindOf recognizes FAMILY_CODE_JOIN messages', () {
+  test('pushKindOf recognizes all 6 FAMILY_CODE_JOIN messages', () {
     expect(
       pushKindOf('Someone asked to join with a family code.'),
       PushKind.familyCodeJoin,
     );
     expect(
       pushKindOf('Your request to join has been approved.'),
-      PushKind.familyCodeJoin,
+      PushKind.familyCodeJoinApproved,
     );
     expect(
-      pushKindOf('परिवारको कोडबाट जोडिन अनुरोध आएको छ। / Someone asked to join with a family code.'),
-      PushKind.familyCodeJoin,
+      pushKindOf('There is news about your request.'),
+      PushKind.familyCodeJoinEnded,
+    );
+    expect(
+      pushKindOf('Your request to join has ended.'),
+      PushKind.familyCodeJoinEnded,
+    );
+    expect(
+      pushKindOf('You have a new message.'),
+      PushKind.familyCodeJoinChat,
+    );
+    expect(
+      pushKindOf('Your approval was undone. Your request is waiting again.'),
+      PushKind.familyCodeJoinUndone,
+    );
+    expect(
+      pushKindOf(
+          'तपाईंको अनुरोध फेरि पर्खाइमा छ। / Your approval was undone. Your request is waiting again.'),
+      PushKind.familyCodeJoinUndone,
     );
   });
 
@@ -842,5 +865,389 @@ void main() {
       expect(tester.takeException(), isNull,
           reason: 'AddYourselfScreen overflowed at 320px 2x ($lang)');
     }
+  });
+
+  test('neutralGenerationBandLabel counts from Generation 1 in EN and NE', () {
+    expect(neutralGenerationBandLabel(1, nepali: false), 'Generation 1');
+    expect(neutralGenerationBandLabel(2, nepali: false), 'Generation 2');
+    expect(neutralGenerationBandLabel(3, nepali: false), 'Generation 3');
+    expect(neutralGenerationBandLabel(1, nepali: true), 'पुस्ता १');
+    expect(neutralGenerationBandLabel(2, nepali: true), 'पुस्ता २');
+    expect(neutralGenerationBandLabel(3, nepali: true), 'पुस्ता ३');
+  });
+
+  test('TreeBandsPainter places label away from vertical line crossings in both trees', () {
+    // Line drops straight down on the right side (x = 260) through band 1 top.
+    const plan = TreePlan(
+      Size(340, 260),
+      {
+        'a': Rect.fromLTWH(40, 10, 96, 90),
+        'b': Rect.fromLTWH(210, 140, 96, 90),
+      },
+      [
+        TreeLine(
+          TreeLineKind.descent,
+          ['a'],
+          'b',
+          [Offset(260, 100), Offset(260, 150)],
+        ),
+      ],
+      bands: [
+        TreeBand(0, 0, 110),
+        TreeBand(1, 120, 250),
+      ],
+    );
+
+    for (final numbered in [true, false]) {
+      final painter = TreeBandsPainter(
+        plan: plan,
+        view: Matrix4.identity(),
+        viewport: const Size(340, 260),
+        sideways: false,
+        dark: false,
+        nepali: false,
+        isSelf: false,
+        focusName: 'Hari',
+        numberedBands: numbered,
+        forPicture: true,
+      );
+      final rects = painter.labelRects(const Size(340, 260));
+      expect(rects.length, 2);
+      // Gen 2 / Children label must not intersect the line segment at x=260.
+      final band2Label = rects[1];
+      const lineSeg = Rect.fromLTRB(259, 100, 261, 150);
+      expect(band2Label.overlaps(lineSeg), isFalse,
+          reason:
+              'Label $band2Label overlapped line $lineSeg (numbered=$numbered)');
+    }
+  });
+
+  testWidgets('Page 2 uses cream ground, neutral labels, and Page 5 shows AppLogo, write/withdraw, and collapses', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+
+    final api = _makeApi((_) async => jsonResponse({}, 404));
+    addTearDown(api.dispose);
+
+    // Page 2 uses cream background matching AppTheme.tabLook.
+    await tester.pumpWidget(_wrap(FindYourselfScreen(
+      api: api,
+      familyId: 'fam-1',
+      initialTree: _sampleTree(),
+    )));
+    await tester.pumpAndSettle();
+    final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+    final expectedCream =
+        AppTheme.tabLook(AppTheme.forLanguage(Brightness.light, nepali: false))
+            .extension<AppColors>()!
+            .background;
+    expect(scaffold.backgroundColor, expectedCream);
+
+    // Page 5 waiting sheet: logo on all 5 tabs, write + withdraw, collapse toggle.
+    await tester.pumpWidget(_wrap(HalfApprovedShell(
+      api: api,
+      initialRequest: _waitingRequest(),
+      initialTab: AppTab.tree,
+      initialTree: _sampleTree(includeWaiting: true),
+      initialPosts: const [],
+      initialEvents: const [],
+      enablePolling: false,
+      onApproved: () {},
+      onEnded: (_) {},
+      onSignOut: () async {},
+    )));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AppLogo), findsOneWidget);
+    expect(find.byKey(const Key('fcjoin-sheet-write-admin')), findsOneWidget);
+    expect(find.byKey(const Key('fcjoin-sheet-withdraw')), findsOneWidget);
+
+    final expandedHeight =
+        tester.getSize(find.byKey(const Key('fcjoin-waiting-sheet'))).height;
+    await tester.tap(find.byKey(const Key('fcjoin-waiting-sheet-toggle')));
+    await tester.pumpAndSettle();
+    final collapsedHeight =
+        tester.getSize(find.byKey(const Key('fcjoin-waiting-sheet'))).height;
+    expect(collapsedHeight, lessThan(expandedHeight));
+    expect(find.byKey(const Key('fcjoin-sheet-withdraw')), findsNothing);
+
+    // Verify AppLogo appears on Events, Community, Profile, and Home too.
+    for (final tabLabel in ['Home', 'Events', 'Community', 'Profile']) {
+      await tester.tap(find.text(tabLabel));
+      await tester.pumpAndSettle();
+      expect(find.byType(AppLogo), findsOneWidget,
+          reason: 'AppLogo missing on $tabLabel tab');
+    }
+  });
+
+  testWidgets('Child under 18: first admin sees saved message, second admin sees notice and matches placement, newcomer sees status', (tester) async {
+    Map<String, dynamic>? sentBody;
+    final api = _makeApi((req) async {
+      if (req.url.path.endsWith('/decide')) {
+        sentBody = jsonDecode(req.body) as Map<String, dynamic>;
+        return jsonResponse({
+          'id': 'req-1',
+          'familyId': 'fam-1',
+          'codeId': 'code-1',
+          'accountId': 'u-kiran',
+          'kind': 'ADD_SELF',
+          'status': 'WAITING',
+          'reviewState': 'ONE_MORE_ADMIN_NEEDED',
+          'firstApprovalAt': DateTime.now().toUtc().toIso8601String(),
+          'relativePersonId': 'hari',
+          'relativePersonName': 'Hari Gurung',
+          'relationToRelative': 'CHILD',
+          'proposedName': 'Kiran Gurung',
+          'createdAt': DateTime.now().toUtc().toIso8601String(),
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+    addTearDown(api.dispose);
+
+    // First admin says yes -> saved state.
+    await tester.pumpWidget(_wrap(AdminJoinReviewScreen(
+      api: api,
+      requestId: 'req-1',
+      initialRequest: _waitingRequest(),
+      initialTree: _sampleTree(includeWaiting: true),
+    )));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('fcjoin-admin-approve')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('fcjoin-admin-first-approval-saved')),
+        findsOneWidget);
+    expect(
+      find.text(
+          'Saved. One more admin must also say yes, because this person is under 18.'),
+      findsWidgets,
+    );
+
+    // Second admin sees notice + saved OTHER_PLACE is echoed on approve.
+    final secondReq = FamilyCodeJoinRequest(
+      id: 'req-2',
+      familyId: 'fam-1',
+      codeId: 'code-1',
+      accountId: 'u-child',
+      kind: 'ADD_SELF',
+      status: FamilyCodeJoinStatus.waiting,
+      reviewState: FamilyCodeJoinReviewState.oneMoreAdminNeeded,
+      firstApprovalAt: DateTime.now().toUtc().toIso8601String(),
+      firstApprovalPlacement: const FamilyCodeJoinFirstPlacement(
+        decision: 'OTHER_PLACE',
+        existingPersonId: 'prakash',
+      ),
+      relativePersonId: 'hari',
+      relativePersonName: 'Hari Gurung',
+      relationToRelative: FamilyCodeJoinRelation.child,
+      proposedName: 'Sita Gurung',
+      createdAt: DateTime.now().toUtc().toIso8601String(),
+    );
+    await tester.pumpWidget(_wrap(AdminJoinReviewScreen(
+      key: const Key('admin-review-2'),
+      api: api,
+      requestId: 'req-2',
+      initialRequest: secondReq,
+      initialTree: _sampleTree(includeWaiting: true),
+    )));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('fcjoin-admin-one-more-needed')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('fcjoin-admin-approve')));
+    await tester.pumpAndSettle();
+    expect(sentBody?['decision'], 'OTHER_PLACE');
+    expect(sentBody?['existingPersonId'], 'prakash');
+
+    // Newcomer sees "One admin has said yes. One more is needed."
+    await tester.pumpWidget(_wrap(HalfApprovedShell(
+      api: api,
+      initialRequest: secondReq,
+      initialTab: AppTab.tree,
+      initialTree: _sampleTree(includeWaiting: true),
+      initialPosts: const [],
+      initialEvents: const [],
+      enablePolling: false,
+      onApproved: () {},
+      onEnded: (_) {},
+      onSignOut: () async {},
+    )));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('One admin has said yes. One more is needed.'),
+      findsWidgets,
+    );
+  });
+
+  test('Child review & withdraw error messages are kind and plain in EN and NE', () {
+    for (final (code, reason, enMustContain, neMustContain) in [
+      (
+        'CHILD_REVIEW_REQUIRED',
+        'NO_OTHER_CONFIRMING_ACCOUNT',
+        'No one else can confirm',
+        'अरू कोही हुनुहुन्न',
+      ),
+      (
+        'CHILD_REVIEW_REQUIRED',
+        'REVIEWER_NOT_ELIGIBLE',
+        'recorded parent must confirm',
+        'आमाबुबाले पुष्टि गर्नुपर्छ',
+      ),
+      (
+        'SECOND_REVIEWER_MUST_DIFFER',
+        null,
+        'already gave the first yes',
+        'पहिलो पटक ‘हो’ भनिसक्नुभयो',
+      ),
+      (
+        'CHILD_PLACEMENT_CHANGED',
+        null,
+        'same place in the tree',
+        'एउटै ठाउँ छान्नुपर्छ',
+      ),
+      (
+        'WITHDRAW_FAMILY_CODE_REQUEST_FIRST',
+        null,
+        'Withdraw that request first',
+        'अनुरोध फिर्ता लिनुहोस्',
+      ),
+    ]) {
+      final err = ApiRequestException(409, 'err', errorCode: code, reason: reason);
+      expect(familyCodeJoinErrorText(err, nepali: false),
+          contains(enMustContain));
+      expect(familyCodeJoinErrorText(err, nepali: true),
+          contains(neMustContain));
+    }
+  });
+
+  testWidgets('Ended page offers another code, invitation, and start own family', (tester) async {
+    final api = _makeApi((_) async => jsonResponse({}, 404));
+    addTearDown(api.dispose);
+
+    await tester.pumpWidget(_wrap(HalfApprovedShell(
+      api: api,
+      initialRequest: _waitingRequest(status: FamilyCodeJoinStatus.declined),
+      enablePolling: false,
+      onApproved: () {},
+      onEnded: (_) {},
+      onSignOut: () async {},
+    )));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('fcjoin-ended-page')), findsOneWidget);
+    expect(find.byKey(const Key('fcjoin-ended-use-code')), findsOneWidget);
+    expect(find.byKey(const Key('fcjoin-ended-use-invite')), findsOneWidget);
+    expect(find.byKey(const Key('fcjoin-ended-start-family')), findsOneWidget);
+    expect(find.byKey(const Key('fcjoin-ended-continue')), findsOneWidget);
+  });
+
+  testWidgets('StartFamilyScreen handles WITHDRAW_FAMILY_CODE_REQUEST_FIRST and withdraws on confirm', (tester) async {
+    var withdrew = false;
+    final api = _makeApi((req) async {
+      if (req.url.path == '/families/mine') {
+        return jsonResponse({
+          'families': [],
+          'canStartFamily': withdrew,
+          'cannotStartReason':
+              withdrew ? null : 'WITHDRAW_FAMILY_CODE_REQUEST_FIRST',
+        });
+      }
+      if (req.url.path == '/family-code-join/me') {
+        return jsonResponse({
+          'items': [
+            {
+              'id': 'req-w1',
+              'familyId': 'fam-1',
+              'codeId': 'code-1',
+              'accountId': 'u-kiran',
+              'kind': 'ADD_SELF',
+              'status': withdrew ? 'WITHDRAWN' : 'WAITING',
+              'createdAt': DateTime.now().toUtc().toIso8601String(),
+            }
+          ],
+        });
+      }
+      if (req.url.path == '/family-code-join/requests/req-w1/withdraw' &&
+          req.method == 'POST') {
+        withdrew = true;
+        return jsonResponse({
+          'id': 'req-w1',
+          'familyId': 'fam-1',
+          'codeId': 'code-1',
+          'accountId': 'u-kiran',
+          'kind': 'ADD_SELF',
+          'status': 'WITHDRAWN',
+          'createdAt': DateTime.now().toUtc().toIso8601String(),
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+    addTearDown(api.dispose);
+
+    await tester.pumpWidget(_wrap(StartFamilyScreen(api: api)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Withdraw your family code request first'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('start-family-action')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('start-family-withdraw-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(withdrew, isTrue);
+  });
+
+  testWidgets('Undone approval falls back cleanly to HalfApprovedShell', (tester) async {
+    var undone = false;
+    final api = _makeApi((req) async {
+      if (req.url.path == '/capabilities') {
+        return jsonResponse({'familyCodeJoin': true});
+      }
+      if (req.url.path == '/profile/me') {
+        return jsonResponse({
+          'onboarding': {
+            'required': true,
+            'completed': true,
+            'familyStatus': undone ? 'UNLINKED' : 'LINKED',
+          },
+          'personalProfile': {'fullName': 'Kiran Gurung'},
+        });
+      }
+      if (req.url.path == '/family-code-join/me') {
+        return jsonResponse({
+          'items': undone
+              ? [
+                  {
+                    'id': 'req-undone',
+                    'familyId': 'fam-1',
+                    'familyNameEnglish': 'Gurung family',
+                    'codeId': 'code-1',
+                    'accountId': 'u-kiran',
+                    'kind': 'ADD_SELF',
+                    'status': 'WAITING',
+                    'reviewState': 'WAITING_FIRST_APPROVAL',
+                    'proposedName': 'Kiran Gurung',
+                    'createdAt': DateTime.now().toUtc().toIso8601String(),
+                  }
+                ]
+              : [],
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+    addTearDown(api.dispose);
+
+    await tester.pumpWidget(_wrap(PersonalProfileGate(
+      api: api,
+      onSignOut: () async {},
+      content: (_, __) => const Scaffold(body: Text('FULL_APP')),
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('FULL_APP'), findsOneWidget);
+
+    // Admin undoes approval -> pulse fires -> falls back cleanly with no error.
+    undone = true;
+    familyCodeJoinStatusPulse.value++;
+    await tester.pumpAndSettle();
+    expect(find.byType(HalfApprovedShell), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

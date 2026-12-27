@@ -24,11 +24,18 @@ import 'temp_sweep.dart';
 
 class ApiRequestException implements Exception {
   const ApiRequestException(this.statusCode, this.message,
-      {this.errorCode, this.rowKey, this.after, this.retryAfterSeconds});
+      {this.errorCode,
+      this.reason,
+      this.rowKey,
+      this.after,
+      this.retryAfterSeconds});
 
   final int statusCode;
   final String message;
   final String? errorCode;
+
+  /// Optional structured refusal reason (e.g. `NO_OTHER_CONFIRMING_ACCOUNT`).
+  final String? reason;
 
   /// The row of a family sending that was refused.
   final String? rowKey;
@@ -959,6 +966,9 @@ class GenealogyApiService {
             'Request failed (${response.statusCode})',
         errorCode: decoded is Map
             ? (decoded['errorCode'] ?? decoded['code'])?.toString()
+            : null,
+        reason: decoded is Map && decoded['reason'] is String
+            ? decoded['reason'] as String
             : null,
         rowKey: decoded is Map ? decoded['rowKey'] as String? : null,
         after: decoded is Map && decoded['after'] is String

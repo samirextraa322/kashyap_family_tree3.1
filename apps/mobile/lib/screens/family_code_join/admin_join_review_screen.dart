@@ -39,6 +39,8 @@ class _AdminJoinReviewScreenState extends State<AdminJoinReviewScreen> {
   bool _loading = true;
   bool _busy = false;
   bool _alreadyAnswered = false;
+  bool _savedFirstApproval = false;
+  String? _inlineNotice;
   String? _error;
 
   bool get _current => mounted && widget.api.pushSessionGeneration == _session;
@@ -91,7 +93,10 @@ class _AdminJoinReviewScreenState extends State<AdminJoinReviewScreen> {
     String? reason,
   }) async {
     if (_busy || !_current) return;
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _inlineNotice = null;
+    });
     try {
       final updated = await decideAdminFamilyCodeJoin(
         widget.api,
@@ -105,11 +110,29 @@ class _AdminJoinReviewScreenState extends State<AdminJoinReviewScreen> {
         reason: reason,
       );
       if (!_current || !mounted) return;
+      final copy = context.launchText;
+      if (updated.status.isWaiting && updated.needsOneMoreAdmin) {
+        setState(() {
+          _busy = false;
+          _request = updated;
+          _savedFirstApproval = true;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              copy(
+                ne: 'राखियो। उहाँ १८ वर्षमुनिको भएकाले अर्को एक जना व्यवस्थापकले पनि ‘हो’ भन्नुपर्छ।',
+                en: 'Saved. One more admin must also say yes, because this person is under 18.',
+              ),
+            ),
+          ),
+        );
+        return;
+      }
       setState(() {
         _busy = false;
         _request = updated;
       });
-      final copy = context.launchText;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -138,20 +161,27 @@ class _AdminJoinReviewScreenState extends State<AdminJoinReviewScreen> {
             'REQUEST_ALREADY_ANSWERED',
             'INVALID_REQUEST_STATE',
             'ALREADY_DECIDED',
+            'REQUEST_ALREADY_DECIDED',
           }.contains(error.errorCode);
+      final isChildNotice = error is ApiRequestException &&
+          const {
+            'CHILD_REVIEW_REQUIRED',
+            'SECOND_REVIEWER_MUST_DIFFER',
+            'CHILD_PLACEMENT_CHANGED',
+          }.contains(error.errorCode);
+      final message =
+          familyCodeJoinErrorText(error, nepali: context.usesNepali);
       setState(() {
         _busy = false;
         if (isRace) {
           _alreadyAnswered = true;
+        } else if (isChildNotice) {
+          _inlineNotice = message;
         }
       });
       if (!isRace && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              familyCodeJoinErrorText(error, nepali: context.usesNepali),
-            ),
-          ),
+          SnackBar(content: Text(message)),
         );
       }
     }
@@ -275,50 +305,62 @@ class _AdminJoinReviewScreenState extends State<AdminJoinReviewScreen> {
     final req = _request;
 
     if (_loading) {
-      return Scaffold(
-        body: Column(
-          children: [
-            PageHeader(
-              compact: true,
-              leading: const HeaderBack(),
-              child: PageTitle(
-                copy(ne: 'जोडिने अनुरोध', en: 'Join request'),
-                compact: true,
-              ),
+      return Theme(
+        data: AppTheme.tabLook(Theme.of(context)),
+        child: Builder(
+          builder: (context) => Scaffold(
+            backgroundColor: context.colors.background,
+            body: Column(
+              children: [
+                PageHeader(
+                  compact: true,
+                  leading: const HeaderBack(),
+                  child: PageTitle(
+                    copy(ne: 'जोडिने अनुरोध', en: 'Join request'),
+                    compact: true,
+                  ),
+                ),
+                const Padding(
+                  padding: EdgeInsets.all(20),
+                  child: FamilyLoadingBody(cardCount: 2),
+                ),
+              ],
             ),
-            const Padding(
-              padding: EdgeInsets.all(20),
-              child: FamilyLoadingBody(cardCount: 2),
-            ),
-          ],
+          ),
         ),
       );
     }
 
     if (_error != null || req == null) {
-      return Scaffold(
-        body: Column(
-          children: [
-            PageHeader(
-              compact: true,
-              leading: const HeaderBack(),
-              child: PageTitle(
-                copy(ne: 'जोडिने अनुरोध', en: 'Join request'),
-                compact: true,
-              ),
+      return Theme(
+        data: AppTheme.tabLook(Theme.of(context)),
+        child: Builder(
+          builder: (context) => Scaffold(
+            backgroundColor: context.colors.background,
+            body: Column(
+              children: [
+                PageHeader(
+                  compact: true,
+                  leading: const HeaderBack(),
+                  child: PageTitle(
+                    copy(ne: 'जोडिने अनुरोध', en: 'Join request'),
+                    compact: true,
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: FamilyErrorCard(
+                    message: _error ??
+                        copy(
+                          ne: 'यो अनुरोध भेटिएन।',
+                          en: 'This request could not be found.',
+                        ),
+                    onRetry: _load,
+                  ),
+                ),
+              ],
             ),
-            Padding(
-              padding: const EdgeInsets.all(20),
-              child: FamilyErrorCard(
-                message: _error ??
-                    copy(
-                      ne: 'यो अनुरोध भेटिएन।',
-                      en: 'This request could not be found.',
-                    ),
-                onRetry: _load,
-              ),
-            ),
-          ],
+          ),
         ),
       );
     }
@@ -329,66 +371,128 @@ class _AdminJoinReviewScreenState extends State<AdminJoinReviewScreen> {
     final inviter = req.issuerFirstName?.trim();
     final subtitleParts = [
       if (inviter != null && inviter.isNotEmpty)
-        copy(ne: '$inviterको कोडबाट', en: "By $inviter's code")
+        copy(ne: '$inviterको कोडबाट', en: 'By $inviter’s code')
       else
         copy(ne: 'पारिवारिक कोडबाट', en: 'With the family code'),
       if (when.isNotEmpty) when,
     ].join(' · ');
 
-    if (_alreadyAnswered) {
-      return Scaffold(
-        key: const Key('fcjoin-admin-already-answered'),
-        body: Column(
-          children: [
-            PageHeader(
-              compact: true,
-              leading: const HeaderBack(),
-              child: PageTitle(
-                copy(
-                  ne: '$first जोडिन चाहनुहुन्छ',
-                  en: '$first wants to join',
-                ),
-                subtitle: subtitleParts,
-                compact: true,
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(20),
-              child: SoftCard(
-                margin: EdgeInsets.zero,
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        copy(
-                          ne: 'यो अनुरोधको जवाफ पहिले नै दिइसकिएको छ।',
-                          en: 'This request has already been answered.',
-                        ),
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        copy(
-                          ne: 'अर्को व्यवस्थापकले निर्णय गरिसक्नुभयो। तपाईंले केही गर्नु पर्दैन।',
-                          en: 'Another admin already decided this. You do not need to do anything.',
-                        ),
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.bodySmall,
-                      ),
-                      const SizedBox(height: 18),
-                      FamilyPrimaryButton(
-                        label: copy(ne: 'फर्कनुहोस्', en: 'Go back'),
-                        onPressed: () => Navigator.pop(context, true),
-                      ),
-                    ],
+    if (_savedFirstApproval) {
+      return Theme(
+        data: AppTheme.tabLook(Theme.of(context)),
+        child: Builder(
+          builder: (context) => Scaffold(
+            key: const Key('fcjoin-admin-first-approval-saved'),
+            backgroundColor: context.colors.background,
+            body: Column(
+              children: [
+                PageHeader(
+                  compact: true,
+                  leading: const HeaderBack(),
+                  child: PageTitle(
+                    copy(
+                      ne: '$first जोडिन चाहनुहुन्छ',
+                      en: '$first wants to join',
+                    ),
+                    subtitle: subtitleParts,
+                    compact: true,
                   ),
                 ),
-              ),
+                Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: SoftCard(
+                    margin: EdgeInsets.zero,
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            copy(
+                              ne: 'राखियो। उहाँ १८ वर्षमुनिको भएकाले अर्को एक जना व्यवस्थापकले पनि ‘हो’ भन्नुपर्छ।',
+                              en: 'Saved. One more admin must also say yes, because this person is under 18.',
+                            ),
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: 18),
+                          FamilyPrimaryButton(
+                            key: const Key('fcjoin-admin-saved-back'),
+                            label: copy(ne: 'फर्कनुहोस्', en: 'Go back'),
+                            onPressed: () => Navigator.pop(context, true),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
+        ),
+      );
+    }
+
+    if (_alreadyAnswered) {
+      return Theme(
+        data: AppTheme.tabLook(Theme.of(context)),
+        child: Builder(
+          builder: (context) => Scaffold(
+            key: const Key('fcjoin-admin-already-answered'),
+            backgroundColor: context.colors.background,
+            body: Column(
+              children: [
+                PageHeader(
+                  compact: true,
+                  leading: const HeaderBack(),
+                  child: PageTitle(
+                    copy(
+                      ne: '$first जोडिन चाहनुहुन्छ',
+                      en: '$first wants to join',
+                    ),
+                    subtitle: subtitleParts,
+                    compact: true,
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: SoftCard(
+                    margin: EdgeInsets.zero,
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            copy(
+                              ne: 'यो अनुरोधको जवाफ पहिले नै दिइसकिएको छ।',
+                              en: 'This request has already been answered.',
+                            ),
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            copy(
+                              ne: 'अर्को व्यवस्थापकले निर्णय गरिसक्नुभयो। तपाईंले केही गर्नु पर्दैन।',
+                              en: 'Another admin already decided this. You do not need to do anything.',
+                            ),
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.bodySmall,
+                          ),
+                          const SizedBox(height: 18),
+                          FamilyPrimaryButton(
+                            label: copy(ne: 'फर्कनुहोस्', en: 'Go back'),
+                            onPressed: () => Navigator.pop(context, true),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       );
     }
@@ -514,14 +618,76 @@ class _AdminJoinReviewScreenState extends State<AdminJoinReviewScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 18),
+                  if (req.needsOneMoreAdmin) ...[
+                    Container(
+                      key: const Key('fcjoin-admin-one-more-needed'),
+                      margin: const EdgeInsets.only(bottom: 14),
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: colors.marigoldSoft,
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: Text(
+                        copy(
+                          ne: 'उहाँ १८ वर्षमुनिको भएकाले अर्को एक जना व्यवस्थापकले पनि ‘हो’ भन्नुपर्छ।',
+                          en: 'One more admin must also say yes, because this person is under 18.',
+                        ),
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: colors.marigoldInk,
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (_inlineNotice != null) ...[
+                    Semantics(
+                      liveRegion: true,
+                      child: Container(
+                        key: const Key('fcjoin-admin-inline-notice'),
+                        margin: const EdgeInsets.only(bottom: 14),
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: colors.softPeach,
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        child: Text(
+                          _inlineNotice!,
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: colors.text,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 4),
                   FamilyPrimaryButton(
                     buttonKey: const Key('fcjoin-admin-approve'),
                     label: _busy
                         ? copy(ne: 'पर्खनुहोस्…', en: 'Please wait…')
                         : copy(ne: 'हो, ठीक छ', en: 'Yes, that’s right'),
-                    onPressed:
-                        _busy ? null : () => _handleDecision('APPROVE'),
+                    onPressed: _busy
+                        ? null
+                        : () {
+                            final saved = req.needsOneMoreAdmin
+                                ? req.firstApprovalPlacement
+                                : null;
+                            if (saved != null &&
+                                saved.decision == 'OTHER_PLACE') {
+                              _handleDecision(
+                                'OTHER_PLACE',
+                                existingPersonId: saved.existingPersonId,
+                                relativePersonId: saved.relativePersonId,
+                                relationToRelative: saved.relationToRelative,
+                                proposedName: saved.proposedName,
+                                proposedNameLanguage:
+                                    saved.proposedNameLanguage,
+                              );
+                            } else {
+                              _handleDecision('APPROVE');
+                            }
+                          },
                   ),
                   const SizedBox(height: 16),
                   SoftCard(

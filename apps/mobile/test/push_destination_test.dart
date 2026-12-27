@@ -8,6 +8,8 @@ import 'package:http/testing.dart';
 import 'package:kashyap_mobile/screens/family_group_screen.dart';
 import 'package:kashyap_mobile/screens/calendar_event_detail_screen.dart';
 import 'package:kashyap_mobile/screens/chat_screen.dart';
+import 'package:kashyap_mobile/screens/family_code_join/family_code_chat_screen.dart';
+import 'package:kashyap_mobile/screens/family_code_join/half_approved_shell.dart';
 import 'package:kashyap_mobile/screens/link_requests_screen.dart';
 import 'package:kashyap_mobile/screens/my_change_requests_screen.dart';
 import 'package:kashyap_mobile/screens/native_push_inbox_entry.dart';
@@ -240,6 +242,115 @@ void main() {
     final page = await pushDestination(adminApi, PushKind.other, deliveryId: delivery);
     expect(page, isNotNull);
     expect(page!(_NoContext()), isA<FamilyGroupScreen>());
+  });
+
+  test('all 6 family-code push lines open their right page', () async {
+    final token =
+        'h.${base64Url.encode(utf8.encode(jsonEncode({'sub': 'u-1'})))}.s';
+    expect(pushKindOf('Someone asked to join with a family code.'),
+        PushKind.familyCodeJoin);
+    expect(pushKindOf('Your request to join has been approved.'),
+        PushKind.familyCodeJoinApproved);
+    expect(pushKindOf('There is news about your request.'),
+        PushKind.familyCodeJoinEnded);
+    expect(pushKindOf('Your request to join has ended.'),
+        PushKind.familyCodeJoinEnded);
+    expect(pushKindOf('You have a new message.'),
+        PushKind.familyCodeJoinChat);
+    expect(pushKindOf('Your approval was undone. Your request is waiting again.'),
+        PushKind.familyCodeJoinUndone);
+
+    // Waiting & approved -> FamilyGroupScreen
+    final memberApi = _Api(client: MockClient((_) async => jsonResponse({}, 404)))
+      ..setAuthToken(token);
+    addTearDown(memberApi.dispose);
+    expect((await pushDestination(memberApi, PushKind.familyCodeJoin))!(_NoContext()),
+        isA<FamilyGroupScreen>());
+    expect((await pushDestination(memberApi, PushKind.familyCodeJoinApproved))!(_NoContext()),
+        isA<FamilyGroupScreen>());
+
+    // Declined / ended -> HalfApprovedShell (ended outcome)
+    final endedApi = _Api(client: MockClient((req) async {
+      if (req.url.path == '/family-code-join/me') {
+        return jsonResponse({
+          'items': [
+            {
+              'id': 'req-end',
+              'familyId': 'fam-1',
+              'codeId': 'c-1',
+              'accountId': 'u-1',
+              'kind': 'ADD_SELF',
+              'status': 'DECLINED',
+              'createdAt': '2026-12-27T10:00:00Z',
+            }
+          ],
+        });
+      }
+      return jsonResponse({'kind': 'family'});
+    }))
+      ..setAuthToken(token);
+    addTearDown(endedApi.dispose);
+    final endedPage = (await pushDestination(
+      endedApi,
+      PushKind.familyCodeJoinEnded,
+      deliveryId: '99999999-9999-4999-8999-999999999999',
+    ))!(_NoContext());
+    expect(endedPage, isA<HalfApprovedShell>());
+    expect((endedPage as HalfApprovedShell).initialRequest.status.isEnded, isTrue);
+
+    // Undone -> HalfApprovedShell (waiting)
+    final waitingApi = _Api(client: MockClient((req) async {
+      if (req.url.path == '/family-code-join/me') {
+        return jsonResponse({
+          'items': [
+            {
+              'id': 'req-wait',
+              'familyId': 'fam-1',
+              'codeId': 'c-1',
+              'accountId': 'u-1',
+              'kind': 'ADD_SELF',
+              'status': 'WAITING',
+              'createdAt': '2026-12-27T10:00:00Z',
+            }
+          ],
+        });
+      }
+      if (req.url.path == '/family-code-join/requests/req-wait/chats') {
+        return jsonResponse({
+          'threads': [
+            {
+              'otherUserId': 'admin-1',
+              'nameEn': 'Hari',
+              'messageCount': 1,
+              'blocked': false,
+              'blockedByMe': false,
+              'canWrite': true,
+            }
+          ],
+        });
+      }
+      return jsonResponse({'kind': 'family'});
+    }))
+      ..setAuthToken(token);
+    addTearDown(waitingApi.dispose);
+    final undonePage = (await pushDestination(
+      waitingApi,
+      PushKind.familyCodeJoinUndone,
+      deliveryId: '99999999-9999-4999-8999-999999999998',
+    ))!(_NoContext());
+    expect(undonePage, isA<HalfApprovedShell>());
+    expect((undonePage as HalfApprovedShell).initialRequest.status.isWaiting, isTrue);
+
+    // Chat message for applicant with 1 admin thread -> FamilyCodeChatScreen
+    final chatPage = (await pushDestination(
+      waitingApi,
+      PushKind.familyCodeJoinChat,
+      deliveryId: '99999999-9999-4999-8999-999999999997',
+    ))!(_NoContext());
+    expect(chatPage, isA<FamilyCodeChatScreen>());
+    // Chat message for admin (no own waiting request) -> FamilyGroupScreen
+    expect((await pushDestination(memberApi, PushKind.familyCodeJoinChat))!(_NoContext()),
+        isA<FamilyGroupScreen>());
   });
 
   test('404 or inbox target does not fall back to guessing; timeout falls back safely', () async {

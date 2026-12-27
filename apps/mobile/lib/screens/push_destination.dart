@@ -6,6 +6,8 @@ import '../services/native_push_inbox_router.dart';
 import 'calendar_event_detail_screen.dart';
 import 'chat_screen.dart';
 import 'community/community_comments_screen.dart';
+import 'family_code_join/family_code_chat_screen.dart';
+import 'family_code_join/half_approved_shell.dart';
 import 'family_events_screen.dart';
 import 'family_group_screen.dart';
 import 'link_requests_screen.dart';
@@ -49,7 +51,14 @@ Future<WidgetBuilder?> pushDestination(
           return (_) => SecondYesFlowScreen(api: api);
         }
         // "To review" and "Waiting for a place" are on My family.
-        if (targetKind == 'family' ||
+        // For ended/chat/undone family-code notices the generic 'family' target
+        // falls through below so the applicant lands on their own page.
+        final specificCodeNotice = const {
+          PushKind.familyCodeJoinEnded,
+          PushKind.familyCodeJoinChat,
+          PushKind.familyCodeJoinUndone,
+        }.contains(kind);
+        if ((targetKind == 'family' && !specificCodeNotice) ||
             targetKind == 'toReview' ||
             targetKind == 'waitingForPlace') {
           return (_) => FamilyGroupScreen(api: api);
@@ -123,8 +132,85 @@ Future<WidgetBuilder?> pushDestination(
       case PushKind.postComment:
         return null;
       case PushKind.familyCodeJoin:
+      case PushKind.familyCodeJoinApproved:
         familyCodeJoinStatusPulse.value++;
         return (_) => FamilyGroupScreen(api: api);
+      case PushKind.familyCodeJoinEnded:
+        familyCodeJoinStatusPulse.value++;
+        final items = await loadMyFamilyCodeJoinRequests(api);
+        if (!stillCurrent()) return null;
+        final ended = items.where((r) => r.status.isEnded).firstOrNull;
+        if (ended == null) return null;
+        return (context) => HalfApprovedShell(
+              api: api,
+              initialRequest: ended,
+              enablePolling: false,
+              onApproved: () {
+                familyCodeJoinStatusPulse.value++;
+                Navigator.maybeOf(context)?.pop();
+              },
+              onEnded: (_) {
+                familyCodeJoinStatusPulse.value++;
+                Navigator.maybeOf(context)?.pop();
+              },
+              onSignOut: api.logout,
+            );
+      case PushKind.familyCodeJoinUndone:
+        familyCodeJoinStatusPulse.value++;
+        final items = await loadMyFamilyCodeJoinRequests(api);
+        if (!stillCurrent()) return null;
+        final waiting = items.where((r) => r.status.isWaiting).firstOrNull;
+        if (waiting == null) return null;
+        return (context) => HalfApprovedShell(
+              api: api,
+              initialRequest: waiting,
+              onApproved: () {
+                familyCodeJoinStatusPulse.value++;
+                Navigator.maybeOf(context)?.pop();
+              },
+              onEnded: (_) {
+                familyCodeJoinStatusPulse.value++;
+                Navigator.maybeOf(context)?.pop();
+              },
+              onSignOut: api.logout,
+            );
+      case PushKind.familyCodeJoinChat:
+        familyCodeJoinStatusPulse.value++;
+        final items = await loadMyFamilyCodeJoinRequests(api);
+        if (!stillCurrent()) return null;
+        final waiting = items.where((r) => r.status.isWaiting).firstOrNull;
+        if (waiting == null) {
+          // No own waiting request: recipient is a reviewing admin.
+          return (_) => FamilyGroupScreen(api: api);
+        }
+        try {
+          final threads = await loadFamilyCodeJoinChats(api, waiting.id);
+          if (!stillCurrent()) return null;
+          if (threads.length == 1) {
+            final single = threads.single;
+            return (_) => FamilyCodeChatScreen(
+                  api: api,
+                  requestId: waiting.id,
+                  isAdmin: false,
+                  withUserId: single.otherUserId,
+                );
+          }
+        } catch (_) {
+          // Fall back calmly to the applicant's waiting shell.
+        }
+        return (context) => HalfApprovedShell(
+              api: api,
+              initialRequest: waiting,
+              onApproved: () {
+                familyCodeJoinStatusPulse.value++;
+                Navigator.maybeOf(context)?.pop();
+              },
+              onEnded: (_) {
+                familyCodeJoinStatusPulse.value++;
+                Navigator.maybeOf(context)?.pop();
+              },
+              onSignOut: api.logout,
+            );
       case PushKind.linkRequest:
         return (_) => LinkRequestsScreen(api: api);
       case PushKind.requestConfirmed:

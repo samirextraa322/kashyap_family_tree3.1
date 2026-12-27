@@ -408,10 +408,15 @@ class _ReviewSectionState extends State<ReviewSection>
                   style: theme.titleMedium,
                 ),
                 subtitle: Text(
-                  copy(
-                    ne: 'पारिवारिक कोडबाट',
-                    en: 'With the family code',
-                  ),
+                  join.needsOneMoreAdmin
+                      ? copy(
+                          ne: 'उहाँ १८ वर्षमुनिको भएकाले अर्को एक जना व्यवस्थापकले पनि ‘हो’ भन्नुपर्छ।',
+                          en: 'One more admin must also say yes, because this person is under 18.',
+                        )
+                      : copy(
+                          ne: 'पारिवारिक कोडबाट',
+                          en: 'With the family code',
+                        ),
                   style: theme.bodySmall,
                 ),
                 onTap: () async {
@@ -444,9 +449,21 @@ class _ReviewSectionState extends State<ReviewSection>
                   children: [
                     Text(
                         copy(
-                            ne: 'तपाईंको परिवारमा एक जना व्यवस्थापकको स्वीकृतिले जोडियो: ${decided.name(true)}',
-                            en: 'Joined on one admin’s yes: ${decided.name(false)}'),
+                            ne: 'तपाईंको परिवारमा एक जना व्यवस्थापकको स्वीकृतिले जोडियो: ${decided.name(true).isNotEmpty ? decided.name(true) : (decided.json['accountName'] ?? 'नयाँ सदस्य')}',
+                            en: 'Joined on one admin’s yes: ${decided.name(false).isNotEmpty ? decided.name(false) : (decided.json['accountName'] ?? 'New member')}'),
                         style: theme.bodyLarge),
+                    if (decided.json['undoUntil'] is String)
+                      if (DateTime.tryParse(decided.json['undoUntil'] as String)
+                          case final until?) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          copy(
+                            ne: '${reviewDay(until.toLocal(), nepali: true)} सम्म फिर्ता लिन सकिन्छ।',
+                            en: 'Can be undone until ${reviewDay(until.toLocal(), nepali: false)}.',
+                          ),
+                          style: theme.bodySmall,
+                        ),
+                      ],
                     const SizedBox(height: 8),
                     OutlinedButton(
                         key: Key('review-undo-${decided.id}'),

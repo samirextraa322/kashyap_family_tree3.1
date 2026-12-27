@@ -3,7 +3,27 @@ import 'family_code_join.dart';
 import 'genealogy_api_service.dart';
 
 /// The only thing navigation learns from a notification: what kind it is.
-enum PushKind { other, chat, newEvent, eventCancelled, eventChanged, eventReply, eventReminder, birthday, linkRequest, requestConfirmed, notice, remembrance, eventPhotos, postComment, familyCodeJoin }
+enum PushKind {
+  other,
+  chat,
+  newEvent,
+  eventCancelled,
+  eventChanged,
+  eventReply,
+  eventReminder,
+  birthday,
+  linkRequest,
+  requestConfirmed,
+  notice,
+  remembrance,
+  eventPhotos,
+  postComment,
+  familyCodeJoin,
+  familyCodeJoinApproved,
+  familyCodeJoinEnded,
+  familyCodeJoinChat,
+  familyCodeJoinUndone,
+}
 
 /// What the server writes on the lock screen, in the one language the member
 /// chose, or in both ("Nepali / English") when it does not know which.
@@ -56,16 +76,18 @@ const _pushTexts = <(String, String, PushKind)>[
       'A family remembrance is coming up', PushKind.remembrance),
   ('तपाईंको पोस्टमा नयाँ टिप्पणी',
       'New comment on your post', PushKind.postComment),
+  ('तपाईंको अनुरोध फेरि पर्खाइमा छ।',
+      'Your approval was undone. Your request is waiting again.', PushKind.familyCodeJoinUndone),
   ('परिवारको कोडबाट जोडिन अनुरोध आएको छ।',
       'Someone asked to join with a family code.', PushKind.familyCodeJoin),
   ('तपाईंको अनुरोध स्वीकृत भएको छ।',
-      'Your request to join has been approved.', PushKind.familyCodeJoin),
+      'Your request to join has been approved.', PushKind.familyCodeJoinApproved),
   ('तपाईंको अनुरोधबारे जानकारी आएको छ।',
-      'There is news about your request.', PushKind.familyCodeJoin),
+      'There is news about your request.', PushKind.familyCodeJoinEnded),
   ('तपाईंको अनुरोध समाप्त भएको छ।',
-      'Your request to join has ended.', PushKind.familyCodeJoin),
+      'Your request to join has ended.', PushKind.familyCodeJoinEnded),
   ('नयाँ सन्देश आएको छ।',
-      'You have a new message.', PushKind.familyCodeJoin),
+      'You have a new message.', PushKind.familyCodeJoinChat),
 ];
 
 /// The server sends one fixed line per kind (`push-text.ts`), never a name or
@@ -179,7 +201,13 @@ class NativePushInboxRouter {
               PushKind.eventReply}.contains(arrivedKind)) {
             api.eventNotices.value++;
           }
-          if (arrivedKind == PushKind.familyCodeJoin) {
+          if (const {
+            PushKind.familyCodeJoin,
+            PushKind.familyCodeJoinApproved,
+            PushKind.familyCodeJoinEnded,
+            PushKind.familyCodeJoinChat,
+            PushKind.familyCodeJoinUndone,
+          }.contains(arrivedKind)) {
             familyCodeJoinStatusPulse.value++;
           }
           _prompt?.call();
