@@ -52,6 +52,34 @@ function getBreadcrumbs(pathname: string): Crumb[] {
   }
   if (pathname === '/duplicates') return [{ label: 'Family records' }, { label: 'Duplicates' }];
   if (pathname === '/branches') return [{ label: 'Family records' }, { label: 'Branches' }];
+  if (pathname === '/family-branches') return [{ label: 'Family records' }, { label: 'Branches' }];
+  if (pathname === '/family-branches/new') {
+    return [
+      { label: 'Family records' },
+      { label: 'Branches', href: '/family-branches' },
+      { label: 'Make a branch' },
+    ];
+  }
+  if (pathname === '/family-branches/join') {
+    return [
+      { label: 'Family records' },
+      { label: 'Branches', href: '/family-branches' },
+      { label: 'Join two branches' },
+    ];
+  }
+  if (pathname === '/family-branches/history') {
+    return [{ label: 'Family records' }, { label: 'Move history' }];
+  }
+  if (pathname === '/family-branches/admins') {
+    return [{ label: 'Family records' }, { label: 'Branch admins' }];
+  }
+  if (pathname.startsWith('/family-branches/')) {
+    return [
+      { label: 'Family records' },
+      { label: 'Branches', href: '/family-branches' },
+      { label: 'Branch details' },
+    ];
+  }
   if (pathname === '/imports') return [{ label: 'Family records' }, { label: 'Imports' }];
   if (pathname === '/lookup') return [{ label: 'Family records' }, { label: 'ID lookup' }];
   if (pathname === '/community') return [{ label: 'Community' }, { label: 'Community' }];

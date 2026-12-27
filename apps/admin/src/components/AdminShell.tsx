@@ -13,6 +13,7 @@ import {
   FileCheck2,
   Flag,
   GitBranch,
+  History,
   HardDrive,
   HeartHandshake,
   Home,
@@ -40,7 +41,7 @@ import { cn } from '../lib/format';
 import { AdminHeader } from './AdminHeader';
 import { BansajMark } from './BansajMark';
 import { useAuth } from '../context/auth-context';
-import { isEditorOnly, isFamilyRestrictedRoute, mayOpen } from '../lib/nav-roles';
+import { isEditorOnly, isFamilyBranchRoute, isFamilyRestrictedRoute, mayOpen } from '../lib/nav-roles';
 import {
   DashboardCountsProvider,
   useDashboardCounts,
@@ -88,6 +89,9 @@ export const NAV_GROUPS: NavGroup[] = [
       { label: 'Gotra to check', href: '/gotra', icon: ListChecks },
       { label: 'Removal requests', href: '/removal-requests', icon: UserMinus, countKey: 'removals' },
       { label: 'Branches', href: '/branches', icon: GitBranch },
+      { label: 'Family branches', href: '/family-branches', icon: GitBranch },
+      { label: 'Branch admins', href: '/family-branches/admins', icon: ShieldCheck },
+      { label: 'Move history', href: '/family-branches/history', icon: History },
       { label: 'Imports', href: '/imports', icon: Upload },
       { label: 'ID lookup', href: '/lookup', icon: Search },
     ],
@@ -180,11 +184,13 @@ function SidebarContent({
   closeButton?: React.ReactNode;
 }) {
   const { counts } = useDashboardCounts();
-  const { user, familyAccess } = useAuth();
+  const { user, familyAccess, familyBranchesEnabled } = useAuth();
   const roles = user?.roles ?? [];
-  const rolesKey = `${roles.join(',')}:${familyAccess.status}:${familyAccess.family?.role ?? ''}`;
-  const groups = NAV_GROUPS.map((group) => ({ ...group, items: group.items.filter((item) => mayOpen(item.href, roles, familyAccess)) }))
-    .filter((group) => group.items.length > 0);
+  const rolesKey = `${roles.join(',')}:${familyAccess.status}:${familyAccess.family?.role ?? ''}:${familyBranchesEnabled ? 'fb' : ''}`;
+  const groups = NAV_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => mayOpen(item.href, roles, familyAccess, familyBranchesEnabled)),
+  })).filter((group) => group.items.length > 0);
   const activeLinkRef = useRef<HTMLAnchorElement | null>(null);
 
   useEffect(() => {
@@ -334,7 +340,7 @@ function SidebarContent({
 function AdminShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || '/';
   const router = useRouter();
-  const { user, accessToken, isLoading, reconnecting, expired, familyAccess } = useAuth();
+  const { user, accessToken, isLoading, reconnecting, expired, familyAccess, familyBranchesEnabled, capabilitiesStatus } = useAuth();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -435,12 +441,23 @@ function AdminShellInner({ children }: { children: React.ReactNode }) {
     );
   }
 
+  const isFamilyBranchPath = isFamilyBranchRoute(pathname);
+  const blockedForFamilyBranches =
+    !isAuthPage &&
+    !needsSignIn &&
+    !toStories &&
+    Boolean(user) &&
+    isFamilyBranchPath &&
+    !mayOpen(pathname, user!.roles, familyAccess, familyBranchesEnabled);
   const blockedForFamily =
     !isAuthPage &&
     !needsSignIn &&
     !toStories &&
     Boolean(user) &&
     isFamilyRestrictedRoute(pathname, user!.roles, familyAccess);
+  const checkingAccess =
+    (blockedForFamily && familyAccess.status === 'loading') ||
+    (blockedForFamilyBranches && (capabilitiesStatus === 'loading' || capabilitiesStatus === 'idle' || familyAccess.status === 'loading'));
 
   return (
     <div className="flex min-h-screen w-full min-w-0 bg-[#FAF8F5]">
@@ -510,8 +527,8 @@ function AdminShellInner({ children }: { children: React.ReactNode }) {
           className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-10 lg:py-8 focus:outline-none"
         >
           <div className="w-full max-w-7xl min-w-0">
-            {blockedForFamily ? (
-              familyAccess.status === 'loading' ? (
+            {blockedForFamily || blockedForFamilyBranches ? (
+              checkingAccess ? (
                 <p role="status" className="text-sm text-[#574D44]">
                   Checking access…
                 </p>

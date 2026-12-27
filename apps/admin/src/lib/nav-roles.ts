@@ -60,7 +60,29 @@ const editorPage = (href: string) => EDITOR_PAGES.some((page) => new RegExp(`^${
 export const landingPage = (next: string | null, roles: string[]) =>
   isEditorOnly(roles) && !(next && editorPage(next)) ? '/cultural' : next;
 
-export const mayOpen = (href: string, roles: string[], familyAccess?: FamilyAccess) => {
+export const FAMILY_BRANCH_BASE_PATH = '/family-branches';
+
+export const isFamilyBranchRoute = (href: string): boolean => {
+  const path = basePath(href);
+  return path === FAMILY_BRANCH_BASE_PATH || path.startsWith(`${FAMILY_BRANCH_BASE_PATH}/`);
+};
+
+const hasFamilyBranchMembership = (familyAccess?: FamilyAccess): boolean =>
+  Boolean(familyAccess && familyAccess.status === 'ready' && familyAccess.family !== null);
+
+export const mayOpen = (
+  href: string,
+  roles: string[],
+  familyAccess?: FamilyAccess,
+  familyBranchesEnabled = false,
+) => {
+  if (isFamilyBranchRoute(href)) {
+    return (
+      familyBranchesEnabled &&
+      hasFamilyBranchMembership(familyAccess) &&
+      roles.some((role) => role !== Role.GUEST && role !== Role.REGISTERED_USER)
+    );
+  }
   if (familyAccess && isFamilyRestricted(roles, familyAccess) && isHiddenForFamilyAdmin(href)) {
     return false;
   }
