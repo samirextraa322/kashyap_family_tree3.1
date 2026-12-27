@@ -85,10 +85,7 @@ class HomeDashboard extends StatefulWidget {
   /// Optional store for 30-day tree gap dismissals.
   final TreeGapDismissalStore? treeGapStore;
 
-  /// Optional callback to enable push alerts on the brand-new user view.
-  final VoidCallback? onTurnOnAlerts;
-
-  /// Optional async push enable callback returning whether alerts turned on.
+  /// Turns push alerts on while waiting; says whether they are on now.
   final Future<bool> Function()? onEnableAlerts;
 
   /// When true, renders a lazy [CustomScrollView] with [RefreshIndicator]
@@ -120,7 +117,6 @@ class HomeDashboard extends StatefulWidget {
       this.now,
       this.elderQuestionSource,
       this.treeGapStore,
-      this.onTurnOnAlerts,
       this.onEnableAlerts,
       this.useSliverList = false,
       this.searchResultWidgets});
@@ -505,7 +501,7 @@ class _HomeDashboardState extends State<HomeDashboard>
   }
 
   Future<void> _loadAlertsState() async {
-    if (widget.onEnableAlerts == null && widget.onTurnOnAlerts == null) return;
+    if (widget.onEnableAlerts == null) return;
     try {
       final current = await widget.api.currentPushRegistration();
       if (!_current) return;
@@ -518,12 +514,8 @@ class _HomeDashboardState extends State<HomeDashboard>
   }
 
   Future<void> _turnOnWaitingAlerts() async {
-    if (_alertsBusy) return;
     final enable = widget.onEnableAlerts;
-    if (enable == null) {
-      widget.onTurnOnAlerts?.call();
-      return;
-    }
+    if (_alertsBusy || enable == null) return;
     setState(() => _alertsBusy = true);
     var enabled = false;
     try {
@@ -531,7 +523,7 @@ class _HomeDashboardState extends State<HomeDashboard>
     } catch (_) {
       enabled = false;
     }
-    if (!_current) return;
+    if (!mounted || !_current) return;
     setState(() {
       _alertsBusy = false;
       if (enabled) _alertsOn = true;
@@ -1095,10 +1087,9 @@ class _HomeDashboardState extends State<HomeDashboard>
             onAddPhoto: _addPhoto,
             onViewVerification: widget.onViewVerification,
             onReadArticle: _readCultureArticle,
-            onTurnOnAlerts: widget.onEnableAlerts != null ||
-                    widget.onTurnOnAlerts != null
-                ? _turnOnWaitingAlerts
-                : null,
+            onTurnOnAlerts: widget.onEnableAlerts == null
+                ? null
+                : _turnOnWaitingAlerts,
             alertsBusy: _alertsBusy,
             alertsOn: _alertsOn,
             onViewSentRequest: sentRequest ? _openLinkRequestsAndRefresh : null,

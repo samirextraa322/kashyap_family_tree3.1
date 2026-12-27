@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../widgets/notification_invite.dart';
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
 import '../services/relative_invitations.dart';
@@ -92,6 +93,7 @@ class _PersonInvitationScreenState extends State<PersonInvitationScreen> {
         throw const FormatException('Family link was not confirmed');
       }
       _token.clear();
+      markNotificationWorthyAct(widget.api);
       setState(() => _linked = true);
       widget.onLinked?.call();
     } catch (error) {

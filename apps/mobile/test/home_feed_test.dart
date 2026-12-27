@@ -1044,7 +1044,7 @@ void main() {
         onCulture: () {},
         onProfile: () {},
         onFindFamily: () {},
-        onTurnOnAlerts: () {},
+        onEnableAlerts: () async => true,
       )));
       await tester.pumpAndSettle();
 

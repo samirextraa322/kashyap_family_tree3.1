@@ -359,6 +359,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
         response,
         onBehalfOfPersonId: personId,
       );
+      markNotificationWorthyAct(widget.api);
       if (!mounted || !checkCalendarSession()) {
         return (
           targets: const <ProxyTarget>[],

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
@@ -36,6 +37,7 @@ class _NativePushInboxEntryState extends State<NativePushInboxEntry> {
     _generation = widget.apiService.pushSessionGeneration;
     _detach = widget.router.attach(openInbox: _open, prompt: _prompt);
     notificationInviteTracker.addListener(_maybeOfferNotifications);
+    if (widget.onEnablePush != null) unawaited(migrateNotificationInvite());
   }
 
   @override
@@ -57,6 +59,7 @@ class _NativePushInboxEntryState extends State<NativePushInboxEntry> {
         onEnable: enable,
       );
     });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   void _open([PushKind? arrived, String? arrivedDeliveryId]) {

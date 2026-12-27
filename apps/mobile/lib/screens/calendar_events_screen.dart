@@ -276,6 +276,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
       final seenVersion = shown?['version'] as int?;
       await widget.apiService.rsvpEvent(eventId, response,
           seenVersion: seenVersion);
+      markNotificationWorthyAct(widget.apiService);
       await widget.apiService.eventRsvpOutbox.discard(eventId);
       if (!checkCalendarSession()) return;
       await _loadEvents();
@@ -690,8 +691,8 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                               key: const ValueKey(
                                   'calendar-audience-community'),
                               title: copy(
-                                  ne: 'समुदायका सबै',
-                                  en: 'Everyone in the community'),
+                                  ne: 'मेरो परिवारका सबै जना',
+                                  en: 'Everyone in my family'),
                               subtitle: copy(
                                   ne: 'तपाईंको परिवारका सबै सदस्यले देख्छन्',
                                   en: 'All members of your family can see it'),

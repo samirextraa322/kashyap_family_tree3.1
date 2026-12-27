@@ -755,6 +755,20 @@ class GenealogyApiService {
     }
   }
 
+  /// Whether the server takes relative invitations, asked before signing in:
+  /// the route turns a stranger away (401) while on and is not there (404)
+  /// while off.
+  Future<bool> relativeInvitesOffered() async {
+    try {
+      final response = await _send(
+          'GET', Uri.parse('$baseUrl/relative-invitations'),
+          authenticated: false);
+      return response.statusCode == 401;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// What a scanned code is for. The secret goes in the body only.
   Future<Object?> openQrCode(String token) async {
     final signedIn = authToken != null;

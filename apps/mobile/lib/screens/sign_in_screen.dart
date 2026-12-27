@@ -122,6 +122,7 @@ class _SignInScreenState extends State<SignInScreen>
     }
     _restore();
     _askQr();
+    _askLinks();
     _checkFirstTimeInvite();
   }
 
@@ -134,6 +135,8 @@ class _SignInScreenState extends State<SignInScreen>
     if (!_usePasswordMode ||
         widget.linkEmail ||
         widget.apiService.joinInvitation.token == null ||
+        widget.apiService.sessionEndReason != null ||
+        widget.accountDeletionConfirmed ||
         _choseStep) {
       return;
     }
@@ -188,6 +191,15 @@ class _SignInScreenState extends State<SignInScreen>
 
   /// Whether the server lets a phone join by a relative's code.
   bool _qrOffered = false;
+
+  /// Whether the server takes relative invitations, for the pasted link.
+  bool _linkOffered = false;
+
+  Future<void> _askLinks() async {
+    if (widget.linkEmail) return;
+    final on = await widget.apiService.relativeInvitesOffered();
+    if (on && mounted) setState(() => _linkOffered = true);
+  }
 
   Future<void> _askQr() async {
     if (widget.linkEmail) return;
@@ -340,11 +352,6 @@ class _SignInScreenState extends State<SignInScreen>
   }
 
   void _finishSignIn() {
-    if (!widget.linkEmail) {
-      unawaited(SharedPreferencesAsync()
-          .setBool(signedInBeforeKey, true)
-          .catchError((Object _) {}));
-    }
     if (_email && !widget.linkEmail) {
       unawaited(widget.apiService
           .rememberSignInEmail(_destination.text.trim())
@@ -702,6 +709,113 @@ class _SignInScreenState extends State<SignInScreen>
                   ne: 'मान्य मोबाइल नम्बर लेख्नुहोस्।',
                   en: 'Enter a valid mobile number.',
                 ),
+    );
+  }
+
+  Widget _inviteLinkRow(BuildContext context) {
+    final copy = context.launchText;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+                            const SizedBox(height: 4),
+                            TextButton.icon(
+                              key: const Key('sign-in-have-link'),
+                              style: TextButton.styleFrom(
+                                  minimumSize: const Size.fromHeight(48)),
+                              onPressed: _busy
+                                  ? null
+                                  : () => setState(() {
+                                        _linkOpen = !_linkOpen;
+                                        _linkError = null;
+                                      }),
+                              icon: const Icon(Icons.link_outlined),
+                              label: Text(
+                                copy(
+                                  ne: 'मसँग निम्तो लिङ्क छ',
+                                  en: 'I have an invitation link',
+                                ),
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                            if (_linkOpen)
+                              Container(
+                                key: const Key('sign-in-link-box'),
+                                margin: const EdgeInsets.only(top: 4),
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(
+                                  color: context.colors.stone,
+                                  borderRadius: BorderRadius.circular(18),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    TextField(
+                                      key: const Key('sign-in-link-input'),
+                                      controller: _inviteLink,
+                                      enabled: !_busy,
+                                      autocorrect: false,
+                                      enableSuggestions: false,
+                                      minLines: 1,
+                                      maxLines: 3,
+                                      onChanged: (_) {
+                                        if (_linkError != null) {
+                                          setState(() => _linkError = null);
+                                        }
+                                      },
+                                      textInputAction: TextInputAction.done,
+                                      onSubmitted: (_) => _submitInviteLink(),
+                                      decoration: InputDecoration(
+                                        labelText: copy(
+                                          ne: 'निम्तो लिङ्क वा सन्देश',
+                                          en: 'Invitation link or message',
+                                        ),
+                                        suffixIcon: IconButton(
+                                          key: const Key('sign-in-link-paste'),
+                                          tooltip: copy(
+                                            ne: 'टाँस्नुहोस्',
+                                            en: 'Paste',
+                                          ),
+                                          onPressed:
+                                              _busy ? null : _pasteInviteLink,
+                                          icon:
+                                              const Icon(Icons.content_paste),
+                                        ),
+                                      ),
+                                    ),
+                                    if (_linkError != null)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 8),
+                                        child: Semantics(
+                                          liveRegion: true,
+                                          child: Text(
+                                            _linkError!,
+                                            key:
+                                                const Key('sign-in-link-error'),
+                                            style: TextStyle(
+                                              color: Theme.of(context)
+                                                  .colorScheme
+                                                  .error,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    const SizedBox(height: 10),
+                                    FilledButton(
+                                      key: const Key('sign-in-link-open'),
+                                      style: FilledButton.styleFrom(
+                                        minimumSize: const Size.fromHeight(48),
+                                      ),
+                                      onPressed:
+                                          _busy ? null : _submitInviteLink,
+                                      child: Text(
+                                        copy(ne: 'खोल्नुहोस्', en: 'Open'),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+      ],
     );
   }
 
@@ -1290,6 +1404,7 @@ class _SignInScreenState extends State<SignInScreen>
                               listenable: widget.apiService.joinInvitation,
                               builder: (context, _) {
                                 final invited = !widget.linkEmail &&
+                                    !_forgotFlow &&
                                     widget.apiService.joinInvitation.token !=
                                         null;
                                 return TextButton(
@@ -1375,105 +1490,17 @@ class _SignInScreenState extends State<SignInScreen>
                                       en: 'Scan a family member’s code'),
                                   textAlign: TextAlign.center),
                             ),
-                            const SizedBox(height: 4),
-                            TextButton.icon(
-                              key: const Key('sign-in-have-link'),
-                              style: TextButton.styleFrom(
-                                  minimumSize: const Size.fromHeight(48)),
-                              onPressed: _busy
-                                  ? null
-                                  : () => setState(() {
-                                        _linkOpen = !_linkOpen;
-                                        _linkError = null;
-                                      }),
-                              icon: const Icon(Icons.link_outlined),
-                              label: Text(
-                                copy(
-                                  ne: 'मसँग निम्तो लिङ्क छ',
-                                  en: 'I have an invitation link',
-                                ),
-                                textAlign: TextAlign.center,
-                              ),
-                            ),
-                            if (_linkOpen)
-                              Container(
-                                key: const Key('sign-in-link-box'),
-                                margin: const EdgeInsets.only(top: 4),
-                                padding: const EdgeInsets.all(14),
-                                decoration: BoxDecoration(
-                                  color: context.colors.stone,
-                                  borderRadius: BorderRadius.circular(18),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    TextField(
-                                      key: const Key('sign-in-link-input'),
-                                      controller: _inviteLink,
-                                      enabled: !_busy,
-                                      autocorrect: false,
-                                      enableSuggestions: false,
-                                      minLines: 1,
-                                      maxLines: 3,
-                                      onChanged: (_) {
-                                        if (_linkError != null) {
-                                          setState(() => _linkError = null);
-                                        }
-                                      },
-                                      textInputAction: TextInputAction.done,
-                                      onSubmitted: (_) => _submitInviteLink(),
-                                      decoration: InputDecoration(
-                                        labelText: copy(
-                                          ne: 'निम्तो लिङ्क वा सन्देश',
-                                          en: 'Invitation link or message',
-                                        ),
-                                        suffixIcon: IconButton(
-                                          key: const Key('sign-in-link-paste'),
-                                          tooltip: copy(
-                                            ne: 'टाँस्नुहोस्',
-                                            en: 'Paste',
-                                          ),
-                                          onPressed:
-                                              _busy ? null : _pasteInviteLink,
-                                          icon:
-                                              const Icon(Icons.content_paste),
-                                        ),
-                                      ),
-                                    ),
-                                    if (_linkError != null)
-                                      Padding(
-                                        padding: const EdgeInsets.only(top: 8),
-                                        child: Semantics(
-                                          liveRegion: true,
-                                          child: Text(
-                                            _linkError!,
-                                            key:
-                                                const Key('sign-in-link-error'),
-                                            style: TextStyle(
-                                              color: Theme.of(context)
-                                                  .colorScheme
-                                                  .error,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    const SizedBox(height: 10),
-                                    FilledButton(
-                                      key: const Key('sign-in-link-open'),
-                                      style: FilledButton.styleFrom(
-                                        minimumSize: const Size.fromHeight(48),
-                                      ),
-                                      onPressed:
-                                          _busy ? null : _submitInviteLink,
-                                      child: Text(
-                                        copy(ne: 'खोल्नुहोस्', en: 'Open'),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
                           ],
+                          // With an invitation already waiting, the banner
+                          // above says so.
+                          if (_linkOffered)
+                            ListenableBuilder(
+                              listenable: widget.apiService.joinInvitation,
+                              builder: (context, _) =>
+                                  widget.apiService.joinInvitation.token != null
+                                      ? const SizedBox.shrink()
+                                      : _inviteLinkRow(context),
+                            ),
                           const SizedBox(height: 8),
                           _buildInlineLanguageRow(context),
                           TextButton(

@@ -81,7 +81,9 @@ class HomeNeedsReplySection extends StatelessWidget {
                     item: item,
                     onTap: () => onTapItem(item),
                     onAnswer: onAnswerEvent,
-                    temple: false,
+                    temple: identical(item, shown.first) &&
+                        item.event != null &&
+                        EventFace.fits(item.event!.displayTitle(context)),
                   ),
           ),
       ],
@@ -99,7 +101,7 @@ class _NeedsReplyRow extends StatelessWidget {
     this.temple = false,
   });
 
-  /// The first card on Home carries the temple.
+  /// The first card on Home carries the temple, when its event is a puja.
   final bool temple;
 
   final GenealogyApiService api;

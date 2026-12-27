@@ -100,7 +100,7 @@ Widget home(GenealogyApiService api, {TreeGapDismissalStore? store}) =>
             onCulture: () {},
             onProfile: () {},
             onFindFamily: () {},
-            onTurnOnAlerts: () {}));
+            onEnableAlerts: () async => true));
 
 const photoStep = Key('home-next-photo');
 const parentsStep = Key('home-next-parents');

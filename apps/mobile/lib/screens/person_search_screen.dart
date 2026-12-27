@@ -985,9 +985,6 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
           onFindFamily: _canFindFamily ? _openFamilyDiscovery : null,
           onViewVerification: _openVerification,
           onSignOut: widget.onSignOut,
-          onTurnOnAlerts: widget.onEnablePush == null
-              ? null
-              : () => widget.onEnablePush!(),
           onEnableAlerts: widget.onEnablePush,
           onMyPersonId: (id) => setState(() {
                 _myPersonSession =

@@ -13,6 +13,16 @@ const _doneKey = 'notification_invite_done';
 
 const notificationInviteCooldown = Duration(days: 14);
 
+/// Run once the app is open, so that a phone asked by the old version counts
+/// its 14 days from today and not from its next useful act.
+Future<void> migrateNotificationInvite() async {
+  try {
+    await const PrefsNotificationInviteStore().read(DateTime.now());
+  } catch (_) {
+    // Read again when there is something to ask.
+  }
+}
+
 /// Saved state for whether reminders may be offered again.
 class NotificationInviteState {
   const NotificationInviteState({
@@ -86,7 +96,7 @@ class NotificationInviteTracker extends ChangeNotifier {
   bool hasPending(int generation) => _pendingGeneration == generation;
 
   void markAct(int generation) {
-    if (_pendingGeneration == generation) return;
+    // Told every time: an earlier try may have failed on a weak signal.
     _pendingGeneration = generation;
     notifyListeners();
   }
@@ -104,12 +114,14 @@ void markNotificationWorthyAct(GenealogyApiService api) {
   notificationInviteTracker.markAct(api.pushSessionGeneration);
 }
 
-bool _sheetOpen = false;
+/// The session the sheet on screen was opened for. A sheet that signing out
+/// took away never answers, so it must not block the next member.
+int? _sheetFor;
 
 /// Only for tests that need a clean guard between runs.
 @visibleForTesting
 void resetNotificationInviteGuard() {
-  _sheetOpen = false;
+  _sheetFor = null;
   notificationInviteTracker._pendingGeneration = null;
 }
 
@@ -122,7 +134,10 @@ Future<void> offerNotificationsAfterAct(
   DateTime Function()? now,
 }) async {
   final generation = api.pushSessionGeneration;
-  if (_sheetOpen || !notificationInviteTracker.hasPending(generation)) return;
+  if (_sheetFor == generation ||
+      !notificationInviteTracker.hasPending(generation)) {
+    return;
+  }
   if (!(ModalRoute.isCurrentOf(context) ?? true)) return;
   final currentNow = (now ?? DateTime.now)();
   NotificationInviteState state;
@@ -147,12 +162,12 @@ Future<void> offerNotificationsAfterAct(
   }
   if (!context.mounted ||
       generation != api.pushSessionGeneration ||
-      _sheetOpen ||
+      _sheetFor == generation ||
       !(ModalRoute.isCurrentOf(context) ?? true)) {
     return;
   }
   notificationInviteTracker.clear(generation);
-  _sheetOpen = true;
+  _sheetFor = generation;
   bool? accepted;
   try {
     accepted = await showModalBottomSheet<bool>(
@@ -162,14 +177,15 @@ Future<void> offerNotificationsAfterAct(
       builder: (_) => const _NotificationInvite(),
     );
   } finally {
-    _sheetOpen = false;
+    if (_sheetFor == generation) _sheetFor = null;
   }
+  // Signed out while it was open: that is nobody's answer.
+  if (generation != api.pushSessionGeneration) return;
   if (accepted == true) {
     await store.write(NotificationInviteState(
       declines: state.declines,
       done: true,
     ));
-    if (generation != api.pushSessionGeneration) return;
     var enabled = false;
     try {
       enabled = await onEnable();
@@ -196,82 +212,6 @@ Future<void> offerNotificationsAfterAct(
             done: false,
           ),
   );
-}
-
-/// Asks once in the family's own words, before Android asks.
-/// Kept for direct callers and tests; honours the same single-sheet guard.
-Future<void> offerNotificationsOnce(
-  BuildContext context, {
-  required GenealogyApiService api,
-  required Future<bool> Function() onEnable,
-  Future<bool> Function()? alreadyAsked,
-  Future<void> Function()? rememberAsked,
-}) async {
-  if (_sheetOpen) return;
-  final generation = api.pushSessionGeneration;
-  final store = const PrefsNotificationInviteStore();
-  NotificationInviteState state = const NotificationInviteState();
-  try {
-    if (alreadyAsked != null) {
-      if (await alreadyAsked()) return;
-    } else {
-      state = await store.read(DateTime.now());
-      if (!state.canAskAt(DateTime.now())) return;
-    }
-    final current = await api.currentPushRegistration();
-    if (current is! Map || current['registration'] != null) return;
-    if (!context.mounted ||
-        generation != api.pushSessionGeneration ||
-        _sheetOpen) {
-      return;
-    }
-    if (rememberAsked != null) await rememberAsked();
-  } catch (_) {
-    return;
-  }
-  if (!context.mounted ||
-      generation != api.pushSessionGeneration ||
-      _sheetOpen) {
-    return;
-  }
-  _sheetOpen = true;
-  bool? accepted;
-  try {
-    accepted = await showModalBottomSheet<bool>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (_) => const _NotificationInvite(),
-    );
-  } finally {
-    _sheetOpen = false;
-  }
-  if (rememberAsked == null) {
-    final nextDeclines = accepted == true ? state.declines : state.declines + 1;
-    await store.write(
-      accepted == true || nextDeclines >= 2
-          ? NotificationInviteState(declines: nextDeclines, done: true)
-          : NotificationInviteState(
-              declines: nextDeclines,
-              nextAfterMs: DateTime.now()
-                  .add(notificationInviteCooldown)
-                  .millisecondsSinceEpoch,
-            ),
-    );
-  }
-  if (accepted != true || generation != api.pushSessionGeneration) return;
-  var enabled = false;
-  try {
-    enabled = await onEnable();
-  } catch (_) {
-    enabled = false;
-  }
-  if (!context.mounted || enabled) return;
-  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-    content: Text(context.launchText(
-        ne: 'सूचना खुलेन। सूचना सेटिङबाट फेरि प्रयास गर्नुहोस्।',
-        en: 'Reminders are not on. Try again in notification settings.')),
-  ));
 }
 
 class _NotificationInvite extends StatelessWidget {
