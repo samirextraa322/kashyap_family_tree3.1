@@ -13,6 +13,7 @@ import { allowedFields, textField } from '../../common/validation/request-fields
 import { DatabaseService } from '../../database/database.service';
 import { survivorsOf } from '../../database/repositories/person-merge';
 import { familyOfBranchSql, familyOfPersonSql } from '../../database/repositories/families';
+import { alignLinks } from '../../database/repositories/generations';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import { personNameKeyColumns } from '../../database/repositories/name-keys';
 import { APP_CONFIG, AppConfig } from '../../platform/config/app-config';
@@ -491,6 +492,12 @@ export class GenealogyImportPromotionService {
           }
         }
       }
+
+      // The file's numbers may disagree with the links now that the two are joined to what was here.
+      await alignLinks(tx, {
+        parentLinkIds: entityRows.filter((e) => e.kind === 'PARENT_LINK').map((e) => e.entityId),
+        spouseLinkIds: entityRows.filter((e) => e.kind === 'SPOUSE_LINK').map((e) => e.entityId),
+      });
 
       if (entityRows.length > 0) {
         await tx.query(

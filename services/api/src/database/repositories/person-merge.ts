@@ -32,6 +32,8 @@ export const PERSON_REFERENCES: Readonly<Record<string, 'MOVE' | 'HISTORY'>> = {
   'family_suggestion_queries.issuer_person_id': 'HISTORY',
   'genealogy_change_requests.target_person_id': 'MOVE',
   'genealogy_import_match_decisions.target_person_id': 'MOVE',
+  // What migration 156 changed, kept for its down file.
+  'generation_repair_156.person_id': 'HISTORY',
   'household_locations.person_id': 'MOVE',
   'jutho_records.deceased_person_id': 'MOVE',
   'link_requests.child_person_id': 'MOVE',

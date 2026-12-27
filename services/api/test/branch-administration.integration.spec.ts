@@ -109,4 +109,9 @@ describe('Versioned branch and generation catalogue (real PostgreSQL/HTTP)',()=>
   const fs=require('fs'),path=require('path');await expect(db.query(fs.readFileSync(path.resolve(__dirname,'../../../database/migrations/045_branch_administration.down.sql'),'utf8'))).rejects.toThrow('Export and reconcile');
   expect((await service.generations(admin.id,branch.id,{})).length).toBe(1);
  });
+ it('takes a new name for a number whose earlier name moved away when the tree was renumbered',async()=>{
+  await db.query(`INSERT INTO branch_administration_revisions(branch_id,generation,version,new_value,reason) VALUES($1,7,1,'{}','A fictional earlier name')`,[branch.id]);
+  const made=await request(app.getHttpServer()).post(`/admin/branches/${branch.id}/generations`).set(auth()).send({generation:7,nameNepali:'सातौँ पुस्ता',nameEnglish:'Seventh generation',reason}).expect(201);
+  expect(made.body.version).toBe(2);
+ });
 });

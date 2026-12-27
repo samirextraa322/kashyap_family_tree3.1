@@ -35,6 +35,7 @@ import { MATCHING_THRESHOLDS, scoreMatch } from '../../common/matching/name-matc
 import { allowedFields, uuid } from '../../common/validation/request-fields';
 import { DatabaseService } from '../../database/database.service';
 import { familyOfPersonSql, startMembership } from '../../database/repositories/families';
+import { alignGenerations } from '../../database/repositories/generations';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
 import { personNameKeyColumns } from '../../database/repositories/name-keys';
@@ -1961,6 +1962,7 @@ export class LinkService {
              FROM (VALUES ($1::uuid, $2::uuid), ($2::uuid, $1::uuid)) pair(p, q)`,
           [parentPerson.id, childPersonIdForEdge, acceptorId ?? childAccount.id, JSON.stringify({ source: 'LINK_REQUEST', linkRequestId: row.id })],
         );
+        await alignGenerations(tx, parentPerson.id, childPersonIdForEdge, 0);
       } else {
         // The parents were read before the tree was locked; a brother or sister is never placed on an older answer.
         if (kind === 'sibling' && (await this.loadExistingVerifiedParents(tx, parentPerson.id)).map((p) => p.personId).sort().join()
@@ -1976,6 +1978,7 @@ export class LinkService {
             )
           ).rows[0];
           committedEdgeId ??= edge.id;
+          await alignGenerations(tx, parentId, childPersonIdForEdge, 1);
         }
       }
 

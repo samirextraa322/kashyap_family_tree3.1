@@ -12,6 +12,7 @@ import { startMembership } from '../../database/repositories/families';
 import {
   mergedPersonColumns, moveRecordsForMerge, OPEN_CLAIM_STATUSES, writeMergedColumns,
 } from '../../database/repositories/person-merge';
+import { alignLinks } from '../../database/repositories/generations';
 import { PersonRepository } from '../../database/repositories/person.repository';
 import { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
 import { DuplicateRepository } from '../../database/repositories/duplicate.repository';
@@ -719,6 +720,9 @@ export class DuplicateService {
           });
         }
       }
+
+      // The joined record's relatives may have been numbered from another tree.
+      await alignLinks(client, { personId: survivingPersonId });
 
       // 9. Preserve merged person names as non-primary aliases on surviving person (migration 005)
       for (const name of namesB) {

@@ -120,6 +120,9 @@ export class BranchAdministrationService {
    const updated=(await tx.query(row ? `UPDATE branch_generation_catalogue SET name_nepali=$3,name_english=$4,description=$5,version=version+1
     WHERE branch_id=$1 AND generation=$2 RETURNING *` : `INSERT INTO branch_generation_catalogue(branch_id,generation,name_nepali,name_english,description)
     VALUES($1,$2,$3,$4,$5) RETURNING *`,[id,generation,ne,en,description])).rows[0];
+   // A name may have moved away from this number when the tree was renumbered; its history stays here.
+   if (!row) updated.version=(await tx.query(`UPDATE branch_generation_catalogue SET version=1+(SELECT COALESCE(max(version),0)
+     FROM branch_administration_revisions WHERE branch_id=$1 AND generation=$2) WHERE branch_id=$1 AND generation=$2 RETURNING version`,[id,generation])).rows[0].version;
    const dto=this.generationDto(updated);await this.revision(tx,id,generation,userId,before,dto,reason);
    await this.audit.recordAuditIntent({action:row?'BRANCH_GENERATION_CHANGED':'BRANCH_GENERATION_CREATED',entityType:'BRANCH',entityId:id,actorId:userId,oldValue:before,newValue:{...dto,reason}},tx);
    return dto;

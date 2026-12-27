@@ -5,6 +5,7 @@ import type { GenealogyLinkRepository } from '../../database/repositories/geneal
 import type { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import { mayAdminister } from '../../common/authority/may-administer';
 import { familyOfPersonSql } from '../../database/repositories/families';
+import { alignGenerations } from '../../database/repositories/generations';
 import { isMinorProtectedOnCreate } from '../genealogy';
 import type { ChangeRequestRecord } from './change-requests.service';
 
@@ -177,6 +178,7 @@ export async function applyAddition(
        ON CONFLICT (parent_id, child_id) DO NOTHING`,
       [targetPerson.id, childId, reviewer.id, origin.trust],
     );
+    await alignGenerations(client, targetPerson.id, childId, 1);
 
     await client.query('UPDATE persons SET version = version + 1, updated_at = NOW() WHERE id = $1', [targetPerson.id]);
     return childId ?? null;
@@ -235,6 +237,7 @@ export async function applyAddition(
        ON CONFLICT (parent_id, child_id) DO NOTHING`,
       [parentId, targetPerson.id, reviewer.id, origin.trust],
     );
+    await alignGenerations(client, parentId, targetPerson.id, 1);
 
     await client.query('UPDATE persons SET version = version + 1, updated_at = NOW() WHERE id = $1', [targetPerson.id]);
     return parentId ?? null;
@@ -291,6 +294,7 @@ export async function applyAddition(
        ON CONFLICT (person_id, spouse_id) DO UPDATE SET confidence = 'VERIFIED', provenance = EXCLUDED.provenance`,
       [targetPerson.id, spouseId, reviewer.id, JSON.stringify(spouseProvenance), origin.trust],
     );
+    await alignGenerations(client, targetPerson.id, spouseId, 0);
 
     await client.query('UPDATE persons SET version = version + 1, updated_at = NOW() WHERE id = $1', [targetPerson.id]);
     return spouseId ?? null;

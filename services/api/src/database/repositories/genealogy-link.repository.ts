@@ -3,6 +3,7 @@ import { DatabaseService } from '../database.service';
 import { ParentType, SpouseStatus } from '@kashyap/contracts';
 import { PoolClient } from 'pg';
 import { familyOfPersonSql } from './families';
+import { alignGenerations } from './generations';
 import { disputedMarriageSql } from './marriages';
 
 export interface ParentLinkRecord {
@@ -112,6 +113,7 @@ export class GenealogyLinkRepository {
          ON CONFLICT (parent_id, child_id) DO NOTHING`,
         [parentId, childId, parentType],
       );
+      await alignGenerations(txClient, parentId, childId, 1);
     };
 
     if (client) {
@@ -163,6 +165,7 @@ export class GenealogyLinkRepository {
              FROM (SELECT s.confidence = 'UNVERIFIED' AND NOT ${disputedMarriageSql('s.person_id', 's.spouse_id')} AS ok) allowed)`,
         [personId, spouseId, status, marriageDateBs || null, verifiedBy ?? null, provenance],
       );
+      await alignGenerations(txClient, personId, spouseId, 0);
     };
 
     if (client) {
