@@ -29,6 +29,8 @@ Future<PickedDay?> showFamilyDatePicker(
   String? title,
   DateTime Function()? now,
 }) {
+  // Otherwise the keyboard of a field typed in before comes back once a day is chosen.
+  FocusManager.instance.primaryFocus?.unfocus();
   return showModalBottomSheet<PickedDay>(
     context: context,
     isScrollControlled: true,
