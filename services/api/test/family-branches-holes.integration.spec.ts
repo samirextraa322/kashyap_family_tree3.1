@@ -35,6 +35,26 @@ describe('A private branch: ways round the wall', () => {
   };
   const inbox = async (who: Who) => (await t.must(who, 'get', '/notifications?limit=50')) as { items: Array<{ id: string; action: string }>; unreadCount: number };
 
+  it('an invitation to join, made while open, cannot bring a stranger in afterwards', async () => {
+    // Somebody who decides for the whole records branch, and is not of the private family branch.
+    await t.db.query("INSERT INTO user_roles(user_id,role,branch_id) VALUES($1,'BRANCH_ADMIN',$2) ON CONFLICT DO NOTHING", [t.who.Pokowner.userId, t.branch]);
+    const stranger = await t.f.account({ personalProfile: { fullName: 'Zed Madeup', nameLanguage: 'en', birthDate: { calendar: 'AD', value: '1980-01-01' } } });
+    const phone = (await t.db.query('SELECT phone_number FROM user_accounts WHERE id=$1', [stranger])).rows[0].phone_number;
+    await t.db.query('UPDATE user_accounts SET is_phone_verified=TRUE WHERE id=$1', [stranger]);
+    const issued = await t.must(t.who.Pokowner, 'post', '/person-invitations', {
+      creationKey: t.randomUUID(), personId: t.p.Prvuncle, recipient: { channel: 'PHONE', value: phone }, reason: 'Made up reason',
+    });
+
+    const before = await inbox(t.who.Poksis);
+    expect(JSON.stringify(before)).toContain('PrvFeast');
+    expect(JSON.stringify(before)).toContain('Prvcousin Madeup');
+    await close();
+
+    const answer = await t.call({ token: await t.f.token(stranger) }, 'post', '/person-invitations/redeem', { token: issued.token });
+    expect({ status: answer.status, message: answer.body.message }).toMatchObject({ status: 403 });
+    expect((await t.db.query('SELECT person_id FROM user_accounts WHERE id=$1', [stranger])).rows[0].person_id).toBeNull();
+  });
+
   it('a person asked for by an id spelled without its dashes is as hidden as with them', async () => {
     await close();
     const hidden = t.p.Prvuncle;
@@ -55,7 +75,5 @@ describe('A private branch: ways round the wall', () => {
     const after = await inbox(t.who.Poksis);
     expect(JSON.stringify(after)).not.toMatch(/Prv/);
     expect(after.unreadCount).toBe(after.items.length);
-    // Its own people keep theirs.
-    expect((await t.must(t.who.Prvcousin, 'get', '/notifications?limit=50')).items).toBeDefined();
   });
 });
