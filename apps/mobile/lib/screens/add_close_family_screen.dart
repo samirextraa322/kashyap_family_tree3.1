@@ -86,12 +86,24 @@ enum _Step { form, check, done }
 /// Father, mother, spouse, children and grandparents on one page, sent once.
 /// The server checks each of them exactly like a single addition.
 class AddCloseFamilyScreen extends StatefulWidget {
-  const AddCloseFamilyScreen({super.key, required this.api, this.focus});
+  const AddCloseFamilyScreen({
+    super.key,
+    required this.api,
+    this.focus,
+    this.personId,
+    this.countsAtOnce,
+  });
 
   final GenealogyApiService api;
 
   /// The place to bring into view: `f`, `m`, `s`, or `c` for a child.
   final String? focus;
+
+  /// Optional known person id from the caller to start fetching in parallel.
+  final String? personId;
+
+  /// Optional initial answer for whether additions apply immediately.
+  final bool? countsAtOnce;
 
   @override
   State<AddCloseFamilyScreen> createState() => _AddCloseFamilyScreenState();
@@ -135,6 +147,7 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
   void initState() {
     super.initState();
     _session = widget.api.pushSessionGeneration;
+    _atOnce = widget.countsAtOnce ?? false;
     widget.api.sessionChanges.addListener(_sessionChanged);
     _load();
   }
@@ -171,11 +184,33 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
 
   // ------------------------------------------------------------------ loading
 
+  Future<(T?, Object?)> _capture<T>(Future<T> work) async {
+    try {
+      return (await work, null);
+    } catch (error) {
+      return (null, error);
+    }
+  }
+
   Future<void> _load() async {
     setState(() {
       _loading = true;
       _failed = false;
     });
+    // Kick off independent calls in parallel so the form does not wait on a
+    // long chain of sequential round trips.
+    final draftWork = _capture(widget.api.familyDraft.read());
+    final waitingWork = _capture(widget.api.myWaitingAdditions());
+    final hintedId = widget.personId;
+    final hintedMeWork = hintedId != null && hintedId.isNotEmpty
+        ? _capture(widget.api.getPerson(hintedId))
+        : null;
+    // Only used for hint text on step 2; never blocks showing the form.
+    unawaited(loadActiveFamily(widget.api).then((family) {
+      if (_current && family != null && _atOnce != family.additionsCountAtOnce) {
+        setState(() => _atOnce = family.additionsCountAtOnce);
+      }
+    }).catchError((Object _) {}));
     try {
       final id = (await widget.api.getMyProfile())['personId'];
       if (!_current) return;
@@ -187,13 +222,23 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
         return;
       }
       _personId = id;
-      final draft = await widget.api.familyDraft.read();
+      final draftResult = await draftWork;
       if (!_current) return;
+      if (draftResult.$2 != null) throw draftResult.$2!;
+      final draft = draftResult.$1;
       if (draft != null && _entries.isEmpty) _restore(draft);
-      await _loadFamily();
+
+      final meWork = (hintedMeWork != null && id == hintedId)
+          ? hintedMeWork
+          : _capture(widget.api.getPerson(id));
+      final (meResult, waitingResult) = await (meWork, waitingWork).wait;
       if (!_current) return;
-      _atOnce =
-          (await loadActiveFamily(widget.api))?.additionsCountAtOnce ?? false;
+      if (meResult.$2 != null) throw meResult.$2!;
+      if (waitingResult.$2 != null) throw waitingResult.$2!;
+      await _loadFamily(
+        preloadedMe: meResult.$1,
+        preloadedWaiting: waitingResult.$1,
+      );
       if (!_current) return;
       // A place that is taken now keeps nothing that was typed for it.
       _entries.removeWhere((slot, entry) => !_hasRow(slot));
@@ -242,9 +287,27 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
     }
   }
 
-  Future<void> _loadFamily() async {
-    final me = await widget.api.getPerson(_personId!);
-    final waiting = await widget.api.myWaitingAdditions();
+  Future<void> _loadFamily({
+    PersonDetail? preloadedMe,
+    WaitingAdditions? preloadedWaiting,
+  }) async {
+    late final PersonDetail me;
+    late final WaitingAdditions waiting;
+    if (preloadedMe != null && preloadedWaiting != null) {
+      me = preloadedMe;
+      waiting = preloadedWaiting;
+    } else {
+      final results = await (
+        preloadedMe != null
+            ? Future.value(preloadedMe)
+            : widget.api.getPerson(_personId!),
+        preloadedWaiting != null
+            ? Future.value(preloadedWaiting)
+            : widget.api.myWaitingAdditions(),
+      ).wait;
+      me = results.$1;
+      waiting = results.$2;
+    }
     if (!mounted || !_current) return;
     final nepali = context.usesNepali;
     _Known inTree(PersonSummary? person, String id) => _Known(
@@ -275,21 +338,30 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
       for (final r in me.children) inTree(r.person, r.targetPersonId),
       ...waitingOn(own, 'ADD_CHILD'),
     ];
-    for (final block in _blocks()) {
-      final parent = block.known;
-      if (parent == null) continue;
+    final blocks = [
+      for (final block in _blocks())
+        if (block.known != null) block,
+    ];
+    final fetchedParents = await Future.wait([
+      for (final block in blocks)
+        block.known!.personId != null
+            ? _capture(widget.api.getPerson(block.known!.personId!))
+            : Future.value((null, null)),
+    ]);
+    if (!_current) return;
+    for (var i = 0; i < blocks.length; i++) {
+      final block = blocks[i];
+      final parent = block.known!;
       final above = <_Known>[];
       if (parent.personId != null) {
-        try {
-          final person = await widget.api.getPerson(parent.personId!);
+        final person = fetchedParents[i].$1;
+        if (person is PersonDetail) {
           above.addAll(parentsIn(person));
-        } catch (_) {
-          // A record the member may not open shows nothing above it.
         }
-        if (!_current) return;
         above.addAll(waitingOn(waiting.on(parent.personId!), 'ADD_PARENT'));
       } else {
-        above.addAll(waitingOn(waiting.onWaiting(parent.requestId!), 'ADD_PARENT'));
+        above.addAll(
+            waitingOn(waiting.onWaiting(parent.requestId!), 'ADD_PARENT'));
       }
       _parentsOf[block.slot] = above;
     }

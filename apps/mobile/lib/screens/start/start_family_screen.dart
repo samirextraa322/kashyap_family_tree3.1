@@ -235,6 +235,8 @@ class _StartFamilyScreenState extends State<StartFamilyScreen> {
         MaterialPageRoute<void>(
             builder: (_) => AddCloseFamilyScreen(
                 api: widget.api,
+                personId: _family?.personId,
+                countsAtOnce: _family?.additionsCountAtOnce,
                 focus: switch (relation) {
                   DraftRelation.father => 'f',
                   DraftRelation.mother => 'm',
