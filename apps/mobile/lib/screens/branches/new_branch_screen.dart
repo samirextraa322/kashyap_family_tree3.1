@@ -771,45 +771,61 @@ class _AncestorPreviewCard extends StatelessWidget {
                   ],
                 )
               else
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (preview!.byChild.length > 1)
-                      ExcludeSemantics(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 28),
-                          child: Container(
-                            height: 2,
-                            color: colors.accent,
-                          ),
-                        ),
-                      ),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        for (var i = 0; i < preview!.byChild.length; i++) ...[
-                          if (i > 0) const SizedBox(width: 8),
-                          Expanded(
-                            child: Column(
-                              children: [
-                                ExcludeSemantics(
-                                  child: Container(
-                                    width: 2,
-                                    height: 10,
-                                    color: colors.accent,
+                    for (var i = 0; i < preview!.byChild.length; i++)
+                      Expanded(
+                        child: Column(
+                          children: [
+                            if (preview!.byChild.length > 1)
+                              ExcludeSemantics(
+                                child: SizedBox(
+                                  height: 2,
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Container(
+                                          color: i == 0
+                                              ? null
+                                              : colors.accent,
+                                        ),
+                                      ),
+                                      Expanded(
+                                        child: Container(
+                                          color: i == preview!.byChild.length - 1
+                                              ? null
+                                              : colors.accent,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                                _ChildCountTile(
+                              ),
+                            ExcludeSemantics(
+                              child: Container(
+                                width: 2,
+                                height: 10,
+                                color: colors.accent,
+                              ),
+                            ),
+                            Padding(
+                              padding: EdgeInsets.only(
+                                left: i == 0 ? 0 : 4,
+                                right: i == preview!.byChild.length - 1 ? 0 : 4,
+                              ),
+                              child: SizedBox(
+                                width: double.infinity,
+                                child: _ChildCountTile(
                                   child: preview!.byChild[i],
                                   nepali: nepali,
                                   compact: true,
                                 ),
-                              ],
+                              ),
                             ),
-                          ),
-                        ],
-                      ],
-                    ),
+                          ],
+                        ),
+                      ),
                   ],
                 ),
             ],

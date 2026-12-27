@@ -294,7 +294,7 @@ class _BranchOutsideScreenState extends State<BranchOutsideScreen> {
                                 const SizedBox(height: 14),
                                 Text(
                                   copy(
-                                    ne: 'यो शाखा निजी राखिएको छ। अरू शाखाले $nameको नाम र पहिलो पुर्खा मात्र देख्नुहुन्छ।',
+                                    ne: 'यो शाखा निजी राखिएको छ। अरू शाखाले $nameको नाम र पहिलो पुर्खा मात्र देख्छन्।',
                                     en: 'This branch is kept private. Other branches see only the $name name and first ancestor.',
                                   ),
                                   textAlign: TextAlign.center,

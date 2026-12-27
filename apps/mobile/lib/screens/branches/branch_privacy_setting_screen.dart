@@ -248,7 +248,7 @@ class _BranchPrivacySettingScreenState
                                     Expanded(
                                       child: Text(
                                         copy(
-                                          ne: 'अरू शाखाले के देख्नुहुन्छ',
+                                          ne: 'अरू शाखाले के देख्नेछन्',
                                           en: 'What other branches will see',
                                         ),
                                         style: theme.textTheme.titleMedium
@@ -315,7 +315,7 @@ class _BranchPrivacySettingScreenState
                                     Expanded(
                                       child: Text(
                                         copy(
-                                          ne: 'अरू शाखाले के देख्नुहुन्न',
+                                          ne: 'अरू शाखाले के देख्नेछैनन्',
                                           en: 'What other branches will not see',
                                         ),
                                         style: theme.textTheme.titleMedium
@@ -379,7 +379,7 @@ class _BranchPrivacySettingScreenState
                                     Expanded(
                                       child: Text(
                                         copy(
-                                          ne: 'जोडिएका नातेदारहरू एकअर्कालाई देखिरहनुहुन्छ',
+                                          ne: 'जोडिएका नातेदारहरू एकअर्कालाई देखिरहन्छन्',
                                           en: 'Connected relatives still see each other',
                                         ),
                                         style: theme.textTheme.titleMedium
@@ -393,7 +393,7 @@ class _BranchPrivacySettingScreenState
                                 const SizedBox(height: 10),
                                 Text(
                                   copy(
-                                    ne: 'नजिकका नातेदार र विवाहबाट जोडिएका घरपरिवार एकअर्कालाई देख्न, कुरा गर्न र कार्यक्रममा निम्ता पठाउन सक्नुहुन्छ। ती घरपरिवार मात्र जोडिइरहनुहुन्छ।',
+                                    ne: 'नजिकका नातेदार र विवाहबाट जोडिएका घरपरिवार एकअर्कालाई देख्न, कुरा गर्न र कार्यक्रममा निम्ता पठाउन सक्छन्। ती घरपरिवार मात्र जोडिइरहन्छन्।',
                                     en: 'Close relatives and married-in households keep seeing each other, chatting, and inviting each other to events. Only those households stay connected.',
                                   ),
                                   style: theme.textTheme.bodySmall?.copyWith(
