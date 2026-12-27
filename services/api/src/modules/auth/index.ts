@@ -12,5 +12,5 @@ export { CurrentUser } from './decorators/current-user.decorator';
 export type { AuthenticatedUser, UserRoleAssignment } from './decorators/current-user.decorator';
 export { member, globalAdmin, canModerate, branchAccess, highestRole } from './membership.policy';
 export { PRIVILEGED_ROLES, PRIVILEGED_SESSION_MAX_AGE_MS, privilegedSessionExpired } from './privileged-session.policy';
-export { hiddenIds } from './family-wall';
+export { hiddenIds, withoutBranchHidden } from './family-wall';
 export { SessionIssuer } from './session-issuer';

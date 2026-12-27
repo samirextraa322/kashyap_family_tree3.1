@@ -1,3 +1,4 @@
+import { hiddenIds } from '../auth';
 import { inFamilySql } from '../../database/repositories/families';
 import { highestRole } from '../auth';
 import { isLivingMinor, MinorFacts } from '../../common/privacy/known-minor';
@@ -1379,7 +1380,10 @@ export class GenealogyService {
       isVerifiedMember: true,
     };
 
+    // Also for a file that is not JSON: nobody behind a wall is read into it (family-wall.ts).
+    const behind = new Set(await hiddenIds(this.db!, actor.id, personsRes.rows.map((r) => r.id as string)));
     const sanitizedPersons = personsRes.rows
+      .filter((r) => !behind.has(r.id))
       .filter((r: any) => {
         if (this.privacyEngine) {
           return this.privacyEngine.isRecordVisible(r, viewerContext);

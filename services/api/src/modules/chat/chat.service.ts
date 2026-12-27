@@ -1,3 +1,4 @@
+import { withoutBranchHidden } from '../auth';
 import { administeredFamilies } from '../../common/authority/may-administer';
 import { mayModerateSenderSql } from '../../database/repositories/families';
 import { sharesFamilySql, noSharedFamilySql } from '../../database/repositories/families';
@@ -511,7 +512,9 @@ export class ChatService {
    return {success:true};
   });
  }
- async messages(id:string,user:AuthenticatedUser,after=0,before=0,around=0):Promise<ChatMessageRecord[]> {
+/** What this member may be sent: nobody a private branch hides from them. */
+ shownTo<T>(userId:string,value:T):Promise<T>{return withoutBranchHidden(this.db,userId,value);}
+  async messages(id:string,user:AuthenticatedUser,after=0,before=0,around=0):Promise<ChatMessageRecord[]> {
   await this.access(id,user);
   const cursors=[after>0,before>0,around>0].filter(Boolean).length;
   if(!Number.isSafeInteger(after)||after<0||!Number.isSafeInteger(before)||before<0||!Number.isSafeInteger(around)||around<0||cursors>1)throw new BadRequestException('Invalid message cursor');

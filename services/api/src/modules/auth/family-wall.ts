@@ -148,6 +148,12 @@ function pruneBody(body: string, hidden: BranchHidden): string {
 }
 
 /** Which of these ids a private branch of the account's own family keeps from it; for a write, also its ancestors. */
+/** For an answer that does not go through a request, such as the chat socket: the same entries taken out. */
+export async function withoutBranchHidden<T>(db: DatabaseService, accountId: string, value: T): Promise<T> {
+  const behind = await branchHidden(db, accountId);
+  return behind.persons.length || behind.accounts.length ? prune(value, new Set([...behind.persons, ...behind.accounts])) as T : value;
+}
+
 async function branchHiddenIds(db: DatabaseService, accountId: string | null, ids: string[], hidden: BranchHidden, writing: boolean): Promise<string[]> {
   if (!ids.length) return [];
   const found = hidden.persons.length

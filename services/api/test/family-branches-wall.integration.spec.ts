@@ -1,3 +1,5 @@
+import { Role } from '@kashyap/contracts';
+import { ChatService } from '../src/modules/chat/chat.service';
 import { branchHidden } from '../src/database/repositories/branch-wall';
 import { readSurface } from './helpers/read-surface';
 import { branchFamily, BranchFamily, Who } from './helpers/branch-family';
@@ -129,6 +131,19 @@ describe('A private branch: only its own people and connected households see ins
       expect(JSON.stringify(preview)).not.toMatch(/Prv/);
       for (const [, id] of prvPeople()) expect(JSON.stringify(preview)).not.toContain(id);
     }
+  });
+
+  it('a records export and the chat socket leave them out too', async () => {
+    // A family's owner already has the records role on its records branch.
+    const file = await t.call(t.who.Pokowner, 'get', `/genealogy/export?branchId=${t.branch}`);
+    expect(file.status).toBe(200);
+    expect(file.text).toContain('Pokchild');
+    expect(file.text).not.toMatch(/Prv/);
+    // The socket sends what the chat service reads, outside any request.
+    const chat = t.app.get(ChatService);
+    const user = { id: t.who.Poksis.userId, personId: t.p.Poksis, roles: [Role.VERIFIED_MEMBER], roleAssignments: [{ role: Role.VERIFIED_MEMBER, branchId: t.branch }], branchIds: [t.branch] };
+    const snapshot = await chat.shownTo(user.id, { messages: await chat.messages(content.Group, user as never) });
+    expect(JSON.stringify(snapshot)).not.toMatch(/Prv/);
   });
 
   it('works both ways: the private branch does not see the living people of the other branch', async () => {

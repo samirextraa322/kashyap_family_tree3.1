@@ -25,7 +25,7 @@ function setup(opts: { exp?: number; accessFails?: boolean; degraded?: boolean }
   };
   const fire = (id: string, kind: string) => listeners.get(id)?.forEach(l => l(kind));
   const setDegraded = (v: boolean) => { degraded = v; stateListeners.forEach(l => l()); };
-  const chat = { messages: jest.fn(async () => []), access: jest.fn(async () => { if (opts.accessFails) throw new Error('denied'); }), delivered: jest.fn(), read: jest.fn() };
+  const chat = { messages: jest.fn(async () => []), shownTo: jest.fn(async (_: string, value: unknown) => value), access: jest.fn(async () => { if (opts.accessFails) throw new Error('denied'); }), delivered: jest.fn(), read: jest.fn() };
   const redis = { getClient: () => null };
   const events = { publish: jest.fn(async () => undefined) };
   const jwt = { verifyAsync: jest.fn(async () => ({})), decode: jest.fn(() => (opts.exp === undefined ? null : { exp: opts.exp })) };

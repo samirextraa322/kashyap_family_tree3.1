@@ -80,7 +80,8 @@ export class ChatGateway implements OnApplicationBootstrap, OnModuleDestroy {
     const recent=Object.keys(typing).filter(id=>id!==user.id&&Number(typing[id])>Date.now()-5000);
     // Looked up only when somebody else is typing: a block or a closed group hides it.
     const typingUserIds=recent.length&&await this.chat.mayShowTyping(conversation,user)?recent:[];
-    const serialized=JSON.stringify({type:'snapshot',conversationId:conversation,messages,typingUserIds});
+    const shown=await this.chat.shownTo(user.id,{type:'snapshot',conversationId:conversation,messages,typingUserIds});
+    const serialized=JSON.stringify(shown);
     if(serialized!==lastSnapshot){lastSnapshot=serialized;if(ws.readyState===WebSocket.OPEN){if(ws.bufferedAmount>1048576)ws.close(1008,'Slow consumer');else ws.send(serialized);}}
    }catch{ws.close(4403,'Session or conversation access expired');}finally{busy=false;if(again){again=false;request();}}
   };
