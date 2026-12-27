@@ -168,8 +168,8 @@ String? communityNoticeText(String? key, {required bool nepali}) =>
           ? 'अब यो तपाईंका आफन्तले मात्र देख्नेछन्।'
           : 'Now only your relatives can see it.',
       'nowEveryone' => nepali
-          ? 'अब यो एपका सबै जनाले देख्नेछन्।'
-          : 'Now everyone in the app can see it.',
+          ? 'अब यो तपाईंको परिवारका सबै जनाले देख्नेछन्।'
+          : 'Now everyone in your family can see it.',
       'reported' => nepali
           ? 'धन्यवाद। यो पोस्ट अब तपाईंलाई देखिँदैन, र जिम्मेवार सदस्यले हेर्नुहुनेछ।'
           : 'Thank you. This post is now hidden for you, and an admin will look at it.',

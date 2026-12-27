@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
@@ -35,13 +36,30 @@ class _NativePushInboxEntryState extends State<NativePushInboxEntry> {
     super.initState();
     _generation = widget.apiService.pushSessionGeneration;
     _detach = widget.router.attach(openInbox: _open, prompt: _prompt);
+    notificationInviteTracker.addListener(_maybeOfferNotifications);
+    if (widget.onEnablePush != null) unawaited(migrateNotificationInvite());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _maybeOfferNotifications();
+  }
+
+  void _maybeOfferNotifications() {
     final enable = widget.onEnablePush;
-    if (enable != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!_current || _inboxOpen) { return; }
-        offerNotificationsOnce(context, api: widget.apiService, onEnable: enable);
-      });
+    if (enable == null || !notificationInviteTracker.hasPending(_generation)) {
+      return;
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_current || _inboxOpen) return;
+      offerNotificationsAfterAct(
+        context,
+        api: widget.apiService,
+        onEnable: enable,
+      );
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   void _open([PushKind? arrived, String? arrivedDeliveryId]) {
@@ -84,7 +102,11 @@ class _NativePushInboxEntryState extends State<NativePushInboxEntry> {
   }
 
   @override
-  void dispose() { _detach(); super.dispose(); }
+  void dispose() {
+    notificationInviteTracker.removeListener(_maybeOfferNotifications);
+    _detach();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => widget.child;

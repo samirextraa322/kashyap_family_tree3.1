@@ -1510,7 +1510,7 @@ export class ClaimsService {
   }
 
   /** The name an account gave itself, or else the name on the family record it is linked to. */
-  private async accountName(userId: string, client?: PoolClient): Promise<string | undefined> {
+  async accountName(userId: string, client?: PoolClient): Promise<string | undefined> {
     const row = (await this.db.query(
       `SELECT COALESCE(
          NULLIF(BTRIM(u.unlinked_profile->'personalProfile'->>'fullName'), ''),
@@ -1523,7 +1523,7 @@ export class ClaimsService {
   }
 
   /** Says in advance what tier1Review and tier2Review would refuse. Those two still enforce it. */
-  private async reviewBlock(
+  async reviewBlock(
     claim: ClaimRecord, branchId: unknown, viewer: AuthenticatedUser,
   ): Promise<ClaimDetailDto['reviewBlock']> {
     const final = claim.status === ClaimStatus.PENDING_TIER2;

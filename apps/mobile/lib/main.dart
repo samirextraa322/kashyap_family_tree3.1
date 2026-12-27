@@ -116,11 +116,21 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
     };
     if (widget.initialToken != null) {
       _apiService.setAuthToken(widget.initialToken);
+      unawaited(_rememberSignedIn());
       _loading = false;
       _resumePush();
       _startInboxEvents();
     } else {
       _restoreSession();
+    }
+  }
+
+  /// A phone somebody has used is not opened at "Create an account" again.
+  Future<void> _rememberSignedIn() async {
+    try {
+      await SharedPreferencesAsync().setBool(signedInBeforeKey, true);
+    } catch (_) {
+      // Without preferences the phone simply opens as a new one next time.
     }
   }
 
@@ -132,7 +142,7 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
     }
     // A slow or sleeping server must not hold back, or sign out, someone who is signed in.
     final patience = Timer(const Duration(milliseconds: 1500), () { if (_apiService.hasSession) { open(); } });
-    try { if (await _apiService.restoreSession()) { _resumePush(); } }
+    try { if (await _apiService.restoreSession()) { unawaited(_rememberSignedIn()); _resumePush(); } }
     catch (_) { if (!_apiService.hasSession) { _apiService.setAuthToken(null); } }
     finally { patience.cancel(); }
     open();
@@ -265,7 +275,11 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
           ? AuthenticatorScreen(apiService: _apiService, child: () => _authenticatedSearch())
           : SignInScreen(apiService: _apiService, accountDeletionConfirmed: _accountDeleted,
               onLanguageSelected: _selectLanguage,
-              onSignedIn: () { setState(() { _accountDeleted = false; _sessionEpoch++; }); _resumePush(); }),
+              onSignedIn: () {
+                unawaited(_rememberSignedIn());
+                setState(() { _accountDeleted = false; _sessionEpoch++; });
+                _resumePush();
+              }),
     );
   }
 

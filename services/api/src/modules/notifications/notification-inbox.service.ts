@@ -164,6 +164,8 @@ export type DeliveryTarget =
   | { kind: 'familyConnections' }
   | { kind: 'myRequests' }
   | { kind: 'family' }
+  /** "To review" on My family. An app that does not know the word opens the inbox. */
+  | { kind: 'toReview' }
   | { kind: 'inbox' };
 
 const UUID_PATTERN = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
@@ -571,6 +573,7 @@ export class NotificationInboxService {
     if (action.startsWith('LINK_REQUEST_') || action === 'FAMILY_ADD_TO_CONFIRM' || action === ADDITION_FOR_BRANCH || RELATIVE_INVITE_MESSAGES[action] || isSafetyNotice(action)) {
       return { kind: 'familyConnections' };
     }
+    if (action === CLAIM_FOR_ADMIN || action === ADDITION_FOR_ADMIN) return { kind: 'toReview' };
     if (action === 'CHANGE_REQUEST_CONFIRMED_BY_RELATIVE' || action === 'FAMILY_ADD_OBJECTED' || action === ADDITION_NOT_CHECKED) return { kind: 'myRequests' };
     if (isFamilyNotice(action)) return { kind: 'family' };
     return { kind: 'inbox' };

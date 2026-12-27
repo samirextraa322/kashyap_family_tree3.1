@@ -5,6 +5,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:kashyap_mobile/screens/family_group_screen.dart';
 import 'package:kashyap_mobile/screens/my_change_requests_screen.dart';
 import 'package:kashyap_mobile/screens/notification_inbox_screen.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
@@ -128,7 +129,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('the admin notice says where to decide, not My requests',
+  testWidgets('the admin notice opens My family, not My requests',
       (tester) async {
     final asked = <String>[];
     await _show(tester, 'en',
@@ -136,7 +137,7 @@ void main() {
     await tester
         .tap(find.text('An addition is waiting for a family admin.'));
     await tester.pumpAndSettle();
-    expect(find.text('Open the admin website to decide this.'), findsOneWidget);
+    expect(find.byType(FamilyGroupScreen), findsOneWidget);
     expect(find.byType(MyChangeRequestsScreen), findsNothing);
     expect(asked, contains('/notifications/n1/read'));
   });

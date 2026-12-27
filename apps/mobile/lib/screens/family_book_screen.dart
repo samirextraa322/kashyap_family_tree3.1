@@ -462,7 +462,8 @@ class _FamilyBookScreenState extends State<FamilyBookScreen> {
             onPressed: () => _make(_Output.save),
             icon: const Icon(Icons.download_outlined),
             label:
-                Text(copy(ne: 'PDF सुरक्षित गर्नुहोस्', en: 'Save PDF')),
+                Text(copy(
+                    ne: 'किताब सुरक्षित गर्नुहोस् (PDF)', en: 'Save PDF')),
           ),
           const SizedBox(height: 8),
           OutlinedButton.icon(

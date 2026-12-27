@@ -12,6 +12,12 @@ class EventFace extends StatelessWidget {
 
   static const picture = 'assets/heritage/temple_cut.webp';
 
+  /// Not every family goes to a temple: only an event that calls itself a
+  /// puja, as the app's own "Puja" choice does, gets the picture.
+  static bool fits(String title) =>
+      title.contains('पूजा') ||
+      RegExp(r'\bpuja\b', caseSensitive: false).hasMatch(title);
+
   final Widget date, words;
   final bool temple;
 

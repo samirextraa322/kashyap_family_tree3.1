@@ -2,10 +2,12 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../theme/app_theme.dart';
 import '../services/friendly_error.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
+import '../services/join_invitation.dart';
 import '../services/sign_in_draft.dart';
 import '../localization/account_deletion_labels.dart';
 import '../localization/launch_copy.dart';
@@ -13,6 +15,17 @@ import '../widgets/language_menu.dart';
 import '../widgets/look/page_header.dart' show pageBars;
 import 'help_screen.dart';
 import 'start/qr_scan_screen.dart';
+
+/// Remembered on this phone once somebody has signed in.
+const signedInBeforeKey = 'has_signed_in_before';
+
+Future<bool> _defaultHasSignedInBefore() async {
+  try {
+    return await SharedPreferencesAsync().getBool(signedInBeforeKey) ?? false;
+  } catch (_) {
+    return false;
+  }
+}
 
 enum _SignInStep { password, codeRequest, codeVerify, choosePassword }
 
@@ -24,6 +37,7 @@ class SignInScreen extends StatefulWidget {
   final bool passwordSignIn;
   final VoidCallback? onDevelopmentPreview;
   final ValueChanged<Locale>? onLanguageSelected;
+  final Future<bool> Function()? hasSignedInBefore;
 
   const SignInScreen(
       {super.key,
@@ -33,7 +47,8 @@ class SignInScreen extends StatefulWidget {
       this.linkEmail = false,
       this.passwordSignIn = const bool.fromEnvironment('ENABLE_EMAIL_PILOT'),
       this.onDevelopmentPreview,
-      this.onLanguageSelected});
+      this.onLanguageSelected,
+      this.hasSignedInBefore});
 
   @override
   State<SignInScreen> createState() => _SignInScreenState();
@@ -46,6 +61,10 @@ class _SignInScreenState extends State<SignInScreen>
   final _password = TextEditingController();
   final _newPassword = TextEditingController();
   final _code = TextEditingController();
+  final _inviteLink = TextEditingController();
+  bool _linkOpen = false;
+  String? _linkError;
+  bool _choseStep = false;
   String? _otpSessionId;
   String? _error;
   bool _busy = false;
@@ -98,12 +117,89 @@ class _SignInScreenState extends State<SignInScreen>
     _email = widget.linkEmail || _emailPilot || widget.passwordSignIn;
     _step = _usePasswordMode ? _SignInStep.password : _SignInStep.codeRequest;
     WidgetsBinding.instance.addObserver(this);
+    if (!widget.linkEmail) {
+      widget.apiService.joinInvitation.addListener(_onInvitationChanged);
+    }
     _restore();
     _askQr();
+    _askLinks();
+    _checkFirstTimeInvite();
+  }
+
+  void _onInvitationChanged() {
+    if (!mounted || widget.linkEmail) return;
+    _checkFirstTimeInvite();
+  }
+
+  Future<void> _checkFirstTimeInvite() async {
+    if (!_usePasswordMode ||
+        widget.linkEmail ||
+        widget.apiService.joinInvitation.token == null ||
+        widget.apiService.sessionEndReason != null ||
+        widget.accountDeletionConfirmed ||
+        _choseStep) {
+      return;
+    }
+    final check = widget.hasSignedInBefore ?? _defaultHasSignedInBefore;
+    final seen = await check();
+    if (!mounted ||
+        seen ||
+        _choseStep ||
+        _busy ||
+        widget.apiService.joinInvitation.token == null ||
+        _step != _SignInStep.password ||
+        _destination.text.isNotEmpty ||
+        _password.text.isNotEmpty) {
+      return;
+    }
+    setState(() => _step = _SignInStep.codeRequest);
+  }
+
+  Future<void> _pasteInviteLink() async {
+    String text = '';
+    try {
+      text = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
+    } catch (_) {
+      // Typing or pasting directly into the field still works.
+    }
+    if (!mounted || text.trim().isEmpty) return;
+    setState(() {
+      _inviteLink.text = text.trim();
+      _linkError = null;
+    });
+  }
+
+  void _submitInviteLink() {
+    final text = _inviteLink.text;
+    if (joinTokenIn(text) == null) {
+      setState(() {
+        _linkError = context.launchText(
+          ne: 'यो निम्तो लिङ्क जस्तो देखिएन। आफन्तले पठाएको पूरा लिङ्क वा सन्देश यहाँ राख्नुहोस्।',
+          en: 'This does not look like an invitation link. Put in the whole link or message your relative sent.',
+        );
+      });
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _inviteLink.clear();
+      _linkError = null;
+      _linkOpen = false;
+    });
+    widget.apiService.joinInvitation.accept(text);
   }
 
   /// Whether the server lets a phone join by a relative's code.
   bool _qrOffered = false;
+
+  /// Whether the server takes relative invitations, for the pasted link.
+  bool _linkOffered = false;
+
+  Future<void> _askLinks() async {
+    if (widget.linkEmail) return;
+    final on = await widget.apiService.relativeInvitesOffered();
+    if (on && mounted) setState(() => _linkOffered = true);
+  }
 
   Future<void> _askQr() async {
     if (widget.linkEmail) return;
@@ -206,6 +302,7 @@ class _SignInScreenState extends State<SignInScreen>
   void _openCodeFlow({required bool forgot}) {
     _timer?.cancel();
     _password.clear();
+    _choseStep = true;
     setState(() {
       _forgotFlow = forgot;
       _otpSessionId = null;
@@ -220,6 +317,7 @@ class _SignInScreenState extends State<SignInScreen>
     _timer?.cancel();
     _code.clear();
     _password.clear();
+    _choseStep = true;
     setState(() {
       _forgotFlow = false;
       _otpSessionId = null;
@@ -448,12 +546,16 @@ class _SignInScreenState extends State<SignInScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    if (!widget.linkEmail) {
+      widget.apiService.joinInvitation.removeListener(_onInvitationChanged);
+    }
     _timer?.cancel();
     _slowTimer?.cancel();
     _destination.dispose();
     _password.dispose();
     _newPassword.dispose();
     _code.dispose();
+    _inviteLink.dispose();
     super.dispose();
   }
 
@@ -607,6 +709,113 @@ class _SignInScreenState extends State<SignInScreen>
                   ne: 'मान्य मोबाइल नम्बर लेख्नुहोस्।',
                   en: 'Enter a valid mobile number.',
                 ),
+    );
+  }
+
+  Widget _inviteLinkRow(BuildContext context) {
+    final copy = context.launchText;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+                            const SizedBox(height: 4),
+                            TextButton.icon(
+                              key: const Key('sign-in-have-link'),
+                              style: TextButton.styleFrom(
+                                  minimumSize: const Size.fromHeight(48)),
+                              onPressed: _busy
+                                  ? null
+                                  : () => setState(() {
+                                        _linkOpen = !_linkOpen;
+                                        _linkError = null;
+                                      }),
+                              icon: const Icon(Icons.link_outlined),
+                              label: Text(
+                                copy(
+                                  ne: 'मसँग निम्तो लिङ्क छ',
+                                  en: 'I have an invitation link',
+                                ),
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                            if (_linkOpen)
+                              Container(
+                                key: const Key('sign-in-link-box'),
+                                margin: const EdgeInsets.only(top: 4),
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(
+                                  color: context.colors.stone,
+                                  borderRadius: BorderRadius.circular(18),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    TextField(
+                                      key: const Key('sign-in-link-input'),
+                                      controller: _inviteLink,
+                                      enabled: !_busy,
+                                      autocorrect: false,
+                                      enableSuggestions: false,
+                                      minLines: 1,
+                                      maxLines: 3,
+                                      onChanged: (_) {
+                                        if (_linkError != null) {
+                                          setState(() => _linkError = null);
+                                        }
+                                      },
+                                      textInputAction: TextInputAction.done,
+                                      onSubmitted: (_) => _submitInviteLink(),
+                                      decoration: InputDecoration(
+                                        labelText: copy(
+                                          ne: 'निम्तो लिङ्क वा सन्देश',
+                                          en: 'Invitation link or message',
+                                        ),
+                                        suffixIcon: IconButton(
+                                          key: const Key('sign-in-link-paste'),
+                                          tooltip: copy(
+                                            ne: 'टाँस्नुहोस्',
+                                            en: 'Paste',
+                                          ),
+                                          onPressed:
+                                              _busy ? null : _pasteInviteLink,
+                                          icon:
+                                              const Icon(Icons.content_paste),
+                                        ),
+                                      ),
+                                    ),
+                                    if (_linkError != null)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 8),
+                                        child: Semantics(
+                                          liveRegion: true,
+                                          child: Text(
+                                            _linkError!,
+                                            key:
+                                                const Key('sign-in-link-error'),
+                                            style: TextStyle(
+                                              color: Theme.of(context)
+                                                  .colorScheme
+                                                  .error,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    const SizedBox(height: 10),
+                                    FilledButton(
+                                      key: const Key('sign-in-link-open'),
+                                      style: FilledButton.styleFrom(
+                                        minimumSize: const Size.fromHeight(48),
+                                      ),
+                                      onPressed:
+                                          _busy ? null : _submitInviteLink,
+                                      child: Text(
+                                        copy(ne: 'खोल्नुहोस्', en: 'Open'),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+      ],
     );
   }
 
@@ -917,7 +1126,7 @@ class _SignInScreenState extends State<SignInScreen>
           const SizedBox(height: 12),
           Text(
             copy(
-              ne: 'कोड आएन? स्प्याम फोल्डर हेर्नुहोस् र माथिको ठेगाना जाँच्नुहोस्। समय सकिएपछि "कोड फेरि पठाउनुहोस्" थिच्नुहोस्। एक घण्टापछि पनि नआए आफन्त वा परिवारका व्यवस्थापकलाई भन्नुहोस्।',
+              ne: 'कोड आएन? अनावश्यक इमेलको बाकस (Spam) हेर्नुहोस् र माथिको ठेगाना जाँच्नुहोस्। समय सकिएपछि "कोड फेरि पठाउनुहोस्" थिच्नुहोस्। एक घण्टापछि पनि नआए आफन्त वा परिवारका व्यवस्थापकलाई भन्नुहोस्।',
               en: 'No code? Look in Spam and check the address above. Press “Resend code” when the time ends. Still nothing after an hour? Ask a relative or the family admin for help.',
             ),
             textAlign: TextAlign.center,
@@ -1191,15 +1400,29 @@ class _SignInScreenState extends State<SignInScreen>
                             _usePasswordMode)
                           Padding(
                             padding: const EdgeInsets.only(top: 8),
-                            child: TextButton(
-                              key: const Key('sign-in-back-to-password'),
-                              onPressed: _busy ? null : _backToPassword,
-                              child: Text(
-                                copy(
-                                  ne: 'पासवर्डबाट साइन इन गर्नुहोस्',
-                                  en: 'Sign in with password',
-                                ),
-                              ),
+                            child: ListenableBuilder(
+                              listenable: widget.apiService.joinInvitation,
+                              builder: (context, _) {
+                                final invited = !widget.linkEmail &&
+                                    !_forgotFlow &&
+                                    widget.apiService.joinInvitation.token !=
+                                        null;
+                                return TextButton(
+                                  key: const Key('sign-in-back-to-password'),
+                                  onPressed: _busy ? null : _backToPassword,
+                                  child: Text(
+                                    invited
+                                        ? copy(
+                                            ne: 'मेरो खाता पहिले नै छ',
+                                            en: 'I already have an account',
+                                          )
+                                        : copy(
+                                            ne: 'पासवर्डबाट साइन इन गर्नुहोस्',
+                                            en: 'Sign in with password',
+                                          ),
+                                  ),
+                                );
+                              },
                             ),
                           ),
                         if (_step == _SignInStep.choosePassword)
@@ -1268,6 +1491,16 @@ class _SignInScreenState extends State<SignInScreen>
                                   textAlign: TextAlign.center),
                             ),
                           ],
+                          // With an invitation already waiting, the banner
+                          // above says so.
+                          if (_linkOffered)
+                            ListenableBuilder(
+                              listenable: widget.apiService.joinInvitation,
+                              builder: (context, _) =>
+                                  widget.apiService.joinInvitation.token != null
+                                      ? const SizedBox.shrink()
+                                      : _inviteLinkRow(context),
+                            ),
                           const SizedBox(height: 8),
                           _buildInlineLanguageRow(context),
                           TextButton(

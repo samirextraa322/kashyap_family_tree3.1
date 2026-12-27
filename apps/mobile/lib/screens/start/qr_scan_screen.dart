@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../localization/launch_copy.dart';
+import '../../widgets/notification_invite.dart';
 import '../../services/friendly_error.dart';
 import '../../services/friendly_time.dart';
 import '../../services/genealogy_api_service.dart';
@@ -167,6 +168,7 @@ class _QrScanScreenState extends State<QrScanScreen> {
     setState(() => _busy = true);
     try {
       if (await widget.api.finishQrCode(request.secret) && mounted) {
+        markNotificationWorthyAct(widget.api);
         _stop(_Step.joined);
       }
     } catch (error) {

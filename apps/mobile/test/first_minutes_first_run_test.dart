@@ -100,7 +100,7 @@ Widget home(GenealogyApiService api, {TreeGapDismissalStore? store}) =>
             onCulture: () {},
             onProfile: () {},
             onFindFamily: () {},
-            onTurnOnAlerts: () {}));
+            onEnableAlerts: () async => true));
 
 const photoStep = Key('home-next-photo');
 const parentsStep = Key('home-next-parents');
@@ -170,7 +170,8 @@ void main() {
     expect(find.text('Waiting for your relative to confirm'), findsOneWidget);
     expect(find.text('Find yourself in the family tree'), findsNothing);
     expect(find.text('Add your photo'), findsOneWidget);
-    expect(find.text('Turn on alerts'), findsNothing);
+    // Alerts no longer wait for the photo.
+    expect(find.text('Turn on alerts'), findsOneWidget);
   });
 
   testWidgets('sign-up asks for two things on two pages', (tester) async {

@@ -10,6 +10,7 @@ import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
 import '../widgets/look/quiet_loading.dart';
+import '../widgets/review_queue.dart';
 import 'connect/connect_answer_screen.dart';
 import 'connect/connect_ask_screen.dart';
 import 'connect/connect_detail_screen.dart';
@@ -451,6 +452,11 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen> {
           ]),
         ),
       ),
+      if (family.role == 'OWNER' || family.role == 'ADMIN')
+        ReviewSection(
+            key: ValueKey('review-${family.id}'),
+            api: widget.api,
+            familyId: family.id),
       if (needsAnswer.isNotEmpty) ...[
         const SizedBox(height: 16),
         SoftCard(

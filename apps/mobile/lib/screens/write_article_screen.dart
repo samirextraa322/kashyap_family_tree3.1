@@ -440,8 +440,8 @@ class _WriteArticleScreenState extends State<WriteArticleScreen> {
                     const SizedBox(height: 8),
                     Text(
                         copy(
-                            ne: 'पहिले अर्को एक जनाले जाँच्नुहुन्छ। त्यसपछि एपका सबैले पढ्न सक्छन्।',
-                            en: 'Another person checks it first. Then everyone in the app can read it.'),
+                            ne: 'पहिले अर्को एक जनाले जाँच्नुहुन्छ। त्यसपछि तपाईंको परिवारका सबै जनाले पढ्न सक्छन्।',
+                            en: 'Another person checks it first. Then everyone in your family can read it.'),
                         style: theme.bodyMedium
                             ?.copyWith(color: context.colors.muted)),
                     if (_error != null) ...[

@@ -92,10 +92,6 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(shell(SignInScreen(
         apiService: api, onSignedIn: () {})));
-    await tester.runAsync(() async {
-      await precacheImage(const AssetImage('assets/heritage/tree.png'),
-          tester.element(find.byType(SignInScreen)));
-    });
     await tester.pumpAndSettle();
     await capture(tester, 'sign-in');
     expect(tester.takeException(), isNull);

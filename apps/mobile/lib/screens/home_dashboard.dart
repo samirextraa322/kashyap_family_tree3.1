@@ -13,6 +13,7 @@ import '../services/close_family.dart';
 import '../services/relation_to_me.dart';
 import '../services/bs_calendar.dart';
 import '../services/family_dates.dart';
+import '../services/families.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
@@ -29,6 +30,7 @@ import '../widgets/invite_relative.dart';
 import 'add_close_family_screen.dart';
 import '../services/relative_invitations.dart';
 import '../widgets/stale_notice.dart';
+import '../widgets/notification_invite.dart';
 import '../widgets/nepal_day.dart';
 import '../services/friendly_error.dart';
 import 'calendar_event_detail_screen.dart';
@@ -83,8 +85,8 @@ class HomeDashboard extends StatefulWidget {
   /// Optional store for 30-day tree gap dismissals.
   final TreeGapDismissalStore? treeGapStore;
 
-  /// Optional callback to enable push alerts on the brand-new user view.
-  final VoidCallback? onTurnOnAlerts;
+  /// Turns push alerts on while waiting; says whether they are on now.
+  final Future<bool> Function()? onEnableAlerts;
 
   /// When true, renders a lazy [CustomScrollView] with [RefreshIndicator]
   /// and [SliverList.builder] so images load only near the viewport.
@@ -115,7 +117,7 @@ class HomeDashboard extends StatefulWidget {
       this.now,
       this.elderQuestionSource,
       this.treeGapStore,
-      this.onTurnOnAlerts,
+      this.onEnableAlerts,
       this.useSliverList = false,
       this.searchResultWidgets});
   @override
@@ -142,6 +144,9 @@ class _HomeDashboardState extends State<HomeDashboard>
 
   /// True once the server has answered; until then an empty list means nothing.
   bool _familyKnown = false;
+  bool _soloFamily = false;
+  bool _alertsOn = false;
+  bool _alertsBusy = false;
   bool _onTop = true;
 
   /// Null until the server has said whether a parent is recorded.
@@ -213,6 +218,9 @@ class _HomeDashboardState extends State<HomeDashboard>
         _family = [];
         _myPhoto = null;
         _familyKnown = false;
+        _soloFamily = false;
+        _alertsOn = false;
+        _alertsBusy = false;
         _hasParent = null;
         _claimStatus = null;
         _join = null;
@@ -425,6 +433,7 @@ class _HomeDashboardState extends State<HomeDashboard>
           _profileStale = false;
         });
         _feed.loadFeed(linked: true, myPersonId: id);
+        _loadSoloFamily();
       } else {
         setState(() {
           _profileAt = DateTime.now();
@@ -432,6 +441,7 @@ class _HomeDashboardState extends State<HomeDashboard>
         });
         setState(() => _family = []);
         await _loadJoin();
+        _loadAlertsState();
         if (!_current) return;
         final response = await widget.api.requestJson('/claims/mine?paged=true',
             boundAccountId: widget.api.chatAccountId);
@@ -477,6 +487,57 @@ class _HomeDashboardState extends State<HomeDashboard>
     } finally {
       if (_current) setState(() => _checkingFamily = false);
     }
+  }
+
+  Future<void> _loadSoloFamily() async {
+    try {
+      final mine = await loadMyFamilies(widget.api);
+      if (!_current) return;
+      final solo = mine.active?.additionsCountAtOnce == true;
+      if (solo != _soloFamily) setState(() => _soloFamily = solo);
+    } catch (_) {
+      // Unread keeps the standard Home layout.
+    }
+  }
+
+  Future<void> _loadAlertsState() async {
+    if (widget.onEnableAlerts == null) return;
+    try {
+      final current = await widget.api.currentPushRegistration();
+      if (!_current) return;
+      if (current is Map && current['registration'] != null) {
+        setState(() => _alertsOn = true);
+      }
+    } catch (_) {
+      // Leave the button available when status cannot be read.
+    }
+  }
+
+  Future<void> _turnOnWaitingAlerts() async {
+    final enable = widget.onEnableAlerts;
+    if (_alertsBusy || enable == null) return;
+    setState(() => _alertsBusy = true);
+    var enabled = false;
+    try {
+      enabled = await enable();
+    } catch (_) {
+      enabled = false;
+    }
+    if (!mounted || !_current) return;
+    setState(() {
+      _alertsBusy = false;
+      if (enabled) _alertsOn = true;
+    });
+    final copy = context.launchText;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(enabled
+          ? copy(
+              ne: 'सूचना खुल्यो। परिवारको जवाफ आउँदा खबर पाउनुहुनेछ।',
+              en: 'Alerts are on. We will let you know when your family replies.')
+          : copy(
+              ne: 'सूचना खुलेन। फोनको सूचना सेटिङ हेरेर फेरि प्रयास गर्नुहोस्।',
+              en: 'Alerts could not be turned on. Check your phone notification settings and try again.')),
+    ));
   }
 
   Future<void> _loadJoin() async {
@@ -678,6 +739,7 @@ class _HomeDashboardState extends State<HomeDashboard>
       await _loadDates();
       return false;
     }
+    markNotificationWorthyAct(widget.api);
     final current = _dates;
     if (current != null) {
       setState(() {
@@ -917,28 +979,34 @@ class _HomeDashboardState extends State<HomeDashboard>
     final toInvite = _feed.invitations.relatives
         .where((relative) => relative.invitationId == null)
         .firstOrNull;
+    final photoStep = authenticated &&
+            linked &&
+            _profile!.containsKey('avatarAssetId') &&
+            _profile!['avatarAssetId'] == null &&
+            _feed.promptDue('next:photo')
+        ? HomeNextStep.photo(
+            name: name,
+            onPressed: _addPhoto,
+            onLater: () => _feed.dismissTreeGap('next:photo'))
+        : null;
+    final parentsStep =
+        _hasParent == false && !sentRequest && _feed.promptDue('next:parents')
+            ? HomeNextStep.parents(
+                onPressed: () => _addParents(personId),
+                onLater: () => _feed.dismissTreeGap('next:parents'))
+            : null;
+    final inviteStep = toInvite != null && _feed.promptDue(_inviteStep)
+        ? HomeNextStep.invite(
+            name: toInvite.name(usesNepali),
+            onPressed: () => _invite(toInvite),
+            onLater: () => _feed.dismissTreeGap(_inviteStep,
+                hideFor: _inviteEvery))
+        : null;
     final Widget? nextStep = !(authenticated && linked)
         ? null
-        : _profile!.containsKey('avatarAssetId') &&
-                _profile!['avatarAssetId'] == null &&
-                _feed.promptDue('next:photo')
-            ? HomeNextStep.photo(
-                name: name,
-                onPressed: _addPhoto,
-                onLater: () => _feed.dismissTreeGap('next:photo'))
-            : _hasParent == false &&
-                    !sentRequest &&
-                    _feed.promptDue('next:parents')
-                ? HomeNextStep.parents(
-                    onPressed: () => _addParents(personId),
-                    onLater: () => _feed.dismissTreeGap('next:parents'))
-                : toInvite != null && _feed.promptDue(_inviteStep)
-                    ? HomeNextStep.invite(
-                        name: toInvite.name(usesNepali),
-                        onPressed: () => _invite(toInvite),
-                        onLater: () => _feed.dismissTreeGap(_inviteStep,
-                            hideFor: _inviteEvery))
-                    : null;
+        : _soloFamily
+            ? (inviteStep ?? parentsStep ?? photoStep)
+            : (photoStep ?? parentsStep ?? inviteStep);
     final feedCallbacks = HomeFeedCallbacks(
       onCompose: _composePost,
       onOpenComments: _openPostComments,
@@ -1021,7 +1089,11 @@ class _HomeDashboardState extends State<HomeDashboard>
             onAddPhoto: _addPhoto,
             onViewVerification: widget.onViewVerification,
             onReadArticle: _readCultureArticle,
-            onTurnOnAlerts: widget.onTurnOnAlerts,
+            onTurnOnAlerts: widget.onEnableAlerts == null
+                ? null
+                : _turnOnWaitingAlerts,
+            alertsBusy: _alertsBusy,
+            alertsOn: _alertsOn,
             onViewSentRequest: sentRequest ? _openLinkRequestsAndRefresh : null,
             waitingFor: _join?.status == 'WAITING'
                 ? _join!.inviter(usesNepali)
@@ -1115,6 +1187,15 @@ class _HomeDashboardState extends State<HomeDashboard>
             key: ValueKey('home-section-${entry.section.name}'),
             padding: const EdgeInsets.only(bottom: 32),
             child: section));
+        if (entry.section == HomeSection.myFamily &&
+            _soloFamily &&
+            !widget.searching &&
+            nextStep != null) {
+          topBlocks.add(Padding(
+              key: const ValueKey('home-next-step'),
+              padding: const EdgeInsets.only(bottom: 24),
+              child: nextStep));
+        }
       }
       if (_feed.newlyJoined case final relative? when authenticated && linked) {
         topBlocks.add(Padding(
@@ -1162,7 +1243,7 @@ class _HomeDashboardState extends State<HomeDashboard>
           )
         : null;
 
-    final step = widget.searching || nextStep == null
+    final step = widget.searching || nextStep == null || _soloFamily
         ? null
         : KeyedSubtree(key: const ValueKey('home-next-step'), child: nextStep);
 
@@ -1693,7 +1774,7 @@ class _HomeDashboardState extends State<HomeDashboard>
           child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Image.asset('assets/heritage/temple.jpg',
+                Image.asset('assets/heritage/village.webp',
                     height: 140,
                     width: double.infinity,
                     fit: BoxFit.cover,

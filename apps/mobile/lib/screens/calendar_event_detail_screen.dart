@@ -16,6 +16,7 @@ import '../widgets/look/look_parts.dart';
 import '../widgets/messages_icon_button.dart';
 import '../widgets/stale_notice.dart';
 import '../services/event_rsvp_outbox.dart';
+import '../widgets/notification_invite.dart';
 import '../services/friendly_error.dart';
 import 'calendar_event_card.dart';
 import 'calendar_events_screen.dart';
@@ -358,6 +359,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
         response,
         onBehalfOfPersonId: personId,
       );
+      markNotificationWorthyAct(widget.api);
       if (!mounted || !checkCalendarSession()) {
         return (
           targets: const <ProxyTarget>[],
@@ -481,6 +483,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
         partySize: partySize,
         clearPartySize: clearPartySize,
       );
+      markNotificationWorthyAct(widget.api);
       await widget.api.eventRsvpOutbox.discard(widget.eventId);
       if (checkCalendarSession()) {
         setState(() => _queuedRsvp = null);

@@ -15,6 +15,7 @@ import '../services/voice_controller.dart';
 import '../widgets/my_birth_date.dart';
 import '../widgets/elder_stories.dart';
 import '../widgets/voice_message.dart';
+import '../widgets/notification_invite.dart';
 import '../models/person.dart';
 import '../theme/app_theme.dart';
 import 'chat_group_management_screen.dart';
@@ -1286,6 +1287,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
         'dataBase64': base64Encode(recording.bytes),
         'durationSeconds': '${recording.seconds}',
       }, replyToMessageId: replyToId);
+      markNotificationWorthyAct(widget.api);
       await _voice.discard();
       if (mounted) setState(() { _error = null; _replyTo = null; });
       unawaited(_pump());
@@ -1496,6 +1498,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     try{
       if(widget.api.chatAccountId!=widget.userId){throw StateError('Message session changed');}
       await widget.api.chatOutbox.enqueue(widget.conversation['id'] as String,content.isEmpty?attachmentFallback:content,attachment:_attachment,replyToMessageId:replyToId,questionId:questionId);
+      markNotificationWorthyAct(widget.api);
       if(mounted){_text.clear();setState((){_error=null;_attachment=null;_replyTo=null;_pendingQuestionId=null;});_scrollToBottom();}
       unawaited(_pump());
     }catch(e){if(mounted){setState(()=>_error=_storageError);}}

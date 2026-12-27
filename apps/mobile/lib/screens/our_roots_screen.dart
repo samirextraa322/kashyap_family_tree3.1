@@ -244,8 +244,8 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
     if (!mounted || !_current) return;
     if (sent == true) {
       _say(context.launchText(
-          ne: 'पठाइयो। अर्को एक जनाले जाँचेपछि सबैले पढ्न सक्छन्।',
-          en: 'Sent. Everyone can read it once another person has checked it.'));
+          ne: 'पठाइयो। अर्को एक जनाले जाँचेपछि तपाईंको परिवारका सबै जनाले पढ्न सक्छन्।',
+          en: 'Sent. Everyone in your family can read it once another person has checked it.'));
     }
     await _loadMine();
   }

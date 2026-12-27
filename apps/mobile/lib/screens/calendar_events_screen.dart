@@ -1,6 +1,7 @@
 import '../localization/bs_calendar_labels.dart';
 import '../services/friendly_error.dart';
 import '../localization/launch_copy.dart';
+import '../widgets/notification_invite.dart';
 import '../services/bs_calendar.dart';
 import '../services/event_names.dart';
 import '../services/calendar_time.dart';
@@ -275,6 +276,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
       final seenVersion = shown?['version'] as int?;
       await widget.apiService.rsvpEvent(eventId, response,
           seenVersion: seenVersion);
+      markNotificationWorthyAct(widget.apiService);
       await widget.apiService.eventRsvpOutbox.discard(eventId);
       if (!checkCalendarSession()) return;
       await _loadEvents();
@@ -689,11 +691,11 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                               key: const ValueKey(
                                   'calendar-audience-community'),
                               title: copy(
-                                  ne: 'समुदायका सबै',
-                                  en: 'Everyone in the community'),
+                                  ne: 'मेरो परिवारका सबै जना',
+                                  en: 'Everyone in my family'),
                               subtitle: copy(
-                                  ne: 'एप चलाउने सबै सदस्यले देख्छन्',
-                                  en: 'All members of the app can see it'),
+                                  ne: 'तपाईंको परिवारका सबै सदस्यले देख्छन्',
+                                  en: 'All members of your family can see it'),
                               selected: community,
                               onTap: busy || submitted
                                   ? null
@@ -987,6 +989,8 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                             if (askPartySize) 'askPartySize': true,
                                         });
                                         if (!checkCalendarSession()) return;
+                                        markNotificationWorthyAct(
+                                            widget.apiService);
                                         await _rememberAudience(
                                             widget.apiService,
                                             private: privateEvent,

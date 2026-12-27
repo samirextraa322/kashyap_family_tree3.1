@@ -37,16 +37,23 @@ class InvitedQuestion extends StatefulWidget {
 }
 
 class _InvitedQuestionState extends State<InvitedQuestion> {
-  /// Null while asking. A server that takes neither gets no question.
-  bool? _box;
+  /// Null while asking; heading and box appear together once answered.
+  bool? _familyCodes;
+  bool? _relativeInvites;
+
+  bool? get _box => _familyCodes == null && _relativeInvites == null
+      ? null
+      : (_familyCodes! || _relativeInvites!);
 
   @override
   void initState() {
     super.initState();
     widget.api.capabilities().then((capabilities) {
       if (mounted) {
-        setState(() => _box =
-            capabilities.familyCodes || capabilities.relativeInvites);
+        setState(() {
+          _familyCodes = capabilities.familyCodes;
+          _relativeInvites = capabilities.relativeInvites;
+        });
       }
     });
   }
@@ -55,7 +62,8 @@ class _InvitedQuestionState extends State<InvitedQuestion> {
   Widget build(BuildContext context) {
     final copy = context.launchText;
     final theme = Theme.of(context);
-    final ask = _box != false;
+    final ask = _box == true;
+    final loading = _box == null;
     const size = Size.fromHeight(52);
     final quiet = OutlinedButton.styleFrom(
         backgroundColor: context.colors.stone,
@@ -66,22 +74,26 @@ class _InvitedQuestionState extends State<InvitedQuestion> {
         key: const Key('invited-question'),
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Semantics(
-              header: true,
-              child: Text(
-                  ask
-                      ? copy(
-                          ne: 'परिवारमा कसैले तपाईंलाई बोलाउनुभएको हो?',
-                          en: 'Did someone in your family invite you?')
-                      : copy(ne: 'तपाईंको परिवार', en: 'Your family'),
-                  textAlign: widget.centred ? TextAlign.center : null,
-                  style: widget.centred
-                      ? theme.textTheme.headlineSmall
-                      : theme.textTheme.titleLarge)),
-          const SizedBox(height: 16),
+          if (!loading) ...[
+            Semantics(
+                header: true,
+                child: Text(
+                    ask
+                        ? copy(
+                            ne: 'परिवारमा कसैले तपाईंलाई बोलाउनुभएको हो?',
+                            en: 'Did someone in your family invite you?')
+                        : copy(ne: 'तपाईंको परिवार', en: 'Your family'),
+                    textAlign: widget.centred ? TextAlign.center : null,
+                    style: widget.centred
+                        ? theme.textTheme.headlineSmall
+                        : theme.textTheme.titleLarge)),
+            const SizedBox(height: 16),
+          ],
           if (ask) ...[
             FamilyCodeBox(
                 api: widget.api,
+                familyCodes: _familyCodes,
+                relativeInvites: _relativeInvites,
                 title: (links) => links
                     ? copy(
                         ne: 'हो भने: उहाँले पठाएको लिङ्क टाँस्नुहोस् वा पारिवारिक कोड लेख्नुहोस्।',

@@ -27,6 +27,7 @@ import {
 } from '@kashyap/contracts';
 import { ClaimsService } from './claims.service';
 import { MemberDisputesService } from './member-disputes.service';
+import { ClaimReviewQueueService } from './claim-review-queue.service';
 import { CurrentUser, AuthenticatedUser } from '../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -35,7 +36,8 @@ import { FamilyAdmins, Roles } from '../auth/decorators/roles.decorator';
 
 @Controller('claims')
 export class ClaimsController {
-  constructor(private readonly claimsService: ClaimsService, private readonly memberDisputes: MemberDisputesService) {}
+  constructor(private readonly claimsService: ClaimsService, private readonly memberDisputes: MemberDisputesService,
+    private readonly reviewQueue?: ClaimReviewQueueService) {}
 
   @Post()
   @UseGuards(JwtAuthGuard)
@@ -80,6 +82,14 @@ export class ClaimsController {
     return paged === 'true'
       ? this.claimsService.listOwnClaims(user, { cursor })
       : this.claimsService.listOwnClaims(user);
+  }
+
+  /** A family owner's or admin's own list of "this is me" requests, for the app. */
+  @Get('to-decide')
+  @Header('Cache-Control', 'private, no-store')
+  @UseGuards(JwtAuthGuard)
+  async toDecide(@CurrentUser() user: AuthenticatedUser, @Query('familyId') familyId?: unknown) {
+    return this.reviewQueue!.toDecide(user, familyId);
   }
 
   @Get(':id')

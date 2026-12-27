@@ -17,12 +17,11 @@ import '../widgets/look/page_action_button.dart';
 String calendarAudienceText(BuildContext context, Object? scope) {
   final copy = context.launchText;
   return switch (scope) {
-    'COMMUNITY' =>
-      copy(ne: 'समुदायका सबैले देख्छन्', en: 'Everyone in the community'),
+    'COMMUNITY' || 'PUBLIC' => copy(
+        ne: 'परिवारका सबै जनाले देख्छन्', en: 'Everyone in the family'),
     'PRIVATE' => copy(ne: 'तपाईं मात्र', en: 'Only you'),
     'INVITED_ONLY' =>
       copy(ne: 'निम्तो पाएकाहरू मात्र', en: 'Invited people only'),
-    'PUBLIC' => copy(ne: 'सार्वजनिक', en: 'Anyone'),
     // The organizer's parents, spouse and children see these uninvited too.
     'FAMILY' || 'IMMEDIATE_FAMILY' => copy(
         ne: 'नजिकको परिवार र निम्तो पाएकाहरू मात्र',

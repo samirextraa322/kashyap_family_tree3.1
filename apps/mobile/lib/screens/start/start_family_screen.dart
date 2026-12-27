@@ -8,6 +8,7 @@ import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/look/app_icon.dart';
 import '../../widgets/look/quiet_loading.dart';
+import '../../widgets/notification_invite.dart';
 import '../add_close_family_screen.dart';
 import '../community/community_photo.dart' show communityUploadId;
 import '../new_family/family_name_screen.dart';
@@ -202,6 +203,7 @@ class _StartFamilyScreenState extends State<StartFamilyScreen> {
   }
 
   Future<void> _started(Family family) async {
+    markNotificationWorthyAct(widget.api);
     setState(() {
       _family = family;
       _step = _Step.people;

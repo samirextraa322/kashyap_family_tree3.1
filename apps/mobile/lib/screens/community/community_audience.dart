@@ -10,7 +10,7 @@ import '../../widgets/look/app_icon.dart';
 String audienceMark(PostAudience audience, {required bool nepali}) =>
     switch (audience) {
       PostAudience.relatives => nepali ? 'आफन्त' : 'Relatives',
-      PostAudience.everyone => nepali ? 'सबै' : 'Everyone',
+      PostAudience.everyone => nepali ? 'परिवारका सबै' : 'Whole family',
     };
 
 /// Why this person cannot choose "My relatives", in one sentence.
@@ -43,8 +43,8 @@ class NewPostAudienceLine extends StatelessWidget {
               en: 'Only your relatives will see this.',
             ),
           PostAudience.everyone => copy(
-              ne: 'एप चलाउने सबै सदस्यले यो देख्नेछन्।',
-              en: 'All members of the app will see this.',
+              ne: 'तपाईंको परिवारका सबै सदस्यले यो देख्नेछन्।',
+              en: 'All members of your family will see this.',
             ),
         };
         final text = Text(
@@ -157,10 +157,10 @@ Future<PostAudience?> chooseAudience(
                 ),
                 row(
                   PostAudience.everyone,
-                  copy(ne: 'एपका सबै जना', en: 'Everyone in the app'),
+                  copy(ne: 'मेरो परिवारका सबै जना', en: 'Everyone in my family'),
                   copy(
-                    ne: 'एप चलाउने सबै सदस्य',
-                    en: 'All members of the app',
+                    ne: 'तपाईंको परिवारका सबै सदस्य',
+                    en: 'All members of your family',
                   ),
                 ),
               ],

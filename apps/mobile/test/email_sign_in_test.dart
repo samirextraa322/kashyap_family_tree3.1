@@ -46,7 +46,9 @@ void main() {
     expect(bodies[1]['code'], '123456');
     expect(bodies[1]['deviceInfo']['platform'], 'android');
     expect(signedIn, isTrue);
-    expect(requests, ['/auth/email/request', '/auth/email/native/verify']);
+    // The first page also asks whether invitation links are on.
+    expect(requests.where((path) => path != '/relative-invitations'),
+        ['/auth/email/request', '/auth/email/native/verify']);
     expect(store.value, contains('email-refresh'));
     await tester.pumpWidget(const SizedBox.shrink());
     api.dispose();

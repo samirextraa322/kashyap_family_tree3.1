@@ -72,7 +72,7 @@ void main() {
     await tester.pumpWidget(
         _app(CalendarEventsScreen(apiService: _api([_event()]))));
     await tester.pumpAndSettle();
-    expect(find.text('Everyone in the community'), findsOneWidget);
+    expect(find.text('Everyone in the family'), findsOneWidget);
     // "Nepal time" is added only when the phone is in another time zone.
     final outside = DateTime.parse('2093-12-23T20:23:11.803Z')
             .toLocal()

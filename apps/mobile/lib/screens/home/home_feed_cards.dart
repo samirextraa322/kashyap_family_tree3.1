@@ -81,7 +81,9 @@ class HomeNeedsReplySection extends StatelessWidget {
                     item: item,
                     onTap: () => onTapItem(item),
                     onAnswer: onAnswerEvent,
-                    temple: identical(item, shown.first),
+                    temple: identical(item, shown.first) &&
+                        item.event != null &&
+                        EventFace.fits(item.event!.displayTitle(context)),
                   ),
           ),
       ],
@@ -99,7 +101,7 @@ class _NeedsReplyRow extends StatelessWidget {
     this.temple = false,
   });
 
-  /// The first card on Home carries the temple.
+  /// The first card on Home carries the temple, when its event is a puja.
   final bool temple;
 
   final GenealogyApiService api;
@@ -1424,6 +1426,8 @@ class HomeUnlinkedSection extends StatelessWidget {
     required this.onViewVerification,
     required this.onReadArticle,
     this.onTurnOnAlerts,
+    this.alertsBusy = false,
+    this.alertsOn = false,
     this.onRefresh,
     this.elderQuestion,
     this.onViewSentRequest,
@@ -1461,6 +1465,8 @@ class HomeUnlinkedSection extends StatelessWidget {
   final VoidCallback? onViewVerification;
   final ValueChanged<CultureArticle> onReadArticle;
   final VoidCallback? onTurnOnAlerts;
+  final bool alertsBusy;
+  final bool alertsOn;
   final VoidCallback? onRefresh;
   final ElderQuestion? elderQuestion;
 
@@ -1472,8 +1478,8 @@ class HomeUnlinkedSection extends StatelessWidget {
     final sent = !invited && !pending && onViewSentRequest != null;
     // One next step at a time: finding yourself comes first. While someone
     // else has to answer, there is one small thing to do meanwhile.
-    final showWaitActions =
-        (invited || pending || sent) && (!hasAvatar || onTurnOnAlerts != null);
+    final showWaitActions = (invited || pending || sent) &&
+        (!hasAvatar || (onTurnOnAlerts != null && !alertsOn));
     final headline = invited
         ? copy(ne: 'हामीले $waitingForलाई सोध्यौं', en: 'We asked $waitingFor')
         : sent
@@ -1619,8 +1625,9 @@ class HomeUnlinkedSection extends StatelessWidget {
               buttonLabel: copy(ne: 'थप्नुहोस्', en: 'Add'),
               onPressed: onAddPhoto,
             ),
-          if (hasAvatar && onTurnOnAlerts != null)
+          if (onTurnOnAlerts != null && !alertsOn)
             _UnlinkedActionCard(
+              key: const Key('waiting-turn-on-alerts'),
               leading: Container(
                 width: 42,
                 height: 42,
@@ -1640,8 +1647,10 @@ class HomeUnlinkedSection extends StatelessWidget {
                 ne: 'परिवारको जवाफ आउँदा थाहा पाउनुहोस्',
                 en: 'Know when family replies',
               ),
-              buttonLabel: copy(ne: 'खोल्नुहोस्', en: 'Turn on'),
-              onPressed: onTurnOnAlerts!,
+              buttonLabel: alertsBusy
+                  ? copy(ne: 'खोल्दैछ…', en: 'Turning on…')
+                  : copy(ne: 'खोल्नुहोस्', en: 'Turn on'),
+              onPressed: alertsBusy ? null : onTurnOnAlerts!,
             ),
         ],
         if (cultureArticles.isNotEmpty || elderQuestion != null) ...[
@@ -1759,7 +1768,7 @@ class _UnlinkedActionCard extends StatelessWidget {
   final String title;
   final String subtitle;
   final String buttonLabel;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
   final Key? secondaryKey;
   final String? secondaryLabel;
   final VoidCallback? onSecondary;

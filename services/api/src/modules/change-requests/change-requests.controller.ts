@@ -26,6 +26,7 @@ import { ChangeRequestsService } from './change-requests.service';
 import { FamilyAddService } from './family-add.service';
 import { WaitingAdditionsService } from './waiting-additions.service';
 import { FamilySendingService } from './family-sending.service';
+import { ChangeReviewQueueService } from './change-review-queue.service';
 import { CurrentUser, AuthenticatedUser } from '../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -41,6 +42,7 @@ export class ChangeRequestsController {
     private readonly familyAdd: FamilyAddService,
     private readonly waiting: WaitingAdditionsService,
     private readonly sending: FamilySendingService,
+    private readonly reviewQueue: ChangeReviewQueueService,
   ) {}
 
   @Post()
@@ -58,6 +60,13 @@ export class ChangeRequestsController {
     @Query('branchId') branchId?: string,
   ): Promise<ChangeRequestDetailDto[]> {
     return this.changeRequestsService.listRequests(user, { status, branchId });
+  }
+
+  /** A family owner's or admin's own list of requests waiting for an admin, for the app. */
+  @Get('to-decide')
+  @Header('Cache-Control', 'private, no-store')
+  async toDecide(@CurrentUser() user: AuthenticatedUser, @Query('familyId') familyId?: unknown) {
+    return this.reviewQueue.toDecide(user, familyId);
   }
 
   @Get('to-confirm')
