@@ -6,7 +6,7 @@ import { isUuid } from '../../common/validation/request-fields';
 import { DatabaseService } from '../../database/database.service';
 import { additionReviewers } from '../../database/repositories/addition-reviewers';
 import { requestFamilySql } from '../../database/repositories/families';
-import type { AuthenticatedUser } from '../auth/decorators/current-user.decorator';
+import type { AuthenticatedUser } from '../auth';
 import { PersonPhotoService, viewerOf } from '../genealogy';
 import { ChangeRequestRecord, ChangeRequestsService, proposedBranchId, reviewPersonId } from './change-requests.service';
 import { FamilyAddService, toProposal } from './family-add.service';

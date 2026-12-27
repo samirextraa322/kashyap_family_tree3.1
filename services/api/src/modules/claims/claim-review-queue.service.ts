@@ -5,7 +5,7 @@ import { isUuid } from '../../common/validation/request-fields';
 import { DatabaseService } from '../../database/database.service';
 import { claimReviewers } from '../../database/repositories/addition-reviewers';
 import type { ClaimRecord } from '../../database/repositories/claim.repository';
-import type { AuthenticatedUser } from '../auth/decorators/current-user.decorator';
+import type { AuthenticatedUser } from '../auth';
 import { PersonPhotoService, viewerOf } from '../genealogy';
 import { ClaimsService } from './claims.service';
 
