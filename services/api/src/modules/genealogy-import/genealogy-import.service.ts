@@ -1,4 +1,4 @@
-import { branchHidden } from '../../database/repositories/branch-wall';
+import { anyPrivateBranch, branchHidden, guardedAncestorsSql } from '../../database/repositories/branch-wall';
 import { inFamilySql } from '../../database/repositories/families';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash } from 'crypto';
@@ -438,6 +438,14 @@ export class GenealogyImportService {
     return map;
   }
 
+  /** People inside any private branch plus its guarded first ancestor (branch-wall.ts); empty while none is private. */
+  private async walledTargets(tx: PoolClient): Promise<Set<string>> {
+    if (!(await anyPrivateBranch(tx))) return new Set();
+    const hidden = (await branchHidden(tx, null, true)).persons;
+    const guarded = (await tx.query<{ person_id: string }>(guardedAncestorsSql('NULL::uuid'))).rows.map((r) => r.person_id);
+    return new Set([...hidden, ...guarded].map((v) => v.toLowerCase()));
+  }
+
   /** Set-based lookup of live person details (including parent names) for a list of UUIDs. */
   private async loadLivePersons(tx: PoolClient, ids: string[]): Promise<Map<string, LivePersonSummary>> {
     const unique = Array.from(new Set(ids));
@@ -517,6 +525,7 @@ export class GenealogyImportService {
       .filter((d) => d.decision === 'SAME' && d.target_person_id)
       .map((d) => d.target_person_id!.toLowerCase());
     const livePersons = await this.loadLivePersons(tx, [...explicitTargetIds, ...sameDecisionTargetIds]);
+    const walled = explicitTargetIds.length > 0 || sameDecisionTargetIds.length > 0 ? await this.walledTargets(tx) : new Set<string>();
 
     const personBySourceId = new Map(payload.persons.map((p) => [p.sourceId, p]));
     const sameTargets = new Map<string, string>();
@@ -545,7 +554,7 @@ export class GenealogyImportService {
 
       if (explicitTarget) {
         const live = livePersons.get(explicitTarget);
-        if (!live) {
+        if (!live || walled.has(explicitTarget)) {
           issues.push({ entity: 'PERSON', sourceId: p.sourceId, code: 'TARGET_NOT_FOUND' });
         } else if (live.branch_id !== payload.branchId || live.is_archived) {
           issues.push({ entity: 'PERSON', sourceId: p.sourceId, code: 'TARGET_INELIGIBLE' });
@@ -584,7 +593,7 @@ export class GenealogyImportService {
         }
         seenResolvedTargets.add(tid);
         const live = livePersons.get(tid);
-        if (!live) {
+        if (!live || walled.has(tid)) {
           issues.push({ entity: 'PERSON', sourceId: p.sourceId, code: 'TARGET_NOT_FOUND' });
         } else if (live.branch_id !== payload.branchId || live.is_archived) {
           issues.push({ entity: 'PERSON', sourceId: p.sourceId, code: 'TARGET_INELIGIBLE' });
@@ -941,6 +950,7 @@ export class GenealogyImportService {
       // Check existing target persons belong to this branch, are not archived, and are not claimed.
       const sameTargetIds = parsedDecisions.filter((d) => d.targetPersonId).map((d) => d.targetPersonId!);
       if (sameTargetIds.length > 0) {
+        const walled = await this.walledTargets(tx);
         const liveRows = (
           await tx.query<{ id: string; branch_id: string; is_archived: boolean; is_claimed: boolean; claimed_user_id: string | null }>(
             'SELECT id, branch_id, is_archived, is_claimed, claimed_user_id FROM persons WHERE id = ANY($1::uuid[]) FOR SHARE',
@@ -951,7 +961,7 @@ export class GenealogyImportService {
         for (const d of parsedDecisions) {
           if (!d.targetPersonId) continue;
           const live = liveMap.get(d.targetPersonId);
-          if (!live || live.branch_id !== row.branch_id || live.is_archived) {
+          if (!live || walled.has(d.targetPersonId) || live.branch_id !== row.branch_id || live.is_archived) {
             throw new NotFoundException('Selected person was not found in this branch');
           }
           if (live.is_claimed || live.claimed_user_id !== null) {

@@ -7,6 +7,7 @@ import { Gender, Role } from '@kashyap/contracts';
 import { highestRole, type AuthenticatedUser } from '../auth';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
 import { DatabaseService } from '../../database/database.service';
+import { branchHidden } from '../../database/repositories/branch-wall';
 import { familyOfBranchSql, firstFamilySql } from '../../database/repositories/families';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
@@ -248,6 +249,7 @@ export class NewcomersService implements OnModuleInit, OnModuleDestroy {
            FROM link_requests lr JOIN persons p ON p.id = lr.parent_person_id
           WHERE lr.child_account_id = $1 AND (lr.status = ANY($2::text[]) OR (lr.status IN ('declined', 'expired') AND lr.updated_at > ${recent}))
           ORDER BY lr.created_at DESC LIMIT 3`, [userId, OPEN_LINK])).rows;
+      const hidden = links.length ? new Set((await branchHidden(tx, userId)).persons) : null;
       for (const row of links) {
         const state = row.status === 'declined' ? 'REFUSED' : row.status === 'expired' ? 'EXPIRED' : 'WAITING';
         const remind = state === 'WAITING' ? await this.reminderFor(tx, userId, 'LINK', row.id) : undefined;
@@ -255,7 +257,7 @@ export class NewcomersService implements OnModuleInit, OnModuleDestroy {
           id: row.id, kind: 'LINK', state, since: iso(row.created_at), who: row.status === 'needs_review' ? 'ADMIN' : 'RELATIVE',
           ...(row.escalated_at && state === 'WAITING' ? { adminToo: true } : {}),
           ...(remind ? { remind } : {}),
-          ...(state !== 'REFUSED' && (row.visible || row.parent_accepted_at) ? { name: await this.names(tx, row.parent_person_id) } : {}),
+          ...(state !== 'REFUSED' && (row.visible || row.parent_accepted_at) && !hidden!.has(row.parent_person_id) ? { name: await this.names(tx, row.parent_person_id) } : {}),
         });
       }
 
@@ -277,6 +279,7 @@ export class NewcomersService implements OnModuleInit, OnModuleDestroy {
           WHERE opened_by = $1 AND (status = 'WAITING' OR (status = 'DECLINED' AND decided_at > ${recent}))
             AND opened_at > ${recent}
           ORDER BY opened_at DESC LIMIT 1`, [userId])).rows;
+      const hiddenForInvites = invites.length ? (hidden ?? new Set((await branchHidden(tx, userId)).persons)) : null;
       for (const row of invites) {
         const state = row.status === 'DECLINED' ? 'REFUSED' : row.over ? 'EXPIRED' : 'WAITING';
         const remind = state === 'WAITING' ? await this.reminderFor(tx, userId, 'INVITE', row.id) : undefined;
@@ -285,7 +288,7 @@ export class NewcomersService implements OnModuleInit, OnModuleDestroy {
           ...(row.escalated_at && state === 'WAITING' ? { adminToo: true } : {}),
           ...(remind ? { remind } : {}),
           // The inviter was shown when the link was opened.
-          ...(state !== 'REFUSED' ? { name: await this.names(tx, row.inviter_person_id) } : {}),
+          ...(state !== 'REFUSED' && !hiddenForInvites!.has(row.inviter_person_id) ? { name: await this.names(tx, row.inviter_person_id) } : {}),
         });
       }
 

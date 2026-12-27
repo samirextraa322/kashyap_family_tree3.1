@@ -149,7 +149,10 @@ export async function startMembership(tx: Queryable, accountId: string, personId
       WHERE person_id = $2 AND account_id <> $1 RETURNING account_id, family_id`,
     [accountId, personId],
   )) as { rows?: { account_id: string; family_id: string }[] };
-  for (const was of gone.rows ?? []) await syncFamilyAdminRoles(tx, was.account_id, was.family_id);
+  for (const was of gone.rows ?? []) {
+    await syncFamilyAdminRoles(tx, was.account_id, was.family_id);
+    await forgetBranchPlaces(tx, was.account_id, was.family_id);
+  }
   await tx.query(
     `INSERT INTO family_memberships AS m (account_id, family_id, person_id, role)
      SELECT $1::uuid, p.family_id, p.id, CASE WHEN p.family_id = '${FIRST_FAMILY_ID}' THEN ${firstFamilyRoleSql('$1')} ELSE 'MEMBER' END
@@ -168,7 +171,26 @@ export async function endMembership(tx: Queryable, accountId: string, personId: 
       WHERE account_id = $1 AND person_id = $2 RETURNING family_id`,
     [accountId, personId],
   )) as { rows?: { family_id: string }[] };
-  for (const was of gone.rows ?? []) await syncFamilyAdminRoles(tx, accountId, was.family_id);
+  for (const was of gone.rows ?? []) {
+    await syncFamilyAdminRoles(tx, accountId, was.family_id);
+    await forgetBranchPlaces(tx, accountId, was.family_id);
+  }
+}
+
+/**
+ * Whoever leaves a family stops looking after its branches, and their offer to do so goes. Nothing shows such a
+ * row while they are away, so nobody could remove it, and it would make them an admin again on coming back.
+ */
+async function forgetBranchPlaces(tx: Queryable, accountId: string, familyId: string): Promise<void> {
+  for (const table of ['family_branch_admins', 'family_branch_admin_offers']) {
+    await tx.query(`DELETE FROM ${table} t USING family_branches b WHERE b.id = t.branch_id AND t.account_id = $1 AND b.family_id = $2`,
+      [accountId, familyId]);
+  }
+  // Nor may an undo put them back: they leave both sides of every change that can still be taken back.
+  const without = (side: string) => `jsonb_set(${side}, '{admins}', COALESCE((SELECT jsonb_agg(one.a ORDER BY one.n)
+    FROM jsonb_array_elements(${side}->'admins') WITH ORDINALITY AS one(a, n) WHERE one.a->>'account_id' <> $1::text), '[]'::jsonb))`;
+  await tx.query(`UPDATE family_branch_changes SET before = ${without('before')}, after = ${without('after')}
+    WHERE family_id = $2 AND undone_at IS NULL`, [accountId, familyId]);
 }
 
 /**
