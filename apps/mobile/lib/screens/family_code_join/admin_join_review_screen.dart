@@ -1,0 +1,837 @@
+import 'package:flutter/material.dart';
+
+import '../../localization/launch_copy.dart';
+import '../../services/family_code_join.dart';
+import '../../services/friendly_time.dart';
+import '../../services/genealogy_api_service.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/look/look_parts.dart';
+import '../../widgets/look/page_header.dart';
+import '../new_family/family_page_parts.dart';
+import 'family_code_chat_screen.dart';
+import 'family_code_tree_view.dart';
+
+/// Page 6 (`code-6-admin.png`): Admin review screen for a family-code join
+/// request ("… wants to join"). Supports Yes, Another place in the tree (free
+/// person or beside a relative), Talk to them first, and No with confirmation.
+class AdminJoinReviewScreen extends StatefulWidget {
+  const AdminJoinReviewScreen({
+    super.key,
+    required this.api,
+    required this.requestId,
+    this.initialRequest,
+    this.initialTree,
+  });
+
+  final GenealogyApiService api;
+  final String requestId;
+  final FamilyCodeJoinRequest? initialRequest;
+  final FamilyCodeNamesTree? initialTree;
+
+  @override
+  State<AdminJoinReviewScreen> createState() => _AdminJoinReviewScreenState();
+}
+
+class _AdminJoinReviewScreenState extends State<AdminJoinReviewScreen> {
+  late final int _session;
+  FamilyCodeJoinRequest? _request;
+  FamilyCodeNamesTree? _tree;
+  bool _loading = true;
+  bool _busy = false;
+  bool _alreadyAnswered = false;
+  String? _error;
+
+  bool get _current => mounted && widget.api.pushSessionGeneration == _session;
+
+  @override
+  void initState() {
+    super.initState();
+    _session = widget.api.pushSessionGeneration;
+    _tree = widget.initialTree;
+    if (widget.initialRequest != null) {
+      _request = widget.initialRequest;
+      _loading = false;
+      _alreadyAnswered = !widget.initialRequest!.status.isWaiting;
+    } else {
+      _load();
+    }
+  }
+
+  Future<void> _load() async {
+    if (!_current) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final detail =
+          await loadAdminFamilyCodeJoinDetail(widget.api, widget.requestId);
+      if (!_current) return;
+      setState(() {
+        _request = detail;
+        _alreadyAnswered = !detail.status.isWaiting;
+        _loading = false;
+      });
+    } catch (error) {
+      if (!_current) return;
+      setState(() {
+        _loading = false;
+        _error = familyCodeJoinErrorText(error, nepali: context.usesNepali);
+      });
+    }
+  }
+
+  Future<void> _handleDecision(
+    String decision, {
+    String? existingPersonId,
+    String? relativePersonId,
+    FamilyCodeJoinRelation? relationToRelative,
+    String? proposedName,
+    String? proposedNameLanguage,
+    String? reason,
+  }) async {
+    if (_busy || !_current) return;
+    setState(() => _busy = true);
+    try {
+      final updated = await decideAdminFamilyCodeJoin(
+        widget.api,
+        widget.requestId,
+        decision: decision,
+        existingPersonId: existingPersonId,
+        relativePersonId: relativePersonId,
+        relationToRelative: relationToRelative,
+        proposedName: proposedName,
+        proposedNameLanguage: proposedNameLanguage,
+        reason: reason,
+      );
+      if (!_current || !mounted) return;
+      setState(() {
+        _busy = false;
+        _request = updated;
+      });
+      final copy = context.launchText;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            switch (decision) {
+              'DECLINE' => copy(
+                  ne: 'अनुरोध अस्वीकार गरियो।',
+                  en: 'Request declined.',
+                ),
+              'OTHER_PLACE' => copy(
+                  ne: 'अर्को ठाउँमा राखियो।',
+                  en: 'Placed in the tree.',
+                ),
+              _ => copy(
+                  ne: 'परिवारमा स्वागत गरियो।',
+                  en: 'Added to the family.',
+                ),
+            },
+          ),
+        ),
+      );
+      Navigator.pop(context, true);
+    } catch (error) {
+      if (!_current) return;
+      final isRace = error is ApiRequestException &&
+          const {
+            'REQUEST_ALREADY_ANSWERED',
+            'INVALID_REQUEST_STATE',
+            'ALREADY_DECIDED',
+          }.contains(error.errorCode);
+      setState(() {
+        _busy = false;
+        if (isRace) {
+          _alreadyAnswered = true;
+        }
+      });
+      if (!isRace && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              familyCodeJoinErrorText(error, nepali: context.usesNepali),
+            ),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _confirmDecline() async {
+    final req = _request;
+    if (req == null || _busy || !_current) return;
+    final copy = context.launchText;
+    final first = req.requesterFirstName(nepali: context.usesNepali);
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(
+          copy(
+            ne: '$firstलाई हटाउने?',
+            en: 'Say no to $first?',
+          ),
+        ),
+        content: Text(
+          copy(
+            ne: '$firstलाई वृक्षबाट हटाइन्छ र यो परिवारको पहुँच तुरुन्त बन्द हुन्छ।',
+            en: '$first is taken out of the tree and loses access right away.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: Text(copy(ne: 'फर्कनुहोस्', en: 'Cancel')),
+          ),
+          FilledButton(
+            key: const Key('fcjoin-admin-decline-confirm'),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(copy(ne: 'होइन, हटाउनुहोस्', en: 'No, remove')),
+          ),
+        ],
+      ),
+    );
+    if (yes == true) {
+      await _handleDecision('DECLINE');
+    }
+  }
+
+  Future<void> _openOtherPlace() async {
+    final req = _request;
+    if (req == null || _busy || !_current) return;
+    FamilyCodeNamesTree? tree = _tree;
+    if (tree == null) {
+      try {
+        tree = await loadFamilyCodeTree(widget.api, familyId: req.familyId);
+        if (!_current) return;
+        setState(() => _tree = tree);
+      } catch (error) {
+        if (!_current || !mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              familyCodeJoinErrorText(error, nepali: context.usesNepali),
+            ),
+          ),
+        );
+        return;
+      }
+    }
+    if (!mounted) return;
+    final choice = await showModalBottomSheet<_OtherPlaceResult>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => _OtherPlaceSheet(
+        request: req,
+        nodes: tree!.nodes,
+      ),
+    );
+    if (choice == null || !_current) return;
+    if (choice.existingPersonId != null) {
+      await _handleDecision(
+        'OTHER_PLACE',
+        existingPersonId: choice.existingPersonId,
+      );
+    } else if (choice.relativePersonId != null &&
+        choice.relationToRelative != null) {
+      final name = choice.proposedName?.trim() ??
+          (mounted
+              ? req.requesterDisplayName(nepali: context.usesNepali)
+              : req.requesterDisplayName(nepali: false));
+      final isNe = RegExp(r'[\u0900-\u097F]').hasMatch(name);
+      await _handleDecision(
+        'OTHER_PLACE',
+        relativePersonId: choice.relativePersonId,
+        relationToRelative: choice.relationToRelative,
+        proposedName: name,
+        proposedNameLanguage: isNe ? 'ne' : 'en',
+      );
+    }
+  }
+
+  void _openChat() {
+    final req = _request;
+    if (req == null) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => FamilyCodeChatScreen(
+          api: widget.api,
+          requestId: req.id,
+          isAdmin: true,
+          titleHint: req.requesterDisplayName(nepali: context.usesNepali),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final nepali = context.usesNepali;
+    final colors = context.colors;
+    final theme = Theme.of(context);
+    final req = _request;
+
+    if (_loading) {
+      return Scaffold(
+        body: Column(
+          children: [
+            PageHeader(
+              compact: true,
+              leading: const HeaderBack(),
+              child: PageTitle(
+                copy(ne: 'जोडिने अनुरोध', en: 'Join request'),
+                compact: true,
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.all(20),
+              child: FamilyLoadingBody(cardCount: 2),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (_error != null || req == null) {
+      return Scaffold(
+        body: Column(
+          children: [
+            PageHeader(
+              compact: true,
+              leading: const HeaderBack(),
+              child: PageTitle(
+                copy(ne: 'जोडिने अनुरोध', en: 'Join request'),
+                compact: true,
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: FamilyErrorCard(
+                message: _error ??
+                    copy(
+                      ne: 'यो अनुरोध भेटिएन।',
+                      en: 'This request could not be found.',
+                    ),
+                onRetry: _load,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final first = req.requesterFirstName(nepali: nepali);
+    final full = req.requesterDisplayName(nepali: nepali);
+    final when = friendlyRelative(req.createdAt, nepali: nepali);
+    final inviter = req.issuerFirstName?.trim();
+    final subtitleParts = [
+      if (inviter != null && inviter.isNotEmpty)
+        copy(ne: '$inviterको कोडबाट', en: "By $inviter's code")
+      else
+        copy(ne: 'पारिवारिक कोडबाट', en: 'With the family code'),
+      if (when.isNotEmpty) when,
+    ].join(' · ');
+
+    if (_alreadyAnswered) {
+      return Scaffold(
+        key: const Key('fcjoin-admin-already-answered'),
+        body: Column(
+          children: [
+            PageHeader(
+              compact: true,
+              leading: const HeaderBack(),
+              child: PageTitle(
+                copy(
+                  ne: '$first जोडिन चाहनुहुन्छ',
+                  en: '$first wants to join',
+                ),
+                subtitle: subtitleParts,
+                compact: true,
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: SoftCard(
+                margin: EdgeInsets.zero,
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        copy(
+                          ne: 'यो अनुरोधको जवाफ पहिले नै दिइसकिएको छ।',
+                          en: 'This request has already been answered.',
+                        ),
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        copy(
+                          ne: 'अर्को व्यवस्थापकले निर्णय गरिसक्नुभयो। तपाईंले केही गर्नु पर्दैन।',
+                          en: 'Another admin already decided this. You do not need to do anything.',
+                        ),
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: 18),
+                      FamilyPrimaryButton(
+                        label: copy(ne: 'फर्कनुहोस्', en: 'Go back'),
+                        onPressed: () => Navigator.pop(context, true),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final anchorName = req.isAddSelf
+        ? (req.relativePersonName?.trim() ??
+            copy(ne: 'आफन्त', en: 'relative'))
+        : (req.targetPersonName?.trim() ?? copy(ne: 'व्यक्ति', en: 'person'));
+    final anchorFirst = anchorName.split(RegExp(r'\s+')).first;
+    final relWord = req.relationToRelative?.inlineLabel(nepali: nepali) ??
+        copy(ne: 'सदस्य', en: 'relative');
+
+    return Theme(
+      data: AppTheme.tabLook(Theme.of(context)),
+      child: Builder(
+        builder: (context) => Scaffold(
+          backgroundColor: context.colors.background,
+          body: Column(
+            children: [
+              PageHeader(
+                compact: true,
+                leading: const HeaderBack(),
+                child: PageTitle(
+                  copy(
+                    ne: '$first जोडिन चाहनुहुन्छ',
+                    en: '$first wants to join',
+                  ),
+                  subtitle: subtitleParts,
+                  compact: true,
+                ),
+              ),
+          Expanded(
+            child: SingleChildScrollView(
+              padding: pageInsets(
+                context,
+                const EdgeInsets.fromLTRB(18, 12, 18, 24),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SoftCard(
+                    margin: EdgeInsets.zero,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 20,
+                      ),
+                      child: Column(
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Column(
+                                children: [
+                                  FamilyCodeFaceCircle(
+                                    name: anchorName,
+                                    toneKey: req.relativePersonId ??
+                                        req.targetPersonId ??
+                                        anchorName,
+                                    size: 68,
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    anchorFirst,
+                                    style: theme.textTheme.titleSmall,
+                                  ),
+                                ],
+                              ),
+                              const Padding(
+                                padding: EdgeInsets.only(bottom: 24),
+                                child: DottedHorizontalLine(width: 68),
+                              ),
+                              Column(
+                                children: [
+                                  FamilyCodeFaceCircle(
+                                    name: full,
+                                    toneKey: req.id,
+                                    size: 68,
+                                    waiting: true,
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    first,
+                                    style: theme.textTheme.titleSmall,
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Text.rich(
+                            req.isAddSelf
+                                ? TextSpan(
+                                    style: theme.textTheme.titleMedium,
+                                    children: [
+                                      TextSpan(
+                                        text: copy(
+                                          ne: '$first भन्नुहुन्छ: “म $anchorFirstको ',
+                                          en: "$first says: “I am $anchorFirst’s ",
+                                        ),
+                                      ),
+                                      TextSpan(
+                                        text: relWord,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                      TextSpan(
+                                        text: copy(ne: ' हुँ”', en: '”'),
+                                      ),
+                                    ],
+                                  )
+                                : TextSpan(
+                                    style: theme.textTheme.titleMedium,
+                                    text: copy(
+                                      ne: '$first भन्नुहुन्छ: “वृक्षको $anchorName म नै हुँ”',
+                                      en: '$first says: “I am $anchorName in the tree”',
+                                    ),
+                                  ),
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  FamilyPrimaryButton(
+                    buttonKey: const Key('fcjoin-admin-approve'),
+                    label: _busy
+                        ? copy(ne: 'पर्खनुहोस्…', en: 'Please wait…')
+                        : copy(ne: 'हो, ठीक छ', en: 'Yes, that’s right'),
+                    onPressed:
+                        _busy ? null : () => _handleDecision('APPROVE'),
+                  ),
+                  const SizedBox(height: 16),
+                  SoftCard(
+                    margin: EdgeInsets.zero,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 6, 14, 14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _OptionRow(
+                            optionKey: const Key('fcjoin-admin-other-place'),
+                            title: copy(
+                              ne: 'वृक्षमा अर्को ठाउँ',
+                              en: 'Another place in the tree',
+                            ),
+                            subtitle: copy(
+                              ne: '$first वास्तवमा को हुनुहुन्छ वा कहाँ पर्नुहुन्छ छान्नुहोस्',
+                              en: 'Choose who $first really is, or where they belong',
+                            ),
+                            onTap: _busy ? null : _openOtherPlace,
+                          ),
+                          _OptionRow(
+                            optionKey: const Key('fcjoin-admin-talk'),
+                            title: copy(
+                              ne: 'पहिले $firstसँग कुरा गर्नुहोस्',
+                              en: 'Talk to $first first',
+                            ),
+                            subtitle: copy(
+                              ne: 'सन्देश पठाउनुहोस्',
+                              en: 'Send a message',
+                            ),
+                            onTap: _busy ? null : _openChat,
+                          ),
+                          _OptionRow(
+                            optionKey: const Key('fcjoin-admin-decline'),
+                            title: copy(
+                              ne: 'होइन, हाम्रो परिवार होइन',
+                              en: 'No, not our family',
+                            ),
+                            subtitle: copy(
+                              ne: '$firstलाई वृक्षबाट हटाइन्छ',
+                              en: '$first is taken out of the tree',
+                            ),
+                            titleColor: colors.accent,
+                            onTap: _busy ? null : _confirmDecline,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    copy(
+                      ne: 'तपाईं ७ दिनसम्म आफ्नो जवाफ फिर्ता लिन सक्नुहुन्छ।',
+                      en: 'You can undo your answer for 7 days.',
+                    ),
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodySmall?.copyWith(fontSize: 14),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    )));
+  }
+}
+
+class _OptionRow extends StatelessWidget {
+  const _OptionRow({
+    required this.optionKey,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+    this.titleColor,
+  });
+
+  final Key optionKey;
+  final String title;
+  final String subtitle;
+  final VoidCallback? onTap;
+  final Color? titleColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Material(
+        color: colors.field,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          key: optionKey,
+          borderRadius: BorderRadius.circular(18),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    color: titleColor ?? colors.text,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: theme.textTheme.bodySmall?.copyWith(fontSize: 14),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _OtherPlaceResult {
+  const _OtherPlaceResult({
+    this.existingPersonId,
+    this.relativePersonId,
+    this.relationToRelative,
+    this.proposedName,
+  });
+
+  final String? existingPersonId;
+  final String? relativePersonId;
+  final FamilyCodeJoinRelation? relationToRelative;
+  final String? proposedName;
+}
+
+class _OtherPlaceSheet extends StatefulWidget {
+  const _OtherPlaceSheet({
+    required this.request,
+    required this.nodes,
+  });
+
+  final FamilyCodeJoinRequest request;
+  final List<FamilyCodeTreeNode> nodes;
+
+  @override
+  State<_OtherPlaceSheet> createState() => _OtherPlaceSheetState();
+}
+
+class _OtherPlaceSheetState extends State<_OtherPlaceSheet> {
+  bool _besideRelative = false;
+  FamilyCodeJoinRelation _relation = FamilyCodeJoinRelation.child;
+  String? _selectedId;
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final nepali = context.usesNepali;
+    final colors = context.colors;
+    final theme = Theme.of(context);
+    final freeNodes = [
+      for (final n in widget.nodes)
+        if (n.state == FamilyCodeTreeNodeState.free) n,
+    ];
+    final anchorNodes = [
+      for (final n in widget.nodes)
+        if (n.state == FamilyCodeTreeNodeState.joined ||
+            n.state == FamilyCodeTreeNodeState.free)
+          n,
+    ];
+    final list = _besideRelative ? anchorNodes : freeNodes;
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.80,
+      ),
+      child: Padding(
+        padding: pageInsets(context, const EdgeInsets.fromLTRB(20, 0, 20, 20)),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              copy(
+                ne: 'वृक्षमा अर्को ठाउँ छान्नुहोस्',
+                en: 'Choose another place in the tree',
+              ),
+              style: theme.textTheme.titleLarge,
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                ChoiceChip(
+                  label: Text(
+                    copy(ne: 'खाली नाम छान्नुहोस्', en: 'Existing free person'),
+                  ),
+                  selected: !_besideRelative,
+                  onSelected: (_) => setState(() {
+                    _besideRelative = false;
+                    _selectedId = null;
+                  }),
+                ),
+                ChoiceChip(
+                  label: Text(
+                    copy(ne: 'आफन्तको छेउमा राख्नुहोस्', en: 'Beside a relative'),
+                  ),
+                  selected: _besideRelative,
+                  onSelected: (_) => setState(() {
+                    _besideRelative = true;
+                    _selectedId = null;
+                  }),
+                ),
+              ],
+            ),
+            if (_besideRelative) ...[
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final rel in FamilyCodeJoinRelation.values)
+                    ChoiceChip(
+                      label: Text(rel.optionLabel(nepali: nepali)),
+                      selected: _relation == rel,
+                      onSelected: (_) => setState(() => _relation = rel),
+                    ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 12),
+            Flexible(
+              child: list.isEmpty
+                  ? Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(
+                        copy(
+                          ne: 'यहाँ छान्न मिल्ने कोही भेटिएनन्।',
+                          en: 'No matching people in the tree.',
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                    )
+                  : ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: list.length,
+                      itemBuilder: (context, i) {
+                        final node = list[i];
+                        final picked = node.id == _selectedId;
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Material(
+                            color: picked ? colors.softPeach : colors.stone,
+                            borderRadius: BorderRadius.circular(16),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(16),
+                              onTap: () =>
+                                  setState(() => _selectedId = node.id),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 10,
+                                ),
+                                child: Row(
+                                  children: [
+                                    FamilyCodeFaceCircle(
+                                      name: node.name,
+                                      toneKey: node.id,
+                                      size: 40,
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(child: Text(node.name)),
+                                    if (picked)
+                                      Icon(Icons.check, color: colors.accent),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+            const SizedBox(height: 12),
+            FamilyPrimaryButton(
+              buttonKey: const Key('fcjoin-other-place-confirm'),
+              label: copy(ne: 'यहाँ राख्नुहोस्', en: 'Place here'),
+              onPressed: _selectedId == null
+                  ? null
+                  : () {
+                      Navigator.pop(
+                        context,
+                        _besideRelative
+                            ? _OtherPlaceResult(
+                                relativePersonId: _selectedId,
+                                relationToRelative: _relation,
+                                proposedName: widget.request
+                                    .requesterDisplayName(nepali: nepali),
+                              )
+                            : _OtherPlaceResult(
+                                existingPersonId: _selectedId,
+                              ),
+                      );
+                    },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
