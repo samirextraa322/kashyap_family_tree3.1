@@ -358,12 +358,6 @@ export class PrivacyEngineService {
         parentType: c.parentType,
         person: this.filterPersonSummary(c.person, viewer),
       })),
-      siblings: (detail.siblings || []).map((s) => ({
-        id: s.id,
-        personId: s.personId,
-        parentType: s.parentType,
-        person: this.filterPersonSummary(s.person, viewer),
-      })),
       ...(detail.siblings !== undefined
         ? {
             siblings: detail.siblings.map((s) => ({

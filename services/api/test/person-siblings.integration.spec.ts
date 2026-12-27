@@ -198,6 +198,7 @@ describe('Person siblings on getPersonById (PostgreSQL)', () => {
   describe('private branch wall', () => {
     let t: BranchFamily;
     let dharan: string;
+    let pokhara: string;
     let sharedParent: string;
     let prvSibling: string;
     let openPerson: string;
@@ -207,41 +208,50 @@ describe('Person siblings on getPersonById (PostgreSQL)', () => {
 
     beforeAll(async () => {
       t = await branchFamily('person_siblings_branch');
-      ({ dharan } = await t.branches());
+      ({ pokhara, dharan } = await t.branches());
       await t.must(t.who.Pokowner, 'post', `/family-branches/${dharan}/admins`, { personId: t.p.Prvadmin });
       await t.must(t.who.Prvadmin, 'post', `/family-branches/${dharan}/privacy`, { private: true });
 
       // Outside-visible parent with an outside child (openPerson), an outside sibling (openSibling),
       // and a child placed inside the private branch (prvSibling).
       sharedParent = t.p.Topgrand;
-      openPerson = await t.f.person('OpenOne Fictional', { visibility: 'PUBLIC' });
-      openSibling = await t.f.person('OpenSib Fictional', { visibility: 'PUBLIC' });
+      openPerson = await t.person('OpenOne', 'MALE', 'LIVING', '1980-01-01');
+      openSibling = await t.person('OpenSib', 'MALE', 'LIVING', '1982-01-01');
       prvSibling = t.p.Prvadmin;
-      await t.f.parent(sharedParent, openPerson);
-      await t.f.parent(sharedParent, openSibling);
+      await t.db.query("UPDATE persons SET profile_visibility = 'PUBLIC' WHERE id = ANY($1::uuid[])", [
+        [openPerson, openSibling],
+      ]);
+      await t.db.query(
+        "INSERT INTO parent_links (parent_id, child_id, parent_type, confidence, family_id) VALUES ($1, $2, 'BIOLOGICAL', 'VERIFIED', $3) ON CONFLICT DO NOTHING",
+        [sharedParent, openPerson, t.family],
+      );
+      await t.db.query(
+        "INSERT INTO parent_links (parent_id, child_id, parent_type, confidence, family_id) VALUES ($1, $2, 'BIOLOGICAL', 'VERIFIED', $3) ON CONFLICT DO NOTHING",
+        [sharedParent, openSibling, t.family],
+      );
       // Prvadmin is inside the private branch dharan; make them share Topgrand via verified link.
       await t.db.query(
-        "INSERT INTO parent_links (parent_id, child_id, parent_type, confidence) VALUES ($1, $2, 'BIOLOGICAL', 'VERIFIED') ON CONFLICT DO NOTHING",
-        [sharedParent, prvSibling],
+        "INSERT INTO parent_links (parent_id, child_id, parent_type, confidence, family_id) VALUES ($1, $2, 'BIOLOGICAL', 'VERIFIED', $3) ON CONFLICT DO NOTHING",
+        [sharedParent, prvSibling, t.family],
       );
 
       // A parent inside the private branch (hidden from Poksis), who also has a link to a child
       // NOT directly in the private branch (a branch root stops downward inheritance in branch-wall.ts).
       hiddenOnlyParent = t.p.Prvuncle;
-      openChildOfHiddenParent = await t.f.person('OpenViaHidden Fictional', { visibility: 'PUBLIC' });
+      openChildOfHiddenParent = await t.person('OpenViaHidden', 'MALE', 'LIVING', '1984-01-01');
+      await t.db.query("UPDATE persons SET profile_visibility = 'PUBLIC' WHERE id = $1", [openChildOfHiddenParent]);
       await t.db.query(
-        "INSERT INTO parent_links (parent_id, child_id, parent_type, confidence) VALUES ($1, $2, 'BIOLOGICAL', 'VERIFIED') ON CONFLICT DO NOTHING",
-        [hiddenOnlyParent, openPerson],
+        "INSERT INTO parent_links (parent_id, child_id, parent_type, confidence, family_id) VALUES ($1, $2, 'BIOLOGICAL', 'VERIFIED', $3) ON CONFLICT DO NOTHING",
+        [hiddenOnlyParent, openPerson, t.family],
       );
       await t.db.query(
-        "INSERT INTO parent_links (parent_id, child_id, parent_type, confidence) VALUES ($1, $2, 'BIOLOGICAL', 'VERIFIED') ON CONFLICT DO NOTHING",
-        [hiddenOnlyParent, openChildOfHiddenParent],
+        "INSERT INTO parent_links (parent_id, child_id, parent_type, confidence, family_id) VALUES ($1, $2, 'BIOLOGICAL', 'VERIFIED', $3) ON CONFLICT DO NOTHING",
+        [hiddenOnlyParent, openChildOfHiddenParent, t.family],
       );
-      // Make openChildOfHiddenParent a root of an open branch so branch-wall doesn't pull it into dharan.
-      const pokhara = (await t.branches()).pokhara;
+      // Make openPerson and openChildOfHiddenParent roots of an open branch so branch-wall doesn't pull them into dharan.
       await t.db.query(
-        'INSERT INTO family_branch_roots (branch_id, person_id, is_first) VALUES ($1, $2, FALSE)',
-        [pokhara, openChildOfHiddenParent],
+        'INSERT INTO family_branch_roots (branch_id, person_id, is_first, family_id) VALUES ($1, $2, FALSE, $3), ($1, $4, FALSE, $3)',
+        [pokhara, openPerson, t.family, openChildOfHiddenParent],
       );
     }, 180000);
 
@@ -279,6 +289,9 @@ describe('Person siblings on getPersonById (PostgreSQL)', () => {
     let bAdultSib: string;
     let bMinorSib: string;
     let bUnverifiedSib: string;
+    let bStepSib: string;
+    let bHiddenParent: string;
+    let bViaHiddenParentSib: string;
 
     beforeAll(async () => {
       process.env.FAMILIES_CONNECT_ENABLED = 'true';
@@ -298,21 +311,29 @@ describe('Person siblings on getPersonById (PostgreSQL)', () => {
         [B.who.personId, sitaInB],
       );
 
-      // Family B has a shared parent, an adult sibling, a minor sibling, and an unverified sibling.
+      // Family B has a shared parent, an adult sibling, a minor sibling, an unverified sibling, a step sibling,
+      // and a PRIVATE parent with a sibling connected ONLY through that hidden parent.
       bParent = await t.person(B.branch, 'Father Bemrai', '1950-01-01');
       bAdultSib = await t.person(B.branch, 'AdultSib Bemrai', '1985-01-01');
       bMinorSib = await t.person(B.branch, 'MinorSib Bemrai', '2018-01-01');
       bUnverifiedSib = await t.person(B.branch, 'UnverSib Bemrai', '1988-01-01');
-      for (const [parent, child, conf] of [
-        [bParent, B.who.personId, 'VERIFIED'],
-        [bParent, bAdultSib, 'VERIFIED'],
-        [bParent, bMinorSib, 'VERIFIED'],
-        [bParent, bUnverifiedSib, 'UNVERIFIED'],
+      bStepSib = await t.person(B.branch, 'StepSib Bemrai', '1986-01-01');
+      bHiddenParent = await t.person(B.branch, 'HiddenPar Bemrai', '1952-01-01', 'FEMALE');
+      await t.db.query("UPDATE persons SET profile_visibility = 'PRIVATE' WHERE id = $1", [bHiddenParent]);
+      bViaHiddenParentSib = await t.person(B.branch, 'ViaHiddenSib Bemrai', '1989-01-01');
+      for (const [parent, child, type, conf] of [
+        [bParent, B.who.personId, 'BIOLOGICAL', 'VERIFIED'],
+        [bParent, bAdultSib, 'BIOLOGICAL', 'VERIFIED'],
+        [bParent, bMinorSib, 'BIOLOGICAL', 'VERIFIED'],
+        [bParent, bUnverifiedSib, 'BIOLOGICAL', 'UNVERIFIED'],
+        [bParent, bStepSib, 'STEP', 'VERIFIED'],
+        [bHiddenParent, B.who.personId, 'BIOLOGICAL', 'VERIFIED'],
+        [bHiddenParent, bViaHiddenParentSib, 'BIOLOGICAL', 'VERIFIED'],
       ] as const) {
         await t.db.query(
           `INSERT INTO parent_links (parent_id, child_id, parent_type, confidence, family_id)
-           SELECT $1, $2, 'BIOLOGICAL', $3, family_id FROM persons WHERE id = $1`,
-          [parent, child, conf],
+           SELECT $1, $2, $3, $4, family_id FROM persons WHERE id = $1`,
+          [parent, child, type, conf],
         );
       }
 
@@ -332,13 +353,20 @@ describe('Person siblings on getPersonById (PostgreSQL)', () => {
     it('shows only permitted adult verified siblings to a connected-family visitor', async () => {
       const answer = await t.call(A.who, 'get', `/genealogy/people/${B.who.personId}`);
       expect(answer.status).toBe(200);
-      const body = answer.body as { siblings?: Array<{ personId: string; person: { fromConnectedFamily?: boolean } }> };
+      const body = answer.body as {
+        parents: Array<{ personId: string }>;
+        siblings?: Array<{ personId: string; person: { fromConnectedFamily?: boolean } }>;
+      };
+      const parentIds = body.parents.map((p) => p.personId);
       const ids = (body.siblings ?? []).map((s) => s.personId);
 
+      expect(parentIds).not.toContain(bHiddenParent);
       expect(ids).toEqual([bAdultSib]);
       expect(body.siblings?.[0]?.person.fromConnectedFamily).toBe(true);
       expect(ids).not.toContain(bMinorSib);
       expect(ids).not.toContain(bUnverifiedSib);
+      expect(ids).not.toContain(bStepSib);
+      expect(ids).not.toContain(bViaHiddenParentSib);
       expect(ids).not.toContain(B.who.personId);
     });
   });

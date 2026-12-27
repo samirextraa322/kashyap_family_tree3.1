@@ -1037,33 +1037,33 @@ export class GenealogyService {
       const branchName = branchRes.rows[0]?.name_nepali || undefined;
       const branchNameEnglish = branchRes.rows[0]?.name_english || undefined;
 
-      const parentSummaries = await Promise.all(
-        parentLinks.map(async (pl) => ({
-          id: pl.id,
-          personId: pl.parent_id,
-          parentType: pl.parent_type,
-          person: (await this.getPersonSummary(pl.parent_id, viewer))!,
-        })),
-      );
-
-      const childSummaries = await Promise.all(
-        childLinks.map(async (cl) => ({
-          id: cl.id,
-          personId: cl.child_id,
-          parentType: cl.parent_type,
-          person: (await this.getPersonSummary(cl.child_id, viewer))!,
-        })),
-      );
-
-      const spouseSummaries = await Promise.all(
-        spouseLinks.map(async (sl) => ({
-          id: sl.id,
-          spousePersonId: sl.spouse_id,
-          status: sl.status,
-          marriageDateBs: sl.marriage_date_bs,
-          person: (await this.getPersonSummary(sl.spouse_id, viewer))!,
-        })),
-      );
+      const [parentSummaries, childSummaries, spouseSummaries] = await Promise.all([
+        Promise.all(
+          parentLinks.map(async (pl) => ({
+            id: pl.id,
+            personId: pl.parent_id,
+            parentType: pl.parent_type,
+            person: (await this.getPersonSummary(pl.parent_id, viewer))!,
+          })),
+        ),
+        Promise.all(
+          childLinks.map(async (cl) => ({
+            id: cl.id,
+            personId: cl.child_id,
+            parentType: cl.parent_type,
+            person: (await this.getPersonSummary(cl.child_id, viewer))!,
+          })),
+        ),
+        Promise.all(
+          spouseLinks.map(async (sl) => ({
+            id: sl.id,
+            spousePersonId: sl.spouse_id,
+            status: sl.status,
+            marriageDateBs: sl.marriage_date_bs,
+            person: (await this.getPersonSummary(sl.spouse_id, viewer))!,
+          })),
+        ),
+      ]);
 
       // Only parents the viewer may actually see (privacy engine + private branch wall) can reveal siblings.
       const hiddenPersons = new Set(behind.persons);
@@ -1080,14 +1080,16 @@ export class GenealogyService {
         seenSiblingIds.add(sl.child_id);
         return true;
       });
-      const siblingSummaries = await Promise.all(
-        visibleSiblingLinks.map(async (sl) => ({
-          id: sl.id,
-          personId: sl.child_id,
-          parentType: sl.parent_type,
-          person: (await this.getPersonSummary(sl.child_id, viewer))!,
-        })),
-      );
+      const siblingSummaries = visibleSiblingLinks.length
+        ? await Promise.all(
+            visibleSiblingLinks.map(async (sl) => ({
+              id: sl.id,
+              personId: sl.child_id,
+              parentType: sl.parent_type,
+              person: (await this.getPersonSummary(sl.child_id, viewer))!,
+            })),
+          )
+        : [];
 
       const detail: PersonDetailDto = {
         id: person.id,
@@ -1199,14 +1201,25 @@ export class GenealogyService {
         person: this.persons.get(cId) || ({} as any),
       })),
       siblings: Array.from(
-        new Set(parentIds.flatMap((pId) => Array.from(this.parentLinks.get(pId) || [])).filter((sId) => sId !== id)),
+        new Set(
+          parentIds
+            .filter((pId) => {
+              const parent = this.persons.get(pId);
+              return parent && !parent.isArchived;
+            })
+            .flatMap((pId) => Array.from(this.parentLinks.get(pId) || []))
+            .filter((sId) => sId !== id),
+        ),
       )
-        .filter((sId) => !this.persons.get(sId)?.isArchived)
+        .filter((sId) => {
+          const sibling = this.persons.get(sId);
+          return Boolean(sibling && !sibling.isArchived);
+        })
         .map((sId) => ({
           id: `sibling_${id}_${sId}`,
           personId: sId,
           parentType: ParentType.BIOLOGICAL,
-          person: this.persons.get(sId) || ({} as PersonSummaryDto),
+          person: this.persons.get(sId)!,
         })),
     };
   }

@@ -81,8 +81,10 @@ export async function connectedDetail(db: DatabaseService, cards: Map<string, Co
   const parentIds = new Set(parents.map((p) => p.personId));
   const seenSiblings = new Set<string>();
   const siblings = links
+    .filter((l) => l.kind === 'P' && l.b !== id && parentIds.has(l.a))
+    .sort((a, b) => a.b.localeCompare(b.b) || a.id.localeCompare(b.id))
     .filter((l) => {
-      if (l.kind !== 'P' || l.b === id || !parentIds.has(l.a) || seenSiblings.has(l.b)) return false;
+      if (seenSiblings.has(l.b)) return false;
       seenSiblings.add(l.b);
       return true;
     })
