@@ -150,7 +150,8 @@ class _TreeWindowState extends State<TreeWindow> {
         color: line,
         width: widget.level == TreeLevel.near ? 2 : 1.5 / _step,
         lit: lit,
-        accent: colors.accent);
+        accent: colors.accent,
+        join: widget.level != TreeLevel.near);
     if (widget.level == TreeLevel.far) {
       return GestureDetector(
         key: const ValueKey('tree-far'),
@@ -255,38 +256,65 @@ class TreeFace extends StatelessWidget {
       label: person.semanticsLabel,
       onTap: person.onTap,
       excludeSemantics: true,
-      child: GestureDetector(
-        key: ValueKey('tree-face-${person.personId}'),
-        behavior: HitTestBehavior.opaque,
-        onTap: person.onTap,
-        child: Column(children: [
-          Expanded(
-            child: FittedBox(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: person.focus || person.you != null
-                        ? Border.all(color: colors.accent, width: 3)
-                        : null),
-                child: Padding(
-                  padding: const EdgeInsets.all(3),
-                  child: person.avatar,
+      child: LayoutBuilder(builder: (context, box) {
+        final name = words / scale * 1.25;
+        // The circle may stand a little above the card and the name end a
+        // little below it, short of the lines that run across under the row.
+        final double across = math.max<double>(40, box.maxHeight + 22 - name);
+        const top = -10.0;
+        return Stack(clipBehavior: Clip.none, children: [
+          Positioned(
+            left: (box.maxWidth - across) / 2,
+            top: top,
+            width: across,
+            height: across,
+            child: GestureDetector(
+              key: ValueKey('tree-face-${person.personId}'),
+              behavior: HitTestBehavior.opaque,
+              onTap: person.onTap,
+              child: FittedBox(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: colors.background,
+                      border: person.focus || person.you != null
+                          ? Border.all(color: colors.accent, width: 3)
+                          : null),
+                  child: Padding(
+                    padding: const EdgeInsets.all(3),
+                    child: person.avatar,
+                  ),
                 ),
               ),
             ),
           ),
-          Text(first,
-              maxLines: 1,
-              softWrap: false,
-              overflow: TextOverflow.ellipsis,
-              textScaler: TextScaler.noScaling,
-              style: TextStyle(
-                  fontSize: words / scale,
-                  height: 1.25,
-                  fontWeight: FontWeight.w600,
-                  color: person.waiting ? colors.muted : colors.text)),
-        ]),
-      ),
+          Positioned(
+            left: 0,
+            right: 0,
+            top: top + across,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: person.onTap,
+              child: Center(
+                child: ColoredBox(
+                  color: colors.background,
+                  child: Text(first,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      textScaler: TextScaler.noScaling,
+                      style: TextStyle(
+                          fontSize: words / scale,
+                          height: 1.25,
+                          fontWeight: FontWeight.w600,
+                          color:
+                              person.waiting ? colors.muted : colors.text)),
+                ),
+              ),
+            ),
+          ),
+        ]);
+      }),
     );
   }
 }
@@ -300,19 +328,25 @@ class TreeLinesPainter extends CustomPainter {
     required this.width,
     required this.accent,
     this.lit,
+    this.join = false,
   });
 
   final TreeDrawn drawn;
   final Rect area;
   final Color color, accent;
   final double width;
+
+  /// Carries each line to the middle of the card: round pictures and dots are
+  /// smaller than the card the line was laid out to.
+  final bool join;
   final Set<String>? lit;
 
   @override
   void paint(Canvas canvas, Size size) {
     final plain = <TreeLine>[], way = <TreeLine>[];
     for (final i in drawn.grid.linesIn(area)) {
-      final line = drawn.plan.lines[i];
+      var line = drawn.plan.lines[i];
+      if (join) line = _joined(line);
       (treeLineLit(line, lit, drawn.people) ? way : plain).add(line);
     }
     paintTreeLines(canvas, plain,
@@ -320,6 +354,29 @@ class TreeLinesPainter extends CustomPainter {
         width: width);
     paintTreeLines(canvas, way, color: accent, width: width * 1.8);
   }
+
+  TreeLine _joined(TreeLine line) {
+    final cards = drawn.plan.cards;
+    final from = cards[line.from.first]!, to = cards[line.to]!;
+    // From a couple the line starts on their marriage, not on a card.
+    final alone = line.from.length == 1;
+    return TreeLine(
+        line.kind,
+        line.from,
+        line.to,
+        [
+          if (alone) _inwards(line.points.first, from),
+          ...line.points,
+          _inwards(line.points.last, to),
+        ],
+        waiting: line.waiting);
+  }
+
+  /// Straight in from the card's edge as far as its middle.
+  static Offset _inwards(Offset edge, Rect card) =>
+      (edge.dy - card.top).abs() < .5 || (edge.dy - card.bottom).abs() < .5
+          ? Offset(edge.dx, card.center.dy)
+          : Offset(card.center.dx, edge.dy);
 
   @override
   bool shouldRepaint(TreeLinesPainter oldDelegate) =>
@@ -381,7 +438,8 @@ class TreeFarPainter extends CustomPainter {
       final on = lit?.contains(person.personId) ?? false;
       card.color = person.focus || person.you != null || on
           ? accent
-          : soft.withValues(alpha: lit == null ? 1 : .4);
+          : Color.alphaBlend(
+              ink.withValues(alpha: lit == null ? .28 : .12), ground);
       canvas.drawCircle(rect.center, math.min(rect.width, rect.height) * .42, card);
     }
     for (final MapEntry(key: name, value: (rect, count)) in named.entries) {

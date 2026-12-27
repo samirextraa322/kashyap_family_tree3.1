@@ -1513,7 +1513,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     for (final (i, step) in steps.indexed)
-                      Text(i == 0 ? step : '→ $step',
+                      Text(i == 0 ? step : '${context.bsNumber(i)}. $step',
                           style: Theme.of(context).textTheme.bodyMedium),
                   ],
                 ),

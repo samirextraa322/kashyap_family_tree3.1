@@ -10,6 +10,7 @@ import 'package:kashyap_mobile/screens/tree_layout.dart';
 import 'package:kashyap_mobile/screens/tree_zoom.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'package:kashyap_mobile/theme/app_theme.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
@@ -297,8 +298,8 @@ void main() {
     await sheet(tester, 'gran', 'tree-related-gran');
     expect(key('tree-way'), findsOneWidget);
     expect(find.text('You'), findsWidgets);
-    expect(find.text('→ father (Govinda Adhikari)'), findsOneWidget);
-    expect(find.text('→ father (Hari Adhikari)'), findsOneWidget);
+    expect(find.text('1. father (Govinda Adhikari)'), findsOneWidget);
+    expect(find.text('2. father (Hari Adhikari)'), findsOneWidget);
     double faded(String id) => tester
         .widget<Opacity>(find
             .ancestor(of: key('tree-node-$id'), matching: find.byType(Opacity))
@@ -332,6 +333,30 @@ void main() {
     await sheet(tester, 'me', 'tree-fold-me');
     expect(tester.takeException(), isNull);
   });
+
+  for (final look in looks) {
+    testWidgets('pictures of a large family ${look.name}', (tester) async {
+      await soft(() async {
+        for (final sideways in [false, true]) {
+          SharedPreferencesAsyncPlatform.instance =
+              InMemorySharedPreferencesAsync.empty();
+          await SharedPreferencesAsync().setString(
+              'kashyap_tree_layout_choice',
+              sideways ? 'sideways' : 'top_to_bottom');
+          await open(tester, crowd(40),
+              language: look.language, dark: look.dark);
+          final name = 'large-${sideways ? 'B' : 'A'}-${look.name}';
+          await decoded(tester);
+          await picture(tester, '$name-opening');
+          await holdAt(tester, .36);
+          await picture(tester, '$name-middle');
+          await holdAt(tester, .12);
+          await picture(tester, '$name-far');
+          await tester.pumpWidget(const SizedBox());
+        }
+      });
+    });
+  }
 
   for (final look in looks) {
     testWidgets('pictures ${look.name}', (tester) async {
