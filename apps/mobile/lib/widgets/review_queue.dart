@@ -343,6 +343,15 @@ class _ReviewSectionState extends State<ReviewSection>
     return yes == true && _current;
   }
 
+  /// The person's name in the tree, else the account's, else a neutral word.
+  String _joinedName(AloneDecision decided, {required bool nepali}) {
+    final name = decided.name(nepali);
+    if (name.isNotEmpty) return name;
+    final account = decided.json['accountName'];
+    if (account is String && account.isNotEmpty) return account;
+    return nepali ? 'नयाँ सदस्य' : 'New member';
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -449,8 +458,8 @@ class _ReviewSectionState extends State<ReviewSection>
                   children: [
                     Text(
                         copy(
-                            ne: 'तपाईंको परिवारमा एक जना व्यवस्थापकको स्वीकृतिले जोडियो: ${decided.name(true).isNotEmpty ? decided.name(true) : (decided.json['accountName'] ?? 'नयाँ सदस्य')}',
-                            en: 'Joined on one admin’s yes: ${decided.name(false).isNotEmpty ? decided.name(false) : (decided.json['accountName'] ?? 'New member')}'),
+                            ne: 'तपाईंको परिवारमा एक जना व्यवस्थापकको स्वीकृतिले जोडियो: ${_joinedName(decided, nepali: true)}',
+                            en: 'Joined on one admin’s yes: ${_joinedName(decided, nepali: false)}'),
                         style: theme.bodyLarge),
                     if (decided.json['undoUntil'] is String)
                       if (DateTime.tryParse(decided.json['undoUntil'] as String)
