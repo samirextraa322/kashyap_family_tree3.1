@@ -29,6 +29,8 @@ import {
 import { ClaimsService } from './claims.service';
 import { MemberDisputesService } from './member-disputes.service';
 import { ClaimReviewQueueService } from './claim-review-queue.service';
+import { AloneDecisionsService } from './alone-decisions.service';
+import { Throttle } from '@nestjs/throttler';
 import { CurrentUser, AuthenticatedUser } from '../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -38,7 +40,7 @@ import { FamilyAdmins, Roles } from '../auth/decorators/roles.decorator';
 @Controller('claims')
 export class ClaimsController {
   constructor(private readonly claimsService: ClaimsService, private readonly memberDisputes: MemberDisputesService,
-    private readonly reviewQueue?: ClaimReviewQueueService) {}
+    private readonly reviewQueue?: ClaimReviewQueueService, private readonly alone?: AloneDecisionsService) {}
 
   @Post()
   @UseGuards(JwtAuthGuard)
@@ -86,6 +88,21 @@ export class ClaimsController {
   }
 
   /** A family owner's or admin's own list of "this is me" requests, for the app. */
+  /** What was decided without a second person and can still be undone. */
+  @Get('alone-decisions')
+  @UseGuards(JwtAuthGuard)
+  @Header('Cache-Control', 'private, no-store')
+  aloneDecisions(@CurrentUser() user: AuthenticatedUser, @Query('familyId') familyId: unknown) {
+    return this.alone!.list(user, familyId);
+  }
+
+  @Post('alone-decisions/:id/undo')
+  @UseGuards(JwtAuthGuard)
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  undoAlone(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.alone!.undo(user, id);
+  }
+
   @Get('to-decide')
   @Header('Cache-Control', 'private, no-store')
   @UseGuards(JwtAuthGuard)

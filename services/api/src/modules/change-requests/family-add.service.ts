@@ -4,7 +4,8 @@ import {
 } from '@nestjs/common';
 import { allowedFields, isUuid } from '../../common/validation/request-fields';
 import type { PoolClient } from 'pg';
-import { Gender } from '@kashyap/contracts';
+import { Gender, Role } from '@kashyap/contracts';
+import { ALONE_NOTE } from '../../database/repositories/second-person';
 import { BS_CALENDAR_YEARS, getCurrentBsDate } from '@kashyap/localization';
 import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
@@ -493,6 +494,67 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
       }, client);
       return { status: 'SAVED' as const };
     });
+  }
+
+  /**
+   * A chain of missing relatives that nobody else could check: added as an approval would, first to last, and
+   * written down as applied without a second admin. The caller has found the sender may decide alone and holds the
+   * lineage lock. The last record is the waiting adult themself: it takes the birth date on their own account, without
+   * which a new child record counts as a child and could never be theirs. Returns the records made.
+   */
+  async applyDecidedAlone(client: PoolClient, requestIds: readonly string[], actorId: string, ownerAccountId: string): Promise<string[]> {
+    const made: string[] = [];
+    for (const requestId of requestIds) {
+      let row = (await client.query<ChangeRequestRecord>('SELECT * FROM genealogy_change_requests WHERE id = $1 FOR UPDATE', [requestId])).rows[0];
+      const previous = made[made.length - 1];
+      const target = (await client.query('SELECT * FROM persons WHERE id = $1 FOR UPDATE', [previous ?? row.target_person_id])).rows[0];
+      if (previous) {
+        row = (await client.query<ChangeRequestRecord>(
+          `UPDATE genealogy_change_requests SET status = 'PENDING', target_person_id = $2, base_version = $3,
+                  current_snapshot = $4, version = version + 1, updated_at = NOW() WHERE id = $1 RETURNING *`,
+          [requestId, target.id, target.version, JSON.stringify(await personSnapshot(client, target))],
+        )).rows[0];
+      }
+      const type = row.request_type as string;
+      const changes = row.proposed_changes as AdditionChanges;
+      if (!(await this.allowedInTree(client, { id: row.id, type, requesterUserId: actorId, targetPersonId: target.id, changes }))) {
+        throw new ConflictException({
+          errorCode: 'ADDITION_DOES_NOT_FIT',
+          message: 'This does not fit what is already in the tree. Please check the details.',
+          messageNepali: 'यो वृक्षमा भएको विवरणसँग मिलेन। कृपया विवरण जाँच्नुहोस्।',
+        });
+      }
+      const own = requestId === requestIds[requestIds.length - 1] ? await this.ownDate(client, ownerAccountId) : null;
+      const addedId = await applyAddition(client, this.linkRepo, {
+        requestType: type, changes: { ...changes, ...own }, targetPerson: target, changeRequestId: row.id,
+        actor: { id: actorId, roles: [Role.BRANCH_ADMIN], roleAssignments: [{ role: Role.BRANCH_ADMIN, branchId: target.branch_id }] },
+        notes: ALONE_NOTE,
+        ...(own ? { origin: { createdVia: 'proposal', birthSource: 'self_reported', trust: 'verifier', minorProtected: false } } : {}),
+      });
+      // Written as the account's own date, so that undoing takes it off a record that is kept.
+      if (own) {
+        await this.audit.recordAuditIntent({
+          action: 'SELF_BIRTH_DATE_ADDED', entityType: 'PERSON_PROFILE', entityId: addedId!, actorId: ownerAccountId,
+          actorRole: 'MEMBER', oldValue: null, newValue: { protected: false },
+        }, client);
+      }
+      await finalizeApproval(client, this.audit, {
+        gcr: row, requestType: type, reviewerId: actorId, actorId, actorRole: 'MEMBER',
+        reviewNotes: null, transitionNote: ALONE_NOTE, action: 'CHANGE_REQUEST_APPLIED_WITHOUT_SECOND_ADMIN',
+      });
+      made.push(addedId!);
+    }
+    return made;
+  }
+
+  /** The birth date an account gave as its own, in the calendar it was typed in. */
+  private async ownDate(client: PoolClient, accountId: string): Promise<AdditionChanges | null> {
+    const born = (await client.query(
+      "SELECT unlinked_profile->'personalProfile'->'birthDate' AS born FROM user_accounts WHERE id = $1", [accountId],
+    )).rows[0]?.born as { calendar?: string; value?: string } | null;
+    if (born?.calendar === 'AD' && born.value) return { birthDateAd: born.value };
+    if (born?.calendar === 'BS' && born.value) return { birthDateBs: born.value, birthYearBs: Number(born.value.slice(0, 4)) };
+    return null;
   }
 
   /**

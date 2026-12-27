@@ -1,6 +1,8 @@
 import { ConflictException } from '@nestjs/common';
 import { anyPrivateBranch, type RequestBranch, requestBranch, seesRequest } from './branch-wall';
 import { inFamilySql, requestFamilySql } from './families';
+import { mayDecideAlone } from './second-person';
+import { accountMinorSql } from '../../common/privacy/known-minor';
 import type { PoolClient } from 'pg';
 import type { AuditOutboxRepository } from './audit-outbox.repository';
 
@@ -98,6 +100,29 @@ export async function claimReviewers(db: Query, claimId: string): Promise<string
 }
 
 /**
+ * May this account answer the "this is me" without a second person? Never where a child is concerned: that keeps
+ * its two different people. Whoever may decide it alone also may though a close relative of the record, since
+ * nobody else could.
+ */
+export async function claimDecidableAlone(db: Query, claimId: string, actorId: string): Promise<boolean> {
+  const claim = (await db.query(
+    `SELECT t.family_id AS id, c.claimant_user_id AS claimant,
+            (t.is_minor_protected OR COALESCE(t.birth_date_ad > CURRENT_DATE - INTERVAL '18 years', FALSE)
+              OR ${accountMinorSql('u')}) AS child
+       FROM profile_claims c JOIN persons t ON t.id = c.target_person_id JOIN user_accounts u ON u.id = c.claimant_user_id
+      WHERE c.id = $1 AND c.status IN ('PENDING_TIER1', 'PENDING_TIER2', 'RESUBMITTED', 'ESCALATED')`,
+    [claimId],
+  )).rows[0] as { id: string; claimant: string; child: boolean } | undefined;
+  if (!claim || claim.child) return false;
+  const request = (await anyPrivateBranch(db)) ? await requestBranch(db, 'claim', claimId) : null;
+  if (request && !(await seesRequest(db, actorId, request))) return false;
+  return mayDecideAlone(db, {
+    actorId, applicantId: claim.claimant, familyId: claim.id, branchAdmins: request?.admins,
+    others: await claimReviewers(db, claimId),
+  });
+}
+
+/**
  * Tells them, once for each request, in the caller's transaction. `dailyLimit` holds both for what one member
  * can set off and for what one admin receives; past it the request still waits in the review list.
  */
@@ -153,7 +178,7 @@ async function tellOnce(
 
 /**
  * A request inside a private branch that not enough people could ever decide. A "this is me" needs two different
- * people for its two yeses, unless the first is given already.
+ * people for its two yeses, unless the first is given already or its one reviewer may decide it alone.
  */
 export async function nobodyCanDecide(db: Query, kind: 'change' | 'claim', id: string): Promise<boolean> {
   if (!(await anyPrivateBranch(db)) || !(await requestBranch(db, kind, id)).inside) return false;
@@ -162,6 +187,7 @@ export async function nobodyCanDecide(db: Query, kind: 'change' | 'claim', id: s
     { status: string; id: string | null } | undefined;
   if (!claim) return false;
   const reviewers = await claimReviewers(db, id);
+  if (reviewers.length === 1 && (await claimDecidableAlone(db, id, reviewers[0]))) return false;
   if (claim.status === 'PENDING_TIER1' || claim.status === 'RESUBMITTED') return reviewers.length < 2;
   return reviewers.filter((one) => one !== claim.id).length === 0;
 }
