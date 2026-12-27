@@ -742,7 +742,7 @@ export class ChangeRequestsService {
       }
 
       // Dependency guard: a missing relative hanging on an earlier addition cannot be approved until the earlier one is approved.
-      if (gcr.waits_for_id) {
+      if (gcr.waits_for_id && gcr.status === ChangeRequestStatus.ON_HOLD) {
         const parentReq = (await client.query<{ status: string }>(
           'SELECT status FROM genealogy_change_requests WHERE id = $1',
           [gcr.waits_for_id],

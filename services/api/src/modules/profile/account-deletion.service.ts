@@ -250,6 +250,10 @@ export class AccountDeletionService implements OnModuleInit, OnModuleDestroy {
       [userId],
     );
     await client.query(
+      'UPDATE unplaced_memberships SET note = NULL WHERE account_id = $1 AND note IS NOT NULL',
+      [userId],
+    );
+    await client.query(
       `UPDATE unplaced_invites SET status = 'CANCELLED'
         WHERE inviter_user_id = $1 AND status = 'OPEN'`,
       [userId],

@@ -755,4 +755,166 @@ describe('PLACE-46: distant relatives and place not known yet (PostgreSQL)', () 
       }
     });
   });
+
+  describe('PLACE-46 privacy and permission review', () => {
+    /** A new adult of this family with their own account, joined to nobody unless a parent is named. */
+    const memberOf = async (name: string, parentName = 'Harka', born = '1980-01-01') => {
+      await t.person(name, 'MALE', 'LIVING', born);
+      await t.parent(parentName, name);
+      return t.signIn(name);
+    };
+    const admin = async (name: string) => {
+      const who = await memberOf(name);
+      await t.db.query("UPDATE family_memberships SET role = 'ADMIN' WHERE account_id = $1", [who.userId]);
+      return who;
+    };
+    /** A record a cousin may see and invite to. */
+    const cousin = async (name: string, born = '1980-01-01') => {
+      const personId = await t.person(name, 'MALE', 'LIVING', born);
+      await t.parent('Narayan', name);
+      return personId;
+    };
+    const unplacedGuest = async (inviter: Who, name: string) => {
+      const invite = await t.must(inviter, 'post', '/distant-join/unplaced/invites', {});
+      const guest = await adultAccount(name);
+      const row = await t.must(guest, 'post', '/distant-join/unplaced/accept', { token: invite.token });
+      return { guest, id: row.id as string };
+    };
+    const answer = (who: Who, id: string, decision = 'YES') =>
+      t.call(who, 'post', `/distant-join/second-yes/${id}/answer`, { decision });
+    const asked = async (inviter: Who, targetPersonId: string, name: string) => {
+      const invite = await t.must(inviter, 'post', '/distant-join/invites', { targetPersonId });
+      const newcomer = await adultAccount(name);
+      await t.must(newcomer, 'post', '/distant-join/invites/accept', { token: invite.token });
+      return { id: invite.id as string, newcomer };
+    };
+
+    it('does not let the admin who proposed a place give the second yes too', async () => {
+      const proposer = await admin('Revproposer');
+      const other = await admin('Revother');
+      const host = await memberOf('Revhost');
+      const { guest, id } = await unplacedGuest(host, 'RevGuest Fictional');
+      const spot = await cousin('Revspot');
+      const proposed = await t.must(proposer, 'post', `/distant-join/unplaced/${id}/place-existing`, { personId: spot });
+      const own = await answer(proposer, proposed.distantJoinId);
+      expect(own.body.errorCode).toBe('SECOND_YES_SELF_NOT_ALLOWED');
+      expect((await answer(other, proposed.distantJoinId)).status).toBe(200);
+      expect((await t.db.query('SELECT claimed_user_id FROM persons WHERE id = $1', [spot])).rows[0].claimed_user_id).toBe(guest.userId);
+      expect((await t.db.query('SELECT status FROM unplaced_memberships WHERE id = $1', [id])).rows[0].status).toBe('PLACED');
+    });
+
+    it('keeps children out: as the one claimed, the one claiming and the one confirming', async () => {
+      const host = await memberOf('Kidhost');
+      const year = new Date().getUTCFullYear() - 10;
+      const spot = await cousin('Kidparent');
+      const invite = await t.must(host, 'post', '/distant-join/invites', { targetPersonId: spot });
+      const child = await minorAccount('KidApplicant Fictional');
+      expect((await t.call(child, 'post', '/distant-join/invites/accept', { token: invite.token })).body.errorCode).toBe('MINOR_NOT_ALLOWED');
+      const ageless = await noAgeAccount();
+      expect((await t.call(ageless, 'post', '/distant-join/invites/accept', { token: invite.token })).body.errorCode).toBe('ADULT_AGE_NOT_KNOWN');
+
+      const later = await cousin('Kidspot');
+      const early = await t.must(host, 'post', '/distant-join/invites', { targetPersonId: later });
+      await t.db.query('UPDATE persons SET birth_date_ad = $2 WHERE id = $1', [later, `${year}-01-01`]);
+      const grown = await adultAccount('KidGrown Fictional');
+      expect((await t.call(grown, 'post', '/distant-join/invites/accept', { token: early.token })).body.errorCode).toBe('MINOR_NOT_ALLOWED');
+
+      const newcomer = await adultAccount('KidTrue Fictional');
+      await t.must(newcomer, 'post', '/distant-join/invites/accept', { token: invite.token });
+      const son = await memberOf('Kidson', 'Kidparent');
+      await t.db.query('UPDATE persons SET birth_date_ad = $2 WHERE id = $1', [son.personId, `${year}-01-01`]);
+      expect((await answer(son, invite.id)).body.errorCode).toBe('SECOND_YES_NOT_ALLOWED');
+    });
+
+    it('gives a member who joined by a code a short time ago no invite and no second yes', async () => {
+      const host = await memberOf('Trialhost');
+      const spot = await cousin('Trialspot');
+      const son = await memberOf('Trialson', 'Trialspot');
+      const { id } = await asked(host, spot, 'TrialNewcomer Fictional');
+      const claim = (await t.db.query<{ id: string }>(
+        `INSERT INTO profile_claims (target_person_id, claimant_user_id, status, via, relationship_description, statement_of_truth)
+         VALUES ($1, $2, 'APPROVED', 'invitation', 'made up', TRUE) RETURNING id`, [son.personId, son.userId],
+      )).rows[0].id;
+      await t.db.query(
+        `INSERT INTO qr_join_codes(target_person_id,inviter_user_id,inviter_person_id,inviter_session_id,token_hash,status,matched_at,used_by,used_at,claim_id,expires_at)
+         VALUES ($1,$2,$3,uuid_generate_v4(),md5(random()::text)||md5(random()::text),'USED',NOW(),$4,NOW(),$5,NOW()+INTERVAL '5 minutes')`,
+        [son.personId, host.userId, host.personId, son.userId, claim],
+      );
+      expect((await answer(son, id)).body.errorCode).toBe('QR_TRIAL');
+      expect((await t.call(son, 'post', '/distant-join/unplaced/invites', {})).body.errorCode).toBe('QR_TRIAL');
+      expect((await t.call(son, 'post', '/distant-join/invites', { targetPersonId: await cousin('Trialfar') })).body.errorCode).toBe('QR_TRIAL');
+    });
+
+    it('ends an invitation and the chat with its sender when the sender leaves the family', async () => {
+      const host = await memberOf('Gonehost');
+      const boss = await admin('Goneboss');
+      const spot = await cousin('Gonespot');
+      const { id } = await asked(host, spot, 'GoneNewcomer Fictional');
+      const waiting = await unplacedGuest(host, 'GoneGuest Fictional');
+      await t.db.query(
+        "UPDATE family_memberships SET status = 'ENDED', ended_at = NOW(), person_id = NULL, role = 'MEMBER' WHERE account_id = $1", [host.userId]);
+      expect((await answer(boss, id)).body.errorCode).toBe('DISTANT_INVITE_UNAVAILABLE');
+      expect((await t.call(host, 'get', `/distant-join/unplaced/${waiting.id}/chat`)).status).toBeGreaterThanOrEqual(403);
+      expect((await t.call(host, 'post', `/distant-join/unplaced/${waiting.id}/chat`, { text: 'still me' })).status).toBeGreaterThanOrEqual(403);
+    });
+
+    it('tells the newcomer nothing more about the family, and keeps a home address to its setting', async () => {
+      const host = await memberOf('Seehost');
+      const boss = await admin('Seeboss');
+      const spot = await cousin('Seespot');
+      await t.db.query("UPDATE persons SET current_address = 'Madeup Lane', address_visibility = 'RELATIVES' WHERE id = $1", [spot]);
+      const invite = await t.must(host, 'post', '/distant-join/invites', {
+        targetPersonId: spot, relationPath: [{ name: 'Narayan Madeup', relation: 'PARENT', personId: t.p.Narayan, isInTree: true }],
+      });
+      const newcomer = await adultAccount('SeeNewcomer Fictional');
+      // Let into the family already, but not yet given a place.
+      await t.db.query('INSERT INTO family_memberships (account_id, family_id) VALUES ($1, $2)', [newcomer.userId, t.family]);
+      await t.must(newcomer, 'post', '/distant-join/invites/accept', { token: invite.token });
+      const theirs = await t.must(newcomer, 'get', `/distant-join/second-yes/${invite.id}`);
+      expect(theirs).toMatchObject({ place: null, fatherNameEn: null, relationPath: [] });
+      expect((await t.must(host, 'get', `/distant-join/second-yes/${invite.id}`)).place).toBeNull();
+      expect((await t.must(boss, 'get', `/distant-join/second-yes/${invite.id}`)).place).toBe('Madeup Lane');
+      await t.db.query("UPDATE persons SET address_visibility = 'PRIVATE' WHERE id = $1", [spot]);
+      expect((await t.must(boss, 'get', `/distant-join/second-yes/${invite.id}`)).place).toBeNull();
+    });
+
+    it('adds a brother or sister under the parent, never as a child, and counts path requests like any other', async () => {
+      const author = await memberOf('Sibauthor', 'Narayan');
+      const steps = (name: string) => [
+        { relation: 'SELF', personId: author.personId, isInTree: true },
+        { name, relation: 'SIBLING', isInTree: false },
+      ];
+      const sent = await t.must(author, 'post', '/distant-join/paths/submit', { steps: steps('Sibnew Fictional') });
+      const row = (await t.db.query('SELECT request_type, target_person_id FROM genealogy_change_requests WHERE id = $1', [sent.changeRequestIds[0]])).rows[0];
+      expect(row).toEqual({ request_type: 'ADD_CHILD', target_person_id: t.p.Narayan });
+      const again = await t.call(author, 'post', '/distant-join/paths/submit', { steps: steps('Sibnew Fictional') });
+      expect(again.body.errorCode).toBe('ADDITION_ALREADY_WAITING');
+
+      await t.person('Siborphan');
+      const orphan = await t.signIn('Siborphan');
+      const none = await t.call(orphan, 'post', '/distant-join/paths/submit', {
+        steps: [{ relation: 'SELF', personId: orphan.personId, isInTree: true }, { name: 'Nobody Fictional', relation: 'SIBLING', isInTree: false }],
+      });
+      expect(none.body.errorCode).toBe('SIBLING_NEEDS_PARENT');
+
+      const chain = (n: number) => ({ steps: [
+        { relation: 'SELF', personId: orphan.personId, isInTree: true },
+        ...Array.from({ length: 8 }, (_, i) => ({ name: `Chain${n}x${i} Fictional`, relation: 'CHILD', isInTree: false })),
+      ] });
+      await t.must(orphan, 'post', '/distant-join/paths/submit', chain(1));
+      await t.must(orphan, 'post', '/distant-join/paths/submit', chain(2));
+      const over = await t.call(orphan, 'post', '/distant-join/paths/submit', chain(3));
+      expect(over.body.errorCode).toBe('TOO_MANY_OPEN_ADDITIONS');
+    });
+
+    it('keeps the reason for ending out of the audit record', async () => {
+      const host = await memberOf('Auditend');
+      const boss = await admin('Auditboss');
+      const { id } = await unplacedGuest(host, 'AuditGuest Fictional');
+      await t.must(boss, 'post', `/distant-join/unplaced/${id}/end`, { reason: 'Private words' });
+      const rows = (await t.db.query("SELECT new_value::text AS v FROM audit_outbox WHERE action = 'UNPLACED_ENDED' AND entity_id = $1", [id])).rows;
+      expect(rows).toHaveLength(1);
+      expect(rows[0].v).not.toContain('Private words');
+    });
+  });
 });

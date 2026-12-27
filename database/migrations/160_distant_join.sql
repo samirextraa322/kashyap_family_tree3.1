@@ -37,6 +37,8 @@ CREATE TABLE unplaced_memberships (
 );
 CREATE UNIQUE INDEX unplaced_memberships_active_account_uidx
   ON unplaced_memberships (account_id) WHERE status IN ('WAITING', 'MIT_FRIEND');
+-- Asked by every family check (families.ts), also about memberships that have ended.
+CREATE INDEX unplaced_memberships_account_idx ON unplaced_memberships (account_id, family_id);
 CREATE INDEX unplaced_memberships_family_status_idx
   ON unplaced_memberships (family_id, status, created_at DESC);
 CREATE INDEX unplaced_memberships_inviter_status_idx

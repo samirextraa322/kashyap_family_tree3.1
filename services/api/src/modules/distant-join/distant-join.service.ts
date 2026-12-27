@@ -27,11 +27,14 @@ import {
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
 import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
-import { branchHidden, branchMembershipCtes } from '../../database/repositories/branch-wall';
-import { FIRST_FAMILY_ID } from '../../database/repositories/families';
+import { branchHidden, branchMembershipCtes, guardedAncestorsSql } from '../../database/repositories/branch-wall';
+import { FIRST_FAMILY_ID, inFamilySql } from '../../database/repositories/families';
 import { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
+import { assertNotOnTrial } from '../../database/repositories/qr-trial';
 import { UserRepository } from '../../database/repositories/user.repository';
+import { isLivingMinor } from '../../common/privacy/known-minor';
 import { AuthenticatedUser, member } from '../auth';
+import { FamilyAddService } from '../change-requests';
 import {
   assertAccountCanJoin,
   assertNoOpenClaim,
@@ -98,6 +101,7 @@ interface DistantJoinDetailRow extends DistantJoinRow {
   father_name_ne: string | null;
   father_name_en: string | null;
   place: string | null;
+  place_visibility: string;
   family_name_ne: string | null;
   family_name_en: string | null;
   inviter_name_ne: string | null;
@@ -173,6 +177,7 @@ export class DistantJoinService {
     private readonly users: UserRepository,
     private readonly graph: GenealogyLinkRepository,
     private readonly links: LinkService,
+    private readonly familyAdd: FamilyAddService,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -192,6 +197,7 @@ export class DistantJoinService {
     const token = randomBytes(32).toString('base64url');
     return identityTransaction(this.db, async (tx) => {
       const inviter = await this.requireLinkedAdultMember(tx, actor.id);
+      await assertNotOnTrial(tx, actor.id);
       const behind = await branchHidden(tx, actor.id);
       if (behind.persons.includes(targetPersonId)) {
         throw new NotFoundException({ errorCode: 'PERSON_NOT_FOUND', message: 'Person not found' });
@@ -220,6 +226,7 @@ export class DistantJoinService {
         throw new ConflictException({ errorCode: 'PERSON_ALREADY_CLAIMED', message: 'This person has already joined' });
       }
       assertPersonAvailable(target);
+      this.assertNotChildRecord(target);
       await assertNoOpenClaim(tx, targetPersonId);
 
       const row = (await tx.query<DistantJoinRow>(
@@ -309,6 +316,8 @@ export class DistantJoinService {
         [row.target_person_id],
       )).rows[0];
       assertPersonAvailable(target);
+      this.assertNotChildRecord(target);
+      await this.assertAdultAccount(tx, actor.id);
       await assertNoOpenClaim(tx, row.target_person_id, actor.id);
 
       const updated = (await tx.query<DistantJoinRow>(
@@ -359,6 +368,7 @@ export class DistantJoinService {
                 ${fatherNameSql('j.target_person_id', 'ne')} AS father_name_ne,
                 ${fatherNameSql('j.target_person_id', 'en')} AS father_name_en,
                 tp.current_address AS place,
+                tp.address_visibility AS place_visibility,
                 f.name_nepali AS family_name_ne,
                 f.name_english AS family_name_en,
                 ${nameSql('j.inviter_person_id', 'ne')} AS inviter_name_ne,
@@ -370,6 +380,7 @@ export class DistantJoinService {
             AND j.expires_at > CURRENT_TIMESTAMP
             AND j.inviter_user_id <> $1
             AND (j.opened_by IS NULL OR j.opened_by <> $1)
+            AND ${inFamilySql('$1::uuid', 'j.family_id')}
           ORDER BY j.opened_at DESC NULLS LAST, j.created_at DESC
           LIMIT 50`,
         [actor.id],
@@ -381,7 +392,7 @@ export class DistantJoinService {
         if (!(await this.canGiveSecondYes(tx, actor, row.family_id, row.target_person_id, row.inviter_user_id, row.opened_by))) {
           continue;
         }
-        result.push(this.toSummaryDto(row));
+        result.push(this.toSummaryDto(row, { reviewer: true, hidden: behind.persons }));
       }
       return result;
     });
@@ -397,6 +408,7 @@ export class DistantJoinService {
                 ${fatherNameSql('j.target_person_id', 'ne')} AS father_name_ne,
                 ${fatherNameSql('j.target_person_id', 'en')} AS father_name_en,
                 tp.current_address AS place,
+                tp.address_visibility AS place_visibility,
                 f.name_nepali AS family_name_ne,
                 f.name_english AS family_name_en,
                 ${nameSql('j.inviter_person_id', 'ne')} AS inviter_name_ne,
@@ -418,7 +430,11 @@ export class DistantJoinService {
       if (!isParticipant && !isReviewer) {
         throw new NotFoundException({ errorCode: 'DISTANT_JOIN_NOT_FOUND', message: 'Request not found' });
       }
-      return this.toSummaryDto(row);
+      return this.toSummaryDto(row, {
+        reviewer: isReviewer && actor.id !== row.opened_by,
+        newcomer: actor.id === row.opened_by,
+        hidden: behind.persons,
+      });
     });
   }
 
@@ -466,6 +482,7 @@ export class DistantJoinService {
           message: 'Only a closer relative or an admin can confirm this person.',
         });
       }
+      await assertNotOnTrial(tx, actor.id);
 
       if (row.status !== 'WAITING_SECOND') {
         throw new ConflictException({
@@ -579,11 +596,17 @@ export class DistantJoinService {
           });
         }
       }
+      // An invitation dies with its sender's membership. A placement was proposed by an admin, not invited.
+      if (!row.source_unplaced_id && !(await this.isInviterActiveInFamily(tx, row.inviter_user_id, row.family_id))) {
+        throw new ConflictException({ errorCode: 'DISTANT_INVITE_UNAVAILABLE', message: 'This invitation does not work any more.' });
+      }
       const { user, person } = await lockAccountAndPerson(tx, row.opened_by, row.target_person_id);
       if (!user?.is_active || user.is_suspended || user.deleted_at) {
         throw new ConflictException({ errorCode: 'ACCOUNT_UNAVAILABLE', message: 'This account cannot join now.' });
       }
       assertPersonAvailable(person);
+      this.assertNotChildRecord(person);
+      await this.assertAdultAccount(tx, user.id);
       assertAccountCanJoin(user as JoiningAccount);
       await assertNoOpenClaim(tx, person.id, user.id);
 
@@ -610,16 +633,12 @@ export class DistantJoinService {
         [id, actor.id, claimId],
       );
 
-      let placedFromUnplaced = false;
-      if (row.source_unplaced_id) {
-        const res = await tx.query(
-          `UPDATE unplaced_memberships
-              SET status = 'PLACED', placed_person_id = $2, placed_by = $3, ended_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-            WHERE id = $1 AND status IN ('WAITING', 'MIT_FRIEND')`,
-          [row.source_unplaced_id, person.id, actor.id],
-        );
-        placedFromUnplaced = (res.rowCount ?? 0) > 0;
-      }
+      const placed = (await tx.query<{ id: string }>(
+        `UPDATE unplaced_memberships
+            SET status = 'PLACED', placed_person_id = $2, placed_by = $3, ended_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+          WHERE account_id = $1 AND family_id = $4 AND status IN ('WAITING', 'MIT_FRIEND') RETURNING id`,
+        [user.id, person.id, actor.id, row.family_id],
+      )).rows[0];
 
       await this.audit.recordAuditIntent(
         {
@@ -646,12 +665,12 @@ export class DistantJoinService {
         actor.id,
         [row.inviter_user_id, user.id],
       );
-      if (placedFromUnplaced && row.source_unplaced_id) {
+      if (placed) {
         await this.emitFamilyNotice(
           tx,
           'UNPLACED_MEMBER_PLACED',
           'UNPLACED_MEMBERSHIP',
-          row.source_unplaced_id,
+          placed.id,
           actor.id,
           [user.id],
         );
@@ -751,6 +770,21 @@ export class DistantJoinService {
         .map((step, index) => ({ step, index }))
         .filter(({ step, index }) => !step.isInTree && index > lastExistingIndex);
 
+      if (forcedUnplacedId) {
+        const waiting = (await tx.query<{ family_id: string }>(
+          'SELECT family_id FROM unplaced_memberships WHERE id = $1', [forcedUnplacedId],
+        )).rows[0];
+        if (waiting?.family_id !== inviter.familyId) throw new NotFoundException('Unplaced member not found');
+      }
+      // A brother or sister is a child of the parent, never a child of the person named before.
+      if (missingSteps.some(({ step }) => step.relation === 'SELF')) {
+        throw new BadRequestException('Only people already in the tree can be yourself');
+      }
+      if (missingSteps.some(({ step }, at) => step.relation === 'SIBLING' && at > 0)) throw this.siblingNeedsParent();
+      if (missingSteps[0]?.step.relation === 'SIBLING') {
+        anchorPersonId = await this.parentForSibling(tx, actor.id, anchorPersonId);
+      }
+
       // Ensure a draft row exists for linking the change requests together.
       let draft: DraftRow;
       if (draftId) {
@@ -797,6 +831,9 @@ export class DistantJoinService {
           : `Step-by-step relation path: step ${index + 1} of ${steps.length}`;
 
         const isFirst = previousRequestId === null;
+        // The same limit and repeat check as an addition sent the ordinary way.
+        await this.familyAdd.assertUnderLimit(tx, actor.id);
+        if (isFirst) await this.familyAdd.assertNotWaiting(tx, actor.id, requestType, anchorPersonId, proposedChanges);
         const crId = (await tx.query<{ id: string }>(
           `INSERT INTO genealogy_change_requests
              (target_person_id, requester_user_id, request_type, status, waits_for_id, base_version, version, proposed_changes, reason)
@@ -864,6 +901,7 @@ export class DistantJoinService {
     return identityTransaction(this.db, async (tx) => {
       await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('unplaced-invite:' || $1, 0))", [actor.id]);
       const inviter = await this.requireLinkedAdultMember(tx, actor.id);
+      await assertNotOnTrial(tx, actor.id);
 
       const waitingCount = (await tx.query<{ count: number }>(
         `SELECT count(*)::int AS count FROM unplaced_memberships
@@ -1115,6 +1153,9 @@ export class DistantJoinService {
       if (behind.accounts.includes(post.author_user_id)) {
         throw new NotFoundException('Post not found');
       }
+      if (post.author_user_id !== actor.id && !(await this.isFamilyAdmin(tx, actor, post.family_id))) {
+        throw new ForbiddenException('Only the author or a family admin can invite to this post');
+      }
       const target = (await tx.query<{ id: string; account_id: string; inviter_user_id: string; inviter_person_id: string | null }>(
         unplacedId
           ? `SELECT id, account_id, inviter_user_id, inviter_person_id FROM unplaced_memberships
@@ -1129,12 +1170,6 @@ export class DistantJoinService {
       if ((target.inviter_person_id && behind.persons.includes(target.inviter_person_id)) || behind.accounts.includes(target.inviter_user_id)) {
         throw new NotFoundException('Member not found');
       }
-      const isAuthor = post.author_user_id === actor.id;
-      const isAdmin = await this.isFamilyAdmin(tx, actor, post.family_id);
-      if (!isAuthor && !isAdmin) {
-        throw new ForbiddenException('Only the author or a family admin can invite to this post');
-      }
-
       await tx.query(
         `INSERT INTO post_direct_invites (post_id, invited_user_id, invited_by)
          VALUES ($1, $2, $3) ON CONFLICT (post_id, invited_user_id) DO NOTHING`,
@@ -1390,9 +1425,15 @@ export class DistantJoinService {
         });
       }
       assertPersonAvailable(person);
+      this.assertNotChildRecord(person);
       await assertNoOpenClaim(tx, person.id, row.account_id);
 
-      const inviterPersonId = row.inviter_person_id ?? (await this.requireLinkedAdultMember(tx, actor.id)).personId;
+      // Whoever proposes the place has said the first yes, so the second must come from somebody else.
+      const inviterPersonId = (await tx.query<{ id: string }>(
+        'SELECT p.id FROM user_accounts u JOIN persons p ON p.id = u.person_id WHERE u.id = $1 AND p.family_id = $2',
+        [actor.id, row.family_id],
+      )).rows[0]?.id ?? row.inviter_person_id;
+      if (!inviterPersonId) throw new ForbiddenException('A linked member account is required');
       const token = randomBytes(32).toString('base64url');
       const created = (await tx.query<{ id: string }>(
         `INSERT INTO distant_relative_joins
@@ -1404,7 +1445,7 @@ export class DistantJoinService {
         [
           row.family_id,
           personId,
-          row.inviter_user_id,
+          actor.id,
           inviterPersonId,
           hashToken(token),
           DISTANT_INVITE_DAYS,
@@ -1428,7 +1469,7 @@ export class DistantJoinService {
         tx,
         row.family_id,
         personId,
-        row.inviter_user_id,
+        actor.id,
         inviterPersonId,
         row.account_id,
       );
@@ -1516,7 +1557,7 @@ export class DistantJoinService {
           entityType: 'UNPLACED_MEMBERSHIP',
           entityId: id,
           actorId: actor.id,
-          newValue: { familyId: row.family_id, reason },
+          newValue: { familyId: row.family_id },
         },
         tx,
       );
@@ -1641,7 +1682,59 @@ export class DistantJoinService {
     )).rows[0]?.person_id;
     if (!actorPerson) return false;
     const near = await closeRelatives(tx, targetPersonId, actorPerson);
-    return near.length > 0;
+    return near.length > 0 && this.isAdultMember(tx, actor.id, actorPerson);
+  }
+
+  /** May this member's word count: not a child by their record or by the date on their account. */
+  private async isAdultMember(tx: PoolClient, accountId: string, personId: string): Promise<boolean> {
+    const person = (await tx.query<JoiningPerson>(
+      'SELECT *, birth_date_ad::text AS birth_date_ad_text FROM persons WHERE id = $1', [personId],
+    )).rows[0];
+    return Boolean(person) && !this.isChildRecord(person)
+      && isMinor((await loadAccountBirthDate(tx, accountId)).birthDate, todayInNepal()) !== true;
+  }
+
+  private isChildRecord(person: JoiningPerson): boolean {
+    return isLivingMinor({ ...person, birth_date_ad: (person as { birth_date_ad_text?: string | null }).birth_date_ad_text });
+  }
+
+  /** People under 18 join only through their close family. */
+  private assertNotChildRecord(person: JoiningPerson): void {
+    if (this.isChildRecord(person)) {
+      throw new ForbiddenException({ errorCode: 'MINOR_NOT_ALLOWED', message: 'People under 18 can only join through close family.' });
+    }
+  }
+
+  private async assertAdultAccount(tx: PoolClient, accountId: string): Promise<void> {
+    const minor = isMinor((await loadAccountBirthDate(tx, accountId)).birthDate, todayInNepal());
+    if (minor === true) {
+      throw new ForbiddenException({ errorCode: 'MINOR_NOT_ALLOWED', message: 'People under 18 can only join through close family.' });
+    }
+    if (minor === null) {
+      throw new ForbiddenException({ errorCode: 'ADULT_AGE_NOT_KNOWN', message: 'A birth date is needed before joining this way.' });
+    }
+  }
+
+  private siblingNeedsParent(): BadRequestException {
+    return new BadRequestException({
+      errorCode: 'SIBLING_NEEDS_PARENT',
+      message: 'Add their parent as a step first, then this person as that parent\'s child.',
+    });
+  }
+
+  /** A recorded parent the sender may see and write to, the father first. */
+  private async parentForSibling(tx: PoolClient, actorId: string, personId: string): Promise<string> {
+    const parents = (await tx.query<{ id: string }>(
+      `SELECT p.id FROM parent_links l JOIN persons p ON p.id = l.parent_id AND p.is_archived = FALSE
+        WHERE l.child_id = $1 AND l.confidence = 'VERIFIED'
+        ORDER BY (p.gender = 'MALE') DESC, l.id`,
+      [personId],
+    )).rows.map((r) => r.id);
+    const seen = await this.links.visiblePeople(tx, actorId, parents);
+    const guarded = new Set((await tx.query<{ person_id: string }>(guardedAncestorsSql('$1::uuid'), [actorId])).rows.map((r) => r.person_id));
+    const parent = parents.find((id) => seen.has(id) && !guarded.has(id));
+    if (!parent) throw this.siblingNeedsParent();
+    return parent;
   }
 
   private async canGiveSecondYes(
@@ -1750,32 +1843,21 @@ export class DistantJoinService {
            JOIN user_accounts u ON u.id = r.user_id
           WHERE r.role = 'BRANCH_ADMIN'
             AND u.is_active = TRUE AND NOT u.is_suspended AND u.deleted_at IS NULL
-       ),
-       near_people AS (
-         SELECT parent_id AS person_id FROM parent_links WHERE child_id = $2 AND confidence = 'VERIFIED'
-         UNION
-         SELECT child_id AS person_id FROM parent_links WHERE parent_id = $2 AND confidence = 'VERIFIED'
-         UNION
-         SELECT CASE WHEN person_id = $2 THEN spouse_id ELSE person_id END AS person_id
-           FROM spouse_links WHERE (person_id = $2 OR spouse_id = $2) AND confidence = 'VERIFIED'
-         UNION
-         SELECT pl2.child_id AS person_id
-           FROM parent_links pl1
-           JOIN parent_links pl2 ON pl2.parent_id = pl1.parent_id AND pl2.child_id <> $2
-          WHERE pl1.child_id = $2 AND pl1.confidence = 'VERIFIED' AND pl2.confidence = 'VERIFIED'
-       ),
-       closers AS (
-         SELECT u.id
-           FROM near_people np
-           JOIN persons p ON p.id = np.person_id AND p.is_archived = FALSE AND p.family_id = $1
-           JOIN user_accounts u ON u.id = p.claimed_user_id AND u.person_id = p.id
-          WHERE u.is_active = TRUE AND NOT u.is_suspended AND u.deleted_at IS NULL
        )
-       SELECT id FROM admins
-       UNION
-       SELECT id FROM closers`,
+       SELECT id FROM admins`,
       [familyId, targetPersonId, FIRST_FAMILY_ID],
     )).rows;
+
+    const near = (await closeRelatives(tx, targetPersonId)).map((r) => r.personId);
+    const closers = (await tx.query<{ id: string; person_id: string }>(
+      `SELECT u.id, p.id AS person_id FROM persons p
+         JOIN user_accounts u ON u.id = p.claimed_user_id AND u.person_id = p.id
+        WHERE p.id = ANY($1::uuid[]) AND p.family_id = $2 AND u.is_active AND NOT u.is_suspended AND u.deleted_at IS NULL`,
+      [near, familyId],
+    )).rows;
+    for (const c of closers) {
+      if (!rows.some((r) => r.id === c.id) && await this.isAdultMember(tx, c.id, c.person_id)) rows.push({ id: c.id });
+    }
 
     const allowed: string[] = [];
     for (const r of rows) {
@@ -1926,7 +2008,7 @@ export class DistantJoinService {
       if (!found || (found.status !== 'WAITING' && found.status !== 'MIT_FRIEND')) {
         throw new NotFoundException('Unplaced member not found');
       }
-      if (actor.id !== found.inviter_user_id) {
+      if (actor.id !== found.inviter_user_id || !(await this.isInviterActiveInFamily(tx, actor.id, found.family_id))) {
         await this.assertCanAdminUnplaced(tx, actor, found);
       }
       if (await this.isBlocked(tx, actor.id, found.account_id)) {
@@ -1975,7 +2057,18 @@ export class DistantJoinService {
     return { conversationId: conv.id, otherUserId };
   }
 
-  private toSummaryDto(row: DistantJoinDetailRow): DistantJoinSummaryDto {
+  private toSummaryDto(
+    row: DistantJoinDetailRow,
+    reader: { reviewer: boolean; newcomer?: boolean; hidden: readonly string[] },
+  ): DistantJoinSummaryDto {
+    // Somebody not yet confirmed learns nothing more about the family. A home address follows the person's
+    // own setting; only those who decide see one kept to relatives.
+    const outside = Boolean(reader.newcomer) && !reader.reviewer;
+    const placeShown = !outside && (reader.reviewer
+      ? row.place_visibility !== 'PRIVATE'
+      : ['VERIFIED_COMMUNITY', 'PUBLIC'].includes(row.place_visibility));
+    const path = Array.isArray(row.relation_path) ? row.relation_path : [];
+    const pathShown = !outside && !path.some((step) => step.personId && reader.hidden.includes(step.personId));
     const isExpired = new Date(row.expires_at).getTime() <= Date.now();
     return {
       id: row.id,
@@ -1983,9 +2076,9 @@ export class DistantJoinService {
       targetPersonId: row.target_person_id,
       personNameNe: row.person_name_ne,
       personNameEn: row.person_name_en,
-      fatherNameNe: row.father_name_ne,
-      fatherNameEn: row.father_name_en,
-      place: row.place,
+      fatherNameNe: outside ? null : row.father_name_ne,
+      fatherNameEn: outside ? null : row.father_name_en,
+      place: placeShown ? row.place : null,
       familyNameNe: row.family_name_ne,
       familyNameEn: row.family_name_en,
       inviterUserId: row.inviter_user_id,
@@ -1993,7 +2086,7 @@ export class DistantJoinService {
       inviterNameEn: row.inviter_name_en,
       way: row.way,
       status: row.status,
-      relationPath: Array.isArray(row.relation_path) ? row.relation_path : [],
+      relationPath: pathShown ? path : [],
       isExpired,
       alreadyAnswered: !['OPEN', 'WAITING_SECOND'].includes(row.status),
       createdAt: iso(row.created_at),
