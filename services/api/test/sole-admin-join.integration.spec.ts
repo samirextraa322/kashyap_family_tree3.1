@@ -379,7 +379,7 @@ describe('SOLO-50: a single admin decides alone', () => {
       expect(placed.body.joined).toBe(true);
       const made: string = (await account(w.who)).person_id;
       const other = await f.person('Duplicate');
-      await t.db.query('UPDATE persons SET generation=(SELECT generation FROM persons WHERE id=$1) WHERE id=$2', [made, other]);
+      await t.db.query('UPDATE persons SET (generation, gender)=(SELECT generation, gender FROM persons WHERE id=$1) WHERE id=$2', [made, other]);
       const [stays, goes] = direction.startsWith('created-goes') ? [other, made] : [made, other];
       const [before] = await decisions(f.family);
       expect(before.created_persons.some((p: { id: string }) => p.id === made)).toBe(true);
