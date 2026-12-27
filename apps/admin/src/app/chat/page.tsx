@@ -7,6 +7,7 @@ import { PrivateGroupCreator, GroupManager } from './group-controls';
 import { chatManagement, chatReceipts, chatOutboxLabels } from '../../lib/chat-labels';
 import { BrowserChatOutbox, QueuedChatMessage, readQueuedChatMessages, subscribeChatOutbox } from '../../lib/chat-outbox';
 import { ChatReports } from './report-controls';
+import { canModerateChatReports } from '../../lib/family-admin';
 import { ApiClient } from '../../lib/api-client';
 import { formatEnumLabel } from '../../lib/format';
 import {
@@ -61,7 +62,7 @@ type ChatTab = 'conversations' | 'reports';
 
 export default function ChatPage() {
   const ask = useAsk();
-  const { accessToken, user, isLoading, reconnecting } = useAuth();
+  const { accessToken, user, isLoading, reconnecting, familyAccess, isFamilyOnlyAdmin } = useAuth();
   const [activeTab, setActiveTab] = useState<ChatTab>('conversations');
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selected, setSelected] = useState<Conversation | null>(null);
@@ -113,12 +114,16 @@ export default function ChatPage() {
   const outbox = useRef<BrowserChatOutbox | null>(null);
   const [pending, setPending] = useState<QueuedChatMessage[]>([]);
 
-  const canModerateReports = Boolean(
-    user?.roles.some((r) => ['SUPER_ADMIN', 'CENTRAL_ADMIN', 'COMMUNITY_MODERATOR'].includes(r)),
-  );
+  const canModerateReports = canModerateChatReports(user?.roles ?? [], familyAccess);
   const canCreateBranchGroup = Boolean(
     user?.roles.some((r) => ['SUPER_ADMIN', 'CENTRAL_ADMIN', 'BRANCH_ADMIN'].includes(r)),
   );
+
+  useEffect(() => {
+    if (activeTab === 'reports' && !canModerateReports) {
+      setActiveTab('conversations');
+    }
+  }, [activeTab, canModerateReports]);
 
   useEffect(() => {
     listSeqRef.current += 1;
@@ -529,6 +534,7 @@ export default function ChatPage() {
             key={user?.id}
             call={call}
             roles={user?.roles || []}
+            allowFamilyAdmin={isFamilyOnlyAdmin}
             download={async (id) => {
               const response = await apiFetch(`${API}/chat/reports/${id}/attachment`, {
                 headers: { Authorization: `Bearer ${accessToken}` },

@@ -907,17 +907,17 @@ export default function ImportsPage() {
         title="Import a family from a spreadsheet"
         description="Upload up to 2,000 people as one batch — BS birth dates, husband/wife links, and reviewer notes included. Two different people must check and approve before anyone is added."
         actions={
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => downloadCsv(TEMPLATE_FILENAME, buildTemplateCsv())}
-            >
-              <Download className="h-4 w-4" aria-hidden="true" />
-              Download template
-            </Button>
-            {isSuperAdmin && (
+          isSuperAdmin ? (
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => downloadCsv(TEMPLATE_FILENAME, buildTemplateCsv())}
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
+                Download template
+              </Button>
               <Button
                 type="button"
                 variant="primary"
@@ -931,8 +931,8 @@ export default function ImportsPage() {
                 <Upload className="h-4 w-4" aria-hidden="true" />
                 Upload spreadsheet
               </Button>
-            )}
-          </div>
+            </div>
+          ) : undefined
         }
       />
 

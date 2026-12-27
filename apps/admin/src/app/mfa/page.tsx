@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useRef } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../../context/auth-context';
 import { Alert, Button, Card, CardContent, Field, Input, PageContainer, PageHeader, Skeleton } from '../../components/ui';
@@ -31,6 +32,7 @@ export default function VerificationPage() {
   const [codes, setCodes] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [setupUnavailable, setSetupUnavailable] = useState(false);
 
   useEffect(() => {
     epoch.current++;
@@ -42,6 +44,7 @@ export default function VerificationPage() {
     setCodes([]);
     setCode('');
     setError('');
+    setSetupUnavailable(false);
     if (isLoading || reconnecting) return;
     if (!accessToken) {
       router.replace(destination() === '/' ? '/login' : `/login?next=${encodeURIComponent(destination())}`);
@@ -62,9 +65,14 @@ export default function VerificationPage() {
       .then((data) => {
         if (controller.signal.aborted) return;
         setStatus(data);
+        const wantsSetup = new URLSearchParams(window.location.search).get('setup') === '1';
+        if (wantsSetup && !data.eligible) {
+          setSetupUnavailable(true);
+          return;
+        }
         if (
           (!data.required || data.verified) &&
-          !(window.location.search === '?setup=1' && data.eligible)
+          !(wantsSetup && data.eligible)
         ) {
           router.replace(destination());
         }
@@ -138,7 +146,21 @@ export default function VerificationPage() {
         </Card>
       )}
 
-      {codes.length > 0 ? (
+      {setupUnavailable && (
+        <div className="max-w-lg space-y-4 rounded-[20px] bg-white p-6 shadow-warm">
+          <p className="text-sm text-[#1F1A17]">
+            Authenticator setup is only for app-wide administrators.
+          </p>
+          <Link
+            href="/"
+            className="inline-flex min-h-[44px] items-center justify-center rounded-full bg-[#A8182D] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#8A1224] sm:min-h-[40px]"
+          >
+            Go to dashboard
+          </Link>
+        </div>
+      )}
+
+      {!setupUnavailable && (codes.length > 0 ? (
         <Card>
           <CardContent className="space-y-4">
             <h2 className="text-lg font-semibold text-slate-900">Save your recovery codes</h2>
@@ -290,7 +312,7 @@ export default function VerificationPage() {
             </CardContent>
           </Card>
         )
-      )}
+      ))}
     </PageContainer>
   );
 }
