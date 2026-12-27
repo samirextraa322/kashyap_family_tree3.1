@@ -67,6 +67,10 @@ class TreeWindow extends StatefulWidget {
     required this.level,
     required this.onFar,
     this.lit,
+    this.sideways = false,
+    this.isSelf = true,
+    this.focusName = '',
+    this.forPicture = false,
   });
 
   final TreeDrawn drawn;
@@ -81,6 +85,8 @@ class TreeWindow extends StatefulWidget {
 
   /// The people on the way being shown; everybody else is faded.
   final Set<String>? lit;
+  final bool sideways, isSelf, forPicture;
+  final String focusName;
 
   @override
   State<TreeWindow> createState() => _TreeWindowState();
@@ -142,12 +148,29 @@ class _TreeWindowState extends State<TreeWindow> {
   Widget build(BuildContext context) {
     final drawn = widget.drawn, plan = drawn.plan;
     final colors = context.colors;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final line = treeGold(context);
+    final ringStroke = treeRingGold(context);
     final lit = widget.lit;
+    final bands = TreeBandsPainter(
+      plan: plan,
+      view: widget.view.value,
+      viewport: widget.viewport(),
+      sideways: widget.sideways,
+      dark: dark,
+      nepali: context.usesNepali,
+      isSelf: widget.isSelf,
+      focusName: widget.focusName,
+      labelStyle: Theme.of(context).textTheme.bodySmall,
+      forPicture: widget.forPicture,
+    );
     final lines = TreeLinesPainter(
         drawn: drawn,
         area: _built,
         color: line,
+        ringGround: colors.background,
+        ringStroke: ringStroke,
+        ringRadius: widget.level == TreeLevel.near ? 6.0 : 3.6 / _step,
         width: widget.level == TreeLevel.near ? 2 : 1.5 / _step,
         lit: lit,
         accent: colors.accent,
@@ -159,11 +182,11 @@ class _TreeWindowState extends State<TreeWindow> {
         onTapUp: (details) {
           final id = drawn.grid
               .cardAt(details.localPosition, reach: 32 / _step);
-          if (id != null) widget.onFar(id);
+          if (id != null && !drawn.people[id]!.isAddPlace) widget.onFar(id);
         },
         child: CustomPaint(
           size: plan.size,
-          painter: lines,
+          painter: bands,
           foregroundPainter: TreeFarPainter(
               drawn: drawn,
               area: _built,
@@ -184,9 +207,13 @@ class _TreeWindowState extends State<TreeWindow> {
       width: plan.size.width,
       height: plan.size.height,
       child: Stack(clipBehavior: Clip.none, children: [
+        if (plan.bands.isNotEmpty)
+          Positioned.fill(
+              child: CustomPaint(painter: bands)),
         Positioned.fill(
             child: CustomPaint(key: const ValueKey('tree-lines'), painter: lines)),
         for (final id in ids)
+          if (near || !drawn.people[id]!.isAddPlace)
           Positioned.fromRect(
             key: ValueKey((widget.level, id)),
             rect: plan.cards[id]!,
@@ -220,8 +247,8 @@ class _TreeWindowState extends State<TreeWindow> {
   Iterable<Widget> _chips(String id) sync* {
     final card = widget.drawn.plan.cards[id]!;
     Widget at(double top, Widget chip) => Positioned(
-          left: card.left,
-          width: card.width,
+          left: card.left - 4,
+          width: card.width + 8,
           top: top,
           height: 48,
           child: Center(child: chip),
@@ -327,14 +354,18 @@ class TreeLinesPainter extends CustomPainter {
     required this.color,
     required this.width,
     required this.accent,
+    this.ringGround = const Color(0xFFFFFFFF),
+    this.ringStroke,
+    this.ringRadius = 6.0,
     this.lit,
     this.join = false,
   });
 
   final TreeDrawn drawn;
   final Rect area;
-  final Color color, accent;
-  final double width;
+  final Color color, accent, ringGround;
+  final Color? ringStroke;
+  final double width, ringRadius;
 
   /// Carries each line to the middle of the card: round pictures and dots are
   /// smaller than the card the line was laid out to.
@@ -349,10 +380,28 @@ class TreeLinesPainter extends CustomPainter {
       if (join) line = _joined(line);
       (treeLineLit(line, lit, drawn.people) ? way : plain).add(line);
     }
-    paintTreeLines(canvas, plain,
-        color: lit == null ? color : color.withValues(alpha: .25),
-        width: width);
-    paintTreeLines(canvas, way, color: accent, width: width * 1.8);
+    final rings = drawn.plan.rings.where((r) => area.contains(r.center));
+    paintTreeLines(
+      canvas,
+      plain,
+      color: lit == null ? color : color.withValues(alpha: .25),
+      width: width,
+      plan: join ? null : drawn.plan,
+      rings: lit == null ? rings : const [],
+      ringGround: ringGround,
+      ringStroke: ringStroke ?? color,
+      ringRadius: ringRadius,
+    );
+    paintTreeLines(
+      canvas,
+      way,
+      color: accent,
+      width: width * 1.8,
+      plan: join ? null : drawn.plan,
+      ringGround: ringGround,
+      ringStroke: accent,
+      ringRadius: ringRadius,
+    );
   }
 
   TreeLine _joined(TreeLine line) {
@@ -434,6 +483,7 @@ class TreeFarPainter extends CustomPainter {
     final card = Paint();
     for (final id in drawn.grid.cardsIn(area)) {
       final person = drawn.people[id]!;
+      if (person.isAddPlace) continue;
       final rect = drawn.plan.cards[id]!;
       final on = lit?.contains(person.personId) ?? false;
       card.color = person.focus || person.you != null || on
@@ -478,6 +528,7 @@ class TreeFarPainter extends CustomPainter {
   @override
   SemanticsBuilderCallback get semanticsBuilder => (size) => [
         for (final id in drawn.grid.cardsIn(area).take(100))
+          if (!drawn.people[id]!.isAddPlace)
           CustomPainterSemantics(
             rect: drawn.plan.cards[id]!,
             properties: SemanticsProperties(

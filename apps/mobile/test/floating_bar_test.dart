@@ -129,6 +129,7 @@ void main() {
       await _open(tester, language: language, width: width, scale: scale);
       final heights = <double>{}, titles = <double>{}, buttons = <double>{};
       final buttonSizes = <Size>{};
+      double? treeHeight;
       double? homeHeaderBottom;
       double? homeContentTop;
       for (final tab in AppTab.values) {
@@ -146,7 +147,11 @@ void main() {
               .map((w) => tester.getRect(find.byWidget(w)).top)
               .reduce((a, b) => a < b ? a : b);
         } else {
-          heights.add(headerRect.height);
+          if (tab == AppTab.tree) {
+            treeHeight = headerRect.height;
+          } else {
+            heights.add(headerRect.height);
+          }
           // The title is the largest writing on the header.
           final words = tester
               .widgetList<RichText>(find.descendant(
@@ -172,6 +177,8 @@ void main() {
         }
       }
       expect(heights, hasLength(1), reason: '$heights');
+      expect(treeHeight, lessThan(heights.single),
+          reason: 'Tree header is lower to give the drawing more room');
       expect(titles, hasLength(1), reason: '$titles');
       expect(buttons, hasLength(1), reason: '$buttons');
       expect(buttonSizes, hasLength(1), reason: '$buttonSizes');

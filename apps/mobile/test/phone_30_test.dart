@@ -263,7 +263,9 @@ void main() {
 
       final viewport = tester.getRect(find.byType(InteractiveViewer));
       final addBar = tester.getRect(find.byKey(const ValueKey('tree-add')));
-      expect(viewport.bottom, lessThanOrEqualTo(addBar.top + 0.5));
+      expect(addBar.width, 56);
+      expect(addBar.height, 56);
+      expect(addBar.bottom, lessThanOrEqualTo(viewport.bottom + 0.5));
 
       for (final key in const [
         'tree-node-p-me',

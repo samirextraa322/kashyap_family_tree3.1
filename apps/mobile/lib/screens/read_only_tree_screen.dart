@@ -11,16 +11,17 @@ import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
 import '../models/person.dart';
 import '../models/tree_node.dart';
+import '../services/families.dart';
 import '../services/relation_to_me.dart' show parentWord;
 import '../services/genealogy_api_service.dart';
 import '../services/tree_depth.dart';
 import '../services/waiting_additions.dart';
 import '../theme/app_theme.dart';
+import '../widgets/heritage.dart' show HeritageAvatar;
 import '../widgets/person_avatar.dart';
 import '../widgets/relation_line.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/add_relative.dart';
-import 'add_close_family_screen.dart';
 import '../widgets/stale_notice.dart';
 import '../widgets/waiting_person.dart';
 import 'change_request_screen.dart';
@@ -29,6 +30,7 @@ import 'memorial/memorial_page.dart';
 import 'person_detail_screen.dart';
 import 'tree_graph.dart';
 import 'tree_layout.dart';
+import 'tree_look_helpers.dart';
 import 'tree_path.dart';
 import 'tree_zoom.dart';
 import 'tree_picture_sheet.dart';
@@ -143,6 +145,10 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   _Sheet? _sheet;
   int _revision = 0;
 
+  /// Latest laid-out plan for small trees, so band painting never calls
+  /// `findRenderObject()` during a Stack child transition.
+  TreePlan? _smallPlan;
+
   @override
   void setState(VoidCallback fn) {
     _revision++;
@@ -153,6 +159,21 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   /// of one parent only; this tells which of them are the couple's.
   final Map<String, Set<String>> _childrenOf = {};
   final Set<String> _askedChildren = {};
+
+  /// Confirmed spouse ids per person, so two parents are only joined as a
+  /// couple when the server records them as spouses.
+  final Map<String, Set<String>> _spousesOf = {};
+
+  /// Real sibling TreeNodes fetched from parents who report hiddenChildren.
+  final Map<String, TreeNode> _siblingNodes = {};
+  final Map<String, List<int>> _siblingParents = {};
+  final Set<String> _askedParents = {};
+  bool _meKnownUnder18 = false;
+
+  /// Active family metadata from the server; null when unknown (never invented).
+  String? _familyNameEn;
+  String? _familyNameNe;
+  int? _familyCount;
 
   @override
   void initState() {
@@ -219,6 +240,15 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         _treeRoot = null;
         _waiting = WaitingAdditions.none;
         _childrenOf.clear();
+        _spousesOf.clear();
+        _siblingNodes.clear();
+        _siblingParents.clear();
+        _askedParents.clear();
+        _meKnownUnder18 = false;
+        _familyNameEn = null;
+        _familyNameNe = null;
+        _familyCount = null;
+        _smallPlan = null;
         _folded.clear();
         _way = null;
         _sheet = null;
@@ -238,6 +268,9 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     final target = focus ?? _focusId;
     final request = ++_request;
     _askedChildren.clear();
+    _askedParents.clear();
+    _siblingNodes.clear();
+    _siblingParents.clear();
     _motion.stop();
     setState(() {
       if (back && _history.isNotEmpty) {
@@ -304,6 +337,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   /// Asks the server; a tree already drawn keeps its place and zoom.
   Future<void> _refresh(String target, int request) async {
     unawaited(_loadWaiting());
+    unawaited(_loadFamilyMeta(request));
     try {
       // Refocus a bounded context rather than appending an ever-growing graph.
       // The API rechecks current record/field visibility on every expansion.
@@ -317,6 +351,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         setState(() => _treeRoot = root);
         WidgetsBinding.instance.addPostFrameCallback((_) => _settle(before));
         unawaited(_readBothParents());
+        unawaited(_readCloseFamily());
       }
       if (_staleAt != null) setState(() => _staleAt = null);
     } catch (_) {
@@ -398,8 +433,18 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   TreePlan? get _plan {
     final large = _sheet?.drawn;
     if (large != null) return large.plan;
-    final canvas = _canvasKey.currentContext?.findRenderObject();
-    return canvas is RenderTreeCanvas && canvas.hasSize ? canvas.plan : null;
+    final ctx = _canvasKey.currentContext;
+    if (ctx != null && ctx.mounted) {
+      try {
+        final canvas = ctx.findRenderObject();
+        if (canvas is RenderTreeCanvas && canvas.attached && canvas.hasSize) {
+          return _smallPlan = canvas.plan;
+        }
+      } on FlutterError {
+        // Element is mid-transition inside a Stack rebuild; reuse last plan.
+      }
+    }
+    return _smallPlan;
   }
 
   /// Where the person in focus is inside the drawing.
@@ -444,6 +489,118 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) => _settle(before));
   }
 
+  /// Loads the active family's name and server-reported people count for the
+  /// compact header. Leaves them null when unavailable (never invents a count).
+  Future<void> _loadFamilyMeta(int request) async {
+    if (widget.apiService.authToken == null) return;
+    try {
+      final mine = await loadMyFamilies(widget.apiService);
+      final active = mine.active;
+      if (!_current() || request != _request || active == null) return;
+      final count = active.people > 0 ? active.people : null;
+      if (_familyNameEn == active.nameEnglish &&
+          _familyNameNe == active.nameNepali &&
+          _familyCount == count) {
+        return;
+      }
+      super.setState(() {
+        _familyNameEn = active.nameEnglish;
+        _familyNameNe = active.nameNepali;
+        _familyCount = count;
+      });
+    } catch (_) {}
+  }
+
+  /// Best-effort loader for real siblings of the focus person, confirmed
+  /// parent-couple status, and whether the signed-in person is known under 18.
+  Future<void> _readCloseFamily() async {
+    final root = _treeRoot;
+    if (root == null || _expired || widget.apiService.authToken == null) return;
+    final request = _request;
+    var changed = false;
+
+    // Check minor status & confirmed spouses for root when viewing self.
+    if (root.id == widget.myPersonId && _askedParents.add('self:${root.id}')) {
+      try {
+        final me = await widget.apiService.getPerson(root.id);
+        if (!_current() || request != _request) return;
+        final under18 = isKnownUnder18(me, DateTime.now());
+        if (under18 != _meKnownUnder18) {
+          _meKnownUnder18 = under18;
+          changed = true;
+        }
+      } catch (_) {}
+    }
+
+    // Load confirmed spouse links on parents & grandparents so two parents are
+    // joined by a gold couple ring ONLY when the server records them as spouses.
+    final pairParents = <TreeNode>[];
+    void collectPairs(TreeNode node, int left) {
+      if (left == 0) return;
+      if (node.ancestors.length >= 2) pairParents.add(node.ancestors.first);
+      for (final anc in node.ancestors) {
+        collectPairs(anc, left - 1);
+      }
+    }
+    collectPairs(root, _drawn);
+    for (final p in pairParents.take(6)) {
+      if (!_askedParents.add('sp:${p.id}')) continue;
+      try {
+        final detail = await widget.apiService.getPerson(p.id);
+        if (!_current() || request != _request) return;
+        final ids = {for (final s in detail.spouses) s.targetPersonId};
+        _spousesOf[p.id] = ids;
+        changed = true;
+      } catch (_) {}
+    }
+
+    // Fetch real siblings through root's parents when any parent reports
+    // hiddenChildren > 0 (avoids showing "+1 more child" for a sister who fits).
+    final sibs = <String, TreeNode>{};
+    final sibParents = <String, List<int>>{};
+    final parents = root.ancestors;
+    for (var i = 0; i < parents.length; i++) {
+      final parent = parents[i];
+      if ((parent.hiddenChildren ?? 0) <= 0 && !parent.hasMoreDescendants) {
+        continue;
+      }
+      if (!_askedParents.add('sib:${parent.id}')) continue;
+      try {
+        final sub = await widget.apiService
+            .getTree(parent.id, ancestors: 0, descendants: 1);
+        if (!_current() || request != _request) return;
+        for (final child in sub.children) {
+          if (child.id == root.id) continue;
+          sibs.putIfAbsent(child.id, () => child);
+          final list = sibParents.putIfAbsent(child.id, () => []);
+          if (!list.contains(i)) list.add(i);
+        }
+      } catch (_) {}
+    }
+    if (sibs.isNotEmpty) {
+      // Merge with existing map; keep at most 4 siblings directly beside root
+      // so wide families remain readable.
+      for (final entry in sibs.entries) {
+        if (_siblingNodes.length >= 4 && !_siblingNodes.containsKey(entry.key)) {
+          continue;
+        }
+        _siblingNodes[entry.key] = entry.value;
+        final existing = _siblingParents.putIfAbsent(entry.key, () => []);
+        for (final idx in sibParents[entry.key] ?? const <int>[]) {
+          if (!existing.contains(idx)) existing.add(idx);
+        }
+        existing.sort();
+        changed = true;
+      }
+    }
+
+    if (changed && mounted && !_expired && request == _request) {
+      final before = _middle();
+      setState(() {});
+      WidgetsBinding.instance.addPostFrameCallback((_) => _settle(before));
+    }
+  }
+
   Future<void> _openWaiting(WaitingAddition item) async {
     if (!_current()) return;
     final chosen = await showWaitingPerson(context,
@@ -470,6 +627,11 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
       _expired = false;
       _waiting = WaitingAdditions.none;
       _childrenOf.clear();
+      _spousesOf.clear();
+      _siblingNodes.clear();
+      _siblingParents.clear();
+      _askedParents.clear();
+      _meKnownUnder18 = false;
       _folded.clear();
       _way = null;
       _history.clear();
@@ -737,7 +899,16 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
           if (!didPop && canGoBack && widget.back == null) _goBack();
         },
         child: page);
-    final title = copy(ne: 'वंशवृक्ष', en: 'Family Tree');
+    final title = copy(ne: 'वंशवृक्ष', en: 'Family tree');
+    final famName = context.usesNepali
+        ? (_familyNameNe ?? _familyNameEn)
+        : (_familyNameEn ?? _familyNameNe);
+    final subtitleParts = <String>[
+      if (famName != null && famName.trim().isNotEmpty) famName.trim(),
+      if (_familyCount != null)
+        treePeopleCountText(_familyCount!, nepali: context.usesNepali),
+    ];
+    final subtitle = subtitleParts.isEmpty ? null : subtitleParts.join(' · ');
     final compact = MediaQuery.sizeOf(context).height < 500;
     if (widget.asTab) {
       return holdBack(Scaffold(
@@ -745,9 +916,13 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
           compact
               ? _compactHeader(context, title, back)
               : PageHeader(
+                  compact: true,
                   leading: back,
                   actions: [_menu(context), ...widget.actions],
-                  child: PageTitle(title, showLogo: back == null)),
+                  child: PageTitle(title,
+                      subtitle: subtitle,
+                      showLogo: back == null,
+                      compact: true)),
           Expanded(
               child: MediaQuery.removePadding(
                   context: context,
@@ -883,12 +1058,86 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                 onRetry: () => _refresh(_focusId, _request)),
           ),
         if (_away) _seenFrom(context),
-        Expanded(child: view),
-        // Under the drawing, so they never lie on a name.
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
-          child: _buttons(context),
+        Expanded(
+          child: Stack(
+            children: [
+              Positioned.fill(child: view),
+              if (!_listView && _hints)
+                Positioned(
+                  left: 16,
+                  right: 88,
+                  bottom: 14,
+                  child: IgnorePointer(
+                    child: Text(
+                      copy(
+                          ne: 'ठूलो पार्न दुई पटक छुनुहोस्',
+                          en: 'Tap twice to make it bigger'),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                ),
+              if (_way == null)
+                Positioned(
+                  right: 12,
+                  bottom: 10,
+                  child: _floatingButtons(context),
+                ),
+            ],
+          ),
         ),
+      ],
+    );
+  }
+
+  /// Round "find me" above the 56 px round red "+" button at the lower right.
+  Widget _floatingButtons(BuildContext context) {
+    final copy = context.launchText;
+    final add = copy(ne: 'नातेदार थप्नुहोस्', en: 'Add relative');
+    final canAdd =
+        widget.apiService.authToken != null && _treeRoot?.nameOnly != true;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        if (!_listView)
+          SizedBox(
+            width: 48,
+            height: 48,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: context.colors.surface,
+                boxShadow: [
+                  BoxShadow(
+                    color: context.colors.shadow.withValues(alpha: dark ? .35 : .14),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: IconButton(
+                key: const ValueKey('tree-find-me'),
+                tooltip: widget.myPersonId == null || _away
+                    ? copy(ne: 'बीचमा ल्याउनुहोस्', en: 'Back to the middle')
+                    : copy(ne: 'मलाई देखाउनुहोस्', en: 'Find me'),
+                onPressed: () {
+                  _moved = false;
+                  _fit(showClose: true);
+                },
+                icon: AppIcon(AppGlyph.target,
+                    size: 20, color: context.colors.text),
+              ),
+            ),
+          ),
+        if (canAdd && !_listView) const SizedBox(height: 10),
+        if (canAdd)
+          _roundAddButton(
+            context,
+            label: add,
+            small: false,
+            onPressed: () => _addRelative(_treeRoot!),
+          ),
       ],
     );
   }
@@ -907,18 +1156,12 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
       mainAxisSize: MainAxisSize.min,
       children: [
         if (canAdd)
-          FloatingActionButton.small(
-            key: const ValueKey('tree-add'),
-            heroTag: null,
-            backgroundColor: alone ? context.colors.stone : AppTheme.sindoor,
-            foregroundColor: alone ? context.colors.text : AppTheme.onSindoor,
-            tooltip: add,
+          _roundAddButton(
+            context,
+            label: add,
+            small: true,
+            quiet: alone,
             onPressed: () => _addRelative(_treeRoot!),
-            child: AppIcon(
-              AppGlyph.addPerson,
-              size: 22,
-              color: alone ? context.colors.text : AppTheme.onSindoor,
-            ),
           ),
         if (canAdd && !_listView) const SizedBox(width: 8),
         if (!_listView)
@@ -940,90 +1183,60 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     );
   }
 
-  /// The two things done most, and at first how to make it bigger.
-  Widget _buttons(BuildContext context) {
-    final copy = context.launchText;
-    final add = copy(ne: 'नातेदार थप्नुहोस्', en: 'Add relative');
-    final canAdd =
-        widget.apiService.authToken != null && _treeRoot?.nameOnly != true;
-    // Nobody around the member yet: the one page for all of them comes first.
-    final alone = canAdd &&
-        _treeRoot!.id == widget.myPersonId &&
-        _treeRoot!.spouses.isEmpty &&
-        _treeRoot!.children.isEmpty &&
-        _treeRoot!.ancestors.isEmpty;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (alone)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: FilledButton(
-              key: const ValueKey('tree-add-close'),
-              onPressed: () async {
-                await openAddCloseFamily(context, widget.apiService);
-                if (mounted && !_expired) await _loadTree();
-              },
-              child: Text(
-                  copy(
-                      ne: 'मेरो नजिकको परिवार थप्नुहोस्',
-                      en: 'Add my close family'),
-                  textAlign: TextAlign.center),
-            ),
-          ),
-        if (_hints && !_listView)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: Text(
-                copy(
-                    ne: 'ठूलो पार्न दुई पटक छुनुहोस्',
-                    en: 'Tap twice to make it bigger'),
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodySmall),
-          ),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: [
-            if (canAdd)
-              Expanded(
-                child: FilledButton.icon(
-                  key: const ValueKey('tree-add'),
-                  // One red button at a time.
-                  style: alone
-                      ? FilledButton.styleFrom(
-                          backgroundColor: context.colors.stone,
-                          foregroundColor: context.colors.text)
-                      : null,
-                  onPressed: () => _addRelative(_treeRoot!),
-                  icon: AppIcon(AppGlyph.addPerson,
-                      size: 24,
-                      color: alone ? context.colors.text : AppTheme.onSindoor),
-                  label: Text(add, textAlign: TextAlign.center),
-                ),
+  Widget _roundAddButton(
+    BuildContext context, {
+    required String label,
+    required bool small,
+    bool quiet = false,
+    required VoidCallback onPressed,
+  }) {
+    final fill = quiet ? context.colors.stone : AppTheme.sindoor;
+    final ink = quiet ? context.colors.text : AppTheme.onSindoor;
+    if (small) {
+      return FloatingActionButton.small(
+        key: const ValueKey('tree-add'),
+        heroTag: null,
+        backgroundColor: fill,
+        foregroundColor: ink,
+        tooltip: label,
+        onPressed: onPressed,
+        child: AppIcon(AppGlyph.addPerson, size: 22, color: ink),
+      );
+    }
+    return Semantics(
+      button: true,
+      label: label,
+      child: SizedBox(
+        width: 56,
+        height: 56,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            boxShadow: [
+              BoxShadow(
+                color: context.colors.shadow.withValues(alpha: .28),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
               ),
-            if (canAdd && !_listView) const SizedBox(width: 12),
-            if (!_listView)
-              FloatingActionButton.small(
-                key: const ValueKey('tree-find-me'),
-                heroTag: null,
-                backgroundColor: context.colors.sheet,
-                foregroundColor: context.colors.text,
-                tooltip: widget.myPersonId == null || _away
-                    ? copy(ne: 'बीचमा ल्याउनुहोस्', en: 'Back to the middle')
-                    : copy(ne: 'मलाई देखाउनुहोस्', en: 'Find me'),
-                // The person shown; "Back to me" above leads home.
-                onPressed: () {
-                  _moved = false;
-                  _fit(showClose: true);
-                },
-                child: const AppIcon(AppGlyph.target),
-              ),
-          ],
+            ],
+          ),
+          child: FloatingActionButton(
+            key: const ValueKey('tree-add'),
+            heroTag: null,
+            elevation: 0,
+            shape: const CircleBorder(),
+            backgroundColor: fill,
+            foregroundColor: ink,
+            tooltip: label,
+            onPressed: onPressed,
+            child: const Icon(Icons.add, size: 28),
+          ),
         ),
-      ],
+      ),
     );
   }
+
+  /// Removes unused legacy wide button helper? Keep only compactButtons.
 
   /// Everything done now and then, in words.
   Widget _menu(BuildContext context) {
@@ -1323,6 +1536,10 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
       viewport: _viewportSize,
       level: _forPicture ? TreeLevel.near : _level,
       lit: _forPicture ? null : _way?.idSet,
+      sideways: _sideways,
+      isSelf: _isMe(_treeRoot!),
+      focusName: _nodeName(context, _treeRoot!),
+      forPicture: _forPicture,
       onFar: _comeTo,
     );
   }
@@ -1332,14 +1549,52 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     final people = drawing.people;
     final way = _forPicture ? null : _way?.idSet;
     final level = _forPicture ? TreeLevel.near : _level;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final colors = context.colors;
+    final isSelf = _isMe(_treeRoot!);
+    final focusName = _nodeName(context, _treeRoot!);
+    final faces = {
+      for (final entry in people.entries) entry.key: entry.value.faceSize,
+    };
     final canvas = TreeCanvas(
       key: _canvasKey,
       root: root,
       line: treeGold(context),
       sideways: _sideways,
-      accent: context.colors.accent,
+      accent: colors.accent,
+      ringGround: colors.background,
+      ringStroke: treeRingGold(context),
+      faces: faces,
       lit: way == null ? null : (line) => treeLineLit(line, way, people),
       slots: drawing.inOrder(root, way),
+    );
+    // Soft generation bands behind the tree, painted only (no extra widgets).
+    final bandsLayer = Positioned.fill(
+      child: IgnorePointer(
+        child: ValueListenableBuilder<Matrix4>(
+          valueListenable: _transform,
+          builder: (context, matrix, _) {
+            final plan = _smallPlan;
+            if (!mounted || plan == null || plan.bands.isEmpty) {
+              return const SizedBox.shrink();
+            }
+            return CustomPaint(
+              painter: TreeBandsPainter(
+                plan: plan,
+                view: matrix,
+                viewport: _viewportSize(),
+                sideways: _sideways,
+                dark: dark,
+                nepali: context.usesNepali,
+                isSelf: isSelf,
+                focusName: focusName,
+                labelStyle: Theme.of(context).textTheme.bodySmall,
+                forPicture: _forPicture,
+              ),
+            );
+          },
+        ),
+      ),
     );
     // Farther off the same places hold round pictures: the cards keep their
     // room, so nothing moves when one takes over from the other.
@@ -1347,6 +1602,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     final far = level != TreeLevel.near && plan != null;
     final still = MediaQuery.disableAnimationsOf(context);
     return Stack(children: [
+      if (!far) bandsLayer,
       Visibility(
           visible: !far,
           maintainState: true,
@@ -1369,6 +1625,10 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
             viewport: _viewportSize,
             level: level,
             lit: way,
+            sideways: _sideways,
+            isSelf: isSelf,
+            focusName: focusName,
+            forPicture: _forPicture,
             onFar: _comeTo,
           ),
         ),
@@ -1376,11 +1636,14 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   }
 
   Size _viewportSize() {
-    final viewport =
-        _viewportKey.currentContext?.findRenderObject() as RenderBox?;
-    return viewport != null && viewport.hasSize
-        ? viewport.size
-        : MediaQuery.sizeOf(context);
+    final ctx = _viewportKey.currentContext;
+    if (ctx != null && ctx.mounted) {
+      final viewport = ctx.findRenderObject() as RenderBox?;
+      if (viewport != null && viewport.attached && viewport.hasSize) {
+        return viewport.size;
+      }
+    }
+    return mounted ? MediaQuery.sizeOf(context) : const Size(390, 844);
   }
 
   /// The place [path] in the middle, close enough to read.
@@ -1465,20 +1728,99 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
           ne: '${_nodeName(context, node)} मुनिका $number जना देखाउनुहोस्',
           en: 'Show $count ${count == 1 ? 'person' : 'people'} under ${_nodeName(context, node)}'),
       excludeSemantics: true,
-      child: TextButton.icon(
+      child: _groupPill(
+        context,
         key: ValueKey('tree-unfold-${node.id}'),
-        style: TextButton.styleFrom(
-          backgroundColor: context.colors.field,
-          foregroundColor: context.colors.text,
-          minimumSize: const Size(48, 48),
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          textStyle: _chipWords,
-        ),
-        onPressed: () => _fold(node.id),
-        icon: const Icon(Icons.expand_more, size: 20),
-        label: Text(copy(
+        text: copy(
             ne: '+$number जना',
-            en: '+$count ${count == 1 ? 'person' : 'people'}')),
+            en: '+$count ${count == 1 ? 'person' : 'people'}'),
+        onPressed: () => _fold(node.id),
+      ),
+    );
+  }
+
+  /// Soft pill with two overlapping circles representing a folded group.
+  Widget _groupPill(
+    BuildContext context, {
+    required Key key,
+    required String text,
+    required VoidCallback? onPressed,
+  }) {
+    final colors = context.colors;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final pal = dark ? HeritageAvatar.darkPalette : HeritageAvatar.palette;
+    final c1 = pal[0].$1;
+    final c2 = pal[4].$1;
+    final ring = colors.surface;
+    Widget dot(Color fill) => DecoratedBox(
+          decoration: BoxDecoration(shape: BoxShape.circle, color: ring),
+          child: Padding(
+            padding: const EdgeInsets.all(1.5),
+            child: SizedBox(
+              width: 14,
+              height: 14,
+              child: DecoratedBox(
+                decoration: BoxDecoration(shape: BoxShape.circle, color: fill),
+              ),
+            ),
+          ),
+        );
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+      child: Center(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: colors.surface,
+            borderRadius: BorderRadius.circular(24),
+            boxShadow: [
+              BoxShadow(
+                color: colors.shadow.withValues(alpha: dark ? .32 : .12),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              key: key,
+              borderRadius: BorderRadius.circular(24),
+              onTap: onPressed,
+              child: Container(
+                height: 48,
+                padding: const EdgeInsets.fromLTRB(6, 0, 10, 0),
+                alignment: Alignment.center,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        width: 26,
+                        height: 17,
+                        child: Stack(
+                          children: [
+                            Positioned(left: 0, top: 0, child: dot(c1)),
+                            Positioned(left: 9, top: 0, child: dot(c2)),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        text,
+                        maxLines: 1,
+                        style: _chipWords.copyWith(
+                          fontSize: 13,
+                          color: colors.text,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -1631,6 +1973,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
       // The drawing itself has not changed.
       super.setState(() => _openPending = false);
       unawaited(_readBothParents());
+      unawaited(_readCloseFamily());
     }
     final plan = _plan!;
     final me = plan.cards[_me]!;
@@ -1697,8 +2040,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
       Offset(
         place(viewport.size.width, graph.size.width, shown.left, shown.right,
             me.center.dx),
-        place(viewport.size.height, graph.size.height, shown.top, shown.bottom,
-            me.center.dy),
+        place(math.max(0, viewport.size.height - 20), graph.size.height,
+            shown.top, shown.bottom, me.center.dy),
       ),
       scale,
     );
@@ -1721,7 +2064,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   }
 
   /// Places right beside, one step above, and one step below the person in focus.
-  static final _besides = RegExp(r'^0\.[sw]\d+$'),
+  static final _besides = RegExp(r'^0\.(s|w|b)\d+$'),
       _parents = RegExp(r'^0\.a(\d+|\.w\d+)$'),
       _children = RegExp(r'^0\.c(\d+|\.w\d+)$');
 
@@ -1752,10 +2095,10 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     return all.clamp(.04, .35).toDouble();
   }
 
-  /// Names are never drawn below 14 on opening. Large text stays larger than
-  /// that, but gives way a little to whole cards.
+  /// Names stay readable on opening while letting 4 generations fit comfortably
+  /// on a normal phone screen.
   double get _readableScale =>
-      14.1 /
+      12.5 /
       TreePerson.nameSize /
       (MediaQuery.textScalerOf(context).scale(10) / 10).clamp(1.0, 1.15);
 
@@ -1860,6 +2203,47 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     Navigator.push(context, MaterialPageRoute<void>(builder: (_) => screen));
   }
 
+  bool _isParentPair(TreeNode node) {
+    if (node.ancestors.length < 2) return false;
+    final p0 = node.ancestors[0];
+    final p1 = node.ancestors[1];
+    if (p0.spouses.any((s) => s.id == p1.id) ||
+        p1.spouses.any((s) => s.id == p0.id)) {
+      return true;
+    }
+    return (_spousesOf[p0.id]?.contains(p1.id) ?? false) ||
+        (_spousesOf[p1.id]?.contains(p0.id) ?? false);
+  }
+
+  /// Counts real loaded people reachable from [node] (including drawn siblings,
+  /// excluding empty places and waiting additions).
+  int _realPeopleCount(TreeNode root) {
+    final seen = <String>{};
+    void walk(TreeNode node, int depth) {
+      if (!seen.add(node.id)) return;
+      for (final s in node.spouses) {
+        seen.add(s.id);
+      }
+      if (depth >= _drawn) return;
+      for (final a in node.ancestors) {
+        walk(a, depth + 1);
+      }
+      if (!_folded.contains(node.id)) {
+        for (final c in node.children) {
+          walk(c, depth + 1);
+        }
+      }
+    }
+    walk(root, 0);
+    for (final s in _siblingNodes.values) {
+      seen.add(s.id);
+      for (final sp in s.spouses) {
+        seen.add(sp.id);
+      }
+    }
+    return seen.length;
+  }
+
   /// The place of [node] with everybody drawn around them; their cards go
   /// into [drawing]. [level] counts generations from the focus person along the
   /// direct line: parents are 1, children -1. It is null for anyone off it.
@@ -1869,9 +2253,12 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     _Drawing drawing, {
     required String path,
     required int? level,
+    bool isRootSibling = false,
   }) {
+    final isRoot = path == _me;
     final room = '.'.allMatches(path).length < _drawn;
-    final up = _direction != 'Descendants' && node.ancestors.isNotEmpty;
+    final up =
+        !isRootSibling && _direction != 'Descendants' && node.ancestors.isNotEmpty;
     final folded = _folded.contains(node.id);
     final down =
         _direction != 'Ancestors' && node.children.isNotEmpty && !folded;
@@ -1879,10 +2266,24 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     final cutUp = up && !room && !path.contains('.c');
     final cutDown = down && !room && !path.contains('.a');
 
+    // Subtract drawn siblings from each parent's hiddenChildren chip count so
+    // a sister who is already drawn right beside you never shows "+1 more child".
+    var hiddenDown = cutDown ? node.children.length : 0;
+    var serverHiddenDown = node.hiddenChildren ?? 0;
+    if (!isRoot && path.startsWith('0.a') && path.length <= 4) {
+      final parentIdx = int.tryParse(path.substring(3));
+      if (parentIdx != null) {
+        final drawnForParent = _siblingParents.values
+            .where((list) => list.contains(parentIdx))
+            .length;
+        serverHiddenDown = math.max(0, serverHiddenDown - drawnForParent);
+      }
+    }
+
     // The member's own waiting people, where the drawing has a place for them.
     final waiting =
         _showWaiting ? _waiting.on(node.id) : const <WaitingAddition>[];
-    final above = _place(waiting, 'ADD_PARENT', !path.contains('.c'));
+    final above = _place(waiting, 'ADD_PARENT', !isRootSibling && !path.contains('.c'));
     final below = _place(waiting, 'ADD_CHILD', !path.contains('.a'));
     final beside = _place(waiting, 'ADD_SPOUSE', true);
     final elsewhere = [
@@ -1893,60 +2294,197 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
           item,
     ];
 
+    // Empty dotted places for the signed-in person's own closest family.
+    final missing = isRoot
+        ? computeMissingPlaces(
+            root: node,
+            myPersonId: widget.myPersonId,
+            canAdd: widget.apiService.authToken != null && !node.nameOnly,
+            forPicture: _forPicture,
+            nepali: context.usesNepali,
+            realPeopleShown: _realPeopleCount(node),
+            direction: _direction,
+            knownUnder18: _meKnownUnder18,
+            drawnSiblingsCount: _siblingNodes.length,
+            anyParentHasHiddenSiblings: node.ancestors.any(
+              (p) =>
+                  ((p.hiddenChildren ?? 0) -
+                          _siblingParents.values
+                              .where((l) => l.contains(node.ancestors.indexOf(p)))
+                              .length) >
+                      0 ||
+                  (p.hasMoreDescendants && _siblingNodes.isEmpty),
+            ),
+            waitingTypesOnRoot: {for (final w in waiting) w.type},
+          )
+        : const <MissingPlace>[];
+    final addParent = missing
+        .where((m) => m.kind == MissingPlaceKind.parent)
+        .firstOrNull;
+    final addSibling = missing
+        .where((m) => m.kind == MissingPlaceKind.sibling)
+        .firstOrNull;
+    final addSpouse = missing
+        .where((m) => m.kind == MissingPlaceKind.spouse)
+        .firstOrNull;
+    final addChild = missing
+        .where((m) => m.kind == MissingPlaceKind.child)
+        .firstOrNull;
+
     // Older generations are above, so what is folded there is above too.
-    drawing.put(path, _person(context, node, level: level),
-        above: _foldedUp(context, node, cutUp ? node.ancestors.length : 0),
-        below: [
-          if (folded && _canFold(node))
-            if (!_forPicture) _unfoldChip(context, node) else ...const <Widget>[]
-          else
-            ..._foldedDown(context, node, cutDown ? node.children.length : 0),
-          if (elsewhere.isNotEmpty)
-            _waitingChip(
-                context, elsewhere, node.id, _nodeName(context, node)),
-        ]);
+    drawing.put(
+      path,
+      _person(context, node, level: level, isSibling: isRootSibling),
+      above: _foldedUp(context, node, cutUp ? node.ancestors.length : 0),
+      below: [
+        if (folded && _canFold(node))
+          if (!_forPicture) _unfoldChip(context, node) else ...const <Widget>[]
+        else
+          ..._foldedDown(context, node, hiddenDown,
+              overrideHidden: serverHiddenDown),
+        if (elsewhere.isNotEmpty)
+          _waitingChip(
+              context, elsewhere, node.id, _nodeName(context, node)),
+      ],
+    );
     for (var i = 0; i < node.spouses.length; i++) {
       final spouse = node.spouses[i];
       final hers =
           _showWaiting ? _waiting.on(spouse.id) : const <WaitingAddition>[];
-      drawing.put('$path.s$i', _person(context, spouse, spouse: true), below: [
-        ..._foldedUp(context, spouse),
-        ..._foldedDown(context, spouse, 0),
-        if (hers.isNotEmpty)
-          _waitingChip(context, hers, spouse.id, _nodeName(context, spouse)),
-      ]);
+      drawing.put(
+        '$path.s$i',
+        _person(context, spouse, spouse: true, level: level),
+        below: [
+          ..._foldedUp(context, spouse),
+          ..._foldedDown(context, spouse, 0),
+          if (hers.isNotEmpty)
+            _waitingChip(context, hers, spouse.id, _nodeName(context, spouse)),
+        ],
+      );
+    }
+
+    // Add dotted empty places into drawing (never counted as people, never in list/picture).
+    final parentSpots = <TreeSpot>[
+      if (room && up)
+        for (var i = 0; i < node.ancestors.length; i++)
+          _spot(context, node.ancestors[i], drawing,
+              path: '$path.a$i', level: level != null && level >= 0 ? level + 1 : null),
+      for (var i = 0; i < above.length; i++)
+        _waitingSpot(context, above[i], drawing,
+            path: '$path.a.w$i',
+            level: level != null && level >= 0 ? level + 1 : null),
+    ];
+    var parentPair = room && up && _isParentPair(node);
+    if (addParent != null) {
+      const addPath = '0.a_add';
+      drawing.put(addPath, _addPlacePerson(context, node, addParent, faceSize: 68));
+      parentSpots.add(const TreeSpot(addPath, waiting: true));
+      if (parentSpots.length == 2 && node.ancestors.length == 1) {
+        parentPair = true;
+      }
+    }
+
+    final mateSpots = <TreeMate>[
+      for (var i = 0; i < node.spouses.length; i++) TreeMate('$path.s$i'),
+      ..._waitingMates(context, beside, drawing, path),
+    ];
+    int? addSpouseMateIdx;
+    if (addSpouse != null) {
+      const addPath = '0.s_add';
+      drawing.put(addPath, _addPlacePerson(context, node, addSpouse, faceSize: 62));
+      addSpouseMateIdx = mateSpots.length;
+      mateSpots.add(const TreeMate(addPath, waiting: true));
+    }
+
+    final siblingSpots = <TreeSibling>[];
+    if (isRoot && _direction != 'Ancestors') {
+      var sIdx = 0;
+      for (final entry in _siblingNodes.entries) {
+        final sibPath = '0.b$sIdx';
+        final sNode = entry.value;
+        final pIdx = _siblingParents[entry.key] ?? const <int>[];
+        if (pIdx.isEmpty) continue;
+        final sSpot = _spot(context, sNode, drawing,
+            path: sibPath, level: 0, isRootSibling: true);
+        siblingSpots.add(TreeSibling(sSpot, parentIndices: pIdx));
+        sIdx++;
+      }
+      if (addSibling != null) {
+        const addPath = '0.b_add';
+        drawing.put(
+            addPath, _addPlacePerson(context, node, addSibling, faceSize: 62));
+        final pIndices = parentSpots.isEmpty
+            ? const <int>[]
+            : [for (var i = 0; i < math.min(2, parentSpots.length); i++) i];
+        siblingSpots.add(TreeSibling(
+          const TreeSpot(addPath, waiting: true),
+          parentIndices: pIndices,
+          waiting: true,
+        ));
+      }
     }
 
     final higher = level != null && level >= 0 ? level + 1 : null;
     final lower = level != null && level <= 0 ? level - 1 : null;
+    final kidSpots = <TreeKid>[
+      if (room && down)
+        for (var i = 0; i < node.children.length; i++)
+          TreeKid(
+              _spot(context, node.children[i], drawing,
+                  path: '$path.c$i', level: lower),
+              mate: _otherParent(node, node.children[i])),
+      for (var i = 0; i < below.length; i++)
+        TreeKid(_waitingSpot(context, below[i], drawing,
+            path: '$path.c.w$i', level: lower)),
+    ];
+    if (addChild != null) {
+      const addPath = '0.c_add';
+      drawing.put(addPath, _addPlacePerson(context, node, addChild, faceSize: 60));
+      kidSpots.add(TreeKid(
+        const TreeSpot(addPath, waiting: true),
+        mate: addSpouseMateIdx,
+      ));
+    }
+
+    // Keep unused warning clean for `higher` when needed.
+    assert(higher == null || higher >= 1);
     return TreeSpot(
       path,
-      mates: [
-        for (var i = 0; i < node.spouses.length; i++) TreeMate('$path.s$i'),
-        ..._waitingMates(context, beside, drawing, path),
-      ],
-      parents: [
-        if (room && up)
-          for (var i = 0; i < node.ancestors.length; i++)
-            _spot(context, node.ancestors[i], drawing,
-                path: '$path.a$i', level: higher),
-        for (var i = 0; i < above.length; i++)
-          _waitingSpot(context, above[i], drawing,
-              path: '$path.a.w$i', level: higher),
-      ],
-      kids: [
-        if (room && down)
-          for (var i = 0; i < node.children.length; i++)
-            TreeKid(
-                _spot(context, node.children[i], drawing,
-                    path: '$path.c$i', level: lower),
-                mate: _otherParent(node, node.children[i])),
-        for (var i = 0; i < below.length; i++)
-          TreeKid(_waitingSpot(context, below[i], drawing,
-              path: '$path.c.w$i', level: lower)),
-      ],
+      mates: mateSpots,
+      parents: parentSpots,
+      parentPair: parentPair,
+      kids: kidSpots,
+      siblings: siblingSpots,
     );
   }
+
+  TreePerson _addPlacePerson(
+    BuildContext context,
+    TreeNode root,
+    MissingPlace place, {
+    required double faceSize,
+  }) =>
+      TreePerson(
+        personId: '',
+        name: place.label,
+        avatar: const SizedBox.shrink(),
+        faceSize: faceSize,
+        isAddPlace: true,
+        waiting: true,
+        semanticsLabel: place.semanticsLabel,
+        tapKey: ValueKey('tree-add-place-${place.kind.name}'),
+        onTap: () async {
+          if (!mounted || _expired) return;
+          await showAddRelative(
+            context,
+            api: widget.apiService,
+            personId: root.id,
+            personName: _nodeName(context, root),
+            type: place.addType,
+          );
+          if (mounted && !_expired) await _loadWaiting(refit: true);
+        },
+      );
 
   /// Which of the spouses of [node] is recorded as the other parent.
   int? _otherParent(TreeNode node, TreeNode child) {
@@ -2199,6 +2737,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     TreeNode node, {
     int? level,
     bool spouse = false,
+    bool isSibling = false,
   }) {
     final focus = node.id == _treeRoot?.id;
     final deceased = node.livingStatus == LivingStatus.deceased;
@@ -2207,22 +2746,33 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         ? null
         : spouse
             ? context.launchText(ne: 'जीवनसाथी', en: 'Spouse')
-            : _relation(context, level, node.gender);
-    final generation = !me && relation == null && (focus || node.nameOnly)
+            : isSibling
+                ? context.launchText(
+                    ne: 'दाजुभाइ वा दिदीबहिनी', en: 'Brother or sister')
+                : _relation(context, level, node.gender);
+    final generation = !me && !isSibling && relation == null && (focus || node.nameOnly)
         ? _generationText(context, node)
         : null;
     final name = _nodeName(context, node);
+    final face = treeFaceSize(
+      isMe: me,
+      isFocus: focus,
+      level: level,
+      isSpouse: spouse,
+      isSibling: isSibling,
+    );
     return TreePerson(
       personId: node.id,
       branch: node.branchDisplayName(context.usesNepali),
       name: name,
       focus: focus,
+      faceSize: face,
       avatar: PersonAvatar(
         api: widget.apiService,
         personId: node.id,
         photoVersion: node.photoVersion,
         name: name,
-        size: TreePerson.face,
+        size: face,
         deceased: deceased,
       ),
       lines: [
@@ -2237,7 +2787,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     );
   }
 
-  /// "+12 more": parts of the family that are not drawn yet. One opens there.
+  /// "+12 people": parts of the family that are not drawn yet. One opens there.
   List<Widget> _foldedUp(BuildContext context, TreeNode node,
           [int cutUp = 0]) =>
       [
@@ -2247,20 +2797,20 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
           _more(context, node, (node.hiddenAncestors ?? 0) + cutUp, up: true),
       ];
 
-  List<Widget> _foldedDown(BuildContext context, TreeNode node, int cutDown) =>
-      [
-        if (!_forPicture &&
-            _direction != 'Ancestors' &&
-            (node.hiddenChildren ?? 0) + cutDown > 0)
-          _more(context, node, (node.hiddenChildren ?? 0) + cutDown, up: false),
-      ];
+  List<Widget> _foldedDown(BuildContext context, TreeNode node, int cutDown,
+      {int? overrideHidden}) {
+    final hidden = overrideHidden ?? (node.hiddenChildren ?? 0);
+    return [
+      if (!_forPicture && _direction != 'Ancestors' && hidden + cutDown > 0)
+        _more(context, node, hidden + cutDown, up: false),
+    ];
+  }
 
   Widget _more(BuildContext context, TreeNode node, int count,
       {required bool up}) {
     final copy = context.launchText;
     final name = _nodeName(context, node);
     final number = context.bsNumber(count);
-    final colors = context.colors;
     final openThere = _isLoading ? null : () => _loadTree(focus: node.id);
     return Semantics(
       button: true,
@@ -2274,26 +2824,14 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
               ne: '$name का थप $number सन्तान देखाउनुहोस्',
               en: 'Show $count more ${count == 1 ? 'child' : 'children'} of $name'),
       excludeSemantics: true,
-      child: TextButton.icon(
+      child: _groupPill(
+        context,
         key: ValueKey('tree-more-${up ? 'up' : 'down'}-${node.id}'),
-        style: TextButton.styleFrom(
-          // The shared picture is taken one frame later: no fading of colours.
-          animationDuration: _drawLight ? Duration.zero : null,
-          backgroundColor: colors.field,
-          foregroundColor: colors.text,
-          minimumSize: const Size(48, 48),
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          textStyle: _chipWords,
+        text: copy(
+          ne: '+$number जना',
+          en: '+$count ${count == 1 ? 'person' : 'people'}',
         ),
         onPressed: openThere,
-        icon: Icon(up ? Icons.expand_less : Icons.expand_more, size: 20),
-        label: Text(up
-            ? copy(
-                ne: '+$number थप आमाबुबा',
-                en: '+$count more ${count == 1 ? 'parent' : 'parents'}')
-            : copy(
-                ne: '+$number थप सन्तान',
-                en: '+$count more ${count == 1 ? 'child' : 'children'}')),
       ),
     );
   }
@@ -2510,28 +3048,31 @@ class _Drawing {
   Map<String, int> order(TreeSpot root) =>
       {for (final (i, id) in treeOrder(root).indexed) id: i};
 
-  /// A large family is laid out from measured-ahead heights: every card gets
-  /// the same room, so none has to be built to be placed.
+  /// A large family is laid out from measured-ahead heights: every face gets
+  /// room for its circle + 2-line name + relation + badge without building it.
   TreeDrawn large(BuildContext context, TreeSpot root, bool sideways) {
     final scaler = MediaQuery.textScalerOf(context);
-    final stacked = scaler.scale(10) > 12;
-    final words = 2 * scaler.scale(TreePerson.nameSize) * 1.35 +
-        scaler.scale(15) * 1.3 +
-        scaler.scale(14) * 1.4 +
-        4;
-    final double card = 26 +
-        (stacked
-            ? TreePerson.face + 6 + words
-            : math.max<double>(TreePerson.face, words));
+    final words = 2 * scaler.scale(TreePerson.nameSize) * 1.3 +
+        scaler.scale(13) * 1.3 +
+        scaler.scale(13) * 1.3 +
+        10;
     final cells = {
       for (final MapEntry(key: id, value: place) in _places.entries)
-        id: TreeCell(card,
-            above: place.above.length * 60,
-            below: place.below.length * 60),
+        id: TreeCell(
+          place.card.faceSize + 4 + words,
+          above: place.above.length * 60,
+          below: place.below.length * 60,
+          face: place.card.faceSize,
+        ),
     };
     return TreeDrawn(
-      plan: (sideways ? layoutTreeSideways : layoutTree)(root, cells,
-          width: treeCardWidth),
+      plan: (sideways ? layoutTreeSideways : layoutTree)(
+        root,
+        cells,
+        width: treeCardWidth,
+        gap: treeFaceGap,
+        bandHead: treeBandLabelHeight,
+      ),
       people: people,
       order: order(root),
       above: {

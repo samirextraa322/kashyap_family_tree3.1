@@ -187,7 +187,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Verify ReadOnlyTreeScreen renders ancestor, focus, and child nodes
-      expect(find.text('Family Tree'), findsOneWidget);
+      expect(find.text('Family tree'), findsOneWidget);
       // One language at a time: the English screen shows the English names.
       expect(find.text('Hari Prasad Adhikari (Synthetic Test)'), findsOneWidget);
       expect(find.text('Santosh Adhikari (Synthetic Test)'), findsOneWidget);

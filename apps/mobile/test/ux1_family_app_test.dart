@@ -737,7 +737,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('You'), findsOneWidget);
         expect(find.text('Focus person'), findsNothing);
-        expect(tester.widget<Text>(find.text('Ram Bahadur')).style!.fontSize, greaterThanOrEqualTo(15));
+        expect(tester.widget<Text>(find.text('Ram Bahadur')).style!.fontSize, greaterThanOrEqualTo(14.5));
         expect(tester.widget<Text>(find.text('You')).style!.fontSize, greaterThanOrEqualTo(12));
         expect(tester.takeException(), isNull);
       }

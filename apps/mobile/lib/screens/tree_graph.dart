@@ -7,14 +7,24 @@ import '../localization/launch_copy.dart';
 import '../theme/app_theme.dart';
 import '../widgets/look/app_icon.dart';
 import 'tree_layout.dart';
+import 'tree_look_helpers.dart';
 
-/// Every card is as wide, whatever is on it.
-const treeCardWidth = 166.0;
+/// Slot width for a round face with its name and relation underneath.
+const treeCardWidth = 104.0;
+
+/// Horizontal spacing between neighbouring slots in the round-face tree.
+const treeFaceGap = 16.0;
 
 /// The thin gold of the lines.
 Color treeGold(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark
         ? const Color(0xFFB3935A)
+        : const Color(0xFFC49A45);
+
+/// Stronger gold for couple rings.
+Color treeRingGold(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark
+        ? const Color(0xFFD9B56B)
         : AppTheme.gold;
 
 /// What stands at somebody's place: their card, or a button right above or
@@ -58,11 +68,20 @@ class TreeCanvas extends MultiChildRenderObjectWidget {
       required List<TreeSlot> slots,
       this.sideways = false,
       this.accent = const Color(0x00000000),
+      this.ringGround = const Color(0xFFFFFFFF),
+      this.ringStroke = AppTheme.gold,
+      this.gap = treeFaceGap,
+      this.bandHead = treeBandLabelHeight,
+      this.faces = const {},
       this.lit})
       : super(children: slots);
 
   final TreeSpot root;
-  final Color line, accent;
+  final Color line, accent, ringGround, ringStroke;
+  final double gap, bandHead;
+
+  /// Face diameter for each slot id (so couple lines meet the face circles).
+  final Map<String, double> faces;
 
   /// Left to right instead of top to bottom.
   final bool sideways;
@@ -71,8 +90,8 @@ class TreeCanvas extends MultiChildRenderObjectWidget {
   final bool Function(TreeLine line)? lit;
 
   @override
-  RenderTreeCanvas createRenderObject(BuildContext context) =>
-      RenderTreeCanvas(root, line, sideways, accent, lit);
+  RenderTreeCanvas createRenderObject(BuildContext context) => RenderTreeCanvas(
+      root, line, sideways, accent, ringGround, ringStroke, gap, bandHead, faces, lit);
 
   @override
   void updateRenderObject(
@@ -80,6 +99,8 @@ class TreeCanvas extends MultiChildRenderObjectWidget {
       renderObject
         ..root = root
         ..line = line
+        ..style(ringGround, ringStroke)
+        ..layoutParams(gap, bandHead, faces)
         ..way(sideways, accent, lit);
 }
 
@@ -88,16 +109,44 @@ class RenderTreeCanvas extends RenderBox
         ContainerRenderObjectMixin<RenderBox, _SlotData>,
         RenderBoxContainerDefaultsMixin<RenderBox, _SlotData> {
   RenderTreeCanvas(
-      this._root, this._line, this._sideways, this._accent, this._lit);
+    this._root,
+    this._line,
+    this._sideways,
+    this._accent,
+    this._ringGround,
+    this._ringStroke,
+    this._gap,
+    this._bandHead,
+    this._faces,
+    this._lit,
+  );
 
   bool _sideways;
-  Color _accent;
+  Color _accent, _ringGround, _ringStroke;
+  double _gap, _bandHead;
+  Map<String, double> _faces;
   bool Function(TreeLine line)? _lit;
+
   void way(
       bool sideways, Color accent, bool Function(TreeLine line)? lit) {
     _sideways = sideways;
     _accent = accent;
     _lit = lit;
+    markNeedsLayout();
+  }
+
+  void style(Color ringGround, Color ringStroke) {
+    if (ringGround == _ringGround && ringStroke == _ringStroke) return;
+    _ringGround = ringGround;
+    _ringStroke = ringStroke;
+    markNeedsPaint();
+  }
+
+  void layoutParams(double gap, double bandHead, Map<String, double> faces) {
+    if (gap == _gap && bandHead == _bandHead && faces == _faces) return;
+    _gap = gap;
+    _bandHead = bandHead;
+    _faces = faces;
     markNeedsLayout();
   }
 
@@ -116,7 +165,7 @@ class RenderTreeCanvas extends RenderBox
 
   static const lineWidth = 2.0;
 
-  /// Between a card and its button.
+  /// Between a face slot and a pill/chip below it.
   static const _space = 12.0;
 
   TreePlan? _plan;
@@ -136,7 +185,7 @@ class RenderTreeCanvas extends RenderBox
       child.layout(
           data.part == TreePart.card
               ? const BoxConstraints.tightFor(width: treeCardWidth)
-              : const BoxConstraints(maxWidth: treeCardWidth),
+              : const BoxConstraints(maxWidth: treeCardWidth + 8),
           parentUsesSize: true);
       final own = heights.putIfAbsent(data.id, () => [0, 0, 0]);
       own[data.part.index] +=
@@ -144,13 +193,21 @@ class RenderTreeCanvas extends RenderBox
       child = data.nextSibling;
     }
     final plan = _plan = (_sideways ? layoutTreeSideways : layoutTree)(
-        _root,
-        {
-          for (final MapEntry(key: id, value: [above, card, below])
-              in heights.entries)
-            id: TreeCell(card, above: above, below: below),
-        },
-        width: treeCardWidth);
+      _root,
+      {
+        for (final MapEntry(key: id, value: [above, card, below])
+            in heights.entries)
+          id: TreeCell(
+            card,
+            above: above,
+            below: below,
+            face: _faces[id] ?? 0,
+          ),
+      },
+      width: treeCardWidth,
+      gap: _gap,
+      bandHead: _bandHead,
+    );
 
     final under = <String, double>{};
     child = firstChild;
@@ -200,17 +257,42 @@ class RenderTreeCanvas extends RenderBox
       context.canvas.clipPath(visible);
     }
     final lit = _lit;
-    paintTreeLines(context.canvas,
-        lit == null ? plan.lines : plan.lines.where((line) => !lit(line)),
-        color: lit == null ? _line : _line.withValues(alpha: .25),
-        width: lineWidth);
+    paintTreeLines(
+      context.canvas,
+      lit == null ? plan.lines : plan.lines.where((line) => !lit(line)),
+      color: lit == null ? _line : _line.withValues(alpha: .25),
+      width: lineWidth,
+      plan: plan,
+      rings: lit == null
+          ? plan.rings
+          : plan.rings.where((r) => !_ringLit(r, lit, plan)),
+      ringGround: _ringGround,
+      ringStroke: lit == null ? _ringStroke : _ringStroke.withValues(alpha: .25),
+    );
     if (lit != null) {
-      paintTreeLines(context.canvas, plan.lines.where(lit),
-          color: _accent, width: lineWidth * 1.8);
+      paintTreeLines(
+        context.canvas,
+        plan.lines.where(lit),
+        color: _accent,
+        width: lineWidth * 1.8,
+        plan: plan,
+        rings: plan.rings.where((r) => _ringLit(r, lit, plan)),
+        ringGround: _ringGround,
+        ringStroke: _accent,
+      );
     }
     context.canvas.restore();
     defaultPaint(context, offset);
   }
+
+  static bool _ringLit(
+      TreeCoupleRing r, bool Function(TreeLine line) lit, TreePlan plan) =>
+      plan.lines.any((l) =>
+          l.kind == TreeLineKind.couple &&
+          l.from.length == 1 &&
+          l.from.single == r.a &&
+          l.to == r.b &&
+          lit(l));
 
   @override
   bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
@@ -218,15 +300,32 @@ class RenderTreeCanvas extends RenderBox
 }
 
 /// Lines with soft corners; dotted where not confirmed yet.
-void paintTreeLines(Canvas canvas, Iterable<TreeLine> lines,
-    {required Color color, required double width}) {
+/// When [plan] is given, horizontal couple lines extend inward to touch the
+/// round face circles and gold [rings] are drawn on top of couple midpoints.
+void paintTreeLines(
+  Canvas canvas,
+  Iterable<TreeLine> lines, {
+  required Color color,
+  required double width,
+  TreePlan? plan,
+  Iterable<TreeCoupleRing> rings = const [],
+  Color ringGround = const Color(0xFFFFFFFF),
+  Color? ringStroke,
+  double ringRadius = 6.0,
+}) {
   final solid = Path(), dots = Path();
-  for (final line in lines) {
+  for (var line in lines) {
+    if (plan != null &&
+        line.kind == TreeLineKind.couple &&
+        line.points.length == 2 &&
+        (line.points[0].dy - line.points[1].dy).abs() < .5) {
+      line = _touchFaces(line, plan);
+    }
     final path = _rounded(line.points);
     if (line.waiting) {
       for (final part in path.computeMetrics()) {
         for (var at = 0.0; at < part.length; at += 8) {
-          dots.addPath(part.extractPath(at, at + 2.5), Offset.zero);
+          dots.addPath(part.extractPath(at, math.min(at + 3, part.length)), Offset.zero);
         }
       }
     } else {
@@ -236,10 +335,50 @@ void paintTreeLines(Canvas canvas, Iterable<TreeLine> lines,
   final pen = Paint()
     ..color = color
     ..style = PaintingStyle.stroke
-    ..strokeWidth = width;
+    ..strokeWidth = width
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round;
   canvas
     ..drawPath(solid, pen)
-    ..drawPath(dots, pen..strokeCap = StrokeCap.round);
+    ..drawPath(dots, pen);
+  if (rings.isNotEmpty) {
+    final fill = Paint()
+      ..color = ringGround
+      ..style = PaintingStyle.fill;
+    final stroke = Paint()
+      ..color = ringStroke ?? color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = width;
+    for (final ring in rings) {
+      canvas
+        ..drawCircle(ring.center, ringRadius, fill)
+        ..drawCircle(ring.center, ringRadius, stroke);
+    }
+  }
+}
+
+/// Extends an adjacent horizontal couple line inward from the slot edges to
+/// the edges of the round faces centered inside those slots.
+TreeLine _touchFaces(TreeLine line, TreePlan plan) {
+  final a = plan.cards[line.from.single];
+  final b = plan.cards[line.to];
+  final fa = plan.cells[line.from.single]?.face ?? 0;
+  final fb = plan.cells[line.to]?.face ?? 0;
+  if (a == null || b == null || fa <= 0 || fb <= 0) return line;
+  final p0 = line.points[0], p1 = line.points[1];
+  final right = p1.dx >= p0.dx;
+  final padA = (a.width - fa) / 2;
+  final padB = (b.width - fb) / 2;
+  return TreeLine(
+    line.kind,
+    line.from,
+    line.to,
+    [
+      Offset(right ? p0.dx - padA : p0.dx + padA, p0.dy),
+      Offset(right ? p1.dx + padB : p1.dx - padB, p1.dy),
+    ],
+    waiting: line.waiting,
+  );
 }
 
 Path _rounded(List<Offset> points) {
@@ -343,7 +482,7 @@ class TreeEdges extends StatelessWidget {
   }
 }
 
-/// A soft card with a face, the name and short lines beside it.
+/// A round face with the name and short relation word under it, no box.
 class TreePerson extends StatelessWidget {
   const TreePerson({
     super.key,
@@ -357,9 +496,11 @@ class TreePerson extends StatelessWidget {
     this.memory,
     this.focus = false,
     this.waiting = false,
-    this.stacked = false,
+    this.stacked = true,
     this.personId = '',
     this.branch,
+    this.faceSize = 60,
+    this.isAddPlace = false,
   });
 
   final String personId;
@@ -369,7 +510,7 @@ class TreePerson extends StatelessWidget {
 
   final String name;
 
-  /// The face itself, a photo or initials, [face] wide.
+  /// The face itself, a photo or initials, [faceSize] wide.
   final Widget avatar;
 
   /// Relation and status, already in the chosen language.
@@ -379,116 +520,167 @@ class TreePerson extends StatelessWidget {
   final String? you, memory;
   final bool focus;
 
-  /// Not in the tree yet: a flat card without a shadow.
+  /// Not in the tree yet: soft face without a shadow.
   final bool waiting;
 
-  /// Face over name because a card beside this one needs it, so that the
-  /// cards of one row look alike.
+  /// Kept for compatibility with earlier callers; round faces are always stacked.
   final bool stacked;
+
+  /// Dotted circle with a plus for an empty closest-family spot.
+  final bool isAddPlace;
+
+  final double faceSize;
   final String semanticsLabel;
   final Key tapKey;
   final VoidCallback onTap;
 
-  static const face = 48.0, nameSize = 17.0;
-  static const _side = 10.0;
+  static const face = 60.0, nameSize = 14.5;
 
-  TreePerson asStacked() => TreePerson(
-        key: key,
-        name: name,
-        avatar: avatar,
-        semanticsLabel: semanticsLabel,
-        tapKey: tapKey,
-        onTap: onTap,
-        lines: lines,
-        you: you,
-        memory: memory,
-        focus: focus,
-        waiting: waiting,
-        stacked: true,
-        personId: personId,
-        branch: branch,
-      );
+  TreePerson asStacked() => this;
 
-  TextStyle _nameStyle(BuildContext context) => TextStyle(
+  TextStyle _nameStyle(BuildContext context) {
+    final colors = context.colors;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return TextStyle(
       fontSize: nameSize,
-      height: context.usesNepali ? 1.35 : 1.25,
-      fontWeight: focus ? FontWeight.w700 : FontWeight.w600,
-      color: context.colors.text);
+      height: context.usesNepali ? 1.3 : 1.15,
+      fontWeight: isAddPlace
+          ? FontWeight.w500
+          : (focus || you != null ? FontWeight.w700 : FontWeight.w600),
+      color: isAddPlace
+          ? (dark ? const Color(0xFFD9B56B) : const Color(0xFF8A6420))
+          : (waiting ? colors.muted : colors.text),
+    );
+  }
 
-  /// Whether this card's own name has to go under the face.
-  bool needsStack(BuildContext context) =>
-      !_fitsBeside(context, _nameStyle(context));
+  /// Round faces always keep their name cleanly underneath.
+  bool needsStack(BuildContext context) => true;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final stacked = this.stacked || needsStack(context);
     final nameStyle = _nameStyle(context);
-    final align = stacked ? TextAlign.center : TextAlign.start;
+    final isYou = you != null;
     final words = Column(
       mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment:
-          stacked ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Text(name,
-            textAlign: align,
-            // The card grows with a long name and the layout measures it, so
-            // no two cards meet. With very large words two lines stay, or a
-            // family would no longer fit on the screen it opens on.
-            maxLines:
-                MediaQuery.textScalerOf(context).scale(10) > 13 ? 2 : 4,
-            overflow: TextOverflow.ellipsis,
-            style: nameStyle),
+        Text(
+          name,
+          textAlign: TextAlign.center,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: nameStyle,
+        ),
         for (final line in lines)
-          Text(line.replaceAll('/', '/\u200B'),
-              textAlign: align,
-              style: TextStyle(
-                  fontSize: 15, height: 1.3, color: colors.muted)),
-        if (you != null)
-          _pill(you!, dark ? colors.background : colors.surface, colors.accent),
+          Text(
+            line.replaceAll('/', '/\u200B'),
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 13,
+              height: context.usesNepali ? 1.25 : 1.2,
+              color: colors.muted,
+            ),
+          ),
+        if (isYou) _pill(you!, colors.accent, colors.background),
         if (memory != null) _pill(memory!, colors.field, colors.muted),
       ],
     );
-    final radius = BorderRadius.circular(22);
-    return Semantics(
-      button: true,
-      label: semanticsLabel,
-      child: DecoratedBox(
+
+    final Widget faceWidget;
+    if (isAddPlace) {
+      faceWidget = SizedBox(
+        width: faceSize,
+        height: faceSize,
+        child: CustomPaint(
+          painter: _DottedCirclePainter(
+            fill: dark ? const Color(0xFF241C16) : const Color(0xFFFFFBF5),
+            stroke: dark ? const Color(0xFFD9B56B) : const Color(0xFFC39A4A),
+          ),
+          child: Center(
+            child: Icon(
+              Icons.add,
+              size: faceSize * 0.4,
+              color: dark ? const Color(0xFFD9B56B) : const Color(0xFF9A7429),
+            ),
+          ),
+        ),
+      );
+    } else if (isYou) {
+      // Red ring with a crisp gap around "You" — nested circles avoid Border.all.
+      faceWidget = DecoratedBox(
         decoration: BoxDecoration(
-          borderRadius: radius,
-          color: waiting
-              ? colors.field
-              : you != null
-                  ? (dark ? const Color(0xFF4A222B) : const Color(0xFFFAE6E9))
-                  : colors.stone,
+          shape: BoxShape.circle,
+          color: colors.accent,
+          boxShadow: [
+            BoxShadow(
+              color: colors.shadow.withValues(alpha: dark ? .35 : .14),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(2.5),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: colors.background,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(3),
+              child: SizedBox(
+                width: math.max(40, faceSize - 11),
+                height: math.max(40, faceSize - 11),
+                child: FittedBox(child: avatar),
+              ),
+            ),
+          ),
+        ),
+      );
+    } else {
+      faceWidget = DecoratedBox(
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
           boxShadow: [
             if (!waiting)
               BoxShadow(
-                  color: colors.shadow.withValues(alpha: dark ? .35 : .09),
-                  blurRadius: 12,
-                  offset: const Offset(0, 3)),
+                color: colors.shadow.withValues(alpha: dark ? .32 : .14),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
+              ),
           ],
         ),
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            key: tapKey,
-            borderRadius: radius,
-            onTap: onTap,
-            child: Padding(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: _side, vertical: 12),
-              child: stacked
-                  ? Column(
-                      mainAxisSize: MainAxisSize.min,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [avatar, const SizedBox(height: 6), words])
-                  : Row(children: [
-                      avatar,
-                      const SizedBox(width: _side),
-                      Expanded(child: words),
-                    ]),
+        child: SizedBox(
+          width: faceSize,
+          height: faceSize,
+          child: FittedBox(child: avatar),
+        ),
+      );
+    }
+
+    return Semantics(
+      button: true,
+      label: semanticsLabel,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          key: tapKey,
+          borderRadius: BorderRadius.circular(20),
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                faceWidget,
+                const SizedBox(height: 4),
+                words,
+              ],
             ),
           ),
         ),
@@ -496,37 +688,188 @@ class TreePerson extends StatelessWidget {
     );
   }
 
-  /// Large words, or one very long name, go under the face instead of being
-  /// broken in the middle.
-  bool _fitsBeside(BuildContext context, TextStyle style) {
-    const room = treeCardWidth - face - 3 * _side;
-    final painter = TextPainter(
-        textDirection: TextDirection.ltr,
-        textScaler: MediaQuery.textScalerOf(context),
-        text: TextSpan(
-            style: DefaultTextStyle.of(context).style.merge(style),
-            text: name.trim().replaceAll(RegExp(r'\s+'), '\n')))
-      ..layout();
-    final fits = painter.width <= room &&
-        MediaQuery.textScalerOf(context).scale(10) <= 12;
-    painter.dispose();
-    return fits;
-  }
-
   Widget _pill(String word, Color ground, Color ink) => Padding(
         padding: const EdgeInsets.only(top: 2),
         child: DecoratedBox(
           decoration: BoxDecoration(
-              color: ground, borderRadius: BorderRadius.circular(14)),
+              color: ground, borderRadius: BorderRadius.circular(10)),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 1),
             child: Text(word,
                 style: TextStyle(
-                    fontSize: 14,
-                    height: 1.4,
+                    fontSize: 13,
+                    height: 1.3,
                     fontWeight: FontWeight.w600,
                     color: ink)),
           ),
         ),
       );
+}
+
+class _DottedCirclePainter extends CustomPainter {
+  const _DottedCirclePainter({required this.fill, required this.stroke});
+
+  final Color fill, stroke;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = math.min(size.width, size.height) / 2 - 1;
+    canvas.drawCircle(center, radius, Paint()..color = fill);
+    final path = Path()
+      ..addOval(Rect.fromCircle(center: center, radius: radius));
+    final dashes = Path();
+    for (final metric in path.computeMetrics()) {
+      for (var d = 0.0; d < metric.length; d += 7.5) {
+        dashes.addPath(
+            metric.extractPath(d, math.min(d + 4, metric.length)), Offset.zero);
+      }
+    }
+    canvas.drawPath(
+      dashes,
+      Paint()
+        ..color = stroke
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_DottedCirclePainter old) =>
+      old.fill != fill || old.stroke != stroke;
+}
+
+/// Paints soft rounded generation bands and readable gold labels behind the tree.
+/// Bands are painted directly on the canvas so even 10,000-person trees stay fast.
+class TreeBandsPainter extends CustomPainter {
+  TreeBandsPainter({
+    required this.plan,
+    required this.view,
+    required this.viewport,
+    required this.sideways,
+    required this.dark,
+    required this.nepali,
+    required this.isSelf,
+    required this.focusName,
+    this.labelStyle,
+    this.forPicture = false,
+  });
+
+  final TreePlan plan;
+  final Matrix4 view;
+  final Size viewport;
+  final bool sideways, dark, nepali, isSelf, forPicture;
+  final String focusName;
+  final TextStyle? labelStyle;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (plan.bands.isEmpty) return;
+    final scale = forPicture ? 1.0 : view.getMaxScaleOnAxis().clamp(0.01, 4.0);
+    final seen = forPicture
+        ? (Offset.zero & size)
+        : MatrixUtils.inverseTransformRect(view, Offset.zero & viewport);
+    const pad = 10.0;
+    final labelFontSize = forPicture ? 13.0 : (13.0 / scale).clamp(13.0, 22.0);
+    final radius = Radius.circular(sideways ? 20 : 24);
+    for (final band in plan.bands) {
+      final tones = generationBandColors(band.delta, dark: dark);
+      final bg = Color(tones.bg);
+      final labelColor = Color(tones.label);
+      final labelText = generationBandLabel(
+        band.delta,
+        nepali: nepali,
+        isSelf: isSelf,
+        focusName: focusName,
+      );
+      if (sideways) {
+        final top = math.min(pad, seen.top + pad);
+        final bottom = math.max(size.height - pad, seen.bottom - pad);
+        final rect = Rect.fromLTRB(band.start, top, band.end, bottom);
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(rect, radius),
+          Paint()..color = bg,
+        );
+        _paintLabel(
+          canvas,
+          labelText,
+          labelColor,
+          bg,
+          labelFontSize,
+          right: rect.right - 8,
+          top: (seen.top + 8).clamp(rect.top + 4, rect.bottom - 24),
+        );
+      } else {
+        final left = math.min(pad, seen.left + pad);
+        final right = math.max(size.width - pad, seen.right - pad);
+        final rect = Rect.fromLTRB(left, band.start, right, band.end);
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(rect, radius),
+          Paint()..color = bg,
+        );
+        final pinnedRight = forPicture
+            ? rect.right - 14
+            : math.min(rect.right - 14, seen.right - 14);
+        _paintLabel(
+          canvas,
+          labelText,
+          labelColor,
+          bg,
+          labelFontSize,
+          right: math.max(rect.left + 80, pinnedRight),
+          top: rect.top + 5,
+        );
+      }
+    }
+  }
+
+  void _paintLabel(
+    Canvas canvas,
+    String text,
+    Color ink,
+    Color bg,
+    double fontSize, {
+    required double right,
+    required double top,
+  }) {
+    final base = labelStyle ?? AppTheme.editorial;
+    final painter = TextPainter(
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+      text: TextSpan(
+        text: text,
+        style: base.copyWith(
+          fontSize: fontSize,
+          fontWeight: FontWeight.w600,
+          color: ink,
+          height: 1.2,
+        ),
+      ),
+    )..layout();
+    final x = right - painter.width;
+    // Soft halo matching the band so a vertical line passing behind never hurts legibility.
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(x - 4, top - 1, painter.width + 8, painter.height + 2),
+        const Radius.circular(6),
+      ),
+      Paint()..color = bg.withValues(alpha: 0.94),
+    );
+    painter.paint(canvas, Offset(x, top));
+    painter.dispose();
+  }
+
+  @override
+  bool shouldRepaint(TreeBandsPainter old) =>
+      old.plan != plan ||
+      old.view != view ||
+      old.viewport != viewport ||
+      old.sideways != sideways ||
+      old.dark != dark ||
+      old.nepali != nepali ||
+      old.isSelf != isSelf ||
+      old.focusName != focusName ||
+      old.labelStyle != labelStyle ||
+      old.forPicture != forPicture;
 }
