@@ -95,7 +95,10 @@ describe('Family branches: a merge of two records that branches start from', () 
     // By somebody inside both private branches, so that both records are within their reach.
     await t.parent(`${outer}kid`, 'Prvadmin');
     await refused(outer, `${outer}kid`, 'MERGE_BOTH_START_BRANCH');
-    await refused('Harka', `${outer}kid`, 'MERGE_BOTH_START_BRANCH');
+    // And from the other side: an open branch elsewhere kept, the inner private one merged into it.
+    const other = await line();
+    await started(other);
+    await refused(other, `${outer}kid`, 'MERGE_BOTH_START_BRANCH');
     await q('DELETE FROM parent_links WHERE parent_id=$1 AND child_id=$2', [t.p[`${outer}kid`], t.p.Prvadmin]);
     await q('UPDATE family_branches SET is_private=FALSE WHERE id=$1', [inner]);
   });
