@@ -74,7 +74,7 @@ class HomeHeroCard extends StatelessWidget {
               // above them would help.
               : large
                   ? head
-                  : EventFace(date: day, words: head, temple: true),
+                  : EventFace(date: day, words: head),
           if (large && ask != null) ...[
             const SizedBox(height: 4),
             ask,

@@ -10,6 +10,7 @@ import '../services/friendly_error.dart';
 import '../services/genealogy_api_service.dart';
 import '../services/waiting_additions.dart';
 import '../theme/app_theme.dart';
+import '../widgets/notification_invite.dart';
 import '../widgets/date_typing.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
@@ -724,6 +725,7 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
             status,
             added ? _Sent._added : row['confirmation'] as String?,
             row['confirmationReason'] == 'REQUESTER_BIRTH_DATE_MISSING'));
+        markNotificationWorthyAct(widget.api);
         if (!added &&
             row['requestId'] is String &&
             (slot == 'f' || slot == 'm' || slot == 's')) {

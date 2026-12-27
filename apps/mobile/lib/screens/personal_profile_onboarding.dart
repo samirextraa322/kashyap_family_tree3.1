@@ -737,11 +737,16 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
               en: 'Nepali (BS) birth dates cannot be saved yet. Use AD if you know your exact AD date.')),
         ),
       const SizedBox(height: 16),
-      Text(
-          copy(
-              ne: 'यो तपाईंको खाताको विवरण हो। परिवारसँग जोडिन अर्को व्यक्तिले पुष्टि गर्नुपर्छ।',
-              en: 'This sets up your account. Someone in the family confirms before you are connected.'),
-          style: Theme.of(context).textTheme.bodySmall),
+      ListenableBuilder(
+        listenable: widget.api.joinInvitation,
+        builder: (context, _) => widget.api.joinInvitation.token != null
+            ? const SizedBox.shrink()
+            : Text(
+                copy(
+                    ne: 'यो तपाईंको खाताको विवरण हो। परिवारसँग जोडिन अर्को व्यक्तिले पुष्टि गर्नुपर्छ।',
+                    en: 'This sets up your account. Someone in the family confirms before you are connected.'),
+                style: Theme.of(context).textTheme.bodySmall),
+      ),
           ];
   }
 
@@ -802,6 +807,32 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
                             ),
                           ),
                           const SizedBox(height: 24),
+                          ListenableBuilder(
+                            listenable: widget.api.joinInvitation,
+                            builder: (context, _) =>
+                                widget.api.joinInvitation.token == null
+                                    ? const SizedBox.shrink()
+                                    : Container(
+                                        key: const Key('onboarding-invited'),
+                                        margin:
+                                            const EdgeInsets.only(bottom: 16),
+                                        padding: const EdgeInsets.all(16),
+                                        decoration: BoxDecoration(
+                                          color: context.colors.softPeach,
+                                          borderRadius:
+                                              BorderRadius.circular(20),
+                                        ),
+                                        child: Text(
+                                          copy(
+                                            ne: 'तपाईंलाई निम्तो आएको छ। यो विवरण भरेपछि निम्तो खुल्नेछ।',
+                                            en: 'You have an invitation. It opens right after these details.',
+                                          ),
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodyLarge,
+                                        ),
+                                      ),
+                          ),
                           ...switch (_step) {
                             0 => _nameStep(context),
                             _ => _birthStep(context),

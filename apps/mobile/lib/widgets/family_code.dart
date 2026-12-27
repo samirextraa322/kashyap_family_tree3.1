@@ -5,6 +5,7 @@ import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
 import '../services/join_invitation.dart';
 import '../theme/app_theme.dart';
+import 'notification_invite.dart';
 
 /// The code inside [text], so that pasting a relative's whole message works.
 String? familyCodeIn(String text) {
@@ -21,10 +22,16 @@ class FamilyCodeBox extends StatefulWidget {
       required this.api,
       required this.onRedeemed,
       this.onLink,
-      this.title});
+      this.title,
+      this.familyCodes,
+      this.relativeInvites});
 
   /// Its own heading, given whether a link may be pasted too.
   final String Function(bool links)? title;
+
+  /// Optional pre-loaded server flags so callers make one capabilities call.
+  final bool? familyCodes;
+  final bool? relativeInvites;
 
   final GenealogyApiService api;
 
@@ -53,6 +60,13 @@ class _FamilyCodeBoxState extends State<FamilyCodeBox> {
   void initState() {
     super.initState();
     _session = widget.api.pushSessionGeneration;
+    if (widget.familyCodes != null || widget.relativeInvites != null) {
+      final codes = widget.familyCodes ?? false;
+      final links = widget.relativeInvites ?? false;
+      _available = codes || links;
+      _links = links;
+      return;
+    }
     widget.api.capabilities().then((capabilities) {
       if (!_current) return;
       setState(() {
@@ -60,6 +74,20 @@ class _FamilyCodeBoxState extends State<FamilyCodeBox> {
         _links = capabilities.relativeInvites;
       });
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant FamilyCodeBox oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.familyCodes != oldWidget.familyCodes ||
+        widget.relativeInvites != oldWidget.relativeInvites) {
+      if (widget.familyCodes != null || widget.relativeInvites != null) {
+        final codes = widget.familyCodes ?? false;
+        final links = widget.relativeInvites ?? false;
+        _available = codes || links;
+        _links = links;
+      }
+    }
   }
 
   @override
@@ -115,6 +143,7 @@ class _FamilyCodeBoxState extends State<FamilyCodeBox> {
       await widget.api.requestJson('/genealogy/family-codes/redeem',
           method: 'POST', data: {'code': code});
       if (!_current) return;
+      markNotificationWorthyAct(widget.api);
       setState(() {
         _busy = false;
         _done = true;

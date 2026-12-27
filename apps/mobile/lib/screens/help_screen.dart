@@ -423,13 +423,13 @@ const List<HelpGroup> helpGroups = [
         questionNe: 'मेरो पोस्ट कसले देख्छ?',
         stepsEn: [
           'On “Community”, tap the line under the writing box before posting.',
-          'Choose “My relatives” or “Everyone in the app”.',
+          'Choose “My relatives” or “Everyone in my family”.',
           'After posting, open the post menu and tap “Who can see it” to change it.',
           'If your page is set to “Only me”, relatives cannot see your post.',
         ],
         stepsNe: [
           '“समुदाय” मा पोस्ट लेख्नुअघि बाकसमुनिको हरफमा थिच्नुहोस्।',
-          '“मेरा आफन्त” वा “एपका सबै जना” छान्नुहोस्।',
+          '“मेरा आफन्त” वा “मेरो परिवारका सबै जना” छान्नुहोस्।',
           'पोस्ट गरेपछि बदल्नुपरे पोस्टको मेनुमा “कसले देख्ने” थिच्नुहोस्।',
           'तपाईंको पृष्ठ “म मात्र” मा भए आफन्तले पोस्ट देख्न सक्दैनन्।',
         ],

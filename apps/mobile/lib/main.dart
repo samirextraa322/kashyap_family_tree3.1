@@ -116,6 +116,9 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
     };
     if (widget.initialToken != null) {
       _apiService.setAuthToken(widget.initialToken);
+      unawaited(SharedPreferencesAsync()
+          .setBool(signedInBeforeKey, true)
+          .catchError((Object _) {}));
       _loading = false;
       _resumePush();
       _startInboxEvents();
@@ -265,7 +268,13 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
           ? AuthenticatorScreen(apiService: _apiService, child: () => _authenticatedSearch())
           : SignInScreen(apiService: _apiService, accountDeletionConfirmed: _accountDeleted,
               onLanguageSelected: _selectLanguage,
-              onSignedIn: () { setState(() { _accountDeleted = false; _sessionEpoch++; }); _resumePush(); }),
+              onSignedIn: () {
+                unawaited(SharedPreferencesAsync()
+                    .setBool(signedInBeforeKey, true)
+                    .catchError((Object _) {}));
+                setState(() { _accountDeleted = false; _sessionEpoch++; });
+                _resumePush();
+              }),
     );
   }
 

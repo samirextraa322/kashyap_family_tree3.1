@@ -7,6 +7,7 @@ import '../../localization/launch_copy.dart';
 import '../../services/friendly_error.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../services/relative_invitations.dart';
+import '../../widgets/notification_invite.dart';
 import '../access_invite_screen.dart' show inviteShareChannel;
 import '../../theme/app_theme.dart';
 import '../../widgets/heritage.dart';
@@ -78,6 +79,7 @@ class _JoinInvitationScreenState extends State<JoinInvitationScreen> {
     try {
       await widget.api.answerInvitation(widget.token, isMe: isMe);
       if (!_current) return;
+      if (isMe) markNotificationWorthyAct(widget.api);
       await widget.api.joinInvitation.forget();
       if (!_current) return;
       setState(() => _step = isMe ? _Step.waiting : _Step.notMe);
