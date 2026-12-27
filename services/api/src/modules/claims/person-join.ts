@@ -1,5 +1,6 @@
-import { closeQrAccount } from '../../database/repositories/end-sessions';
+import { closeQrAccount, endSessions } from '../../database/repositories/end-sessions';
 import { clearAfterSeparation } from '../../database/repositories/separate-account';
+import { familyCodeJoinEnabled } from '../../platform/config/family-code-join';
 import { ConflictException, ServiceUnavailableException } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { Role } from '@kashyap/contracts';
@@ -95,6 +96,32 @@ export async function joinAccountToPerson(tx: PoolClient, users: UserRepository,
   await tx.query('UPDATE persons SET claimed_user_id=$1,is_claimed=true,version=version+1,updated_at=NOW() WHERE id=$2', [userId, person.id]);
   await startMembership(tx, userId, person.id);
   await users.assignRole(userId, Role.VERIFIED_MEMBER, person.branch_id, grantedBy, tx);
+  if (familyCodeJoinEnabled()) {
+    const taken = (await tx.query<{ id: string; account_id: string; code_id: string }>(
+      `UPDATE family_code_join_requests
+          SET status = 'ENDED_PLACE_TAKEN', ended_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+        WHERE target_person_id = $1 AND kind = 'CLAIM_EXISTING' AND status = 'WAITING' AND account_id <> $2
+        RETURNING id, account_id, code_id`,
+      [person.id, userId],
+    )).rows;
+    for (const row of taken) {
+      await tx.query(
+        'UPDATE family_code_uses SET ended_at = COALESCE(ended_at, CURRENT_TIMESTAMP) WHERE code_id = $1 AND account_id = $2 AND ended_at IS NULL',
+        [row.code_id, row.account_id],
+      );
+      const keep = (await tx.query<{ keep: boolean }>(
+        `SELECT (
+           EXISTS (SELECT 1 FROM user_accounts u WHERE u.id = $1 AND u.person_id IS NOT NULL)
+           OR EXISTS (SELECT 1 FROM family_memberships fm WHERE fm.account_id = $1 AND fm.status = 'ACTIVE')
+           OR EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = $1 AND r.role NOT IN ('GUEST', 'REGISTERED_USER'))
+           OR EXISTS (SELECT 1 FROM family_code_join_requests r WHERE r.account_id = $1 AND r.status = 'WAITING')
+           OR EXISTS (SELECT 1 FROM unplaced_memberships um WHERE um.account_id = $1 AND um.status IN ('WAITING', 'MIT_FRIEND'))
+         ) AS keep`,
+        [row.account_id],
+      )).rows[0]?.keep === true;
+      if (!keep) await endSessions(tx, row.account_id);
+    }
+  }
 }
 
 /** The parts of an approved claim that undoing its join needs. */

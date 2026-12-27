@@ -34,8 +34,8 @@ export class FamilyCodesController {
 
   @Post(':id/revoke')
   @HttpCode(200)
-  revoke(@CurrentUser() actor: AuthenticatedUser, @Param('id') id: string) {
-    return this.codes.revoke(actor, id);
+  revoke(@CurrentUser() actor: AuthenticatedUser, @Param('id') id: string, @Body() body?: unknown) {
+    return this.codes.revoke(actor, id, body);
   }
 
   private async withRetryAfter<T>(res: Response, run: () => Promise<T>): Promise<T> {

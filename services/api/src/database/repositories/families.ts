@@ -93,6 +93,13 @@ export const mayModerateMessageSql = (viewer: string, messageAlias: string, cent
        WHERE uc.id = ${messageAlias}.conversation_id
          AND ${inFamilySql(viewer, 'um.family_id')}
          AND ((${central} AND ${firstFamilySql('um.family_id')}) OR um.family_id = ANY(${families}::uuid[]))
+    )
+    OR EXISTS (
+      SELECT 1 FROM chat_conversations fc
+        JOIN family_code_join_requests fj ON fc.direct_key LIKE 'fcjoin:' || fj.id::text || ':%'
+       WHERE fc.id = ${messageAlias}.conversation_id
+         AND ${inFamilySql(viewer, 'fj.family_id')}
+         AND ((${central} AND ${firstFamilySql('fj.family_id')}) OR fj.family_id = ANY(${families}::uuid[]))
     ))`;
 
 /**
@@ -107,6 +114,13 @@ export const chatMessageHiddenByBranchSql = (messageAlias: string, hiddenPersons
        WHERE hc.id = ${messageAlias}.conversation_id
          AND ((hm.inviter_person_id IS NOT NULL AND hm.inviter_person_id = ANY(${hiddenPersons}::uuid[]))
            OR hm.inviter_user_id = ANY(${hiddenAccounts}::uuid[]))
+    )
+    OR EXISTS (
+      SELECT 1 FROM chat_conversations hf
+        JOIN family_code_join_requests hfj ON hf.direct_key LIKE 'fcjoin:' || hfj.id::text || ':%'
+       WHERE hf.id = ${messageAlias}.conversation_id
+         AND ((hfj.target_person_id IS NOT NULL AND hfj.target_person_id = ANY(${hiddenPersons}::uuid[]))
+           OR (hfj.relative_person_id IS NOT NULL AND hfj.relative_person_id = ANY(${hiddenPersons}::uuid[])))
     ))`;
 
 /**

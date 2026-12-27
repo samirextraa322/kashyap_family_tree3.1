@@ -38,6 +38,7 @@ export interface AccountDataExport {
   unplacedMemberships: Row[];
   relationPathDrafts: Row[];
   distantJoins: Row[];
+  familyCodeJoinRequests: Row[];
   notificationPreferences: Row | null;
   truncated: string[];
   notes: string[];
@@ -169,6 +170,15 @@ export class ProfileExportService {
               opened_at AS "openedAt", second_decided_at AS "decidedAt"
          FROM distant_relative_joins WHERE opened_by = $1 ORDER BY created_at LIMIT $2`, [userId, cap + 1])).rows;
 
+    const familyCodeJoinRequests = (await this.db.query(
+      `SELECT id, family_id AS "familyId", kind, status, relation_to_relative AS "relationToRelative",
+              proposed_name AS "proposedName", proposed_name_language AS "proposedNameLanguage",
+              note, decision_reason AS "decisionReason",
+              created_at AS "createdAt", decided_at AS "decidedAt", ended_at AS "endedAt"
+         FROM family_code_join_requests WHERE account_id = $1 ORDER BY created_at LIMIT $2`,
+      [userId, cap + 1],
+    )).rows;
+
     const notificationPreferences = (await this.db.query(
       `SELECT push_enabled AS "pushEnabled", sms_enabled AS "smsEnabled",
               family_events_enabled AS "familyEventsEnabled", community_posts_enabled AS "communityPostsEnabled"
@@ -191,6 +201,7 @@ export class ProfileExportService {
       unplacedMemberships: capped('unplacedMemberships', unplacedMemberships),
       relationPathDrafts: capped('relationPathDrafts', relationPathDrafts),
       distantJoins: capped('distantJoins', distantJoins),
+      familyCodeJoinRequests: capped('familyCodeJoinRequests', familyCodeJoinRequests),
       notificationPreferences,
       truncated,
       notes: [
@@ -212,6 +223,7 @@ export class ProfileExportService {
           unplacedMemberships: result.unplacedMemberships.length,
           relationPathDrafts: result.relationPathDrafts.length,
           distantJoins: result.distantJoins.length,
+          familyCodeJoinRequests: result.familyCodeJoinRequests.length,
         },
         truncated,
       },

@@ -26,6 +26,10 @@ export const PERSON_REFERENCES: Readonly<Record<string, 'MOVE' | 'HISTORY'>> = {
   'family_code_uses.account_person_id': 'MOVE',
   'family_code_uses.issuer_person_id': 'MOVE',
   'family_codes.issuer_person_id': 'MOVE',
+  'family_code_join_requests.issuer_person_id': 'MOVE',
+  'family_code_join_requests.target_person_id': 'MOVE',
+  'family_code_join_requests.relative_person_id': 'MOVE',
+  'family_code_join_requests.placed_person_id': 'MOVE',
   'family_branch_roots.person_id': 'MOVE',
   'family_connections.a_person_id': 'MOVE',
   'family_connections.a_spouse_id': 'MOVE',
@@ -262,6 +266,20 @@ export async function moveRecordsForMerge(
   await move('family_codes', 'issuer_person_id');
   await move('family_code_uses', 'issuer_person_id');
   await move('family_code_uses', 'account_person_id');
+  await run(
+    `UPDATE family_code_join_requests
+        SET status = 'ENDED_PLACE_TAKEN', ended_at = COALESCE(ended_at, NOW()), updated_at = NOW()
+      WHERE status = 'WAITING' AND kind = 'CLAIM_EXISTING' AND target_person_id = $1
+        AND EXISTS (
+          SELECT 1 FROM family_code_join_requests k
+           WHERE k.status = 'WAITING' AND k.kind = 'CLAIM_EXISTING' AND k.target_person_id = $2
+        )`,
+    [m.from, m.to],
+  );
+  await move('family_code_join_requests', 'issuer_person_id');
+  await move('family_code_join_requests', 'target_person_id');
+  await move('family_code_join_requests', 'relative_person_id');
+  await move('family_code_join_requests', 'placed_person_id');
 
   // Follows. A follower who already follows the survivor in the same way needs one.
   await run(`DELETE FROM notification_follows t WHERE t.person_id = $1::uuid AND EXISTS (SELECT 1 FROM notification_follows k

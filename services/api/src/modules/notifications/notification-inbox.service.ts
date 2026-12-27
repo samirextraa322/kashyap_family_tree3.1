@@ -225,6 +225,9 @@ export class NotificationInboxService {
     if (['DISTANT_SECOND_YES_NEEDED', 'DISTANT_SECOND_YES_ANSWERED', 'UNPLACED_MEMBER_WAITING'].includes(action)) return {
       category: 'WORKFLOW', destination: '/distant-join', message: `${FAMILY_NOTICES[action].ne} (${FAMILY_NOTICES[action].en})`,
     };
+    if (action.startsWith('FAMILY_CODE_JOIN_') && isFamilyNotice(action)) return {
+      category: 'WORKFLOW', destination: '/family-code-join', message: `${FAMILY_NOTICES[action].ne} (${FAMILY_NOTICES[action].en})`,
+    };
     if (isFamilyNotice(action)) return {
       category: 'WORKFLOW', destination: '/family', message: `${FAMILY_NOTICES[action].ne} (${FAMILY_NOTICES[action].en})`,
     };

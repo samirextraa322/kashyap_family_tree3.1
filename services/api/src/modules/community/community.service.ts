@@ -318,6 +318,7 @@ export class CommunityService {
         ...(row.reel_info.errorCode ? { errorCode: row.reel_info.errorCode } : {}),
       },
       audience: privileged ? row.audience : undefined,
+      fullMembersOnly: Boolean(row.full_members_only),
       // Told to the author, so the app only speaks of a review where one really happens.
       // An open report or escalation is not mentioned: the author would learn that somebody reported them.
       changesAreReviewed: row.author_user_id === user.id ? row.status !== 'PUBLISHED' || !this.autoPublishes(row.category) || !!row.reel_info : undefined,
@@ -338,9 +339,13 @@ export class CommunityService {
   }
 
   async createPost(user: AuthenticatedUser, body: any) {
-    allowedFields(body, ['title', 'content', 'category', 'branchId', 'clientPostId', 'audience', 'familyId']);
+    allowedFields(body, ['title', 'content', 'category', 'branchId', 'clientPostId', 'audience', 'familyId', 'fullMembersOnly']);
     const familyId = body.familyId ? uuid(body.familyId, 'family') : null;
     const audience = postAudience(body.audience);
+    if (body.fullMembersOnly !== undefined && typeof body.fullMembersOnly !== 'boolean') {
+      throw new BadRequestException('fullMembersOnly must be true or false');
+    }
+    const fullMembersOnly = body.fullMembersOnly === true;
     const branchId = body.branchId ? uuid(body.branchId, 'branch') : null;
     branchAccess(user, branchId);
     const title = textField(body.title, 'Title', 180);
@@ -364,8 +369,8 @@ export class CommunityService {
         if (audience === 'RELATIVES') await this.assertRelatives(user, client);
         const family = await familyForWrite(client, user.id, { familyId, branchId });
         if (body.category === 'ANNOUNCEMENT' && !canModerate(user, branchId, family)) throw new ForbiddenException('Announcements require moderator authority');
-        const row = (await client.query(`INSERT INTO community_posts (author_user_id, branch_id, title, content, category, status, client_post_id, audience, family_id)
-          VALUES ($1,$2,$3,$4,$5,'PENDING',$6,$7,$8) RETURNING *`, [user.id, branchId, title, content, body.category, clientPostId, audience, family])).rows[0];
+        const row = (await client.query(`INSERT INTO community_posts (author_user_id, branch_id, title, content, category, status, client_post_id, audience, family_id, full_members_only)
+          VALUES ($1,$2,$3,$4,$5,'PENDING',$6,$7,$8,$9) RETURNING *`, [user.id, branchId, title, content, body.category, clientPostId, audience, family, fullMembersOnly])).rows[0];
         await this.saveRevision(row, user.id, 'Initial submission', client);
         await this.audit.recordAuditIntent({ action: 'COMMUNITY_POST_SUBMITTED', entityType: 'community_post', entityId: row.id, actorId: user.id, newValue: { status: 'PENDING', branchId, audience } }, client);
         const names = await memberNames(this.db, [user.id], user.id, client, () => false);
@@ -392,7 +397,10 @@ export class CommunityService {
   }
 
   async editPost(id: string, user: AuthenticatedUser, body: any) {
-    allowedFields(body, ['title','content','category','version','reason']);
+    allowedFields(body, ['title','content','category','version','reason','fullMembersOnly']);
+    if (body.fullMembersOnly !== undefined && typeof body.fullMembersOnly !== 'boolean') {
+      throw new BadRequestException('fullMembersOnly must be true or false');
+    }
     const title = textField(body.title, 'Title', 180);
     const content = textField(body.content, 'Content', 10000);
     const reason = body.reason === undefined ? NO_REASON_GIVEN : textField(body.reason, 'Edit reason', 1000, 5);
@@ -404,10 +412,11 @@ export class CommunityService {
       if (post.version !== body.version) throw new ConflictException('Post changed; reload before editing');
       if (body.category === 'ANNOUNCEMENT' && !canModerate(user,post.branch_id,post.family_id)) throw new ForbiddenException('Announcements require moderator authority');
       const names = await memberNames(this.db, [user.id], user.id, client, () => false);
-      if (post.title === title && post.content === content && post.category === body.category) return this.dto(post, user, names);
+      const nextFullMembersOnly = body.fullMembersOnly !== undefined ? body.fullMembersOnly : Boolean(post.full_members_only);
+      if (post.title === title && post.content === content && post.category === body.category && Boolean(post.full_members_only) === nextFullMembersOnly) return this.dto(post, user, names);
       const status = await this.statusAfterAuthorChange(post, body.category, client);
       const updated = (await client.query(`UPDATE community_posts SET title=$2,content=$3,category=$4,
-        status=$5,version=version+1,updated_at=now() WHERE id=$1 RETURNING *`, [id,title,content,body.category,status])).rows[0];
+        status=$5,full_members_only=$6,version=version+1,updated_at=now() WHERE id=$1 RETURNING *`, [id,title,content,body.category,status,nextFullMembersOnly])).rows[0];
       await client.query("UPDATE community_post_appeals SET status='WITHDRAWN',resolved_at=now() WHERE post_id=$1 AND status='OPEN'",[id]);
       await this.saveRevision(updated,user.id,reason,client);
       await this.audit.recordAuditIntent({action:'COMMUNITY_POST_EDITED',entityType:'community_post',entityId:id,actorId:user.id,

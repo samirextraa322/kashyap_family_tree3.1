@@ -23,6 +23,11 @@ export const FAMILY_NOTICES: Record<string, { ne: string; en: string }> = {
   DISTANT_SECOND_YES_ANSWERED: { ne: 'टाढाको आफन्तको अनुरोधको जवाफ आएको छ। कृपया हेर्नुहोस्।', en: 'A distant relative request was answered. Please check.' },
   UNPLACED_MEMBER_WAITING: { ne: 'एक जना सदस्य वृक्षमा स्थानको पर्खाइमा हुनुहुन्छ। कृपया हेर्नुहोस्।', en: 'Someone is waiting for a place in the family tree. Please look.' },
   UNPLACED_MEMBER_PLACED: { ne: 'वृक्षमा तपाईंको स्थान भेटिएको छ। स्वागत छ!', en: 'Your place in the family tree has been found. Welcome!' },
+  FAMILY_CODE_JOIN_WAITING: { ne: 'परिवारको कोडबाट कसैले जोडिन अनुरोध गर्नुभएको छ। कृपया हेर्नुहोस्।', en: 'Someone asked to join using a family code. Please check.' },
+  FAMILY_CODE_JOIN_APPROVED: { ne: 'स्वागत छ! तपाईंको अनुरोध स्वीकृत भएको छ।', en: 'Welcome! Your request to join has been approved.' },
+  FAMILY_CODE_JOIN_DECLINED: { ne: 'परिवारमा जोडिने तपाईंको अनुरोध स्वीकृत भएन।', en: 'Your request to join was not approved.' },
+  FAMILY_CODE_JOIN_ENDED: { ne: 'परिवारमा जोडिने तपाईंको अनुरोध समाप्त भएको छ।', en: 'Your request to join has ended.' },
+  FAMILY_CODE_JOIN_CHAT_MESSAGE: { ne: 'परिवारमा जोडिने अनुरोधबारे नयाँ सन्देश आएको छ।', en: 'There is a new message about your join request.' },
 };
 
 export const isFamilyNotice = (action: string): boolean => action in FAMILY_NOTICES;

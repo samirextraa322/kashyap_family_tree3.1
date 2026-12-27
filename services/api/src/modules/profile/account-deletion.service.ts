@@ -271,6 +271,32 @@ export class AccountDeletionService implements OnModuleInit, OnModuleDestroy {
       `DELETE FROM post_direct_invites WHERE invited_user_id = $1`,
       [userId],
     );
+    await client.query(
+      `UPDATE family_code_join_requests
+          SET status = 'ENDED_ACCOUNT_CLOSED',
+              proposed_name = NULL,
+              note = NULL,
+              decision_reason = NULL,
+              personal_data_redacted_at = CURRENT_TIMESTAMP,
+              ended_at = COALESCE(ended_at, NOW()),
+              updated_at = NOW()
+        WHERE account_id = $1 AND status = 'WAITING'`,
+      [userId],
+    );
+    await client.query(
+      `UPDATE family_code_join_requests
+          SET proposed_name = NULL,
+              note = NULL,
+              decision_reason = NULL,
+              personal_data_redacted_at = COALESCE(personal_data_redacted_at, CURRENT_TIMESTAMP),
+              updated_at = NOW()
+        WHERE account_id = $1 AND (proposed_name IS NOT NULL OR note IS NOT NULL OR decision_reason IS NOT NULL)`,
+      [userId],
+    );
+    await client.query(
+      `UPDATE family_code_uses SET ended_at = COALESCE(ended_at, NOW()) WHERE account_id = $1 AND ended_at IS NULL`,
+      [userId],
+    );
   }
 
   private async removeCommunityContent(client: PoolClient, userId: string): Promise<{ postsRemoved: number; commentsRemoved: number }> {
