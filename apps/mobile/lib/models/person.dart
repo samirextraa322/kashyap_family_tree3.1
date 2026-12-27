@@ -97,6 +97,9 @@ class PersonSummary {
   /// asked for, their page is closed.
   final bool askOnly;
 
+  /// Shown across a marriage connection between two families.
+  final bool fromConnectedFamily;
+
   PersonSummary({
     required this.id,
     required this.primaryNameNepali,
@@ -119,6 +122,7 @@ class PersonSummary {
     this.isMinorProtected = false,
     this.nameOnly = false,
     this.askOnly = false,
+    this.fromConnectedFamily = false,
   });
 
   String get fullNameNepali => primaryNameNepali;
@@ -186,6 +190,7 @@ class PersonSummary {
       isMinorProtected: json['isMinorProtected'] == true,
       nameOnly: json['nameOnly'] == true,
       askOnly: json['askOnly'] == true,
+      fromConnectedFamily: json['fromConnectedFamily'] == true,
     );
   }
 }
@@ -238,6 +243,7 @@ class PersonDetail extends PersonSummary {
     super.version,
     super.isMinorProtected,
     super.nameOnly,
+    super.fromConnectedFamily,
     this.names = const [],
     this.birthDateBs,
     this.birthDateAd,
@@ -299,6 +305,7 @@ class PersonDetail extends PersonSummary {
       version: json['version'],
       isMinorProtected: json['isMinorProtected'] == true,
       nameOnly: json['nameOnly'] == true,
+      fromConnectedFamily: json['fromConnectedFamily'] == true,
       names: namesList,
       birthDateBs: json['birthDateBs'] ?? json['dateOfBirthBs'],
       birthDateAd: json['birthDateBsOnly'] == true ? null : json['birthDateAd'],
