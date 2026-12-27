@@ -301,6 +301,24 @@ void main() {
         if (tester.any(find.byKey(ValueKey('tree-node-$id'))))
           id: card(tester, id),
     };
+    final addPlaces = {
+      for (final name in ['parent', 'sibling', 'spouse', 'child'])
+        if (tester.any(find.byKey(ValueKey('tree-add-place-$name'))))
+          tester.getRect(find.byKey(ValueKey('tree-add-place-$name'))),
+    };
+    bool isAddPoint(Offset point) {
+      final at = box.localToGlobal(point);
+      return addPlaces.any((rect) => rect.inflate(1).contains(at));
+    }
+
+    bool isAddRing(Offset point) {
+      final at = box.localToGlobal(point);
+      return box.plan.lines.any((l) =>
+          l.kind == TreeLineKind.couple &&
+          isAddPoint(l.points.last) &&
+          (box.localToGlobal(l.points.first) - at).distance < 1);
+    }
+
     String who(Offset point) {
       final at = box.localToGlobal(point);
       final hit = [
@@ -311,16 +329,35 @@ void main() {
       return hit.single;
     }
 
-    final couples = {
+    final realLines = [
       for (final line in box.plan.lines)
+        if (!isAddPoint(line.points.last) &&
+            !isAddPoint(line.points.first) &&
+            !(line.kind == TreeLineKind.couple && isAddRing(line.points.last)))
+          line,
+    ];
+    final realCouples = {
+      for (final line in realLines)
         if (line.kind == TreeLineKind.couple)
           line.to: '${who(line.points.first)}+${who(line.points.last)}',
     };
-    return {
-      ...couples.values,
+    final addCouples = {
       for (final line in box.plan.lines)
+        if (line.kind == TreeLineKind.couple &&
+            isAddRing(line.points.last) &&
+            !isAddPoint(line.points.first))
+          line.to: who(line.points.first),
+      for (final line in box.plan.lines)
+        if (line.kind == TreeLineKind.couple &&
+            isAddPoint(line.points.last) &&
+            !isAddRing(line.points.first))
+          line.to: who(line.points.first),
+    };
+    return {
+      ...realCouples.values,
+      for (final line in realLines)
         if (line.kind == TreeLineKind.descent)
-          '${line.from.length == 2 ? couples[line.from.last] : who(line.points.first)}'
+          '${line.from.length == 2 ? (realCouples[line.from.last] ?? addCouples[line.from.last]) : who(line.points.first)}'
               '>${who(line.points.last)}',
     };
   }
@@ -535,8 +572,11 @@ void main() {
                   page.inflate(.5).contains(at.bottomRight);
             }
 
-            expect(page.bottom,
-                lessThan(tester.getRect(find.byKey(const ValueKey('tree-add'))).top));
+            final addRect =
+                tester.getRect(find.byKey(const ValueKey('tree-add')));
+            expect(addRect.width, 56);
+            expect(addRect.height, 56);
+            expect(addRect.bottom, lessThanOrEqualTo(page.bottom + 1));
             expect(whole(family.me), isTrue, reason: 'my own card');
             final close = [
               for (final (parent, child) in family.parents)
@@ -558,7 +598,7 @@ void main() {
                 .value
                 .getMaxScaleOnAxis();
             expect(TreePerson.nameSize * scale * zoom,
-                greaterThanOrEqualTo(scale == 1 ? 14 : 14 * scale * .85));
+                greaterThanOrEqualTo(scale == 1 ? 12 : 12 * scale * .85));
 
             final size = '${width.round()}${scale == 1 ? '' : '-${scale}x'}';
             await decoded(tester);

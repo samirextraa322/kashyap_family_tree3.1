@@ -23,6 +23,7 @@ import '../widgets/elder_picker.dart';
 import '../widgets/elder_stories.dart';
 import '../widgets/family_date_tile.dart';
 import '../widgets/look/app_icon.dart';
+import '../widgets/look/app_logo.dart';
 import '../widgets/look/quiet_loading.dart';
 import '../widgets/person_avatar.dart';
 import '../widgets/invite_relative.dart';
@@ -1060,7 +1061,7 @@ class _HomeDashboardState extends State<HomeDashboard>
         child: PageHeader(
             actions: widget.headerActions ?? const [],
             below: _dateHero(context),
-            child: _greeting(context, name, status: quietGreeting)));
+            child: const AppLogo.brand()));
     final topBlocks = <Widget>[
       if (quietGreeting && _profileFailed)
         Padding(
@@ -1554,36 +1555,6 @@ class _HomeDashboardState extends State<HomeDashboard>
           onRead: () => _readCultureArticle(article),
         );
     }
-  }
-
-  Widget _greeting(BuildContext context, String name,
-      {required bool status}) {
-    final copy = context.launchText;
-    final theme = Theme.of(context);
-    final colors = context.colors;
-    // A linked member is greeted by first name; others see the name they gave.
-    // Never capitalise or rewrite the stored name.
-    final first = status ? name.trim().split(RegExp(r'\s+')).first : name.trim();
-    return LayoutBuilder(
-      builder: (context, box) => FittedBox(
-        fit: BoxFit.scaleDown,
-        alignment: AlignmentDirectional.centerStart,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: box.maxWidth * 1.5),
-          child: Text(
-              first.isEmpty
-                  ? copy(ne: 'नमस्ते!', en: 'Namaste!')
-                  : copy(ne: 'नमस्ते, $first', en: 'Namaste, $first'),
-              key: const Key('home-greeting'),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.titleMedium?.copyWith(
-                color: colors.text.withValues(alpha: 0.85),
-                fontWeight: FontWeight.w600,
-              )),
-        ),
-      ),
-    );
   }
 
   Widget _dateHero(BuildContext context) {

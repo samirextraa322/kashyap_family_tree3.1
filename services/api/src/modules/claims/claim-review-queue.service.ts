@@ -4,7 +4,7 @@ import { administeredFamilies, administersFamilyBranch } from '../../common/auth
 import { accountMinorSql } from '../../common/privacy/known-minor';
 import { isUuid } from '../../common/validation/request-fields';
 import { DatabaseService } from '../../database/database.service';
-import { claimReviewers } from '../../database/repositories/addition-reviewers';
+import { claimDecidableAlone, claimReviewers } from '../../database/repositories/addition-reviewers';
 import type { ClaimRecord } from '../../database/repositories/claim.repository';
 import type { AuthenticatedUser } from '../auth';
 import { PersonPhotoService, viewerOf } from '../genealogy';
@@ -62,6 +62,8 @@ export class ClaimReviewQueueService {
     const photos = await this.photos.photoVersions(rows.map((row) => row.target_person_id), viewerOf(actor));
     return Promise.all(rows.map(async (row) => ({
       id: row.id,
+      // Nobody else can confirm: this account's yes is enough, and can be undone.
+      alone: row.status !== 'DISPUTED' && (await claimDecidableAlone(this.db, row.id, actor.id)),
       status: row.status,
       createdAt: row.created_at,
       claimantName: (await this.claims.accountName(row.claimant_user_id)) ?? null,

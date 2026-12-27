@@ -50,6 +50,13 @@ class ReviewItem {
   String get type => '${json['type']}';
   String? get block => json['block'] as String?;
   bool get otherReviewer => json['otherReviewer'] != false;
+
+  /// Nobody else can confirm: this account's yes is enough.
+  bool get alone => json['alone'] == true;
+
+  /// This answer is the last one: the second yes, or the only one needed.
+  bool _final(ReviewAnswer answer) =>
+      _secondStep || (alone && answer == ReviewAnswer.yes);
   String? get personId => json['personId'] as String?;
   String? get photoVersion => json['photoVersion'] as String?;
   String? get said => json['said'] as String?;
@@ -111,12 +118,12 @@ class ReviewItem {
     final path = Uri.encodeComponent(id);
     if (isClaim) {
       final decision = switch (answer) {
-        ReviewAnswer.yes => _secondStep ? 'APPROVED' : 'VOUCHED',
+        ReviewAnswer.yes => _final(answer) ? 'APPROVED' : 'VOUCHED',
         ReviewAnswer.no => 'REJECTED',
         ReviewAnswer.ask => 'CORRECTION_REQUESTED',
       };
       return (
-        '/claims/$path/${_secondStep ? 'tier2' : 'tier1'}-review',
+        '/claims/$path/${_final(answer) ? 'tier2' : 'tier1'}-review',
         {
           'decision': decision,
           'notes': note.isEmpty ? 'Said yes in the app' : note
@@ -141,10 +148,10 @@ class ReviewItem {
     final is_ = '${now['status']}';
     final mine = me != null &&
         (isClaim
-            ? now[_secondStep ? 'tier2ReviewedBy' : 'tier1ReviewedBy'] == me
+            ? now[_final(answer) ? 'tier2ReviewedBy' : 'tier1ReviewedBy'] == me
             : answer == ReviewAnswer.ask || now['reviewedByUserId'] == me);
     final wanted = switch (answer) {
-      ReviewAnswer.yes => isClaim && !_secondStep
+      ReviewAnswer.yes => isClaim && !_final(answer)
           ? is_ == 'PENDING_TIER2' || is_ == 'APPROVED'
           : is_ == 'APPROVED',
       ReviewAnswer.no => is_ == 'REJECTED',
@@ -182,6 +189,38 @@ Future<List<ReviewItem>> loadReviewQueue(
       ReviewItem.change(row),
   ];
 }
+
+/// One yes given without a second person, which can still be taken back.
+class AloneDecision {
+  AloneDecision(this.json);
+  final Map<dynamic, dynamic> json;
+  String get id => '${json['id']}';
+  String name(bool nepali) {
+    final value = json['personName'];
+    final names = value is Map ? value : const {};
+    return '${(nepali ? names['ne'] ?? names['en'] : names['en'] ?? names['ne']) ?? ''}';
+  }
+}
+
+/// Empty for somebody who is not an admin, and from an older server.
+Future<List<AloneDecision>> loadAloneDecisions(
+    GenealogyApiService api, String familyId) async {
+  try {
+    final raw = await api.requestJson(
+        '/claims/alone-decisions?familyId=${Uri.encodeQueryComponent(familyId)}',
+        boundAccountId: api.chatAccountId);
+    return [
+      for (final row in raw is List ? raw : const [])
+        if (row is Map) AloneDecision(row)
+    ];
+  } catch (_) {
+    return const [];
+  }
+}
+
+Future<void> undoAloneDecision(GenealogyApiService api, String id) =>
+    api.requestJson('/claims/alone-decisions/${Uri.encodeComponent(id)}/undo',
+        method: 'POST', data: const {}, boundAccountId: api.chatAccountId);
 
 /// The day, as a BS date where the calendar covers it.
 String reviewDay(DateTime wall, {required bool nepali}) {

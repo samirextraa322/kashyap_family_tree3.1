@@ -112,13 +112,15 @@ describe('Waiting requests of a private branch', () => {
     const waiting = (await edit(t.who.Prvcousin, 'Prvkidtwo')).body.id as string;
     await sweep();
     expect([await statusOf('profile_claims', claim), await statusOf('genealogy_change_requests', waiting)]).toEqual(['PENDING_TIER1', 'PENDING']);
-    // One admin can give one yes: a "this is me" needs two.
+    // The branch's one admin decides alone (SOLO-50), so both still wait for them.
     await admins(['Prvadmin']);
     await sweep();
-    expect([await statusOf('profile_claims', claim), await statusOf('genealogy_change_requests', waiting)]).toEqual(['WITHDRAWN', 'PENDING']);
-    expect(await one("SELECT 1 AS n FROM audit_outbox WHERE action = 'CLAIM_CLOSED_NOT_CHECKED' AND entity_id = $1", [claim])).toBeTruthy();
+    expect([await statusOf('profile_claims', claim), await statusOf('genealogy_change_requests', waiting)]).toEqual(['PENDING_TIER1', 'PENDING']);
+    // With no admin nobody could ever finish the "this is me".
     await admins([]);
     await sweep();
+    expect(await statusOf('profile_claims', claim)).toBe('WITHDRAWN');
+    expect(await one("SELECT 1 AS n FROM audit_outbox WHERE action = 'CLAIM_CLOSED_NOT_CHECKED' AND entity_id = $1", [claim])).toBeTruthy();
     expect(await statusOf('genealogy_change_requests', waiting)).toBe('WITHDRAWN');
     const before = (await one('SELECT count(*)::int AS n FROM genealogy_change_requests')).n;
     const refused = await edit(t.who.Prvcousin, 'Prvkidtwo');

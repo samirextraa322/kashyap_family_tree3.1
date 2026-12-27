@@ -310,14 +310,14 @@ void main() {
       await tester.pumpWidget(app(home(api)));
       await tester.pump();
       await tester.pump();
-      expect(find.text('Namaste, Sita'), findsOneWidget);
+      expect(find.text('Bansaj'), findsOneWidget);
       expect(find.text('Kid'), findsOneWidget);
       expect(find.text('Fictional gathering'), findsOneWidget);
       expect(find.byType(LinearProgressIndicator), findsNothing);
       expect(find.byType(CircularProgressIndicator), findsNothing);
       backend.hold!.complete();
       await tester.pumpAndSettle();
-      expect(find.text('Namaste, Gita'), findsOneWidget);
+      expect(find.text('Bansaj'), findsOneWidget);
       expect(_stale, findsNothing);
     });
 
@@ -329,11 +329,11 @@ void main() {
       backend.hold = Completer<void>();
       // One frame only: nothing the page waits for has answered yet.
       await tester.pumpWidget(app(home(api)));
-      expect(find.text('Namaste, Sita'), findsOneWidget);
+      expect(find.text('Bansaj'), findsOneWidget);
       expect(find.text('Kid'), findsOneWidget);
       backend.hold!.complete();
       await tester.pumpAndSettle();
-      expect(find.text('Namaste, Sita'), findsOneWidget);
+      expect(find.text('Bansaj'), findsOneWidget);
     });
 
     test('a first picture never comes from another account or a wiped copy',
@@ -358,7 +358,7 @@ void main() {
       backend.offline = true;
       await tester.pumpWidget(app(home(api)));
       await tester.pumpAndSettle();
-      expect(find.text('Namaste, Sita'), findsOneWidget);
+      expect(find.text('Bansaj'), findsOneWidget);
       expect(find.text('Fictional gathering'), findsOneWidget);
       expect(_stale, findsOneWidget);
       expect(find.textContaining('Showing what was saved at'), findsOneWidget);

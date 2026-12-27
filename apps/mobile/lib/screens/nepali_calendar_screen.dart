@@ -361,7 +361,8 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
                   if (widget.messagesAction != null) widget.messagesAction!
                 ],
                 child: PageTitle(title,
-                    subtitle: todayLine(context, widget.now?.call()))),
+                    subtitle: todayLine(context, widget.now?.call()),
+                    showLogo: !widget.showBackButton)),
           ...[
           if (inTab) widget.header!,
 

@@ -1,5 +1,6 @@
 import { anyPrivateBranch, asBranchReviewer, looksAfterPrivateBranch, requestBranch, seesRequest } from '../../database/repositories/branch-wall';
-import { assertSomebodyCanDecide } from '../../database/repositories/addition-reviewers';
+import { assertSomebodyCanDecide, claimDecidableAlone } from '../../database/repositories/addition-reviewers';
+import { ALONE_NOTE, holdFamilyAdmins, recordAloneDecision } from '../../database/repositories/second-person';
 import { administeredFamilies, administersFamilyBranch } from '../../common/authority/may-administer';
 import { laterThrough } from '../../database/repositories/later-joins';
 import { tellMainAdmins } from '../../database/repositories/safety-notices';
@@ -625,7 +626,7 @@ export class ClaimsService {
       }
 
       actor = await this.authorised(client, actor, claim);
-      await this.validateFamilyRecusal(client, actor, claim);
+      if (!(await this.decidesAlone(client, claim, actor.id))) await this.validateFamilyRecusal(client, actor, claim);
 
       if (claim.claimant_user_id === actor.id) {
         throw new ForbiddenException({
@@ -750,7 +751,8 @@ export class ClaimsService {
         });
       }
 
-      await this.validateFamilyRecusal(client, actor, claim);
+      const alone = await this.decidesAlone(client, claim, actor.id);
+      if (!alone) await this.validateFamilyRecusal(client, actor, claim);
       try {
         await this.assertTopAuthority(client, actor, claim.target_person_id, finalRefused);
       } catch (error) {
@@ -759,7 +761,7 @@ export class ClaimsService {
         await this.assertTopAuthority(client, actor, claim.target_person_id, finalRefused);
       }
 
-      if (claim.tier1_reviewed_by && claim.tier1_reviewed_by === actor.id) {
+      if (!alone && claim.tier1_reviewed_by && claim.tier1_reviewed_by === actor.id) {
         throw new ForbiddenException({
           errorCode: ErrorCode.SEPARATION_OF_DUTIES_VIOLATION,
           message: 'Separation of duties violation: Tier 2 approver cannot be the same person as Tier 1 reviewer',
@@ -793,7 +795,9 @@ export class ClaimsService {
         return { claim: mapped, alreadyApproved: true };
       }
 
-      if (claim.status !== ClaimStatus.PENDING_TIER2 && claim.status !== ClaimStatus.ESCALATED) {
+      // Deciding alone, there is no first yes to wait for.
+      const unvouched = claim.status === ClaimStatus.PENDING_TIER1 || claim.status === ClaimStatus.RESUBMITTED;
+      if (claim.status !== ClaimStatus.PENDING_TIER2 && claim.status !== ClaimStatus.ESCALATED && !(alone && unvouched)) {
         throw new BadRequestException({
           errorCode: ErrorCode.INVALID_CLAIM_STATE,
           message: `Cannot perform Tier 2 review on claim in status ${claim.status}`,
@@ -833,8 +837,13 @@ export class ClaimsService {
         await client.query(
           `INSERT INTO workflow_state_transitions (entity_type, entity_id, from_state, to_state, actor_user_id, reason_notes)
            VALUES ('PROFILE_CLAIM', $1, $2, 'APPROVED', $3, $4)`,
-          [claimId, claim.status, actor.id, dto.notes],
+          [claimId, claim.status, actor.id, alone ? `${ALONE_NOTE}. ${dto.notes ?? ''}`.trim() : dto.notes],
         );
+        if (alone) {
+          await recordAloneDecision(client, {
+            familyId: targetPerson.family_id, claimId, accountId: claimantUser.id, personId: targetPerson.id, decidedBy: actor.id,
+          });
+        }
 
         await this.auditOutboxRepo.recordAuditIntent(
           {
@@ -852,6 +861,7 @@ export class ClaimsService {
               role: Role.VERIFIED_MEMBER,
               branchId: targetPerson.branch_id,
               notes: dto.notes,
+              ...(alone ? { appliedWithoutSecondAdmin: true } : {}),
             },
           },
           client,
@@ -1555,6 +1565,7 @@ export class ClaimsService {
     if (claim.claimant_user_id === viewer.id) return 'OWN_CLAIM';
     if (final && !isSuper) return 'SUPER_ADMIN_ONLY';
     if (!isSuper && !this.hasBranchAuthority(viewer, branchId)) return 'OTHER_BRANCH';
+    if (await claimDecidableAlone(this.db, claim.id, viewer.id)) return undefined;
     try {
       await this.validateFamilyRecusal(this.db as unknown as PoolClient, viewer, claim);
     } catch (error) {
@@ -1562,6 +1573,17 @@ export class ClaimsService {
       throw error;
     }
     return final && claim.tier1_reviewed_by === viewer.id ? 'FIRST_REVIEWER' : undefined;
+  }
+
+  /**
+   * Nobody else in the family could answer this one. The family's admins are held first, so that one named at the
+   * same moment is not passed over.
+   */
+  private async decidesAlone(client: PoolClient, claim: ClaimRecord, actorId: string): Promise<boolean> {
+    const family = (await client.query('SELECT family_id FROM persons WHERE id = $1', [claim.target_person_id])).rows[0]?.family_id;
+    if (!family) return false;
+    await holdFamilyAdmins(client, family);
+    return claimDecidableAlone(client, claim.id, actorId);
   }
 
   /** The last word on a claim: the Super Admin, or an owner or admin of the record's own family. */

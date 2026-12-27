@@ -51,6 +51,8 @@ export interface DistantJoinSummaryDto {
   alreadyAnswered: boolean;
   createdAt: string;
   expiresAt: string;
+  /** Nobody else can confirm: this viewer's yes is enough, and can be undone for 7 days. */
+  alone?: boolean;
 }
 
 export interface IssueDistantJoinDto {
@@ -82,6 +84,19 @@ export interface RelationPathDraftDto {
   changeRequestIds: string[];
   createdAt: string;
   updatedAt: string;
+  /** Placing somebody, when nobody else could confirm: the people were added and the account has the last place. */
+  joined?: boolean;
+}
+
+/** One decision an admin made without a second person, while it can still be undone. */
+export interface AloneDecisionDto {
+  id: string;
+  personId: string;
+  personName: { ne?: string; en?: string };
+  accountName: string | null;
+  decidedByName: string | null;
+  decidedAt: string;
+  undoUntil: string;
 }
 
 export type UnplacedStatus = 'WAITING' | 'MIT_FRIEND' | 'PLACED' | 'ENDED' | 'LEFT';

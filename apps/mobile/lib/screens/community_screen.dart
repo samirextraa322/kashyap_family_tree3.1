@@ -1219,7 +1219,8 @@ class _CommunityScreenState extends State<CommunityScreen>
           if (widget.messagesAction != null) widget.messagesAction!
         ],
         child: PageTitle(copy(ne: 'समुदाय', en: 'Community'),
-            subtitle: copy(ne: 'परिवारका खबर', en: 'News from the family')));
+            subtitle: copy(ne: 'परिवारका खबर', en: 'News from the family'),
+            showLogo: !canPop));
   }
 
   /// The moderators' choice of list: a switch, not a second row of filters.

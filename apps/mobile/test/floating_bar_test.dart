@@ -5,6 +5,7 @@ import 'package:kashyap_mobile/screens/events/event_summary.dart';
 import 'package:kashyap_mobile/screens/home/home_feed_cards.dart';
 import 'package:kashyap_mobile/screens/person_search_screen.dart';
 import 'package:kashyap_mobile/theme/app_theme.dart';
+import 'package:kashyap_mobile/widgets/look/app_logo.dart';
 import 'package:kashyap_mobile/widgets/look/page_header.dart';
 
 import 'support/gallery_api.dart';
@@ -128,6 +129,7 @@ void main() {
       await _open(tester, language: language, width: width, scale: scale);
       final heights = <double>{}, titles = <double>{}, buttons = <double>{};
       final buttonSizes = <Size>{};
+      double? treeHeight;
       double? homeHeaderBottom;
       double? homeContentTop;
       for (final tab in AppTab.values) {
@@ -145,7 +147,11 @@ void main() {
               .map((w) => tester.getRect(find.byWidget(w)).top)
               .reduce((a, b) => a < b ? a : b);
         } else {
-          heights.add(headerRect.height);
+          if (tab == AppTab.tree) {
+            treeHeight = headerRect.height;
+          } else {
+            heights.add(headerRect.height);
+          }
           // The title is the largest writing on the header.
           final words = tester
               .widgetList<RichText>(find.descendant(
@@ -160,6 +166,10 @@ void main() {
         final topButtons = tester.widgetList<IconButton>(
             find.descendant(of: header, matching: find.byType(IconButton)));
         expect(topButtons, isNotEmpty, reason: tab.name);
+        expect(
+            find.descendant(of: header, matching: find.byType(AppLogo)),
+            findsOneWidget,
+            reason: '${tab.name} shows the app logo');
         for (final btn in topButtons) {
           final rect = tester.getRect(find.byWidget(btn));
           buttons.add(rect.center.dy);
@@ -167,6 +177,8 @@ void main() {
         }
       }
       expect(heights, hasLength(1), reason: '$heights');
+      expect(treeHeight, lessThan(heights.single),
+          reason: 'Tree header is lower to give the drawing more room');
       expect(titles, hasLength(1), reason: '$titles');
       expect(buttons, hasLength(1), reason: '$buttons');
       expect(buttonSizes, hasLength(1), reason: '$buttonSizes');

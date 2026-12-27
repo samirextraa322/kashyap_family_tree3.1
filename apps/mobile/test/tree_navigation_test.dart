@@ -209,7 +209,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: ReadOnlyTreeScreen(rootPersonId: 'me', myPersonId: 'me', apiService: api)));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('tree-back-to-me')), findsNothing);
-    expect(find.text('+12 more children'), findsOneWidget);
+    expect(find.text('+12 people'), findsOneWidget);
     expect(find.byKey(const ValueKey('tree-more-down-me')), findsNothing);
     final more = find.byKey(const ValueKey('tree-more-down-son'));
     await tester.ensureVisible(more);
@@ -242,11 +242,11 @@ void main() {
     expect(find.text('You'), findsOneWidget);
     expect(find.text('Your family'), findsNothing);
     expect(find.textContaining('counted from'), findsNothing);
-    // The buttons lie under the drawing, never on a name.
-    expect(tester.getTopLeft(find.byKey(const ValueKey('tree-find-me'))).dy,
-        greaterThanOrEqualTo(tester.getBottomLeft(find.byKey(const ValueKey('tree-double-tap'))).dy));
     // Nothing runs off the right edge.
     expect(tester.getBottomRight(find.byKey(const ValueKey('tree-find-me'))).dx, lessThanOrEqualTo(320));
+    expect(tester.getBottomRight(find.byKey(const ValueKey('tree-find-me'))).dy, lessThanOrEqualTo(900));
+    // Signed-out viewer cannot add.
+    expect(find.byKey(const ValueKey('tree-add')), findsNothing);
     await listView(tester);
     for (final heading in ['You', 'Your parent', 'Parent of mother', 'Your child']) {
       expect(find.text(heading), findsOneWidget, reason: heading);

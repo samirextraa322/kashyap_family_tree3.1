@@ -785,7 +785,7 @@ void main() {
       expect(find.byKey(const ValueKey('home-our-roots')), findsOneWidget);
     });
 
-    testWidgets('preserves lowercase stored name in greeting without capitalising',
+    testWidgets('shows the Bansaj mark instead of the greeting',
         (tester) async {
       final backend = _FakeBackend()..firstName = 'nisha';
       final api = backend.api();
@@ -807,8 +807,8 @@ void main() {
         ),
       )));
       await tester.pumpAndSettle();
-      expect(find.text('Namaste, nisha'), findsOneWidget);
-      expect(find.text('Namaste, Nisha'), findsNothing);
+      expect(find.text('Bansaj'), findsOneWidget);
+      expect(find.byKey(const Key('home-greeting')), findsNothing);
     });
 
     for (final (lang, dark, width, scale, label) in [

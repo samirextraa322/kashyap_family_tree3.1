@@ -109,7 +109,7 @@ void main() {
     await tester.pumpAndSettle();
     await showGenerations(tester, 3);
     final canvas = tester.widget<TreeCanvas>(find.byType(TreeCanvas));
-    expect(canvas.line, AppTheme.gold);
+    expect(canvas.line, const Color(0xFFC49A45));
     final plan =
         tester.renderObject<RenderTreeCanvas>(find.byType(TreeCanvas)).plan;
     // Two up, one marriage, the child and the grandchild. Nobody said that the
