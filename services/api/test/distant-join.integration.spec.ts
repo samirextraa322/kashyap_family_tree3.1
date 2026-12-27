@@ -239,11 +239,15 @@ describe('PLACE-46: distant relatives and place not known yet (PostgreSQL)', () 
       expect(afterPersons).toBe(beforePersons);
 
       const crs = (await t.db.query(
-        'SELECT status, proposed_changes FROM genealogy_change_requests WHERE id = ANY($1::uuid[]) ORDER BY created_at ASC',
+        `SELECT status, proposed_changes FROM genealogy_change_requests
+          WHERE id = ANY($1::uuid[])
+          ORDER BY (proposed_changes->>'relationPathStepIndex')::int ASC`,
         [submitted.changeRequestIds],
       )).rows;
       expect(crs).toHaveLength(3);
-      for (const cr of crs) expect(cr.status).toBe('PENDING');
+      expect(crs[0].status).toBe('PENDING');
+      expect(crs[1].status).toBe('ON_HOLD');
+      expect(crs[2].status).toBe('ON_HOLD');
       const unknown = crs.find((c: { proposed_changes: { nameUnknown?: boolean } }) => c.proposed_changes.nameUnknown);
       expect(unknown.proposed_changes.primaryNameEnglish).toBe('Name not known');
       expect(unknown.proposed_changes.primaryNameNepali).toBe('नाम थाहा छैन');
@@ -509,6 +513,7 @@ describe('PLACE-46: distant relatives and place not known yet (PostgreSQL)', () 
 
       // Suspend the inviter and make sure a private-branch admin exists before checking fallback.
       await t.db.query('UPDATE user_accounts SET is_suspended = TRUE WHERE id = $1', [suspendedInv.userId]);
+      await t.db.query("UPDATE family_branches SET privacy_changed_at = NOW() - INTERVAL '25 hours' WHERE id = $1", [dharan]);
       await t.must(t.who.Prvadmin, 'post', `/family-branches/${dharan}/privacy`, { private: true });
       await t.db.query(
         `UPDATE family_memberships SET role = 'ADMIN' WHERE account_id = $1 AND family_id = $2`,
@@ -603,11 +608,12 @@ describe('PLACE-46: distant relatives and place not known yet (PostgreSQL)', () 
       const guest = await adultAccount('AttackerGuest Fictional');
       const u = await t.must(guest, 'post', '/distant-join/unplaced/accept', { token: selfUInv.token });
       expect((await t.call(guest, 'get', '/chat/conversations')).status).toBe(403);
-      expect((await t.call(guest, 'post', '/chat/groups', { title: 'EvilGroup', memberIds: [] })).status).toBe(403);
+      expect((await t.call(guest, 'post', '/chat/conversations', { type: 'GROUP', title: 'EvilGroup', memberPersonIds: [] })).status).toBe(403);
+      expect((await t.call(guest, 'post', '/chat/conversations', { type: 'DIRECT', personId: t.p.Pokowner })).status).toBe(403);
       expect((await t.call(guest, 'get', `/chat/conversations/${UNKNOWN}/messages/${UNKNOWN}/attachment`)).status).toBe(403);
       expect((await t.call(guest, 'get', `/chat/conversations/${UNKNOWN}/messages/${UNKNOWN}/attachment-url`)).status).toBe(403);
       expect((await t.call(guest, 'get', `/distant-join/families/${t.family}/unplaced`)).status).toBe(403);
-      expect((await t.call(guest, 'get', `/distant-join/unplaced/${u.id}/chat`)).status).toBe(403);
+      expect((await t.call(guest, 'get', `/distant-join/unplaced/${u.id}/chat`)).status).toBe(404);
       expect((await t.call(guest, 'get', `/distant-join/second-yes/${UNKNOWN}`)).status).toBe(404);
 
       // 3. Repeated sendUnplacedChat with same clientMessageId is idempotent
@@ -660,6 +666,7 @@ describe('PLACE-46: distant relatives and place not known yet (PostgreSQL)', () 
       expect(JSON.stringify(exported)).not.toContain(blkInv.token);
 
       // 8. Private-branch inviter chat is 404 to outside admin
+      await t.db.query("UPDATE family_branches SET privacy_changed_at = NOW() - INTERVAL '25 hours' WHERE id = $1", [dharan]);
       await t.must(t.who.Prvadmin, 'post', `/family-branches/${dharan}/privacy`, { private: true });
       try {
         const prvInv = await t.must(t.who.Prvadmin, 'post', '/distant-join/unplaced/invites', { kind: 'NEEDS_PLACE' });

@@ -1335,7 +1335,20 @@ export class ChangeRequestsService {
 
   private async validateBranchAuthority(client: any, actor: AuthenticatedUser, req: ChangeRequestRecord) {
     if (isMainAdmin(actor)) return;
-    const personId = reviewPersonId(req);
+    let personId = reviewPersonId(req);
+    if (!personId && req.waits_for_id) {
+      personId = (await client.query(
+        `WITH RECURSIVE chain AS (
+           SELECT id, target_person_id, waits_for_id, 0 AS depth FROM genealogy_change_requests WHERE id = $1
+           UNION ALL
+           SELECT r.id, r.target_person_id, r.waits_for_id, c.depth + 1
+             FROM genealogy_change_requests r JOIN chain c ON r.id = c.waits_for_id
+            WHERE c.target_person_id IS NULL AND c.depth < 12
+         )
+         SELECT target_person_id FROM chain WHERE target_person_id IS NOT NULL ORDER BY depth ASC LIMIT 1`,
+        [req.waits_for_id],
+      )).rows[0]?.target_person_id ?? null;
+    }
     const branchId: string | null | undefined = personId
       ? (await client.query('SELECT branch_id FROM persons WHERE id = $1', [personId])).rows[0]?.branch_id
       : proposedBranchId(req);

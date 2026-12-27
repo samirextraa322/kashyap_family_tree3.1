@@ -7,6 +7,7 @@ import '../../services/distant_join.dart';
 import '../../services/friendly_error.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/look/app_icon.dart';
 import '../../widgets/look/look_parts.dart';
 import '../../widgets/person_finder.dart';
 import 'family_page_parts.dart';
@@ -936,8 +937,9 @@ class _ExistingPersonPickerScreen extends StatelessWidget {
                 api: api,
                 label: copy(ne: 'नाम खोज्नुहोस्', en: 'Search by name'),
                 onTap: (person) => Navigator.pop(context, person),
-                trailing: (_) => Icon(
-                  Icons.chevron_right_rounded,
+                trailing: (_) => AppIcon(
+                  AppGlyph.next,
+                  size: 20,
                   color: colors.muted,
                 ),
               ),
