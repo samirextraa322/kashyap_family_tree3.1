@@ -25,6 +25,7 @@ class _AuthenticatorScreenState extends State<AuthenticatorScreen> {
   bool _recovery = false;
   bool _complete = false;
   bool _replacement = false;
+  int _loadRequest = 0;
   @override
   void initState() { super.initState(); _open(); }
 
@@ -51,17 +52,19 @@ class _AuthenticatorScreenState extends State<AuthenticatorScreen> {
   void dispose() { _code.clear(); _code.dispose(); _secret = null; _recoveryCodes = null; super.dispose(); }
 
   Future<void> _load() async {
+    final request = ++_loadRequest;
     setState(() { _busy = true; _errorKey = null; _status = null; _complete = false; });
     try {
       final value = await widget.apiService.requestJson('/auth/mfa/status');
+      if (request != _loadRequest) { return; }
       if (value is! Map<String, dynamic> || value['required'] is! bool || value['verified'] is! bool || value['enrolled'] is! bool) {
         throw const FormatException('Invalid security status');
       }
       if (mounted) { setState(() { _status = value; if (value['verified'] == true) { _recovery = false; } _complete = (value['required'] == false || value['verified'] == true) &&
           !(value['eligible'] == true && (widget.manageCredentials || (widget.enrollmentRequested && value['enrolled'] == false))); }); }
     } catch (_) {
-      if (mounted) { setState(() => _errorKey = 'statusCheckFailed'); }
-    } finally { if (mounted) { setState(() => _busy = false); } }
+      if (mounted && request == _loadRequest) { setState(() => _errorKey = 'statusCheckFailed'); }
+    } finally { if (mounted && request == _loadRequest) { setState(() => _busy = false); } }
   }
 
   Future<void> _submit({String? requestedOperation}) async {
@@ -109,7 +112,7 @@ class _AuthenticatorScreenState extends State<AuthenticatorScreen> {
     if (_complete) { return widget.child(); }
     // The first check runs at every sign-in; most people never need the rest.
     if (_status == null && _busy && !widget.manageCredentials) {
-      return const StartPage();
+      return StartPage(onRetry: _load);
     }
     final setup = _status?['enrolled'] == false;
     final management = widget.manageCredentials && _status?['verified'] == true && _status?['enrolled'] == true && _secret == null;
