@@ -93,7 +93,8 @@ String buildInviteShareText({
 /// One of the member's own family codes. The server never sends the code text
 /// again; [code] is set only for the one just made on this page.
 class _FamilyCode {
-  const _FamilyCode(this.id, this.expiresAt, this.useCount, [this.code]);
+  const _FamilyCode(this.id, this.expiresAt, this.useCount,
+      [this.code, this.maxUses]);
 
   factory _FamilyCode.parse(Object? raw) {
     if (raw is! Map ||
@@ -103,17 +104,23 @@ class _FamilyCode {
       throw const FormatException('Malformed family code');
     }
     final code = raw['code'];
+    final maxUses = raw['maxUses'];
     return _FamilyCode(
         raw['id'] as String,
         DateTime.parse(raw['expiresAt'] as String),
         raw['useCount'] as int,
-        code is String ? code : null);
+        code is String ? code : null,
+        maxUses is int ? maxUses : null);
   }
 
   final String id;
   final DateTime expiresAt;
   final int useCount;
   final String? code;
+
+  /// Null from a server that does not say.
+  final int? maxUses;
+  bool get full => maxUses != null && useCount >= maxUses!;
 }
 
 class _Invite {
@@ -180,6 +187,7 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
   bool _codesLoading = false;
   bool _codesFailed = false;
   int _codeSerial = 0;
+  final _scroll = ScrollController();
 
   /// Email invites are offered only while signing in needs one.
   bool _emailOn = false;
@@ -238,6 +246,7 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
 
   @override
   void dispose() {
+    _scroll.dispose();
     widget.api.sessionChanges.removeListener(_changed);
     _email.dispose();
     super.dispose();
@@ -286,7 +295,10 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
       setState(() {
         _codes = codes;
         _codesLoading = false;
-        if (!codes.any((code) => code.id == _made?.id)) _made = null;
+        // A full code is not shown or shared again.
+        if (!codes.any((code) => code.id == _made?.id && !code.full)) {
+          _made = null;
+        }
       });
     } catch (_) {
       if (_current && serial == _codeSerial) {
@@ -430,6 +442,16 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
       if (_current) {
         setState(() => _sharing = false);
       }
+    }
+  }
+
+  /// From a full code further down: the new one shows at the top.
+  Future<void> _makeNewCode() async {
+    setState(() => _made = null);
+    await _showCode();
+    if (_current && _scroll.hasClients) {
+      await _scroll.animateTo(0,
+          duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
     }
   }
 
@@ -756,6 +778,23 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
     return context.launchText(ne: '$both सम्म चल्छ', en: 'Works until $both');
   }
 
+  String _useLine(BuildContext context, _FamilyCode code,
+      {required bool nepali}) {
+    final copy = context.launchText;
+    final used = localDigits('${code.useCount}', nepali: nepali);
+    if (code.maxUses case final max?) {
+      return copy(
+          ne: '${localDigits('$max', nepali: nepali)} मध्ये $used पटक प्रयोग भयो',
+          en: 'Used ${code.useCount} of $max times');
+    }
+    if (code.useCount == 0) {
+      return copy(ne: 'अहिलेसम्म प्रयोग भएको छैन', en: 'Not used yet');
+    }
+    return copy(
+        ne: '$used पटक प्रयोग भयो',
+        en: code.useCount == 1 ? 'Used once' : 'Used ${code.useCount} times');
+  }
+
   List<Widget> _familyCodes(BuildContext context) {
     final copy = context.launchText;
     final nepali = context.usesNepali;
@@ -771,16 +810,25 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
             children: [
               Text(_lastDay(context, code.expiresAt.toLocal())),
               Text(
-                code.useCount == 0
-                    ? copy(ne: 'अहिलेसम्म प्रयोग भएको छैन', en: 'Not used yet')
-                    : copy(
-                        ne:
-                            '${localDigits('${code.useCount}', nepali: nepali)} पटक प्रयोग भयो',
-                        en: code.useCount == 1
-                            ? 'Used once'
-                            : 'Used ${code.useCount} times'),
+                _useLine(context, code, nepali: nepali),
                 style: Theme.of(context).textTheme.bodySmall,
               ),
+              if (code.full) ...[
+                const SizedBox(height: 4),
+                Text(
+                    copy(
+                        ne: 'यो कोड भरियो। नयाँ बनाउनुहोस्।',
+                        en: 'This code is full. Make a new one.'),
+                    key: Key('family-code-full-${code.id}')),
+                const SizedBox(height: 8),
+                FilledButton(
+                  key: Key('family-code-new-${code.id}'),
+                  style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+                  onPressed: _sharing || _busy ? null : _makeNewCode,
+                  child: Text(
+                      copy(ne: 'नयाँ कोड बनाउनुहोस्', en: 'Make a new code')),
+                ),
+              ],
               TextButton(
                 key: Key('family-code-cancel-${code.id}'),
                 style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
@@ -845,6 +893,7 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
       ),
       body: SafeArea(
         child: ListView(
+          controller: _scroll,
           padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
           children: [
             InviteList(api: widget.api),

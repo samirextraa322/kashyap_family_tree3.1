@@ -148,7 +148,7 @@ void main() {
 
     await _tap(tester, _send);
     expect(find.byType(WriteArticleScreen), findsNothing);
-    expect(find.textContaining('Sent. Everyone can read it once'), findsOneWidget);
+    expect(find.textContaining('Sent. Everyone in your family can read it once'), findsOneWidget);
     expect(api.sent.map((s) => s.$1),
         ['/cultural/content/pictures', '/cultural/content/documents']);
     final body = api.sent.last.$2!;

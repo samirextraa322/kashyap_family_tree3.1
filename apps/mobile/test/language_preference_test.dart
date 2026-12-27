@@ -245,7 +245,12 @@ void main() {
         if (line.trimLeft().startsWith('//')) continue;
         for (final match in literalPattern.allMatches(line)) {
           final raw = match.group(0)!;
-          final cleaned = raw.replaceAll(interpolation, '');
+          // Two words the owner keeps beside the Nepali: what the mail app
+          // calls its folder, and the kind of file the family book is.
+          final cleaned = raw
+              .replaceAll(interpolation, '')
+              .replaceAll('(Spam)', '')
+              .replaceAll('(PDF)', '');
           if (devanagari.hasMatch(cleaned) &&
               parenthesisedEnglish.hasMatch(cleaned)) {
             violations.add('$normalized:${i + 1}: $raw');

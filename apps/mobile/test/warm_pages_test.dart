@@ -90,7 +90,7 @@ void main() {
     expect(find.text('Only your relatives will see this.'), findsOneWidget);
     // A server without audiences shows every post to everyone.
     await tester.pumpAndSettle();
-    expect(find.text('All members of the app will see this.'), findsOneWidget);
+    expect(find.text('All members of your family will see this.'), findsOneWidget);
   });
 
   testWidgets('an empty page has a window; an empty search only words',

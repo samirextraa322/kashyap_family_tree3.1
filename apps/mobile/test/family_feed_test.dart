@@ -294,7 +294,7 @@ Future<void> openMenu(WidgetTester tester, String id) async {
 }
 
 const relativesLine = 'Only your relatives will see this.';
-const everyoneLine = 'All members of the app will see this.';
+const everyoneLine = 'All members of your family will see this.';
 
 void main() {
   group('Who sees a new post', () {
@@ -319,7 +319,7 @@ void main() {
       await write(tester, 'Fictional words');
       await tester.tap(find.text(relativesLine));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Everyone in the app'));
+      await tester.tap(find.text('Everyone in my family'));
       await tester.pumpAndSettle();
       expect(find.text(everyoneLine), findsOneWidget);
       expect(find.text('Fictional words'), findsOneWidget);
@@ -400,7 +400,7 @@ void main() {
       server.postStatus = 201;
       await tester.tap(find.text('Who can see it'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Everyone in the app'));
+      await tester.tap(find.text('Everyone in my family'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Try again'));
       await tester.pumpAndSettle();
@@ -417,7 +417,7 @@ void main() {
         ];
       await tester.pumpWidget(app(CommunityScreen(apiService: server.api())));
       await tester.pumpAndSettle();
-      expect(find.textContaining('· Everyone'), findsOneWidget);
+      expect(find.textContaining('· Whole family'), findsOneWidget);
       expect(find.textContaining('· Relatives'), findsNothing);
       await openMenu(tester, 'mine');
       await tester.tap(find.text('Who can see it'));

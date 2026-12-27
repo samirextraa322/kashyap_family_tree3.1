@@ -979,7 +979,9 @@ class _HomeDashboardState extends State<HomeDashboard>
     final toInvite = _feed.invitations.relatives
         .where((relative) => relative.invitationId == null)
         .firstOrNull;
-    final photoStep = _profile!.containsKey('avatarAssetId') &&
+    final photoStep = authenticated &&
+            linked &&
+            _profile!.containsKey('avatarAssetId') &&
             _profile!['avatarAssetId'] == null &&
             _feed.promptDue('next:photo')
         ? HomeNextStep.photo(

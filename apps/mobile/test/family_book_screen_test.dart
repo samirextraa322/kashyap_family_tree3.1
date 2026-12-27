@@ -89,6 +89,15 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('in Nepali the save button says it saves the book',
+      (tester) async {
+    await open(tester, BookApi(smallFamily()), language: 'ne');
+    await tester.scrollUntilVisible(
+        find.text('किताब सुरक्षित गर्नुहोस् (PDF)'), 200,
+        scrollable: find.byType(Scrollable).first);
+    expect(find.text('किताब सुरक्षित गर्नुहोस् (PDF)'), findsOneWidget);
+  });
+
   testWidgets('starts at the top, warns, and sends nothing until asked',
       (tester) async {
     await open(tester, BookApi(smallFamily()));

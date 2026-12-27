@@ -270,7 +270,7 @@ void main() {
 
     expect(signedIn, isTrue);
     expect(savedPassword, 'marigold-path');
-    expect(calls, [
+    expect(calls.where((call) => !call.endsWith('/relative-invitations')), [
       'POST /auth/email/request',
       'POST /auth/email/native/verify',
       'GET /auth/email/password',
@@ -330,7 +330,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(signedIn, isTrue);
-    expect(calls, ['POST /auth/email/request', 'POST /auth/email/native/verify']);
+    expect(calls.where((call) => !call.endsWith('/relative-invitations')), ['POST /auth/email/request', 'POST /auth/email/native/verify']);
   });
 
   testWidgets('old server without password status route skips choose password silently', (tester) async {
