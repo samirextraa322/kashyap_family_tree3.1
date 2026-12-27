@@ -39,7 +39,7 @@ describe('PrivacyEngineService and the family circles', () => {
     expect(line).toEqual({
       id: GITA, primaryNameNepali: 'गीता', primaryNameEnglish: 'Fictional Gita', generation: 3, nameOnly: true, names: [],
       gender: 'UNKNOWN', livingStatus: 'UNKNOWN', branchId: '', branchName: '', isClaimed: false, gotra: '',
-      privacy: { phoneVisibility: 'PRIVATE', addressVisibility: 'PRIVATE', dobVisibility: 'PRIVATE' }, parents: [], spouses: [], children: [],
+      privacy: { phoneVisibility: 'PRIVATE', addressVisibility: 'PRIVATE', dobVisibility: 'PRIVATE' }, parents: [], spouses: [], children: [], siblings: [],
     });
   });
   it('hides the birth year from relatives when the date of birth is kept closer, not from close family', () => {
