@@ -12,5 +12,6 @@ import { FamiliesService } from './families.service';
   imports: [DatabaseModule, AuthModule],
   controllers: [FamiliesController, FamilyConnectionsController, FamilyBranchesController],
   providers: [FamiliesService, FamilyConnectionsService, FamilyBranchesService],
+  exports: [FamilyBranchesService],
 })
 export class FamiliesModule {}

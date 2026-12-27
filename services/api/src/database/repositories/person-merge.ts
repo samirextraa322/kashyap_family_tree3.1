@@ -135,6 +135,21 @@ export async function survivorsOf(
 }
 
 /**
+ * Where a family branch starts. A person starts at most one, so the survivor's own place stays; where both are in
+ * one branch and only the merged record was its first ancestor, the survivor is that now. Two different branches
+ * are settled before this (merge-branches.ts).
+ */
+export async function moveBranchRoot(client: PoolClient, from: string, to: string): Promise<void> {
+  const dropped = (await client.query<{ branch_id: string; is_first: boolean }>(
+    `DELETE FROM family_branch_roots WHERE person_id = $1 AND EXISTS (SELECT 1 FROM family_branch_roots WHERE person_id = $2)
+      RETURNING branch_id, is_first`, [from, to]))?.rows?.[0];
+  if (dropped?.is_first) {
+    await client.query('UPDATE family_branch_roots SET is_first = TRUE WHERE person_id = $1 AND branch_id = $2', [to, dropped.branch_id]);
+  }
+  await client.query('UPDATE family_branch_roots SET person_id = $2 WHERE person_id = $1', [from, to]);
+}
+
+/**
  * Everything that points at the merged record and is not handled by the link migration, the account move, the
  * names, the claims and the change requests of the merge itself. The caller holds the graph lock and both persons.
  * `account` is the one account of the two records, if there is one.
@@ -150,9 +165,7 @@ export async function moveRecordsForMerge(
 
   // Where the family lives. The owner's choices, consent and audience branch stay exactly as they were.
   await move('household_locations', 'person_id');
-  // Where a family branch starts: a person starts at most one, and the survivor's own place stays.
-  await run('DELETE FROM family_branch_roots WHERE person_id = $1 AND EXISTS (SELECT 1 FROM family_branch_roots WHERE person_id = $2)');
-  await move('family_branch_roots', 'person_id');
+  await moveBranchRoot(client, m.from, m.to);
 
   // Memorial: one for each person. The survivor's words win; what it lacks is taken from the other.
   await run(`UPDATE person_memorials k SET

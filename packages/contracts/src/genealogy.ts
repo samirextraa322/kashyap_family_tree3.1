@@ -332,6 +332,8 @@ export interface DuplicateCandidateQueryDto {
 
 export interface DuplicateCompareDto {
   candidateId?: string;
+  /** Why the merge would be refused for the sake of a family branch, keeping person A or person B. */
+  branchRefusals?: { keepA?: string; keepB?: string };
   personA: PersonDetailDto;
   personB: PersonDetailDto;
   confidenceScore: number;

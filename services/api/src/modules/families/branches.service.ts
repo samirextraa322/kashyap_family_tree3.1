@@ -314,23 +314,31 @@ export class FamilyBranchesService {
     return this.db.transaction(async (tx) => {
       const me = await this.openForOwner(tx, accountId, id);
       if ((await this.openForOwner(tx, accountId, into)).familyId !== me.familyId) throw notFound();
-      await this.change(tx, me, 'JOIN', into, id, async () => {
-        const members = await this.members(tx, me.familyId);
-        const both = [...await this.admins(tx, into, members.get(into) ?? []), ...await this.admins(tx, id, members.get(id) ?? [])];
-        if (keep && keep.some((person) => !both.some((a) => a.person_id === person))) {
-          throw branchRefusal(409, 'NOT_A_BRANCH_ADMIN', 'Choose from the admins of the two branches.', 'दुई शाखाका व्यवस्थापकमध्येबाट रोज्नुहोस्।');
-        }
-        await tx.query('UPDATE family_branch_roots SET branch_id = $2, is_first = FALSE WHERE branch_id = $1', [id, into]);
-        await tx.query("UPDATE family_branches SET status = 'JOINED', joined_into = $2, version = version + 1, updated_at = NOW() WHERE id = $1", [id, into]);
-        await tx.query('DELETE FROM family_branch_admins WHERE branch_id = $1', [id]);
-        await tx.query('DELETE FROM family_branch_admin_offers WHERE branch_id = $1', [id]);
-        if (!keep) return;
-        await tx.query('DELETE FROM family_branch_admins WHERE branch_id = $1', [into]);
-        for (const admin of both.filter((a) => keep.includes(a.person_id))) {
-          await tx.query('INSERT INTO family_branch_admins (branch_id, account_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [into, admin.account_id]);
-        }
-      });
+      await this.joinOpen(tx, me, id, into, keep);
       return this.detail(tx, me, into);
+    });
+  }
+
+  /**
+   * Joins the open branch `id` into the open branch `into`, with history and undo. The caller holds the family's
+   * row and has decided that the actor may: the owner above, or a merge of the two records they start from.
+   */
+  async joinOpen(tx: PoolClient, me: Pick<Me, 'accountId' | 'familyId'>, id: string, into: string, keep: string[] | null = null): Promise<void> {
+    await this.change(tx, me, 'JOIN', into, id, async () => {
+      const members = await this.members(tx, me.familyId);
+      const both = [...await this.admins(tx, into, members.get(into) ?? []), ...await this.admins(tx, id, members.get(id) ?? [])];
+      if (keep && keep.some((person) => !both.some((a) => a.person_id === person))) {
+        throw branchRefusal(409, 'NOT_A_BRANCH_ADMIN', 'Choose from the admins of the two branches.', 'दुई शाखाका व्यवस्थापकमध्येबाट रोज्नुहोस्।');
+      }
+      await tx.query('UPDATE family_branch_roots SET branch_id = $2, is_first = FALSE WHERE branch_id = $1', [id, into]);
+      await tx.query("UPDATE family_branches SET status = 'JOINED', joined_into = $2, version = version + 1, updated_at = NOW() WHERE id = $1", [id, into]);
+      await tx.query('DELETE FROM family_branch_admins WHERE branch_id = $1', [id]);
+      await tx.query('DELETE FROM family_branch_admin_offers WHERE branch_id = $1', [id]);
+      if (!keep) return;
+      await tx.query('DELETE FROM family_branch_admins WHERE branch_id = $1', [into]);
+      for (const admin of both.filter((a) => keep.includes(a.person_id))) {
+        await tx.query('INSERT INTO family_branch_admins (branch_id, account_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [into, admin.account_id]);
+      }
     });
   }
 
@@ -456,6 +464,9 @@ export class FamilyBranchesService {
   private async standsAsMade(tx: PoolClient, row: ChangeRow): Promise<boolean> {
     const now = await this.snapshot(tx, row.after.branches.map((b) => b.id));
     if (same(now) !== same(row.after)) return false;
+    // Nothing starts again from a record that a merge has closed.
+    if ((await tx.query("SELECT 1 FROM persons WHERE id = ANY($1::uuid[]) AND is_archived AND archive_reason LIKE 'MERGED_INTO:%'",
+      [row.before.roots.map((r) => r.person_id)])).rows.length) return false;
     // A starting person who has since been put somewhere else would be taken back from there.
     const elsewhere = (await tx.query('SELECT 1 FROM family_branch_roots WHERE person_id = ANY($1::uuid[]) AND NOT (branch_id = ANY($2::uuid[]))',
       [row.before.roots.map((r) => r.person_id), row.after.branches.map((b) => b.id)])).rows;
@@ -463,7 +474,7 @@ export class FamilyBranchesService {
   }
 
   /** One change of the branches, remembered so that it can be undone. */
-  private async change(tx: PoolClient, me: Me, kind: ChangeRow['kind'], branchId: string, other: string | null, work: () => Promise<unknown>): Promise<string> {
+  private async change(tx: PoolClient, me: Pick<Me, 'accountId' | 'familyId'>, kind: ChangeRow['kind'], branchId: string, other: string | null, work: () => Promise<unknown>): Promise<string> {
     const ids = [branchId, ...(other ? [other] : [])];
     const count = async () => new Set([...await this.members(tx, me.familyId)].flatMap(([b, people]) => people.map((p) => `${b} ${p}`)));
     const before = await this.snapshot(tx, ids);

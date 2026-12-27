@@ -37,6 +37,8 @@ import {
   PersonDetailDto,
 } from '@kashyap/contracts';
 import { PoolClient } from 'pg';
+import { FamilyBranchesService } from '../families';
+import { mergeBranches } from './merge-branches';
 
 @Injectable()
 export class DuplicateService {
@@ -50,7 +52,29 @@ export class DuplicateService {
     private readonly auditOutboxRepo: AuditOutboxRepository,
     private readonly privacyEngine: PrivacyEngineService,
     @Optional() private readonly familyCircles?: FamilyCirclesService,
+    @Optional() private readonly branches?: FamilyBranchesService,
   ) {}
+
+  /** Holds the family's row, which every change of its branches holds too (families/branches.service.ts). */
+  private lockFamily(client: PoolClient, personIds: string[]) {
+    return client.query('SELECT 1 FROM families WHERE id IN (SELECT family_id FROM persons WHERE id = ANY($1::uuid[])) ORDER BY id FOR UPDATE', [personIds]);
+  }
+
+  /** Why a merge of this pair would be refused for the sake of a family branch, whichever record is kept. */
+  private async branchRefusals(a: string, b: string, actorId?: string): Promise<DuplicateCompareDto['branchRefusals']> {
+    return this.db.transaction(async (client) => {
+      await this.linkRepo.acquireGraphMutationLock(client);
+      await this.lockFamily(client, [a, b]);
+      const records = (await client.query<{ family_id: string }>(
+        'SELECT family_id FROM persons WHERE id IN ($1, $2) AND is_archived = FALSE', [a, b]))?.rows ?? [];
+      if (records.length !== 2 || records[0].family_id !== records[1].family_id) return undefined;
+      const of = async (from: string, to: string) =>
+        (await mergeBranches(client, this.linkRepo, { from, to, familyId: records[0].family_id, actorId })).refusal?.message;
+      const keepA = await of(b, a);
+      const keepB = await of(a, b);
+      return keepA || keepB ? { keepA, keepB } : undefined;
+    });
+  }
 
   /**
    * The branches whose records this viewer may administer, by the privacy engine's own answer; undefined for
@@ -346,6 +370,7 @@ export class DuplicateService {
     const sanitizedSignals = this.privacyEngine.filterDuplicateSignals(rawSignals, viewer);
 
     return {
+      branchRefusals: await this.branchRefusals(personA.id, personB.id, viewer?.userId),
       candidateId: candidateRecord?.id,
       personA,
       personB,
@@ -534,6 +559,9 @@ export class DuplicateService {
       // 1. Acquire transaction graph mutation lock
       await this.linkRepo.acquireGraphMutationLock(client);
 
+      // Before the persons: a change of a branch takes them in this order.
+      await this.lockFamily(client, [survivingPersonId, mergedPersonId]);
+
       // 2. Lock both records in deterministic ID order to prevent deadlocks
       const [firstId, secondId] = [survivingPersonId, mergedPersonId].sort();
       const lockRes = await client.query(
@@ -657,6 +685,16 @@ export class DuplicateService {
           errorCode: 'CANNOT_MERGE_OPEN_CLAIMS',
           message: 'Both records have an open “this is me” request. Decide one of them first, then merge.',
         });
+      }
+
+      // Family branches that start from these records: refused before anything changes, or joined.
+      const branches = await mergeBranches(client, this.linkRepo,
+        { from: mergedPersonId, to: survivingPersonId, familyId: survivingRecord.family_id, actorId: actor.id });
+      if (branches.refusal) throw new ConflictException(branches.refusal);
+      if (branches.join) {
+        if (!this.branches) throw new ConflictException({ errorCode: 'MERGE_NEEDS_BRANCH_ADMIN', message: 'This merge needs the help of a branch admin.' });
+        const { familyId, branchId, intoBranchId } = branches.join;
+        await this.branches.joinOpen(client, { accountId: actor.id, familyId }, branchId, intoBranchId);
       }
 
       // 5. Pre-merge snapshots for immutable audit record

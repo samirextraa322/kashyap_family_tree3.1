@@ -132,6 +132,27 @@ export async function branchHidden(db: Queryable, accountId: string | null | und
 }
 
 /**
+ * What a change of the tree must not take away: each person a private branch of the family can hide, with that
+ * branch, as "branch person". First ancestors are never hidden, so they are not in it.
+ */
+export async function hideable(db: Queryable, familyId: string): Promise<Array<{ branchId: string; personId: string }>> {
+  return ((await db.query(
+    `WITH RECURSIVE ${branchMembershipCtes('$1::uuid')}
+     SELECT DISTINCT branch_id AS "branchId", person_id AS "personId" FROM bmembers
+      WHERE private AND person_id NOT IN (SELECT person_id FROM broots WHERE is_first)`, [familyId])) as
+    { rows: Array<{ branchId: string; personId: string }> }).rows;
+}
+
+/** The branches of the family this account belongs to by verified links. */
+export async function branchesOfAccount(db: Queryable, familyId: string, accountId: string): Promise<Set<string>> {
+  const found = (await db.query(
+    `WITH RECURSIVE ${branchMembershipCtes('$1::uuid')}
+     SELECT DISTINCT m.branch_id AS id FROM bmembers m JOIN family_memberships fm ON fm.person_id = m.person_id
+      WHERE fm.account_id = $2 AND fm.status = 'ACTIVE' AND m.sure`, [familyId, accountId])) as { rows: Array<{ id: string }> };
+  return new Set(found.rows.map((r) => r.id));
+}
+
+/**
  * SQL that selects the first ancestors of private branches the account is not in. They stay visible to everybody,
  * but nobody outside may write to them: a child or a marriage added there would walk into the branch.
  */

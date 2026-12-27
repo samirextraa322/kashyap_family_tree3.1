@@ -1,6 +1,7 @@
 import { randomInt } from 'crypto';
 import { Module } from '@nestjs/common';
 import { ProfileModule } from '../profile/profile.module';
+import { FamiliesModule } from '../families/families.module';
 import { GenealogyController } from './genealogy.controller';
 import { GenealogyService, GENEALOGY_TEST_FIXTURE_MODE } from './genealogy.service';
 import { FamilyCodesController } from './family-codes.controller';
@@ -30,7 +31,7 @@ import { MissingDetailsController, MissingDetailsService } from './missing-detai
 import { FamilyCirclesService } from './privacy/family-circles.service';
 
 @Module({
-  imports: [ProfileModule],
+  imports: [ProfileModule, FamiliesModule],
   controllers: [GenealogyController, GuardiansController, LinkRequestsController, LinkSamplesController, MemorialController, FamilyCodesController, MarriagesController, GotraCheckController, NotJoinedController, MissingDetailsController],
   providers: [
     GenealogyService,
