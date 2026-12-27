@@ -56,7 +56,7 @@ function plainName(value: unknown, field: string, length: number): string | null
   if ([...text].length > length) {
     throw new BadRequestException({ errorCode: 'NAME_TOO_LONG', field, message: `Keep it under ${length} letters.`, messageNepali: `${length} अक्षरभन्दा छोटो राख्नुहोस्।` });
   }
-  if (!/^[\p{L}\p{M}\p{N} .,'’()\-&/\u200C\u200D।]+$/u.test(text) || !/\p{L}/u.test(text)) {
+  if (!/^(?:[\p{L}\p{M}\p{N} .,'’()\-&/।]|\u200C|\u200D)+$/u.test(text) || !/\p{L}/u.test(text)) {
     throw new BadRequestException({ errorCode: 'NAME_INVALID', field, message: 'Use letters, numbers and simple marks only.', messageNepali: 'अक्षर, अंक र साधारण चिह्न मात्र प्रयोग गर्नुहोस्।' });
   }
   return text;
