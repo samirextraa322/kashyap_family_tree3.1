@@ -7,7 +7,6 @@ import '../theme/app_theme.dart';
 import '../widgets/content_report_dialog.dart'
     show minReasonLetters, reasonTooShort;
 import '../widgets/heritage.dart';
-import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
 import '../widgets/look/quiet_loading.dart';
 
@@ -49,13 +48,6 @@ class _CommentCasesScreenState extends State<CommentCasesScreen>{
   final items = (_page?['items'] as List?) ?? const [];
   return Scaffold(
     appBar: AppBar(
-      leading: Navigator.maybeOf(context)?.canPop() == true
-          ? IconButton(
-              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-              onPressed: () => Navigator.maybeOf(context)?.pop(),
-              icon: const AppIcon(AppGlyph.back, size: 24),
-            )
-          : null,
       title: Text(copy(ne: 'रिपोर्ट गरिएका टिप्पणी', en: 'Reported comments')),
       actions: [
         IconButton(
@@ -172,13 +164,6 @@ class _CommentReviewEditorState extends State<CommentReviewEditor>{
   final copy = context.launchText;
   return Scaffold(
     appBar: AppBar(
-      leading: Navigator.maybeOf(context)?.canPop() == true
-          ? IconButton(
-              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-              onPressed: () => Navigator.maybeOf(context)?.pop(),
-              icon: const AppIcon(AppGlyph.back, size: 24),
-            )
-          : null,
       title: Text(widget.restoration
           ? copy(ne: 'टिप्पणी फेरि राख्नुहोस्', en: 'Restore comment')
           : copy(ne: 'रिपोर्ट समीक्षा', en: 'Review report')),

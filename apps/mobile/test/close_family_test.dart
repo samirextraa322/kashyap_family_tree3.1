@@ -213,6 +213,38 @@ void main() {
     expect(people[1], containsPair('birthYearBs', 2030));
   });
 
+  testWidgets('choosing a birth date drops focus and hides the keyboard',
+      (tester) async {
+    final family = Family();
+    await open(tester, family.api());
+    await write(tester, 'f', 'Hari Test');
+    await press(tester, find.byKey(const Key('family-more-f')));
+    await tester.tap(find.byKey(const Key('family-born-f')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('family-born-f')), '2025');
+    await tester.pumpAndSettle();
+    expect(tester.testTextInput.isVisible, isTrue);
+
+    await press(tester, find.byKey(const Key('family-born-pick-f')));
+    await press(tester, find.byKey(const ValueKey('family-date-year-2025')));
+    await press(tester, find.byKey(const ValueKey('family-date-month-5')));
+    final day = const BsDay(2025, 5, 14).ad!;
+    await press(
+        tester,
+        find.byKey(ValueKey(
+            'family-date-day-${day.toIso8601String().substring(0, 10)}')));
+    await press(tester, find.byKey(const ValueKey('family-date-choose')));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widgetList<EditableText>(find.byType(EditableText)).any(
+            (field) => field.focusNode.hasFocus,
+          ),
+      isFalse,
+    );
+    expect(tester.testTextInput.isVisible, isFalse);
+  });
+
   testWidgets('choosing in the English calendar sends an English date',
       (tester) async {
     final family = Family();

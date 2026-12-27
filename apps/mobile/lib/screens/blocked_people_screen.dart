@@ -5,7 +5,6 @@ import '../localization/member_name.dart';
 import '../services/friendly_error.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
-import '../widgets/look/app_icon.dart';
 import '../widgets/look/quiet_loading.dart';
 
 /// Shared confirmation dialog before blocking another member in community or chat.
@@ -141,13 +140,6 @@ class _BlockedPeopleScreenState extends State<BlockedPeopleScreen> {
     final usesNepali = context.usesNepali;
     return Scaffold(
       appBar: AppBar(
-        leading: Navigator.maybeOf(context)?.canPop() == true
-            ? IconButton(
-                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                onPressed: () => Navigator.maybeOf(context)?.pop(),
-                icon: const AppIcon(AppGlyph.back, size: 24),
-              )
-            : null,
         title: Text(copy(ne: 'रोकिएका व्यक्ति', en: 'Blocked people')),
       ),
       body: _loading

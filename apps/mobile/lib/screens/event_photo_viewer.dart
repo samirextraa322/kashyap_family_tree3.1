@@ -10,7 +10,6 @@ import '../services/friendly_error.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../widgets/content_report_dialog.dart';
-import '../widgets/look/app_icon.dart';
 
 /// Full-screen swipeable viewer for an event's photos.
 class EventPhotoViewer extends StatefulWidget {
@@ -212,11 +211,6 @@ class _EventPhotoViewerState extends State<EventPhotoViewer> {
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
-        leading: IconButton(
-          tooltip: copy(ne: 'फिर्ता जानुहोस्', en: 'Back'),
-          onPressed: () => Navigator.of(context).pop(),
-          icon: const AppIcon(AppGlyph.back, color: Colors.white),
-        ),
         title: Text(
           counter,
           style: const TextStyle(color: Colors.white),

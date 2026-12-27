@@ -855,13 +855,6 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
         {'CORRECTION_REQUESTED', 'CONFLICT_DETECTED'}.contains(row['status']);
     return Scaffold(
         appBar: AppBar(
-            leading: Navigator.maybeOf(context)?.canPop() == true
-                ? IconButton(
-                    tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                    onPressed: () => Navigator.maybeOf(context)?.pop(),
-                    icon: const AppIcon(AppGlyph.back, size: 24),
-                  )
-                : null,
             title: Text(copy(ne: 'थप र सच्याउने अनुरोध', en: 'Additions and changes')),
             actions: [
               if (_id != null)

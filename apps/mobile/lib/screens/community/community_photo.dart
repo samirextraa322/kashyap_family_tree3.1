@@ -9,7 +9,6 @@ import '../../localization/launch_copy.dart';
 import '../../services/community_media_cache.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
-import '../../widgets/look/app_icon.dart';
 
 const _pickerChannel = MethodChannel('kashyap/chat_attachments');
 
@@ -269,11 +268,6 @@ class _CommunityPhotoViewerState extends State<CommunityPhotoViewer> {
         appBar: AppBar(
           backgroundColor: Colors.black,
           foregroundColor: Colors.white,
-          leading: IconButton(
-            tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-            onPressed: () => Navigator.of(context).pop(),
-            icon: const AppIcon(AppGlyph.back, color: Colors.white),
-          ),
         ),
         body: InteractiveViewer(
           minScale: 1,

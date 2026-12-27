@@ -361,6 +361,59 @@ void main() {
       expect(find.byType(ConnectDetailScreen), findsOneWidget);
     });
 
+    testWidgets(
+        'connected families stand above the two connect actions on My family',
+        (tester) async {
+      final s = _ConnectServer(connections: [
+        _connectionJson(
+          id: 'c-open',
+          state: 'OPEN',
+          otherFamilyEn: 'Gurung Family',
+        ),
+        _connectionJson(
+          id: 'c-wait',
+          state: 'WAITING_ANSWER',
+          otherFamilyEn: null,
+        ),
+        _connectionJson(
+          id: 'c-old',
+          state: 'WITHDRAWN',
+          otherFamilyEn: 'Old Family',
+        ),
+      ]);
+      // Tall enough for the whole page, so every row can be measured at once.
+      tester.view.physicalSize = const Size(400, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await show(tester, FamilyGroupScreen(api: s.api));
+      final positions = {
+        for (final id in [
+          'family-connection-c-open',
+          'family-connection-c-wait',
+          'family-connect-earlier-toggle',
+          'family-connect-ask',
+          'family-connect-have-code',
+        ])
+          id: tester.getTopLeft(key(id)).dy,
+      };
+      expect(
+        positions['family-connection-c-open']!,
+        lessThan(positions['family-connect-earlier-toggle']!),
+      );
+      expect(
+        positions['family-connection-c-wait']!,
+        lessThan(positions['family-connect-earlier-toggle']!),
+      );
+      expect(
+        positions['family-connect-earlier-toggle']!,
+        lessThan(positions['family-connect-ask']!),
+      );
+      expect(
+        positions['family-connect-ask']!,
+        lessThan(positions['family-connect-have-code']!),
+      );
+    });
+
     testWidgets('connections needing this person stand above admins (points 3 & 6)',
         (tester) async {
       final s = _ConnectServer(connections: [

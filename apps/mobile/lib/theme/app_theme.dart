@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../localization/launch_copy.dart';
+import '../widgets/look/app_icon.dart';
 
 /// Every colour that differs between light and dark, in one place. Read it with
 /// `context.colors`. Colours that are the same in both stay on [AppTheme].
@@ -415,6 +416,12 @@ class AppTheme {
       dividerTheme:
           DividerThemeData(color: colors.outline, thickness: 1, space: 24),
       iconTheme: IconThemeData(color: colors.text, size: 24),
+      actionIconTheme: ActionIconThemeData(
+        backButtonIconBuilder: (context) => Semantics(
+          label: MaterialLocalizations.of(context).backButtonTooltip,
+          child: const AppIcon(AppGlyph.back, size: 24),
+        ),
+      ),
       filledButtonTheme: FilledButtonThemeData(
           style: FilledButton.styleFrom(
               backgroundColor: sindoor,

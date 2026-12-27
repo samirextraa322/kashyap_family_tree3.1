@@ -6,7 +6,6 @@ import 'calendar_session_guard.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/localized_counter.dart';
-import '../widgets/look/app_icon.dart';
 import '../widgets/look/quiet_loading.dart';
 
 class CalendarRecurrenceScreen extends StatefulWidget {
@@ -125,13 +124,6 @@ class _CalendarRecurrenceScreenState extends State<CalendarRecurrenceScreen> wit
     final errorMessage = _errorMessage(context);
     return Scaffold(
     appBar: AppBar(
-      leading: Navigator.maybeOf(context)?.canPop() == true
-          ? IconButton(
-              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-              onPressed: () => Navigator.maybeOf(context)?.pop(),
-              icon: const AppIcon(AppGlyph.back, size: 24),
-            )
-          : null,
       title: Text(copy(ne: 'वार्षिक निजी सम्झना', en: 'Annual reminders')),
     ),
     body: !calendarSessionCurrent ? Center(child: Text(calendarSessionChangedMessage(nepali: usesNepali))) : ListView(padding: const EdgeInsets.all(20), children: [

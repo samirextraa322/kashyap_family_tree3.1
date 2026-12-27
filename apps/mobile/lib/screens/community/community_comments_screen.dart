@@ -239,13 +239,6 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
     final copy = context.launchText;
     return Scaffold(
       appBar: AppBar(
-        leading: Navigator.maybeOf(context)?.canPop() == true
-            ? IconButton(
-                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                onPressed: () => Navigator.maybeOf(context)?.pop(),
-                icon: const AppIcon(AppGlyph.back, size: 24),
-              )
-            : null,
         title: Text(copy(ne: 'टिप्पणी', en: 'Comments')),
         actions: [
           if (widget.post['canViewReports'] == true)

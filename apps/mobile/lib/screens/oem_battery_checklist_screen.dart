@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../services/oem_battery_service.dart';
 import '../theme/app_theme.dart';
-import '../widgets/look/app_icon.dart';
 import '../widgets/look/quiet_loading.dart';
 import '../widgets/look/look_parts.dart';
 
@@ -110,13 +109,6 @@ class _OemBatteryChecklistScreenState extends State<OemBatteryChecklistScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        leading: Navigator.maybeOf(context)?.canPop() == true
-            ? IconButton(
-                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                onPressed: () => Navigator.maybeOf(context)?.pop(),
-                icon: const AppIcon(AppGlyph.back, size: 24),
-              )
-            : null,
         title: Text(copy(
           ne: 'सूचना सहयोग',
           en: 'Notification help',

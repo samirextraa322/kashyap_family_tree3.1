@@ -169,12 +169,9 @@ class _FirstPeopleScreenState extends State<FirstPeopleScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             PageHeader(
-              leading: IconButton(
-                key: const Key('first-people-back'),
-                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              leading: HeaderBack(
+                backKey: const Key('first-people-back'),
                 onPressed: widget.onBack,
-                icon: AppIcon(AppGlyph.back, size: 22, color: colors.text),
               ),
               actions: [
                 IconButton(

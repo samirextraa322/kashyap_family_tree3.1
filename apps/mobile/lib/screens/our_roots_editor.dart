@@ -6,7 +6,6 @@ import '../services/genealogy_api_service.dart';
 import '../services/our_roots.dart';
 import '../theme/app_theme.dart';
 import '../widgets/localized_counter.dart';
-import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
 
 String rootsTopicTitle(BuildContext context, RootsTopic topic) {
@@ -164,11 +163,6 @@ class _RootsTextEditorState extends State<RootsTextEditor> {
       },
       child: Scaffold(
         appBar: AppBar(
-          leading: IconButton(
-            tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-            onPressed: () => Navigator.maybePop(context),
-            icon: const AppIcon(AppGlyph.back, size: 24),
-          ),
           title: Text(rootsTopicTitle(context, widget.topic)),
         ),
         body: ListView(

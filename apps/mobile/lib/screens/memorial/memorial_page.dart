@@ -223,11 +223,6 @@ class _MemorialPageState extends State<MemorialPage> {
     return Scaffold(
       backgroundColor: context.colors.background,
       appBar: AppBar(
-        leading: IconButton(
-          tooltip: copy(ne: 'पछाडि', en: 'Back'),
-          icon: AppIcon(AppGlyph.back, size: 24, color: context.colors.text),
-          onPressed: () => Navigator.of(context).maybePop(),
-        ),
         title: Text(copy(ne: 'स्मृति पृष्ठ', en: 'Memorial')),
       ),
       body: SafeArea(
