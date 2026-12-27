@@ -6,7 +6,6 @@ import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import { allowedFields, uuid } from '../../common/validation/request-fields';
 import { EventAudienceScope, GenealogyAudienceSelection, PrivacyVisibility, Role } from '@kashyap/contracts';
-import type { PoolClient } from 'pg';
 import { livingMinorSql } from '../../common/privacy/known-minor';
 import { survivorsOf } from '../../database/repositories/person-merge';
 import { FamilyCirclesService, PrivacyEngineService, type ViewerContext } from '../genealogy';
@@ -36,6 +35,8 @@ const visible=()=>`p.is_archived=FALSE AND p.is_minor_protected=FALSE AND (p.pro
  OR (p.profile_visibility='PUBLIC' AND NOT ${livingMinorSql('p')}))`;
 
 interface InvitableRow {id:string;profile_visibility?:PrivacyVisibility;is_archived?:boolean;branch_id?:string|null;claimed_user_id?:string|null}
+
+interface AudienceBasis { nodes:Array<{id:string}>; edges:Array<Record<string,unknown>>; recipients:Array<{personId:string}> }
 
 @Injectable()
 export class CalendarAudienceService {
@@ -124,18 +125,19 @@ export class CalendarAudienceService {
   return next as unknown as GenealogyAudienceSelection;
  }
  /** The audience, without anybody a private family branch hides from the organizer (branch-wall.ts). */
- async resolve(userId:string,selection:GenealogyAudienceSelection,audienceScope:string,branchId:string|null,tx:any){
+ async resolve(userId:string,selection:GenealogyAudienceSelection,audienceScope:string,branchId:string|null,tx:Parameters<typeof branchHidden>[0]){
   const resolved=await this.resolveEveryone(userId,selection,audienceScope,branchId,tx);
   const behind=await branchHidden(tx,userId);
   if(!behind.persons.length)return resolved;
   const hidden=new Set(behind.persons),shown=(id:string)=>!hidden.has(id);
-  const basis:any=resolved.basis;
-  const kept:any={...basis,
-   nodes:basis.nodes.filter((n:any)=>shown(n.id)),
-   edges:basis.edges.filter((e:any)=>Object.values(e).every(v=>typeof v!=='string'||shown(v))),
-   recipients:basis.recipients.filter((r:any)=>shown(r.personId))};
+  const basis=resolved.basis as unknown as AudienceBasis;
+  const kept={...basis,
+   nodes:basis.nodes.filter(n=>shown(n.id)),
+   edges:basis.edges.filter(e=>Object.values(e).every(v=>typeof v!=='string'||shown(v))),
+   recipients:basis.recipients.filter(r=>shown(r.personId))};
   return {...resolved,basis:kept,fingerprint:createHash('sha256').update(JSON.stringify(kept)).digest('hex'),
-   recipients:resolved.recipients.filter((r:any)=>shown(r.personId)),unclaimedPersonIds:resolved.unclaimedPersonIds.filter(shown)};
+   recipients:(resolved.recipients as Array<{personId:string}>).filter(r=>shown(r.personId)) as typeof resolved.recipients,
+   unclaimedPersonIds:(resolved.unclaimedPersonIds as string[]).filter(shown)};
  }
  private async resolveEveryone(userId:string,selection:GenealogyAudienceSelection,audienceScope:string,branchId:string|null,tx:any){
   selection=await this.followMerges(selection,tx);

@@ -16,6 +16,7 @@ describe('Terminal dispute notifications', () => {
   it.each(['DISPUTE_RESOLVED', 'DISPUTE_DISMISSED'])('%s reaches both parties without exposing adjudication content', async action => {
     const db = { query: jest.fn(async (sql: string) => {
       if (sql.includes('FROM claim_disputes')) return { rows: [{ claimant_user_id: 'claimant', disputant_user_id: 'disputant' }] };
+      if (sql.includes('FROM family_branches')) return { rows: [{ found: false }] };
       if (sql.includes('notification_preferences')) return { rows: [{ push_enabled: false, sms_enabled: false, email_enabled: false }] };
       throw new Error('Unexpected database access');
     }) };

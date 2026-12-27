@@ -215,7 +215,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
   }
 
   /** Whose doing or writing a notice is about: who acted, the event's organizer, the post's author. */
-  private async accountsBehind(record: any): Promise<string[]> {
+  private async accountsBehind(record: { actor_id?: string | null; entity_id?: unknown }): Promise<string[]> {
     const found = await this.db.query<{ id: string }>(
       `SELECT host_user_id AS id FROM calendar_events WHERE id::text = $1
        UNION SELECT author_user_id FROM community_posts WHERE id::text = $1`, [String(record.entity_id ?? '')]);

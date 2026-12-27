@@ -28,7 +28,7 @@ export async function eligibleDirectConversationIds(db: DatabaseService, userId:
   if(conversationIds && !conversationIds.length)return [];
   const ids:string[]=[];
   // A chat with somebody a private branch hides from this member is not listed (branch-wall.ts).
-  const behind=new Set((await branchHidden(db,userId)).accounts);
+  let behind:Set<string>|null=null;
   let after:string|null=null;
   do {
     const rows = (await db.query(`WITH selected AS (
@@ -36,18 +36,19 @@ export async function eligibleDirectConversationIds(db: DatabaseService, userId:
       AND EXISTS(SELECT 1 FROM chat_participants mine WHERE mine.conversation_id=c.id AND mine.user_id=$1)
       AND ($2::uuid IS NULL OR c.id>$2::uuid) ${conversationIds ? 'AND c.id=ANY($3::uuid[])' : ''}
       ORDER BY c.id LIMIT 500)
-      SELECT c.id AS conversation_id,${personFields},u.id AS account_id,
+      SELECT c.id AS conversation_id,EXISTS(SELECT 1 FROM family_branches WHERE is_private) AS walled,${personFields},u.id AS account_id,
       u.is_active AS account_active,u.is_suspended AS account_suspended,u.deleted_at AS account_deleted,
       EXISTS(SELECT 1 FROM user_roles role WHERE role.user_id=u.id AND role.role NOT IN ('GUEST','REGISTERED_USER')) AS account_verified
       FROM selected c LEFT JOIN chat_participants participant ON participant.conversation_id=c.id
       LEFT JOIN user_accounts u ON u.id=participant.user_id LEFT JOIN persons person ON person.id=u.person_id
       ORDER BY c.id,u.id`, conversationIds ? [userId,after,conversationIds] : [userId,after])).rows;
+    if(!behind&&rows.some(row=>row.walled))behind=new Set((await branchHidden(db,userId)).accounts);
     const conversations = new Map<string, any[]>();
     for (const row of rows) {
       const participants = conversations.get(row.conversation_id) || [];
       participants.push(row); conversations.set(row.conversation_id, participants);
     }
-    for(const [id,participants] of conversations){if(eligible(participants)&&!participants.some(row=>behind.has(row.account_id))&&participants.every(row=>row.account_active&&!row.account_suspended&&!row.account_deleted))ids.push(id);after=id;}
+    for(const [id,participants] of conversations){if(eligible(participants)&&!participants.some(row=>behind?.has(row.account_id))&&participants.every(row=>row.account_active&&!row.account_suspended&&!row.account_deleted))ids.push(id);after=id;}
     if(conversations.size<500)break;
   }while(after);
   return ids;
