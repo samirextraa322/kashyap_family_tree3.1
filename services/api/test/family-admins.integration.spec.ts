@@ -182,6 +182,11 @@ describe('A family’s own admins', () => {
     expect(issuerCap({ roles, roleAssignments: [{ role: Role.BRANCH_ADMIN, branchId: branchB }] } as never)).toBeNull();
   });
 
+  it('says who also has a task in the app itself, and not that running a family is one', async () => {
+    expect((await t.must(owner, 'get', '/families/mine')).hasAppRole).toBeUndefined();
+    expect((await t.must(chief, 'get', '/families/mine')).hasAppRole).toBe(true);
+  });
+
   it('asks a family admin for no authenticator and no hourly sign-in', async () => {
     await t.db.query("UPDATE user_sessions SET authenticated_at = NOW() - INTERVAL '5 hours' WHERE user_id = ANY($1)", [[owner.userId, admin.userId]]);
     expect((await t.call(owner, 'get', '/families/mine')).status).toBe(200);

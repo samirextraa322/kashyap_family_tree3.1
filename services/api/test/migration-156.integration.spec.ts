@@ -83,4 +83,21 @@ describe('Migration 156 (generation numbers)', () => {
     await run('156_generation_numbers.sql');
     expect(await numbers(wrong)).toEqual([1, 2, 3, 4]);
   });
+
+  it('never loses a name a branch gave to a generation when several names would get one number', async () => {
+    await run('156_generation_numbers.down.sql');
+    const family = await id("INSERT INTO families (name_english) VALUES ('Second madeup family') RETURNING id");
+    const branch = await id("INSERT INTO branches (code, name_nepali, name_english, family_id) VALUES ('MIG156C', 'c', 'c', $1) RETURNING id", [family]);
+    for (const n of [1, 2, 3]) {
+      await rows('INSERT INTO branch_generation_catalogue (branch_id, generation, name_nepali, name_english) VALUES ($1, $2, $3, $3)', [branch, n, `N${n}`]);
+    }
+    // Most of 1 stay, most of 2 go to 1, and 3 goes to 2.
+    for (let i = 0; i < 3; i++) await tree(family, branch, [1]);
+    for (let i = 0; i < 2; i++) await tree(family, branch, [2, 1]);
+    await tree(family, branch, [3, 2]);
+    await run('156_generation_numbers.sql');
+    const names = await rows('SELECT generation, name_english FROM branch_generation_catalogue WHERE branch_id = $1 ORDER BY generation', [branch]);
+    expect(names.map((x) => x.name_english).sort()).toEqual(['N1', 'N2', 'N3']);
+    expect(names[0]).toEqual({ generation: 1, name_english: 'N1' });
+  });
 });

@@ -11,7 +11,6 @@ LANGUAGE plpgsql AS $$
 DECLARE
   moved integer;
   r record;
-  target int;
   copy uuid;
 BEGIN
   CREATE TEMP TABLE IF NOT EXISTS kft_gen_new (id uuid PRIMARY KEY, n int NOT NULL);
@@ -98,23 +97,27 @@ BEGIN
     SELECT c.branch_id, c.generation, pg_temp.kft_gen_of(c.branch_id, c.generation, NULL), c.name_nepali,
            c.name_english, c.description, c.version
       FROM branch_generation_catalogue c JOIN branches b ON b.id = c.branch_id WHERE b.family_id = p_family;
+  -- Two names for one number: the name that is there already, or else the one from the lower number, gets it and the
+  -- other keeps its own number. That may take the place of a third name, so again until nothing collides. No name
+  -- is ever lost: at the latest all of them stay where they were.
+  LOOP
+    UPDATE kft_gen_names a SET new_n = a.old_n
+     WHERE a.new_n <> a.old_n AND EXISTS (SELECT 1 FROM kft_gen_names b
+       WHERE b.branch_id = a.branch_id AND b.new_n = a.new_n AND b.old_n <> a.old_n
+         AND (b.new_n = b.old_n OR b.old_n < a.old_n));
+    EXIT WHEN NOT FOUND;
+  END LOOP;
   DELETE FROM kft_gen_names WHERE old_n = new_n;
   DELETE FROM branch_generation_catalogue c USING kft_gen_names g WHERE c.branch_id = g.branch_id AND c.generation = g.old_n;
-  FOR r IN SELECT * FROM kft_gen_names ORDER BY branch_id, new_n DESC LOOP
-    target := r.new_n;
-    IF EXISTS (SELECT 1 FROM branch_generation_catalogue WHERE branch_id = r.branch_id AND generation = target) THEN
-      target := r.old_n;
-    ELSE
-      r.version := GREATEST(r.version, COALESCE((SELECT max(version) FROM branch_administration_revisions
-                                                  WHERE branch_id = r.branch_id AND generation = target), 0)) + 1;
-      INSERT INTO branch_administration_revisions (branch_id, generation, version, new_value, reason)
-        VALUES (r.branch_id, target, r.version, jsonb_build_object('generation', target, 'nameNepali', r.name_nepali,
-                'nameEnglish', r.name_english, 'description', r.description, 'version', r.version),
-                'Generation numbers moved in this family');
-    END IF;
+  FOR r IN SELECT * FROM kft_gen_names ORDER BY branch_id, new_n LOOP
+    r.version := GREATEST(r.version, COALESCE((SELECT max(version) FROM branch_administration_revisions
+                                                WHERE branch_id = r.branch_id AND generation = r.new_n), 0)) + 1;
+    INSERT INTO branch_administration_revisions (branch_id, generation, version, new_value, reason)
+      VALUES (r.branch_id, r.new_n, r.version, jsonb_build_object('generation', r.new_n, 'nameNepali', r.name_nepali,
+              'nameEnglish', r.name_english, 'description', r.description, 'version', r.version),
+              'Generation numbers moved in this family');
     INSERT INTO branch_generation_catalogue (branch_id, generation, name_nepali, name_english, description, version)
-      VALUES (r.branch_id, target, r.name_nepali, r.name_english, r.description, r.version)
-      ON CONFLICT (branch_id, generation) DO NOTHING;
+      VALUES (r.branch_id, r.new_n, r.name_nepali, r.name_english, r.description, r.version);
   END LOOP;
 
   -- persons.version is left alone: an open correction must not become stale because the tree was renumbered.

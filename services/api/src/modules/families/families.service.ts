@@ -140,7 +140,13 @@ export class FamiliesService {
     return this.db.transaction(async (tx) => {
       const families = await this.summaries(tx, accountId);
       const refused = await this.refusalFor(tx, accountId);
-      return { families, canStartFamily: !refused, ...(refused ? { cannotStartReason: refused } : {}) };
+      const appRole = await tx.query(
+        `SELECT 1 FROM user_roles WHERE user_id = $1 AND NOT family_grant
+            AND role::text NOT IN ('VERIFIED_MEMBER', 'REGISTERED_USER', 'GUEST') LIMIT 1`, [accountId]);
+      return {
+        families, canStartFamily: !refused, ...(refused ? { cannotStartReason: refused } : {}),
+        ...(appRole.rows.length ? { hasAppRole: true } : {}),
+      };
     });
   }
 
