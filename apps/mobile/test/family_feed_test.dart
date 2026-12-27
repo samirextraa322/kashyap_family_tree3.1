@@ -511,7 +511,7 @@ void main() {
       expect(find.text('Fictional news narrowed'), findsNothing);
       expect(await api.photoDiskCache.get('community:narrowed:asset-narrowed:thumbnail'),
           isNull);
-      expect(jsonEncode((await api.lastSeen.get('/community/posts?limit=10'))!.value),
+      expect(jsonEncode((await api.lastSeen.get('/community/posts?limit=2'))!.value),
           isNot(contains('narrowed')));
     });
   });
@@ -563,7 +563,8 @@ void main() {
         ..posts = [for (var i = 1; i <= 14; i++) post('p$i', minutesAgo: i * 2)];
       await tester.pumpWidget(app(homePage(server.api(), now: () => now)));
       await tester.pumpAndSettle();
-      final reading = find.text('Fictional news p7');
+      // Home displays the newest 2 posts; scrolling to the bottom triggers anti-jump buffering.
+      final reading = find.byKey(const ValueKey('home-our-roots'));
       await tester.scrollUntilVisible(reading, 150,
           scrollable: find.byType(Scrollable).first);
       await tester.pumpAndSettle();

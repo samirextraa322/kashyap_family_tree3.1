@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
-import 'package:kashyap_mobile/screens/access_invite_screen.dart';
 import 'package:kashyap_mobile/screens/family_events_screen.dart';
 import 'package:kashyap_mobile/screens/home_dashboard.dart';
 import 'package:kashyap_mobile/screens/link_request_create_screen.dart';
@@ -179,6 +178,19 @@ void main() {
               'primaryNameNepali': 'म',
               'gender': 'FEMALE',
               'livingStatus': 'LIVING',
+              'parents': [
+                {
+                  'relationshipId': 'r-par',
+                  'role': 'BIOLOGICAL',
+                  'person': {
+                    'id': 'p-par',
+                    'primaryNameEnglish': 'Parent One',
+                    'primaryNameNepali': 'आमाबुबा',
+                    'gender': 'FEMALE',
+                    'livingStatus': 'LIVING',
+                  },
+                },
+              ],
             },
         '/calendar/events': () => <Object>[],
         '/community/posts': () => {'items': <Object>[]},
@@ -230,16 +242,14 @@ void main() {
       expect(find.text('Sibling Two'), findsOneWidget);
     });
 
-    testWidgets('nobody to message: ask at home, and invite', (tester) async {
+    testWidgets('nobody to message: ask at home without unrelated Invite family button', (tester) async {
       await home(tester,
           {'eldest': false, 'elders': <Object>[], 'others': <Object>[]});
       expect(find.textContaining('What was school like?'), findsOneWidget);
       expect(find.text('Ask at home tonight'), findsOneWidget);
       expect(find.byKey(const ValueKey('elder-someone-else')), findsNothing);
-      await tester.ensureVisible(find.byKey(const ValueKey('elder-invite')));
-      await tester.tap(find.byKey(const ValueKey('elder-invite')));
-      await tester.pumpAndSettle();
-      expect(find.byType(AccessInviteScreen), findsOneWidget);
+      expect(find.byKey(const ValueKey('elder-invite')), findsNothing);
+      expect(find.text('Invite family'), findsNothing);
     });
 
     testWidgets('the eldest is asked to tell a story', (tester) async {
@@ -250,7 +260,7 @@ void main() {
       });
       expect(find.text('Tell a story'), findsWidgets);
       expect(find.textContaining('Ask an elder'), findsNothing);
-      await tester.tap(find.widgetWithText(OutlinedButton, 'Tell a story'));
+      await tester.tap(find.byKey(const ValueKey('elder-ask-q-1')));
       await tester.pumpAndSettle();
       expect(find.text('Child One'), findsOneWidget);
     });
@@ -339,6 +349,19 @@ void main() {
                 'primaryNameNepali': 'म',
                 'gender': 'FEMALE',
                 'livingStatus': 'LIVING',
+                'parents': [
+                  {
+                    'relationshipId': 'r-par',
+                    'role': 'BIOLOGICAL',
+                    'person': {
+                      'id': 'p-par',
+                      'primaryNameEnglish': 'Parent One',
+                      'primaryNameNepali': 'आमाबुबा',
+                      'gender': 'FEMALE',
+                      'livingStatus': 'LIVING',
+                    },
+                  },
+                ],
               },
           '/genealogy/people/p-2': () => {
                 'id': 'p-2',
