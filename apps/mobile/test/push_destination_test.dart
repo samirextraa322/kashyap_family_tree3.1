@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
+import 'package:kashyap_mobile/screens/family_group_screen.dart';
 import 'package:kashyap_mobile/screens/calendar_event_detail_screen.dart';
 import 'package:kashyap_mobile/screens/chat_screen.dart';
 import 'package:kashyap_mobile/screens/link_requests_screen.dart';
@@ -40,6 +41,8 @@ class _Api extends GenealogyApiService {
   Future<ChatConnection> openChatConnection() async =>
       throw StateError('No socket in tests');
 }
+
+class _NoContext extends Fake implements BuildContext {}
 
 void main() {
   test('every line the server sends is recognised', () {
@@ -225,6 +228,18 @@ void main() {
       eventId,
     );
     await tester.pumpWidget(const SizedBox());
+  });
+
+  test('a notice to a family admin opens My family, where "To review" is', () async {
+    const delivery = '88888888-8888-4888-8888-888888888888';
+    final adminApi = _Api(client: MockClient((request) async =>
+        jsonResponse({'kind': 'toReview'})))
+      ..setAuthToken(
+          'h.${base64Url.encode(utf8.encode(jsonEncode({'sub': 'u-1'})))}.s');
+    addTearDown(adminApi.dispose);
+    final page = await pushDestination(adminApi, PushKind.other, deliveryId: delivery);
+    expect(page, isNotNull);
+    expect(page!(_NoContext()), isA<FamilyGroupScreen>());
   });
 
   test('404 or inbox target does not fall back to guessing; timeout falls back safely', () async {

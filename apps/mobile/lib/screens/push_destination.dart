@@ -43,7 +43,8 @@ Future<WidgetBuilder?> pushDestination(
         if (targetKind == 'familyConnections') {
           return (_) => LinkRequestsScreen(api: api);
         }
-        if (targetKind == 'family') {
+        // "To review" is on My family.
+        if (targetKind == 'family' || targetKind == 'toReview') {
           return (_) => FamilyGroupScreen(api: api);
         }
         if (targetKind == 'myRequests') {
