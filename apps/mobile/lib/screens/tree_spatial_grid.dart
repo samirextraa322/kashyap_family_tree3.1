@@ -12,8 +12,15 @@ class TreeGrid {
       for (final point in plan.lines[i].points) {
         box = box.expandToInclude(point & Size.zero);
       }
-      _boxes.add(box.inflate(2));
-      _put(_lines, _boxes.last, i);
+      box = box.inflate(2);
+      _boxes.add(box);
+      // A line across half the family would be written into thousands of
+      // squares; such lines are few enough to look through one by one.
+      if ((box.width / cell + 1) * (box.height / cell + 1) > 12) {
+        _long.add(i);
+      } else {
+        _put(_lines, box, i);
+      }
     }
   }
 
@@ -22,6 +29,7 @@ class TreeGrid {
   final _cards = <(int, int), List<String>>{};
   final _lines = <(int, int), List<int>>{};
   final _boxes = <Rect>[];
+  final _long = <int>[];
 
   Iterable<(int, int)> _squares(Rect area) sync* {
     for (var x = (area.left / cell).floor();
@@ -57,6 +65,8 @@ class TreeGrid {
 
   List<int> linesIn(Rect area) => [
         for (final i in _find(_lines, area))
+          if (_boxes[i].overlaps(area)) i,
+        for (final i in _long)
           if (_boxes[i].overlaps(area)) i,
       ];
 

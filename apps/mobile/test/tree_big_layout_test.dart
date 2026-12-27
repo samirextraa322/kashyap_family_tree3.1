@@ -7,6 +7,21 @@ import 'package:kashyap_mobile/screens/tree_spatial_grid.dart';
 import 'support/big_family.dart';
 
 void main() {
+  test('thousands of children of one couple: the grid is made at once', () {
+    final root = TreeSpot('p', mates: const [TreeMate('q')], kids: [
+      for (var i = 0; i < 10000; i++) TreeKid(TreeSpot('$i'), mate: 0),
+    ]);
+    for (final layout in [layoutTree, layoutTreeSideways]) {
+      final plan = layout(root,
+          {for (final id in treeOrder(root)) id: const TreeCell(100)});
+      final watch = Stopwatch()..start();
+      TreeGrid(plan);
+      // ignore: avoid_print
+      print('10000 of one couple: grid ${watch.elapsedMilliseconds} ms');
+      expect(watch.elapsedMilliseconds, lessThan(1500));
+    }
+  });
+
   for (final (name, layout) in [
     ('top to bottom', layoutTree),
     ('sideways', layoutTreeSideways),
@@ -38,6 +53,18 @@ void main() {
           }
           expect(grid.cardAt(card.center), id);
         }
+        // Every line near a screen is found, long ones too.
+        final window = Rect.fromCenter(
+            center: plan.cards['0']!.center, width: 500, height: 900);
+        expect(grid.linesIn(window).toSet(), {
+          for (var i = 0; i < plan.lines.length; i++)
+            if (plan.lines[i].points
+                .fold(plan.lines[i].points.first & Size.zero,
+                    (box, point) => box.expandToInclude(point & Size.zero))
+                .inflate(2)
+                .overlaps(window))
+              i,
+        });
         // What is found near a screen is what is really there.
         final screen = Rect.fromCenter(
             center: plan.cards['0']!.center, width: 500, height: 900);
@@ -49,3 +76,4 @@ void main() {
     }
   }
 }
+

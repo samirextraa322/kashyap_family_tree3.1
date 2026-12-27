@@ -197,7 +197,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
       final prefs = SharedPreferencesAsync();
       if (await prefs.getBool(_hintsKey) ?? false) return;
       await prefs.setBool(_hintsKey, true);
-      if (mounted) setState(() => _hints = true);
+      // Nothing in the drawing changes.
+      if (mounted) super.setState(() => _hints = true);
     } catch (_) {}
   }
 
@@ -272,7 +273,17 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   String _copyKey(String id) =>
       '/genealogy/people/$id/tree?ancestorGenerations=$_depth&descendantGenerations=$_depth';
 
+  /// A large family is worked out after the loading picture has been shown.
+  bool _preparing = false;
+
+  static int _count(TreeNode node) => [
+        ...node.spouses,
+        ...node.children,
+        ...node.ancestors,
+      ].fold(1, (all, next) => all + _count(next));
+
   void _show(TreeNode root) {
+    _preparing = _count(root) > treeLargeAbove;
     setState(() {
       _treeRoot = root;
       _isLoading = false;
@@ -282,7 +293,12 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
       _moved = false;
       _drawn = _depth;
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) => _fit());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_preparing) return _fit();
+      if (!mounted) return;
+      setState(() => _preparing = false);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _fit());
+    });
   }
 
   /// Asks the server; a tree already drawn keeps its place and zoom.
@@ -302,7 +318,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         WidgetsBinding.instance.addPostFrameCallback((_) => _settle(before));
         unawaited(_readBothParents());
       }
-      setState(() => _staleAt = null);
+      if (_staleAt != null) setState(() => _staleAt = null);
     } catch (_) {
       final saved = await widget.apiService.lastSeen.get(_copyKey(target));
       if (!_current() || request != _request) return;
@@ -801,7 +817,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
 
   Widget _body(BuildContext context, String? errorMessage) {
     final copy = context.launchText;
-    if (_isLoading) {
+    if (_isLoading || _preparing && !_listView) {
       return const LoadingTree();
     }
     if (errorMessage != null) {
@@ -1477,7 +1493,9 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   void _showWay(TreeNode node) {
     final way = _wayTo(node);
     if (way == null || !_current()) return;
-    setState(() {
+    // Only an opened family or the list changes the drawing itself.
+    final opened = _listView || way.personIds.any(_folded.contains);
+    (opened ? setState : super.setState)(() {
       _listView = false;
       _folded.removeAll(way.personIds);
       _way = way;
@@ -1523,7 +1541,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
           IconButton(
             key: const ValueKey('tree-way-close'),
             tooltip: context.launchText(ne: 'बन्द गर्नुहोस्', en: 'Close'),
-            onPressed: () => setState(() => _way = null),
+            onPressed: () => super.setState(() => _way = null),
             icon: const AppIcon(AppGlyph.close, size: 20),
           ),
         ]),
@@ -1585,6 +1603,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     // Rather fewer generations than small names or half cards.
     if (open &&
         !_ownDepth &&
+        _sheet == null &&
         fit(graph.size) < _readableScale &&
         _drawn > 1) {
       setState(() => _drawn--);
