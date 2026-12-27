@@ -37,6 +37,7 @@ import {
 import { Monogram } from '../components/Monogram';
 import { useDashboardCounts } from '../components/DashboardCountsContext';
 import { HowItIsGoing } from '../components/HowItIsGoing';
+import { FamilyHome } from '../components/family-branches/FamilyHome';
 import { apiFetch } from '../lib/session';
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:3000';
@@ -213,8 +214,19 @@ const SUMMARY_TONES: Record<'blush' | 'stone' | 'amber', { card: string; count: 
 
 export default function Dashboard() {
   const router = useRouter();
-  const { user, accessToken, isLoading, reconnecting, familyAccess } = useAuth();
+  const {
+    user,
+    accessToken,
+    isLoading,
+    reconnecting,
+    familyAccess,
+    familyAdmin,
+    isFamilyOnlyAdmin,
+    familyBranchesEnabled,
+  } = useAuth();
   const { setCounts } = useDashboardCounts();
+  const showFamilyHome =
+    familyBranchesEnabled && isFamilyOnlyAdmin && familyAdmin !== null && !familyAdmin.hasAppRole;
   const [data, setData] = useState<AttentionDto | null>(null);
   const [persons, setPersons] = useState<number | null>(null);
   const [branches, setBranches] = useState<BranchSummary[] | null>(null);
@@ -273,9 +285,9 @@ export default function Dashboard() {
   }, [accessToken, setCounts]);
 
   useEffect(() => {
-    if (isLoading || !accessToken) return;
+    if (isLoading || !accessToken || showFamilyHome) return;
     void loadDashboard();
-  }, [accessToken, isLoading, loadDashboard]);
+  }, [accessToken, isLoading, loadDashboard, showFamilyHome]);
 
   const waiting = (data?.items ?? []).filter((item) => item && item.count > 0 && QUEUES[item.key]);
   const roles = user?.roles ?? [];
@@ -298,6 +310,10 @@ export default function Dashboard() {
 
   if (!user || !accessToken) {
     return <p className="text-sm text-[#574D44]">Opening sign in...</p>;
+  }
+
+  if (showFamilyHome && familyAdmin) {
+    return <FamilyHome accessToken={accessToken} family={familyAdmin} />;
   }
 
   // Pick up to 4 summary cards showing real waiting counts from /audit/attention.

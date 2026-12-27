@@ -16,6 +16,7 @@ import {
   type FamilyAdminInfo,
   type FamilyLookupStatus,
 } from '../lib/family-admin';
+import { parseFamilyBranchesCapability } from '../lib/family-branches';
 
 interface FamilyState {
   ownerId: string | null;
@@ -24,11 +25,23 @@ interface FamilyState {
   family: FamilyAdminInfo | null;
 }
 
+interface CapabilitiesState {
+  ownerId: string | null;
+  status: FamilyLookupStatus;
+  familyBranches: boolean;
+}
+
 const EMPTY_FAMILY_STATE: FamilyState = {
   ownerId: null,
   rolesKey: '',
   status: 'idle',
   family: null,
+};
+
+const EMPTY_CAPABILITIES_STATE: CapabilitiesState = {
+  ownerId: null,
+  status: 'idle',
+  familyBranches: false,
 };
 
 interface AuthContextType {
@@ -42,6 +55,8 @@ interface AuthContextType {
   familyAdmin: FamilyAdminInfo | null;
   isFamilyOnlyAdmin: boolean;
   isFamilyRestricted: boolean;
+  familyBranchesEnabled: boolean;
+  capabilitiesStatus: FamilyLookupStatus;
   login: (session: AuthSessionDto) => void;
   logout: () => Promise<void>;
   refreshSession: () => Promise<string | null>;
@@ -103,7 +118,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [reconnecting, setReconnecting] = useState(false);
   const [expired, setExpired] = useState(false);
   const [familyState, setFamilyState] = useState<FamilyState>(EMPTY_FAMILY_STATE);
+  const [capabilitiesState, setCapabilitiesState] = useState<CapabilitiesState>(EMPTY_CAPABILITIES_STATE);
   const familySeqRef = useRef(0);
+  const capabilitiesSeqRef = useRef(0);
   const userRef = useRef(user);
   userRef.current = user;
   const accessTokenRef = useRef(accessToken);
@@ -115,7 +132,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const clearFamilyState = useCallback(() => {
     familySeqRef.current += 1;
+    capabilitiesSeqRef.current += 1;
     setFamilyState(EMPTY_FAMILY_STATE);
+    setCapabilitiesState(EMPTY_CAPABILITIES_STATE);
   }, []);
 
   useEffect(() => {
@@ -654,6 +673,52 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [userId, accessToken, userRolesKey, familyState.ownerId, familyState.rolesKey, familyState.status]);
 
+  useEffect(() => {
+    if (!userId || !accessToken) {
+      if (capabilitiesState.ownerId !== null || capabilitiesState.status !== 'idle') {
+        capabilitiesSeqRef.current += 1;
+        setCapabilitiesState(EMPTY_CAPABILITIES_STATE);
+      }
+      return;
+    }
+    if (
+      capabilitiesState.ownerId === userId &&
+      (capabilitiesState.status === 'ready' || capabilitiesState.status === 'error')
+    ) {
+      return;
+    }
+    const controller = new AbortController();
+    const requestSeq = ++capabilitiesSeqRef.current;
+    const api = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:3000';
+    setCapabilitiesState({ ownerId: userId, status: 'loading', familyBranches: false });
+    apiFetch(`${api}/capabilities`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      credentials: 'include',
+      cache: 'no-store',
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('capabilities unavailable'))))
+      .then((payload: unknown) => {
+        if (controller.signal.aborted || capabilitiesSeqRef.current !== requestSeq || userRef.current?.id !== userId) {
+          return;
+        }
+        setCapabilitiesState({
+          ownerId: userId,
+          status: 'ready',
+          familyBranches: parseFamilyBranchesCapability(payload),
+        });
+      })
+      .catch(() => {
+        if (controller.signal.aborted || capabilitiesSeqRef.current !== requestSeq || userRef.current?.id !== userId) {
+          return;
+        }
+        setCapabilitiesState({ ownerId: userId, status: 'error', familyBranches: false });
+      });
+    return () => {
+      controller.abort();
+    };
+  }, [userId, accessToken, capabilitiesState.ownerId, capabilitiesState.status]);
+
   const currentRoles = user?.roles ?? [];
   const familyAccess: FamilyAccess = !user || !needsFamilyLookup(currentRoles)
     ? IDLE_FAMILY_ACCESS
@@ -663,6 +728,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const familyOnlyAdmin = checkFamilyOnlyAdmin(currentRoles, familyAccess);
   const familyRestricted = checkFamilyRestricted(currentRoles, familyAccess);
   const familyAdmin = familyOnlyAdmin ? familyAccess.family : null;
+  const capabilitiesStatus: FamilyLookupStatus =
+    !user || capabilitiesState.ownerId !== user.id ? 'idle' : capabilitiesState.status;
+  const familyBranchesEnabled =
+    user !== null &&
+    capabilitiesState.ownerId === user.id &&
+    capabilitiesState.status === 'ready' &&
+    capabilitiesState.familyBranches === true;
 
   const hasRole = useCallback(
     (role: Role): boolean => {
@@ -688,6 +760,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         familyAdmin,
         isFamilyOnlyAdmin: familyOnlyAdmin,
         isFamilyRestricted: familyRestricted,
+        familyBranchesEnabled,
+        capabilitiesStatus,
         login,
         logout,
         refreshSession,
