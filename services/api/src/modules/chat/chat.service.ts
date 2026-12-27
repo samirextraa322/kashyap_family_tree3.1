@@ -577,17 +577,17 @@ export class ChatService {
   const eventIds=[...new Set(ordered.map(r=>r._eventId).filter((v):v is string=>typeof v==='string'))];
   const visibleEvents=new Map<string,VisibleEventCardRow>();
   if(eventIds.length>0){
-   // A card carries no account, so the wall around a private branch is asked here (branch-wall.ts).
-   const behind=(await branchHidden(this.db,user.id)).accounts;
-   const visibleRows=(await this.db.query<VisibleEventCardRow>(`SELECT e.id,e.title,e.event_type AS "eventType",e.lifecycle_state AS "lifecycleState",
+   const visibleRows=(await this.db.query<VisibleEventCardRow&{hostUserId?:string;walled?:boolean}>(`SELECT e.host_user_id AS "hostUserId",EXISTS(SELECT 1 FROM family_branches WHERE is_private) AS walled,e.id,e.title,e.event_type AS "eventType",e.lifecycle_state AS "lifecycleState",
     e.starts_at AS "startsAt",e.date_bs AS "solarDate",e.tithi_year_bs AS "tithiYearBs",e.tithi_month_bs AS "tithiMonthBs",
     e.tithi_paksha AS "tithiPaksha",e.tithi_number AS "tithiNumber",e.location,
     (SELECT i.rsvp_status FROM event_invitations i WHERE i.event_id=e.id AND i.revoked_at IS NULL
       AND (i.invited_user_id=u.id OR (u.person_id IS NOT NULL AND i.invited_person_id=u.person_id))
       ORDER BY (i.invited_user_id=u.id) DESC,i.updated_at DESC LIMIT 1) AS "myRsvp"
     FROM calendar_events e JOIN user_accounts u ON u.id=$2
-    WHERE e.id=ANY($1::uuid[]) AND ${eventVisibility('e','u')} AND NOT (e.host_user_id=ANY($3::uuid[]))`,[eventIds,user.id,behind])).rows;
-   for(const ev of visibleRows)visibleEvents.set(ev.id,ev);
+    WHERE e.id=ANY($1::uuid[]) AND ${eventVisibility('e','u')}`,[eventIds,user.id])).rows;
+   // A card carries no account, so the wall around a private branch is asked here (branch-wall.ts).
+   const behind=visibleRows[0]?.walled?(await branchHidden(this.db,user.id,true)).accounts:[];
+   for(const{hostUserId,walled:_walled,...ev}of visibleRows)if(!hostUserId||!behind.includes(hostUserId))visibleEvents.set(ev.id,ev);
   }
   const replyIds=[...new Set(ordered.map(r=>r._replyToMessageId).filter((v):v is string=>typeof v==='string'))];
   const visibleReplies=new Map<string,ReplyQuoteRow>();
