@@ -271,7 +271,7 @@ class _MyFamilyScreenState extends State<MyFamilyScreen> {
                 icon: const AppIcon(AppGlyph.back, size: 24),
               )
             : null,
-        title: Text(copy(ne: 'मेरो परिवार', en: 'My family')),
+        title: Text(copy(ne: 'मेरा नातेदार', en: 'My relatives')),
       ),
       body: ListView(children: [
         if (_staleAt != null)
@@ -313,7 +313,7 @@ class _MyFamilyScreenState extends State<MyFamilyScreen> {
                 children: _relatives(context, personId)),
           ),
         link(
-          Icon(Icons.menu_book_outlined, color: context.colors.text),
+          AppIcon(AppGlyph.post, color: context.colors.text),
           copy(ne: 'हाम्रो वंश', en: 'Our roots'),
           () => OurRootsScreen(api: api),
         ),
