@@ -205,8 +205,8 @@ function eachString(value: unknown, change: (text: string) => string, depth = 0)
   return value;
 }
 
-/** Puts the wall around one request. Safe to call again for the same request. */
-export async function wallRequest(db: DatabaseService, accountId: string | null, request: Request): Promise<void> {
+/** Puts the wall around one request. Safe to call again for the same request. `anyPrivate`: see branchHidden. */
+export async function wallRequest(db: DatabaseService, accountId: string | null, request: Request, anyPrivate?: boolean): Promise<void> {
   // The query is read from the address each time it is asked for, so one copy is changed and kept.
   const query = { ...(request.query as object | undefined) };
   const parts = [request.params, query, request.body];
@@ -224,7 +224,7 @@ export async function wallRequest(db: DatabaseService, accountId: string | null,
     if ((await connectedPeople(db, accountId, [person])).size) hidden = hidden.filter((id) => id.toLowerCase() !== person);
   }
   // Private branches: the same answer for what one hides (branch-wall.ts), and its people leave every list.
-  const behind = await branchHidden(db, accountId);
+  const behind = await branchHidden(db, accountId, anyPrivate);
   const writing = !!request.method && !['GET', 'HEAD', 'OPTIONS'].includes(request.method);
   hidden = [...new Set([...hidden, ...await branchHiddenIds(db, accountId, ids, behind, writing)])];
   const res = request.res;

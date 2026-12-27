@@ -10,6 +10,7 @@ import { privilegedSessionExpired } from '../privileged-session.policy';
 import { UserRoleAssignment } from '../decorators/current-user.decorator';
 import { DatabaseService } from '../../../database/database.service';
 import { wallRequest } from '../family-wall';
+import { anyPrivateBranch } from '../../../database/repositories/branch-wall';
 import { authorityRoles } from '../../../common/authority/may-administer';
 
 export interface JwtPayload {
@@ -68,13 +69,15 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       });
     }
 
-    // Four independent reads, started together: the database is a round trip away for each one.
+    // Independent reads, started together: the database is a round trip away for each one.
     // Every check below still runs, in the same order.
-    const [user, session, roleRecords, factor] = await Promise.all([
+    const [user, session, roleRecords, factor, anyPrivate] = await Promise.all([
       this.userRepo.findById(payload.sub),
       this.sessionRepo.findById(payload.sid),
       this.userRepo.getUserRoles(payload.sub),
       this.mfa.readFactor(payload.sub),
+      // For the wall below; asked here because it would be one more wait on every request.
+      request ? anyPrivateBranch(this.db) : false,
     ]);
     // 1. Verify user exists and check active status in database (AUTH-FR-010)
     if (!user) {
@@ -138,7 +141,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     const branchIds = roleRecords.map((r) => r.branch_id).filter((b): b is string => b !== null);
 
     // Ids of another family's records name nothing from here on (family-wall.ts).
-    if (request) await wallRequest(this.db, user.id, request);
+    if (request) await wallRequest(this.db, user.id, request, anyPrivate);
 
     return {
       id: user.id,

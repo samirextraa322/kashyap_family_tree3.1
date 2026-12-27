@@ -103,9 +103,12 @@ export async function anyPrivateBranch(db: Queryable): Promise<boolean> {
   return found.rows?.[0]?.found === true;
 }
 
-/** Whom private branches hide from this account now. Nothing is kept between requests. */
-export async function branchHidden(db: Queryable, accountId: string | null | undefined): Promise<BranchHidden> {
-  if (!(await anyPrivateBranch(db))) return NOTHING;
+/**
+ * Whom private branches hide from this account now. Nothing is kept between requests. `anyPrivate`: the answer of
+ * anyPrivateBranch when this same request has just asked it, so that it is not a second trip to the database.
+ */
+export async function branchHidden(db: Queryable, accountId: string | null | undefined, anyPrivate?: boolean): Promise<BranchHidden> {
+  if (!(anyPrivate ?? (await anyPrivateBranch(db)))) return NOTHING;
   const found = (await db.query(
     `WITH gone AS MATERIALIZED (${hiddenPersonsSql('$1::uuid')})
      SELECT person_id AS id, FALSE AS account FROM gone
