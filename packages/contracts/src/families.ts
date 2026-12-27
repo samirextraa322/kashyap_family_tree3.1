@@ -76,7 +76,8 @@ export interface FamilyPersonRequest {
 
 /*
  * Connecting two families through a marriage. Behind `familiesConnect`. One side asks and gets a one-time code, the
- * other spouse opens it and answers; then the admins of both families have 7 days to object.
+ * other spouse opens it and answers; the asker confirms that the right person answered; then the admins of both
+ * families have 7 days to object.
  */
 
 export interface AskFamilyConnectionRequest {
@@ -124,7 +125,9 @@ export interface AnswerFamilyConnectionRequest {
 export type FamilyConnectionState =
   | 'WAITING_ANSWER'
   | 'EXPIRED'
-  /** Both said yes; the admins' time to object is running. */
+  /** The other side said yes; the asker has 72 hours to confirm who answered. Nothing is open or counting yet. */
+  | 'WAITING_CONFIRMATION'
+  /** Confirmed; the admins' time to object is running. */
   | 'WAITING_PERIOD'
   | 'OBJECTED'
   | 'OPEN'
@@ -138,6 +141,23 @@ export interface ConnectedPersonDto {
   nameNepali: string;
   nameEnglish: string;
   relation: 'SPOUSE' | 'PARENT' | 'SIBLING';
+}
+
+/**
+ * What the answering side wrote about itself, for the asker to check. Anybody holding the code can have written
+ * it: the app must show it as the other side's words, not as something checked.
+ */
+export interface FamilyConnectionOtherSideDto {
+  /** The record of whoever pressed yes, in their own family; null when they have none there. */
+  personNameNepali: string | null;
+  personNameEnglish: string | null;
+  familyNameNepali: string | null;
+  familyNameEnglish: string | null;
+}
+
+export interface ConfirmFamilyConnectionRequest {
+  /** True: that is them, start the 7 days. False: it is not; the connection ends. */
+  same: boolean;
 }
 
 export interface FamilyConnectionDto {
@@ -156,6 +176,7 @@ export interface FamilyConnectionDto {
   spouseNameNepali?: string;
   spouseNameEnglish?: string;
   askedAt: string;
+  /** By when the code must be answered; after an answer, by when the asker must confirm it. */
   expiresAt: string;
   answeredAt: string | null;
   opensAt: string | null;
@@ -164,6 +185,10 @@ export interface FamilyConnectionDto {
   objectedByOtherSide: boolean;
   approvedByMySide: boolean;
   approvedByOtherSide: boolean;
+  /** The caller asked, and may say whether the right person answered. */
+  canConfirm: boolean;
+  /** Only for the asker, while canConfirm. */
+  otherSideSays?: FamilyConnectionOtherSideDto;
   canObject: boolean;
   canWithdrawObjection: boolean;
   canApprove: boolean;

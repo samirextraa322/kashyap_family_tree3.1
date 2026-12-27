@@ -98,6 +98,7 @@ describe('Two connected families: only the decided people are seen', () => {
     const { code, connectionId } = await t.must(A.asha, 'post', '/family-connections', {});
     connection = connectionId;
     await t.must(B.second, 'post', '/family-connections/answer', { code, accept: true });
+    await t.must(A.asha, 'post', `/family-connections/${connectionId}/confirm`, { same: true });
     await db.query("UPDATE family_connections SET opens_at = NOW() - INTERVAL '1 second'");
   }, 240000);
   afterAll(async () => {
@@ -277,4 +278,68 @@ describe('Two connected families: only the decided people are seen', () => {
     await check('husband', 'B', [], []);
     expect(await found('asha', 'Madeup')).toEqual([]);
   }, 900000);
+
+  /** Nothing through any door: no page, tree, photo, search result or other read address. The list is not a door. */
+  const nothing = async (viewer: string, side: 'A' | 'B') => {
+    const got = await sweep(viewers[viewer], side);
+    expect([viewer, got.pages, got.where.filter((r) => r !== '/family-connections')]).toEqual([viewer, [], []]);
+    return got.seen;
+  };
+
+  it('shows nothing before the asker confirms, whatever else the row says', async () => {
+    const { asha, husband, fatherOfAsha, fatherOfHusband } = viewers;
+    await t.db.query('DELETE FROM family_connections');
+    const { code } = await t.must(asha, 'post', '/family-connections', {});
+    await t.must(husband, 'post', '/family-connections/answer', { code, accept: true });
+    const forced = `UPDATE family_connections SET opens_at = NOW() - INTERVAL '1 day', approved_a_by = '${asha.userId}', approved_b_by = '${husband.userId}'`;
+    // The table refuses it. With that taken away too, the read rule still does.
+    await expect(t.db.query(forced)).rejects.toMatchObject({ constraint: expect.stringMatching(/^family_connections_/) });
+    const checks = (await t.db.query(`SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint
+      WHERE conname IN ('family_connections_answered_check', 'family_connections_unconfirmed_check')`)).rows as Array<{ conname: string; def: string }>;
+    expect(checks).toHaveLength(2);
+    for (const c of checks) await t.db.query(`ALTER TABLE family_connections DROP CONSTRAINT ${c.conname}`);
+    try {
+      await t.db.query(forced);
+      for (const viewer of ['asha', 'fatherOfAsha']) await nothing(viewer, 'A');
+      for (const viewer of ['husband', 'fatherOfHusband']) await nothing(viewer, 'B');
+      expect((await t.must(fatherOfAsha, 'get', '/family-connections')).connections).toEqual([]);
+      expect((await t.must(fatherOfHusband, 'get', '/family-connections')).connections).toMatchObject([{ state: 'WAITING_CONFIRMATION', people: [] }]);
+    } finally {
+      await t.db.query('DELETE FROM family_connections');
+      for (const c of checks) await t.db.query(`ALTER TABLE family_connections ADD CONSTRAINT ${c.conname} ${c.def}`);
+    }
+  }, 900000);
+
+  it('a forwarded code answered by an invented couple shows nothing, and the asker ends it', async () => {
+    const { asha, thirdFamily, mainAdminA } = viewers;
+    await t.db.query('DELETE FROM family_connections');
+    const home = (await t.db.query('SELECT family_id, branch_id FROM persons WHERE id=$1', [thirdFamily.personId])).rows[0];
+    await t.db.query("INSERT INTO person_names(person_id,language,first_name,last_name,full_name,is_primary) VALUES($1,'en','Carl','Dorvan','Carl Dorvan',TRUE)", [thirdFamily.personId]);
+    const invented = await t.id(`INSERT INTO persons(gender,living_status,branch_id,family_id,birth_date_ad,version) VALUES('FEMALE','LIVING',$1,$2,'1980-01-01',1) RETURNING id`, [home.branch_id, home.family_id]);
+    await t.db.query("INSERT INTO spouse_links(person_id,spouse_id,status,confidence,family_id) VALUES($1,$2,'CURRENT','VERIFIED',$3)", [thirdFamily.personId, invented, home.family_id]);
+
+    const { code, connectionId } = await t.must(asha, 'post', '/family-connections', {});
+    await t.must(thirdFamily, 'post', '/family-connections/answer', { code, accept: true });
+    // The one place the other side's words show: to the asker, to be checked.
+    expect((await t.must(asha, 'get', '/family-connections')).connections).toMatchObject([
+      { state: 'WAITING_CONFIRMATION', canConfirm: true, otherSideSays: { personNameEnglish: 'Carl Dorvan', familyNameEnglish: 'Dorvan family' } }]);
+    // Another admin of the asking family is told that there is an answer, and nothing the other side wrote.
+    expect(JSON.stringify(await t.must(mainAdminA, 'get', '/family-connections'))).not.toMatch(/Carl|Dorvan|otherSideSays/);
+    const across = async () => [
+      (await t.call(asha, 'get', `/genealogy/people/${thirdFamily.personId}`)).status,
+      (await t.call(thirdFamily, 'get', `/genealogy/people/${asha.personId}`)).status,
+      (await t.call(thirdFamily, 'get', `/genealogy/people/${asha.personId}/tree`)).status,
+      (await t.call(thirdFamily, 'get', `/genealogy/people/${asha.personId}/photo`)).status,
+      (await t.must(asha, 'get', '/genealogy/search?query=Carl')).items.length,
+    ];
+    expect(await across()).toEqual([404, 404, 404, 404, 0]);
+    await nothing('thirdFamily', 'A');
+
+    const no = await t.must(asha, 'post', `/family-connections/${connectionId}/confirm`, { same: false });
+    expect(no).toMatchObject({ state: 'DECLINED', otherFamilyNameEnglish: null, people: [] });
+    expect(JSON.stringify(no)).not.toMatch(/Carl|Dorvan/);
+    expect((await t.must(thirdFamily, 'get', '/family-connections')).connections).toEqual([]);
+    expect(await across()).toEqual([404, 404, 404, 404, 0]);
+    await nothing('thirdFamily', 'A');
+  }, 600000);
 });

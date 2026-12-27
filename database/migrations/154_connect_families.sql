@@ -26,6 +26,9 @@ CREATE TABLE family_connections (
   expires_at TIMESTAMPTZ NOT NULL,
   answered_by UUID REFERENCES user_accounts(id) ON DELETE SET NULL,
   answered_at TIMESTAMPTZ,
+  -- The asker's "yes, that is them". A code can be forwarded, so an answer alone starts nothing. Until it is given,
+  -- expires_at says by when it must be.
+  confirmed_at TIMESTAMPTZ,
   -- The door opens then, or earlier when an admin of each side approves; never while either side objects.
   opens_at TIMESTAMPTZ,
   approved_a_by UUID REFERENCES user_accounts(id) ON DELETE SET NULL,
@@ -35,7 +38,10 @@ CREATE TABLE family_connections (
   ended_at TIMESTAMPTZ,
   CONSTRAINT family_connections_two_families CHECK (family_a <> family_b),
   CONSTRAINT family_connections_answered_check CHECK (status <> 'ANSWERED' OR
-    (family_b IS NOT NULL AND b_person_id IS NOT NULL AND b_spouse_id IS NOT NULL AND opens_at IS NOT NULL)),
+    (family_b IS NOT NULL AND b_person_id IS NOT NULL AND b_spouse_id IS NOT NULL
+      AND (confirmed_at IS NULL) = (opens_at IS NULL))),
+  CONSTRAINT family_connections_unconfirmed_check CHECK (confirmed_at IS NOT NULL OR
+    (opens_at IS NULL AND approved_a_by IS NULL AND approved_b_by IS NULL)),
   CONSTRAINT family_connections_a_person FOREIGN KEY (a_person_id, family_a) REFERENCES persons(id, family_id) ON DELETE CASCADE,
   CONSTRAINT family_connections_a_spouse FOREIGN KEY (a_spouse_id, family_a) REFERENCES persons(id, family_id) ON DELETE CASCADE,
   CONSTRAINT family_connections_b_person FOREIGN KEY (b_person_id, family_b) REFERENCES persons(id, family_id) ON DELETE CASCADE,

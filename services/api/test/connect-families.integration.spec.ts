@@ -41,11 +41,18 @@ describe('Connecting two families', () => {
 
   const ask = async (who: Who = A.who, body: object = {}) => (await t.must(who, 'post', '/family-connections', body)) as { connectionId: string; code: string };
   const answer = (who: Who, code: string, body: object = {}) => t.call(who, 'post', '/family-connections/answer', { code, accept: true, ...body });
-  const connect = async () => {
+  const confirm = (who: Who, id: string, same: unknown = true) => t.call(who, 'post', `/family-connections/${id}/confirm`, { same });
+  /** Asked and answered, waiting for the asker to say who that was. */
+  const answeredOnly = async () => {
     const asked = await ask();
     const res = await answer(B.who, asked.code);
     expect([res.status, res.body.errorCode]).toEqual([200, undefined]);
     return asked.connectionId;
+  };
+  const connect = async () => {
+    const id = await answeredOnly();
+    expect((await confirm(A.who, id)).body.state).toBe('WAITING_PERIOD');
+    return id;
   };
   const mine = async (who: Who, id: string) =>
     ((await t.must(who, 'get', '/family-connections')).connections as Array<Record<string, any>>).find((c) => c.connectionId === id)!;
@@ -73,10 +80,13 @@ describe('Connecting two families', () => {
     expect((await mine(A.who, asked.connectionId))).toMatchObject({ state: 'WAITING_ANSWER', otherFamilyNameEnglish: null, canUndo: true, people: [] });
 
     const yes = await answer(B.who, asked.code);
-    expect(yes.body.connection).toMatchObject({ state: 'WAITING_PERIOD', familyId: B.family, otherFamilyNameEnglish: 'Sita Zalkul family', canObject: true, canApprove: true, people: [] });
+    expect(yes.body.connection).toMatchObject({ state: 'WAITING_CONFIRMATION', familyId: B.family, otherFamilyNameEnglish: 'Sita Zalkul family', opensAt: null, canConfirm: false, canObject: true, canApprove: false, people: [] });
+    expect(yes.body.connection.otherSideSays).toBeUndefined();
+    const sure = await confirm(A.who, asked.connectionId);
+    expect(sure.body).toMatchObject({ state: 'WAITING_PERIOD', otherFamilyNameEnglish: 'Bikram Bemrai family', canConfirm: false, canApprove: true, people: [] });
     expect([await sees(A.who, B.who.personId), await sees(B.who, A.who.personId)]).toEqual([404, 404]);
-    const opens = new Date(yes.body.connection.opensAt).getTime() - new Date(yes.body.connection.answeredAt).getTime();
-    expect(opens).toBe(7 * 86_400_000);
+    const days = (new Date(sure.body.opensAt).getTime() - Date.now()) / 86_400_000;
+    expect([days > 6.99, days <= 7.01]).toEqual([true, true]);
 
     await daysPass();
     expect([await sees(A.who, B.who.personId), await sees(B.who, A.who.personId), await sees(C.who, A.who.personId), await sees(C.who, B.who.personId)])
@@ -95,7 +105,7 @@ describe('Connecting two families', () => {
     const second = await ask();
     await refused(await t.call(B.who, 'post', '/family-connections/look', { code: first.code }), 404, 'CONNECT_CODE_UNAVAILABLE');
     const both = await Promise.all([answer(B.who, second.code), answer(B.who, second.code)]);
-    expect(both.map((r) => [r.status, r.body.connection?.state])).toEqual([[200, 'WAITING_PERIOD'], [200, 'WAITING_PERIOD']]);
+    expect(both.map((r) => [r.status, r.body.connection?.state])).toEqual([[200, 'WAITING_CONFIRMATION'], [200, 'WAITING_CONFIRMATION']]);
     await refused(await answer(C.who, second.code), 404, 'CONNECT_CODE_UNAVAILABLE');
     await refused(await t.call(B.who, 'post', '/family-connections/answer', { code: second.code, accept: false }), 404, 'CONNECT_CODE_UNAVAILABLE');
   });
@@ -104,7 +114,7 @@ describe('Connecting two families', () => {
     const { code, connectionId } = await ask();
     const both = await Promise.all([answer(B.who, code), t.call(B.who, 'post', '/family-connections/answer', { code, accept: false })]);
     expect(both.map((r) => r.status).sort()).toEqual([200, 404]);
-    expect(['WAITING_PERIOD', 'DECLINED']).toContain((await mine(A.who, connectionId)).state);
+    expect(['WAITING_CONFIRMATION', 'DECLINED']).toContain((await mine(A.who, connectionId)).state);
   });
 
   it('refuses a code that is unknown, over or taken back, all in the same words', async () => {
@@ -170,7 +180,8 @@ describe('Connecting two families', () => {
     await refused(await t.call(B.who, 'post', '/family-connections/look', { code }), 404, 'CONNECT_CODE_UNAVAILABLE');
     await refused(await answer(B.who, code), 404, 'CONNECT_CODE_UNAVAILABLE');
     await t.db.query('DELETE FROM chat_blocks');
-    await answer(B.who, code);
+    const id = (await answer(B.who, code)).body.connection.connectionId;
+    await confirm(A.who, id);
     await daysPass();
     expect(await sees(A.who, B.who.personId)).toBe(200);
     await block(A.who, B.who);
@@ -209,7 +220,8 @@ describe('Connecting two families', () => {
     // The two the wrong way round.
     await refused(await answer(B.who, code, { personId: ram2, spouseId: rita2 }), 409, 'CONNECT_RECORDS_DO_NOT_MATCH');
     const yes = await answer(B.who, code, { personId: rita2, spouseId: ram2 });
-    expect([yes.status, yes.body.connection?.state]).toEqual([200, 'WAITING_PERIOD']);
+    expect([yes.status, yes.body.connection?.state]).toEqual([200, 'WAITING_CONFIRMATION']);
+    expect((await confirm(A.who, connectionId)).body.state).toBe('WAITING_PERIOD');
     await daysPass();
     // The admin is not of the couple: the connection is listed, and nobody of the other side is shown to them.
     expect((await mine(A.who, connectionId)).people).toEqual([]);
@@ -226,8 +238,8 @@ describe('Connecting two families', () => {
     expect(Object.keys(sent[0].new_value)).toEqual(['recipientIds']);
     expect(sent[0].entity_id).toBe(id);
     const admins = (await t.db.query("SELECT account_id FROM family_memberships WHERE family_id = ANY($1) AND role IN ('OWNER', 'ADMIN') AND account_id <> $2",
-      [[A.family, B.family], B.who.userId])).rows.map((r) => r.account_id as string);
-    expect(admins).toEqual(expect.arrayContaining([A.who.userId, second.userId]));
+      [[A.family, B.family], A.who.userId])).rows.map((r) => r.account_id as string);
+    expect(admins).toEqual(expect.arrayContaining([B.who.userId, second.userId]));
     expect(sent[0].new_value.recipientIds.sort()).toEqual(admins.sort());
     expect(sent[0].new_value.recipientIds).not.toContain(plain.userId);
     const all = JSON.stringify((await t.db.query("SELECT new_value, old_value FROM audit_outbox WHERE entity_type = 'FAMILY_CONNECTION'")).rows);
@@ -278,6 +290,102 @@ describe('Connecting two families', () => {
     expect((await answer(B.who, (await ask()).code)).status).toBe(200);
   });
 
+  it('after the yes only the asker is told, and only the asker is shown who says they answered', async () => {
+    const second = await admin(A, 'Lila Zalkul');
+    const other = await admin(B, 'Maya Bemrai');
+    await t.db.query('DELETE FROM audit_outbox');
+    const id = await answeredOnly();
+    const sent = (await t.db.query("SELECT action, new_value FROM audit_outbox WHERE entity_type = 'FAMILY_CONNECTION' AND action <> 'FAMILY_CONNECTION_ASKED'")).rows;
+    expect(sent).toEqual([{ action: 'FAMILY_CONNECTION_ANSWERED', new_value: { recipientIds: [A.who.userId] } }]);
+    expect(await mine(A.who, id)).toMatchObject({
+      state: 'WAITING_CONFIRMATION', canConfirm: true, canApprove: false, opensAt: null, otherFamilyNameEnglish: null, people: [],
+      otherSideSays: { personNameEnglish: 'Bikram Bemrai', familyNameEnglish: 'Bikram Bemrai family' },
+    });
+    for (const who of [second, B.who, other]) {
+      const seen = await mine(who, id);
+      expect([seen.canConfirm, seen.otherSideSays]).toEqual([false, undefined]);
+    }
+    expect((await mine(second, id)).otherFamilyNameEnglish).toBeNull();
+    // Nobody else can confirm it, and approving waits for the asker.
+    for (const who of [second, B.who, other, C.who]) await refused(await confirm(who, id), 404, 'CONNECTION_NOT_FOUND');
+    for (const who of [A.who, B.who]) await refused(await t.call(who, 'post', `/family-connections/${id}/approve`), 409, 'CONNECT_NOT_CONFIRMED');
+    expect((await confirm(A.who, id, 'yes')).status).toBe(400);
+    // An objection is taken, and stays when the asker confirms.
+    expect((await t.must(B.who, 'post', `/family-connections/${id}/object`)).state).toBe('WAITING_CONFIRMATION');
+    expect((await confirm(A.who, id)).body.state).toBe('OBJECTED');
+    await daysPass();
+    expect(await sees(A.who, B.who.personId)).toBe(404);
+  });
+
+  it('confirming twice is one confirmation, and it cannot then be turned into a no', async () => {
+    const id = await answeredOnly();
+    await t.db.query('DELETE FROM audit_outbox');
+    const both = await Promise.all([confirm(A.who, id), confirm(A.who, id)]);
+    expect(both.map((r) => r.body.state)).toEqual(['WAITING_PERIOD', 'WAITING_PERIOD']);
+    expect((await t.db.query("SELECT count(*)::int AS n FROM audit_outbox WHERE action = 'FAMILY_CONNECTION_TO_REVIEW'")).rows[0].n).toBe(1);
+    await refused(await confirm(A.who, id, false), 409, 'CONNECT_NOT_WAITING');
+  });
+
+  it('the asker says it was not them: it ends, the one who answered is told and keeps nothing', async () => {
+    const id = await answeredOnly();
+    await t.db.query('DELETE FROM audit_outbox');
+    expect((await confirm(A.who, id, false)).body).toMatchObject({ state: 'DECLINED', otherFamilyNameEnglish: null, canConfirm: false });
+    expect((await confirm(A.who, id, false)).status).toBe(200);
+    expect((await t.db.query('SELECT action, new_value FROM audit_outbox')).rows).toEqual([{ action: 'FAMILY_CONNECTION_DECLINED', new_value: { recipientIds: [B.who.userId] } }]);
+    await refused(await confirm(A.who, id), 409, 'CONNECT_NOT_WAITING');
+    expect((await t.must(B.who, 'get', '/family-connections')).connections).toEqual([]);
+  });
+
+  it('never confirmed, it runs out after 72 hours and can be asked again', async () => {
+    const id = await answeredOnly();
+    const hours = (await t.db.query('SELECT extract(epoch FROM expires_at - answered_at) / 3600 AS h FROM family_connections')).rows[0].h;
+    expect(Number(hours)).toBe(72);
+    await t.db.query("UPDATE family_connections SET expires_at = CURRENT_TIMESTAMP - INTERVAL '1 second'");
+    expect(await mine(A.who, id)).toMatchObject({ state: 'EXPIRED', canConfirm: false, canUndo: false, otherFamilyNameEnglish: null });
+    expect((await mine(A.who, id)).otherSideSays).toBeUndefined();
+    await refused(await confirm(A.who, id), 409, 'CONNECT_NOT_WAITING');
+    await refused(await t.call(B.who, 'post', `/family-connections/${id}/object`), 409, 'CONNECT_NOT_WAITING');
+    const next = await connect();
+    expect(next).not.toBe(id);
+  });
+
+  it('confirming checks the marriage, the accounts and blocks again', async () => {
+    const id = await answeredOnly();
+    const still = async (change: () => Promise<unknown>, back: () => Promise<unknown>, status = 409, code = 'CONNECT_CHANGED') => {
+      await change();
+      await refused(await confirm(A.who, id), status, code);
+      await back();
+    };
+    const marriage = (status: string, personId: string) => () => t.db.query('UPDATE spouse_links SET status = $2 WHERE person_id = $1', [personId, status]);
+    await still(marriage('DIVORCED', A.who.personId), marriage('CURRENT', A.who.personId));
+    await still(marriage('DIVORCED', B.who.personId), marriage('CURRENT', B.who.personId));
+    await still(() => t.db.query('INSERT INTO chat_blocks (blocker_id, blocked_id) VALUES ($1, $2)', [B.who.userId, A.who.userId]),
+      () => t.db.query('DELETE FROM chat_blocks'));
+    const closing = (userId: string) => () => t.db.query("UPDATE user_accounts SET deletion_requested_at = NOW(), deletion_effective_at = NOW() + INTERVAL '7 days' WHERE id = $1", [userId]);
+    const open = () => t.db.query('UPDATE user_accounts SET deletion_requested_at = NULL, deletion_effective_at = NULL');
+    await still(closing(B.who.userId), open);
+    await still(closing(A.who.userId), open, 409, 'CONNECT_ACCOUNT_CLOSING');
+    // The record of the spouse in the asking family is now somebody's account: that one has to say yes.
+    const late = await t.member(A.branch, 'Late Zalkul');
+    const claim = (personId: string, userId: string | null) => t.db.query('UPDATE persons SET claimed_user_id = $2 WHERE id = $1', [personId, userId]);
+    await claim(late.personId, null);
+    await still(() => claim(bikramInA, late.userId), () => claim(bikramInA, null));
+    expect((await confirm(A.who, id)).body.state).toBe('WAITING_PERIOD');
+  });
+
+  it('an account being deleted sees nothing across and is not shown, until the deletion is cancelled', async () => {
+    await connect();
+    await daysPass();
+    const both = async () => [await sees(A.who, B.who.personId), await sees(B.who, A.who.personId)];
+    expect(await both()).toEqual([200, 200]);
+    for (const who of [A.who, B.who]) {
+      await t.db.query("UPDATE user_accounts SET deletion_requested_at = NOW(), deletion_effective_at = NOW() + INTERVAL '7 days' WHERE id = $1", [who.userId]);
+      expect(await both()).toEqual([404, 404]);
+      await t.db.query('UPDATE user_accounts SET deletion_requested_at = NULL, deletion_effective_at = NULL');
+      expect(await both()).toEqual([200, 200]);
+    }
+  });
+
   it('keeps one connection between two families for a couple, and allows a few asks a day', async () => {
     await connect();
     const again = await ask();
@@ -293,7 +401,7 @@ describe('Connecting two families', () => {
     process.env.FAMILIES_CONNECT_ENABLED = 'false';
     try {
       for (const [method, url] of [['get', ''], ['post', ''], ['post', '/look'], ['post', '/answer'], ['post', `/${id}/object`],
-        ['post', `/${id}/withdraw-objection`], ['post', `/${id}/approve`], ['post', `/${id}/undo`]] as const) {
+        ['post', `/${id}/withdraw-objection`], ['post', `/${id}/approve`], ['post', `/${id}/undo`], ['post', `/${id}/confirm`]] as const) {
         expect((await t.call(A.who, method, `/family-connections${url}`, {})).status).toBe(404);
       }
       expect((await t.call({ token: '' }, 'get', '/family-connections')).status).toBe(404);

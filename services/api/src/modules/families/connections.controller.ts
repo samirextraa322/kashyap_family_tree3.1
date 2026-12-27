@@ -50,6 +50,15 @@ export class FamilyConnectionsController {
     return this.connections.list(user.id);
   }
 
+  @Post(':id/confirm')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'The asker says whether the right person answered' })
+  confirm(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: unknown) {
+    return this.connections.confirm(user.id, id, body);
+  }
+
   @Post(':id/object')
   @HttpCode(200)
   @Throttle({ default: { limit: 20, ttl: 60000 } })

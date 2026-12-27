@@ -2,14 +2,14 @@ import { BadRequestException, HttpException, Injectable, NotFoundException } fro
 import { createHash, randomBytes } from 'crypto';
 import type { PoolClient } from 'pg';
 import {
-  ConnectedPersonDto, FamilyConnectionCodeDto, FamilyConnectionDto, FamilyConnectionPreviewDto, FamilyConnectionsDto, FamilyConnectionState,
+  ConnectedPersonDto, FamilyConnectionCodeDto, FamilyConnectionDto, FamilyConnectionOtherSideDto, FamilyConnectionPreviewDto, FamilyConnectionsDto, FamilyConnectionState,
 } from '@kashyap/contracts';
 import { accountMinorSql, livingMinorSql } from '../../common/privacy/known-minor';
 import { allowedFields, uuid } from '../../common/validation/request-fields';
 import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import {
-  accountsOfPersonsSql, blockedBetweenSql, connectedPeople, openConnectionSql, standingMarriageSql,
+  accountsOfPersonsSql, beingDeletedSql, blockedBetweenSql, connectedPeople, openConnectionSql, standingMarriageSql,
 } from '../../database/repositories/family-door';
 import { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
 import { disputedMarriageSql } from '../../database/repositories/marriages';
@@ -19,6 +19,7 @@ export const CONNECT_CODE_HOURS = 72;
 export const CONNECT_OBJECTION_DAYS = 7;
 export const CONNECT_ASKS_PER_DAY = 5;
 
+export const CONNECTION_ANSWERED = 'FAMILY_CONNECTION_ANSWERED';
 export const CONNECTION_TO_REVIEW = 'FAMILY_CONNECTION_TO_REVIEW';
 export const CONNECTION_DECLINED = 'FAMILY_CONNECTION_DECLINED';
 export const CONNECTION_OBJECTED = 'FAMILY_CONNECTION_OBJECTED';
@@ -43,6 +44,8 @@ const REFUSALS = {
   CONNECT_ALREADY_OPEN: [409, 'It is already open. You can undo it.', 'यो खुलिसकेको छ। तपाईं यसलाई हटाउन सक्नुहुन्छ।'],
   CONNECT_WITHDRAW_FIRST: [409, 'Your family has objected. Take the objection back first.', 'तपाईंको परिवारले आपत्ति जनाएको छ। पहिले आपत्ति फिर्ता लिनुहोस्।'],
   CONNECT_NOT_WAITING: [409, 'This connection is not waiting any more.', 'यो सम्बन्ध अब पर्खाइमा छैन।'],
+  CONNECT_NOT_CONFIRMED: [409, 'The one who asked has not confirmed the answer yet.', 'अनुरोध गर्नेले जवाफ अझै पुष्टि गर्नुभएको छैन।'],
+  CONNECT_CHANGED: [409, 'Something has changed since the answer. Say no and ask again.', 'जवाफपछि केही बदलिएको छ। होइन भन्नुहोस् र फेरि अनुरोध गर्नुहोस्।'],
 } as const;
 type Refusal = keyof typeof REFUSALS;
 
@@ -74,6 +77,7 @@ interface Row {
   expires_at: Date;
   answered_by: string | null;
   answered_at: Date | null;
+  confirmed_at: Date | null;
   opens_at: Date | null;
   approved_a_by: string | null;
   approved_b_by: string | null;
@@ -89,12 +93,15 @@ const SELECT = `SELECT c.*, c.expires_at <= CURRENT_TIMESTAMP AS expired, COALES
 interface Membership { family_id: string; person_id: string | null; role: 'OWNER' | 'ADMIN' | 'MEMBER' }
 const isAdmin = (m: Membership | undefined): boolean => m?.role === 'OWNER' || m?.role === 'ADMIN';
 
+/** Answered and still going on: confirmed, or the time to confirm it is not over. */
+const answered = (row: Row): boolean => row.status === 'ANSWERED' && (!!row.confirmed_at || !row.expired);
+
 type Side = 'a' | 'b';
 const persons = (row: Row) => [row.a_person_id, row.a_spouse_id, row.b_person_id, row.b_spouse_id].filter((id): id is string => !!id);
 
 /**
  * Connecting two families (docs/20-Many-Families-Plan.md). Both spouses say yes (an admin, for a spouse without an
- * account), then the admins of both families may object for {@link CONNECT_OBJECTION_DAYS} days. What is seen
+ * account), the asker confirms who answered (a code can be forwarded), then the admins of both families may object for {@link CONNECT_OBJECTION_DAYS} days. What is seen
  * through an open connection is decided in family-door.ts, not here.
  *
  * Every change takes the lock of the family graph first, so it cannot cross a change of a link or another answer,
@@ -204,14 +211,9 @@ export class FamilyConnectionsService {
       if (!spouseId || !(await this.couple(tx, familyId, personId, spouseId))) throw refusal('CONNECT_NO_MARRIAGE');
       await tx.query('SELECT 1 FROM families WHERE id = $1 AND status = $2 FOR SHARE', [familyId, 'ACTIVE']);
 
-      // The other spouse is row.a_spouse in the asking family and personId here; the asker is a_person and spouseId.
-      // Whoever of them has an account, in either family, must be the one who said yes for them.
-      const asked = await this.accountsOf(tx, [row.a_spouse_id, personId]);
-      if (asked.length ? !answersForSelf || asked.some((a) => a !== accountId) : !isAdmin(me)) throw refusal('CONNECT_THEY_MUST_ANSWER');
-      const askerIsCouple = (await this.memberships(tx, row.asked_by!)).some((m) => m.person_id === row.a_person_id);
-      const asker = await this.accountsOf(tx, [row.a_person_id, spouseId]);
-      if (askerIsCouple ? asker.some((a) => a !== row.asked_by) : asker.length > 0) throw refusal('CONNECT_THEY_MUST_ANSWER');
-      if (await this.blocked(tx, [accountId, ...asked], [row.asked_by!, ...asker])) throw unavailable();
+      const allowed = await this.consent(tx, row, accountId, me, personId, spouseId);
+      if (allowed === 'THEY_MUST_ANSWER') throw refusal('CONNECT_THEY_MUST_ANSWER');
+      if (allowed !== 'YES') throw unavailable();
 
       const differ = (await tx.query(
         `SELECT 1 FROM (VALUES ($1::uuid, $2::uuid), ($3::uuid, $4::uuid)) AS same(one, two)
@@ -221,6 +223,7 @@ export class FamilyConnectionsService {
       if (differ) throw refusal('CONNECT_RECORDS_DO_NOT_MATCH');
       const already = (await tx.query(
         `SELECT 1 FROM family_connections c WHERE c.status = 'ANSWERED' AND c.id <> $1
+            AND (c.confirmed_at IS NOT NULL OR c.expires_at > CURRENT_TIMESTAMP)
             AND LEAST(c.family_a, c.family_b) = LEAST($2::uuid, $3::uuid) AND GREATEST(c.family_a, c.family_b) = GREATEST($2::uuid, $3::uuid)
             AND ARRAY[c.a_person_id, c.a_spouse_id, c.b_person_id, c.b_spouse_id] && ARRAY[$4, $5, $6, $7]::uuid[]`,
         [row.id, row.family_a, familyId, row.a_person_id, row.a_spouse_id, personId, spouseId])).rows.length;
@@ -228,18 +231,47 @@ export class FamilyConnectionsService {
 
       await tx.query(
         `UPDATE family_connections SET status = 'ANSWERED', family_b = $2, b_person_id = $3, b_spouse_id = $4, answered_by = $5,
-                answered_at = CURRENT_TIMESTAMP, opens_at = CURRENT_TIMESTAMP + make_interval(days => $6) WHERE id = $1`,
-        [row.id, familyId, personId, spouseId, accountId, CONNECT_OBJECTION_DAYS]);
-      await this.tell(tx, CONNECTION_TO_REVIEW, await this.row(tx, row.id), accountId);
+                answered_at = CURRENT_TIMESTAMP, expires_at = CURRENT_TIMESTAMP + make_interval(hours => $6) WHERE id = $1`,
+        [row.id, familyId, personId, spouseId, accountId, CONNECT_CODE_HOURS]);
+      // The asker alone: nobody else is told of an answer that nobody has checked.
+      await this.record(tx, CONNECTION_ANSWERED, row.id, accountId, [row.asked_by!]);
       return row.id;
     });
     // Somebody who said no keeps no page about the family that asked.
     return { connection: accept ? (await this.list(accountId)).connections.find((c) => c.connectionId === id) ?? null : null };
   }
 
+  /** The asker says whether the right person answered. Only a yes starts the admins' days. */
+  async confirm(accountId: string, connectionId: string, body: unknown): Promise<FamilyConnectionDto> {
+    allowedFields(body, ['same']);
+    const same = (body as { same?: unknown }).same;
+    if (typeof same !== 'boolean') throw new BadRequestException('Say yes or no');
+    const id = uuid(connectionId, 'connection');
+    await this.change(async (tx) => {
+      const row = (await tx.query<Row>(`${SELECT} WHERE c.id = $1 FOR UPDATE`, [id])).rows[0];
+      if (!row || row.asked_by !== accountId) throw refusal('CONNECTION_NOT_FOUND');
+      // Pressed twice. A no of the answering side left no family_b, so that one is not this.
+      if (same ? row.status === 'ANSWERED' && row.confirmed_at : row.status === 'DECLINED' && row.family_b) return;
+      if (!answered(row) || row.confirmed_at) throw refusal('CONNECT_NOT_WAITING');
+      if (!same) {
+        // Saying no needs no other check: ending is always possible.
+        await tx.query("UPDATE family_connections SET status = 'DECLINED', ended_at = CURRENT_TIMESTAMP WHERE id = $1", [id]);
+        await this.record(tx, CONNECTION_DECLINED, id, accountId, row.answered_by ? [row.answered_by] : []);
+        return;
+      }
+      await this.assertAdult(tx, accountId);
+      if (!(await this.stillStands(tx, row))) throw refusal('CONNECT_CHANGED');
+      await tx.query(
+        'UPDATE family_connections SET confirmed_at = CURRENT_TIMESTAMP, opens_at = CURRENT_TIMESTAMP + make_interval(days => $2) WHERE id = $1',
+        [id, CONNECT_OBJECTION_DAYS]);
+      await this.tell(tx, CONNECTION_TO_REVIEW, await this.row(tx, id), accountId);
+    });
+    return this.one(accountId, id);
+  }
+
   async object(accountId: string, connectionId: string): Promise<FamilyConnectionDto> {
     return this.adminAct(accountId, connectionId, async (tx, row, sides) => {
-      if (row.status !== 'ANSWERED') throw refusal('CONNECT_NOT_WAITING');
+      if (!answered(row)) throw refusal('CONNECT_NOT_WAITING');
       if (sides.every((side) => row[`objected_${side}_at`])) return;
       if (row.open) throw refusal('CONNECT_ALREADY_OPEN');
       for (const side of sides) {
@@ -251,7 +283,7 @@ export class FamilyConnectionsService {
 
   async withdrawObjection(accountId: string, connectionId: string): Promise<FamilyConnectionDto> {
     return this.adminAct(accountId, connectionId, async (tx, row, sides) => {
-      if (row.status !== 'ANSWERED') throw refusal('CONNECT_NOT_WAITING');
+      if (!answered(row)) throw refusal('CONNECT_NOT_WAITING');
       if (!sides.some((side) => row[`objected_${side}_at`])) return;
       for (const side of sides) await tx.query(`UPDATE family_connections SET objected_${side}_at = NULL WHERE id = $1`, [row.id]);
       await this.tell(tx, CONNECTION_OBJECTION_WITHDRAWN, row, accountId);
@@ -261,7 +293,8 @@ export class FamilyConnectionsService {
   /** An admin of each side, two different accounts, opens it before the days are over. */
   async approve(accountId: string, connectionId: string): Promise<FamilyConnectionDto> {
     return this.adminAct(accountId, connectionId, async (tx, row, sides) => {
-      if (row.status !== 'ANSWERED') throw refusal('CONNECT_NOT_WAITING');
+      if (!answered(row)) throw refusal('CONNECT_NOT_WAITING');
+      if (!row.confirmed_at) throw refusal('CONNECT_NOT_CONFIRMED');
       if (row.open) return;
       if (sides.some((side) => row[`objected_${side}_at`])) throw refusal('CONNECT_WITHDRAW_FIRST');
       // An admin of both families approves for one of them only.
@@ -281,9 +314,9 @@ export class FamilyConnectionsService {
       const mine = await this.memberships(tx, accountId);
       const admin = row && mine.some((m) => isAdmin(m) && (m.family_id === row.family_a || m.family_id === row.family_b));
       const couple = row && (await this.accountsOf(tx, persons(row))).includes(accountId);
-      const asker = row?.status === 'ASKED' && row.asked_by === accountId;
+      const asker = !!row && !row.confirmed_at && row.asked_by === accountId;
       if (!row || (!admin && !couple && !asker)) throw refusal('CONNECTION_NOT_FOUND');
-      if (row.status !== 'ASKED' && row.status !== 'ANSWERED') return;
+      if (row.status !== 'ASKED' && !answered(row)) return;
       await tx.query('UPDATE family_connections SET status = $2, ended_at = CURRENT_TIMESTAMP WHERE id = $1',
         [id, row.status === 'ASKED' ? 'WITHDRAWN' : 'UNDONE']);
       if (row.status === 'ANSWERED') await this.tell(tx, CONNECTION_ENDED, row, accountId);
@@ -299,10 +332,13 @@ export class FamilyConnectionsService {
       const seen = await connectedPeople(tx, accountId);
       const adminOf = mine.filter(isAdmin).map((m) => m.family_id);
       const rows = (await tx.query<Row>(
-        `${SELECT} WHERE c.asked_by = $1 OR (c.answered_by = $1 AND c.status <> 'DECLINED') OR c.family_a = ANY($2::uuid[])
-            OR c.family_b = ANY($2::uuid[]) OR c.id = ANY($3::uuid[])
+        `${SELECT} WHERE c.asked_by = $1 OR c.family_a = ANY($2::uuid[]) OR c.id = ANY($3::uuid[])
             OR EXISTS (SELECT 1 FROM family_memberships m WHERE m.account_id = $1 AND m.status = 'ACTIVE'
-                  AND m.person_id IN (c.a_person_id, c.a_spouse_id, c.b_person_id, c.b_spouse_id))
+                  AND m.person_id IN (c.a_person_id, c.a_spouse_id))
+            -- The answering side: nothing of a connection that was turned down.
+            OR (c.status <> 'DECLINED' AND (c.answered_by = $1 OR c.family_b = ANY($2::uuid[])
+                  OR EXISTS (SELECT 1 FROM family_memberships m WHERE m.account_id = $1 AND m.status = 'ACTIVE'
+                        AND m.person_id IN (c.b_person_id, c.b_spouse_id))))
           ORDER BY c.asked_at DESC, c.id LIMIT 50`,
         [accountId, adminOf, [...new Set([...seen.values()].map((p) => p.connectionId))]])).rows;
       const seenNames = await this.names(tx, [...seen.keys()]);
@@ -330,14 +366,19 @@ export class FamilyConnectionsService {
     const admin = isAdmin(me);
     const couple = (await this.accountsOf(tx, persons(row))).includes(accountId);
     const party = admin || couple || row.asked_by === accountId || row.answered_by === accountId;
-    const otherFamily = row.family_b ? await this.familyName(tx, side === 'a' ? row.family_b : row.family_a) : { ne: null, en: null };
+    // The asking family's list carries no name the other side chose until the asker has confirmed it.
+    const otherFamily = row.family_b && (row.confirmed_at || (side === 'b' && row.status !== 'DECLINED')) ? await this.familyName(tx, side === 'a' ? row.family_b : row.family_a) : { ne: null, en: null };
     const personId = side === 'a' ? row.a_person_id : row.b_person_id;
     const spouseId = side === 'a' ? row.a_spouse_id : row.b_spouse_id;
     const names = party && personId && spouseId ? await this.names(tx, [personId, spouseId]) : null;
     const state: FamilyConnectionState = row.status === 'ASKED' ? (row.expired ? 'EXPIRED' : 'WAITING_ANSWER')
       : row.status !== 'ANSWERED' ? row.status
+        : !row.confirmed_at ? (row.expired ? 'EXPIRED' : 'WAITING_CONFIRMATION')
         : row.objected_a_at || row.objected_b_at ? 'OBJECTED' : row.open ? 'OPEN' : 'WAITING_PERIOD';
-    const waiting = row.status === 'ANSWERED' && !row.open;
+    const waiting = answered(row) && !row.open;
+    const unconfirmed = state === 'WAITING_CONFIRMATION';
+    const canConfirm = unconfirmed && row.asked_by === accountId && await this.stillStands(tx, row);
+    const says = canConfirm ? await this.whoAnswered(tx, row) : null;
     const myObjection = !!row[`objected_${side}_at`];
     return {
       connectionId: row.id,
@@ -358,12 +399,74 @@ export class FamilyConnectionsService {
       objectedByOtherSide: !!row[`objected_${other}_at`],
       approvedByMySide: !!row[`approved_${side}_by`],
       approvedByOtherSide: !!row[`approved_${other}_by`],
+      canConfirm,
+      ...(says ? { otherSideSays: says } : {}),
       canObject: admin && waiting && !myObjection,
-      canWithdrawObjection: admin && row.status === 'ANSWERED' && myObjection,
-      canApprove: admin && waiting && !myObjection && !row[`approved_${side}_by`] && row[`approved_${other}_by`] !== accountId,
-      canUndo: (row.status === 'ANSWERED' && (admin || couple)) || (state === 'WAITING_ANSWER' && (admin || couple || row.asked_by === accountId)),
+      canWithdrawObjection: admin && answered(row) && myObjection,
+      canApprove: admin && waiting && !!row.confirmed_at && !myObjection && !row[`approved_${side}_by`] && row[`approved_${other}_by`] !== accountId,
+      canUndo: (answered(row) && (admin || couple || (!row.confirmed_at && row.asked_by === accountId)))
+        || (state === 'WAITING_ANSWER' && (admin || couple || row.asked_by === accountId)),
       people,
     };
+  }
+
+  /**
+   * The rules of who may say yes, for an answer and again when it is confirmed. The one couple is a_person and
+   * a_spouse in the asking family, and spouseId and personId in the answering one. Whoever of them has an account,
+   * in either family, must be the one who said yes for them; else an admin of that side.
+   */
+  private async consent(
+    tx: PoolClient, row: Row, answererId: string, me: Membership, personId: string, spouseId: string,
+  ): Promise<'YES' | 'THEY_MUST_ANSWER' | 'NO'> {
+    const self = me.person_id === personId;
+    if (!self && !isAdmin(me)) return 'NO';
+    const asked = await this.accountsOf(tx, [row.a_spouse_id, personId]);
+    if (asked.length ? !self || asked.some((a) => a !== answererId) : !isAdmin(me)) return 'THEY_MUST_ANSWER';
+    const askerIsCouple = (await this.memberships(tx, row.asked_by!)).some((m) => m.person_id === row.a_person_id);
+    const asker = await this.accountsOf(tx, [row.a_person_id, spouseId]);
+    if (askerIsCouple ? asker.some((a) => a !== row.asked_by) : asker.length > 0) return 'THEY_MUST_ANSWER';
+    if (await this.beingDeleted(tx, [row.a_person_id, row.a_spouse_id, personId, spouseId])) return 'NO';
+    return (await this.blocked(tx, [answererId, ...asked], [row.asked_by!, ...asker])) ? 'NO' : 'YES';
+  }
+
+  /** May an answer that is waiting for the asker still be confirmed? Everything an answer needed, asked again. */
+  private async stillStands(tx: PoolClient, row: Row): Promise<boolean> {
+    const families = (await tx.query("SELECT 1 FROM families WHERE id = ANY($1::uuid[]) AND status = 'ACTIVE' FOR SHARE",
+      [[row.family_a, row.family_b]])).rows.length;
+    if (families !== 2 || !row.asked_by || !row.answered_by || !(await this.mayStillAsk(tx, row)) || !(await this.adultNow(tx, row.answered_by))) return false;
+    const me = (await this.memberships(tx, row.answered_by)).find((m) => m.family_id === row.family_b);
+    return !!me && (await this.couple(tx, row.family_b!, row.b_person_id!, row.b_spouse_id!))
+      && (await this.consent(tx, row, row.answered_by, me, row.b_person_id!, row.b_spouse_id!)) === 'YES';
+  }
+
+  /** The asker may still speak for their person, and the couple is as it was. */
+  private async mayStillAsk(tx: PoolClient, row: Row): Promise<boolean> {
+    const asker = (await this.memberships(tx, row.asked_by!)).find((m) => m.family_id === row.family_a);
+    const self = asker?.person_id === row.a_person_id;
+    if (!asker || (!self && (!isAdmin(asker) || (await this.accountsOf(tx, [row.a_person_id])).length))) return false;
+    return (await this.adultNow(tx, row.asked_by!)) && (await this.couple(tx, row.family_a, row.a_person_id, row.a_spouse_id));
+  }
+
+  private async adultNow(tx: PoolClient, accountId: string): Promise<boolean> {
+    try {
+      await this.assertAdult(tx, accountId);
+      return true;
+    } catch (error) {
+      if (error instanceof HttpException) return false;
+      throw error;
+    }
+  }
+
+  /** The words of the answering side about itself. */
+  private async whoAnswered(tx: PoolClient, row: Row): Promise<FamilyConnectionOtherSideDto> {
+    const personId = (await this.memberships(tx, row.answered_by!)).find((m) => m.family_id === row.family_b)?.person_id;
+    const name = personId ? (await this.names(tx, [personId])).get(personId) : undefined;
+    const family = await this.familyName(tx, row.family_b!);
+    return { personNameNepali: name?.ne ?? null, personNameEnglish: name?.en ?? null, familyNameNepali: family.ne, familyNameEnglish: family.en };
+  }
+
+  private async beingDeleted(tx: PoolClient, personIds: string[]): Promise<boolean> {
+    return (await tx.query<{ gone: boolean }>(`SELECT ${beingDeletedSql('SELECT unnest($1::uuid[])')} AS gone`, [personIds])).rows[0].gone;
   }
 
   /** An admin of either family acts on a connection; anybody else hears that there is none. */
@@ -398,16 +501,7 @@ export class FamilyConnectionsService {
     const row = (await tx.query<Row>(`${SELECT} WHERE c.token_hash = $1 FOR UPDATE`, [hash(code)])).rows[0];
     if (!row || row.status !== 'ASKED' || row.expired || !row.asked_by) throw unavailable();
     const family = (await tx.query("SELECT 1 FROM families WHERE id = $1 AND status = 'ACTIVE' FOR SHARE", [row.family_a])).rows.length;
-    const asker = (await this.memberships(tx, row.asked_by)).find((m) => m.family_id === row.family_a);
-    const self = asker?.person_id === row.a_person_id;
-    if (!family || !asker || (!self && (!isAdmin(asker) || (await this.accountsOf(tx, [row.a_person_id])).length))) throw unavailable();
-    try {
-      await this.assertAdult(tx, row.asked_by);
-    } catch (error) {
-      if (error instanceof HttpException) throw unavailable();
-      throw error;
-    }
-    if (!(await this.couple(tx, row.family_a, row.a_person_id, row.a_spouse_id))) throw unavailable();
+    if (!family || !(await this.mayStillAsk(tx, row)) || (await this.beingDeleted(tx, [row.a_person_id, row.a_spouse_id]))) throw unavailable();
     if (await this.blocked(tx, [accountId], [row.asked_by, ...(await this.accountsOf(tx, [row.a_person_id, row.a_spouse_id]))])) throw unavailable();
     return row;
   }
@@ -472,8 +566,15 @@ export class FamilyConnectionsService {
     return new Map(rows.map((r) => [r.id, { ne: r.ne ?? r.en ?? 'अज्ञात', en: r.en ?? r.ne ?? 'Unknown' }]));
   }
 
-  /** The admins of both families and the couple, without the one who just acted. Nothing else goes with it. */
+  /**
+   * The admins of both families and the couple, without the one who just acted. Nothing else goes with it. While an
+   * answer is not confirmed, only the asker and the one who answered hear of it.
+   */
   private async tell(tx: PoolClient, action: string, row: Row, actorId: string): Promise<void> {
+    if (!row.confirmed_at) {
+      await this.record(tx, action, row.id, actorId, [row.asked_by, row.answered_by].filter((id): id is string => !!id && id !== actorId));
+      return;
+    }
     const recipients = (await tx.query<{ id: string }>(
       `SELECT u.id FROM user_accounts u WHERE u.id <> $1 AND u.is_active AND NOT u.is_suspended AND u.deleted_at IS NULL
           AND (u.id IN (SELECT account_id FROM family_memberships WHERE family_id = ANY($2::uuid[]) AND status = 'ACTIVE' AND role IN ('OWNER', 'ADMIN'))

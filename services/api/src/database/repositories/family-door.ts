@@ -7,8 +7,8 @@ import { accountFamiliesSql } from './families';
  * wall (family-wall.ts), the person page, the tree, the photo and the search all ask {@link connectedPeople}.
  * Do not write the rule a second time.
  *
- * A connection opens when both spouses said yes and the admins' time is over (or an admin of each side approved),
- * and no side objects. Through it, seen from one side ("home") towards the other:
+ * A connection opens when both spouses said yes, the asker confirmed who answered, the admins' time is over (or an
+ * admin of each side approved) and no side objects. Through it, seen from one side ("home") towards the other:
  *
  *   who looks (home)                        the other spouse   their parents   their brothers and sisters
  *   the couple                              yes                yes             yes
@@ -18,7 +18,8 @@ import { accountFamiliesSql } from './families';
  *
  * That is the narrowest of the decided door and of the family circles of today (family-circles.ts). Each person's
  * own choice narrows it further, a living child is never shown, a marriage that no longer stands in either family
- * shows nothing, and a block between the two accounts concerned wins.
+ * shows nothing, and a block between the two accounts concerned wins. An account that is being deleted sees nobody
+ * through a connection and is not shown through one, until the deletion is cancelled.
  */
 export interface ConnectedPerson {
   id: string;
@@ -34,13 +35,17 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type Queryable = { query(sql: string, params?: unknown[]): Promise<unknown> };
 
 /** SQL: has this connection (alias `c`) been opened and not closed again? */
-export const openConnectionSql = (c: string): string => `(${c}.status = 'ANSWERED' AND ${c}.objected_a_at IS NULL AND ${c}.objected_b_at IS NULL
+export const openConnectionSql = (c: string): string => `(${c}.status = 'ANSWERED' AND ${c}.confirmed_at IS NOT NULL AND ${c}.objected_a_at IS NULL AND ${c}.objected_b_at IS NULL
   AND (${c}.opens_at <= CURRENT_TIMESTAMP OR (${c}.approved_a_by IS NOT NULL AND ${c}.approved_b_by IS NOT NULL)))`;
 
 /** SQL: the accounts that are this person: the record is theirs, or their membership of its family is as it. */
 export const accountsOfPersonsSql = (persons: string): string => `(
   SELECT claimed_user_id AS id FROM persons WHERE id IN (${persons}) AND claimed_user_id IS NOT NULL
   UNION SELECT account_id FROM family_memberships WHERE person_id IN (${persons}) AND status = 'ACTIVE')`;
+
+/** SQL: is one of these persons an account that is waiting to be deleted? */
+export const beingDeletedSql = (persons: string): string => `EXISTS (SELECT 1 FROM user_accounts del
+  WHERE del.deletion_effective_at IS NOT NULL AND del.id IN ${accountsOfPersonsSql(persons)})`;
 
 /** SQL: has either of the two sets of accounts blocked one of the other? */
 export const blockedBetweenSql = (a: string, b: string): string => `EXISTS (SELECT 1 FROM chat_blocks bl
@@ -81,7 +86,7 @@ function connectedSql(): string {
               WHERE mine.child_id = m.person_id AND theirs.child_id = s.self) THEN 'SIBLING' END AS tier
       FROM sides s
       JOIN family_memberships m ON m.family_id = s.home AND m.account_id = $1::uuid AND m.status = 'ACTIVE' AND m.person_id IS NOT NULL
-      JOIN user_accounts v ON v.id = m.account_id AND v.is_active AND NOT v.is_suspended AND v.deleted_at IS NULL
+      JOIN user_accounts v ON v.id = m.account_id AND v.is_active AND NOT v.is_suspended AND v.deleted_at IS NULL AND v.deletion_effective_at IS NULL
      -- Somebody who has only signed in sees nothing through a family; neither does that somebody through two.
      WHERE EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = v.id AND r.role NOT IN ('GUEST', 'REGISTERED_USER'))),
   -- A block between the couple closes the connection; one between the viewer and the other spouse closes it for them.
@@ -90,10 +95,11 @@ function connectedSql(): string {
        AND NOT ${blockedBetweenSql(accountsOfPersonsSql('w.self, w.other_copy'), accountsOfPersonsSql('w.other, w.copy'))}
        AND NOT ${blockedBetweenSql(me, accountsOfPersonsSql('w.other, w.copy'))}),
   found AS (
-    SELECT a.id AS connection_id, a.other AS person_id, 'SPOUSE' AS relation, a.tier FROM allowed a
-    UNION ALL SELECT a.id, l.parent_id, 'PARENT', a.tier FROM allowed a JOIN links l ON l.child_id = a.other
+    -- "copy" is the home family's record of the same person as "other"; an account on either is that person's.
+    SELECT a.id AS connection_id, a.other AS person_id, a.copy AS also, 'SPOUSE' AS relation, a.tier FROM allowed a
+    UNION ALL SELECT a.id, l.parent_id, l.parent_id, 'PARENT', a.tier FROM allowed a JOIN links l ON l.child_id = a.other
      WHERE a.tier IN ('COUPLE', 'PARENT')
-    UNION ALL SELECT a.id, sib.child_id, 'SIBLING', a.tier FROM allowed a
+    UNION ALL SELECT a.id, sib.child_id, sib.child_id, 'SIBLING', a.tier FROM allowed a
       JOIN links up ON up.child_id = a.other JOIN links sib ON sib.parent_id = up.parent_id AND sib.child_id <> a.other
      WHERE a.tier = 'COUPLE')
   SELECT f.connection_id, f.person_id, f.relation, p.family_id,
@@ -106,6 +112,7 @@ function connectedSql(): string {
      AND p.family_id NOT IN (${accountFamiliesSql('$1::uuid')})
      AND NOT ${livingMinorSql('p')}
      AND NOT (p.living_status <> 'DECEASED' AND ${accountMinorSql('pa')})
+     AND NOT ${beingDeletedSql('f.person_id, f.also')}
      AND p.profile_visibility <> 'PRIVATE'
      AND (p.profile_visibility <> 'IMMEDIATE_FAMILY' OR (f.relation = 'SPOUSE' AND f.tier = 'COUPLE'))
      AND NOT ${blockedBetweenSql(me, accountsOfPersonsSql('p.id'))}`;
