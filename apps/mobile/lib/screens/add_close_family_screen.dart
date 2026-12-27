@@ -977,7 +977,8 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
                                   : 'जस्तै १९८३-०८-३०',
                               en: entry.calendar == 'BS'
                                   ? 'Example: 2040-05-14'
-                                  : 'Example: 1983-08-30')),
+                                  : 'Example: 1983-08-30'),
+                          hintMaxLines: 2),
                     ),
                     Text(
                         entry.calendar == 'BS'
@@ -1162,6 +1163,7 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
           child: Text(_atOnce
               ? copy(ne: 'थप्नुहोस्', en: 'Add them')
               : copy(ne: 'पठाउनुहोस्', en: 'Send'))),
+      const SizedBox(height: 8),
       TextButton(
           key: const Key('family-change'),
           onPressed: _sending
@@ -1257,7 +1259,7 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
                   else ...[
                     Text(
                         copy(
-                            ne: 'यस्तै नामको व्यक्ति वंशवृक्षमा पहिल्यै हुनुहुन्छ। उहाँ नै हो?',
+                            ne: 'यस्तै नामको व्यक्ति वंशवृक्षमा पहिल्यै हुनुहुन्छ। उहाँ नै हुनुहुन्छ?',
                             en: 'Someone like this is already in the tree. Is it them?'),
                         style: theme.bodyLarge),
                     for (final person in people) ...[
@@ -1278,7 +1280,7 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
                                 }),
                           child: Text(
                               mayChoose
-                                  ? copy(ne: 'हो, उहाँ नै', en: 'Yes, that is them')
+                                  ? copy(ne: 'हो, उहाँ नै हो', en: 'Yes, that is them')
                                   : copy(
                                       ne: 'हो, थप्नु पर्दैन',
                                       en: 'Yes, leave this one out'),
@@ -1406,7 +1408,8 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
                   minimumSize: const Size.fromHeight(52)),
               onPressed: () => Navigator.maybePop(context),
               child: Text(copy(ne: 'सकियो', en: 'Done'))),
-      if (!allAdded)
+      if (!allAdded) ...[
+        const SizedBox(height: 8),
         TextButton(
             onPressed: () => Navigator.push(
                 context,
@@ -1414,6 +1417,7 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
                     builder: (_) => MyChangeRequestsScreen(api: widget.api))),
             child: Text(
                 copy(ne: 'मेरा अनुरोधहरू हेर्नुहोस्', en: 'See my requests'))),
+      ],
     ];
   }
 

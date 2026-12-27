@@ -463,7 +463,7 @@ class _ConnectDetailScreenState extends State<ConnectDetailScreen> {
                     header: true,
                     child: Text(
                       copy(
-                        ne: 'के उहाँ तपाईंको जीवनसाथी हो?',
+                        ne: 'के उहाँ तपाईंको जीवनसाथी हुनुहुन्छ?',
                         en: 'Is this your spouse?',
                       ),
                       textAlign: TextAlign.center,
