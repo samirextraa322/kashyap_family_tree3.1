@@ -8,6 +8,7 @@ import { communityReactionConfig, CommunityReactionType } from '../../platform/c
 import { qrJoinEnabled } from '../../platform/config/qr-join';
 import { relativeInvitesEnabled } from '../../platform/config/relative-invites';
 import { familiesStartEnabled } from '../../platform/config/families-start';
+import { familiesConnectEnabled } from '../../platform/config/families-connect';
 import { BS_CALENDAR_DATASET_VERSION } from '@kashyap/localization';
 
 export interface Capabilities {
@@ -27,6 +28,8 @@ export interface Capabilities {
   qrJoin: boolean;
   /** FAMILIES: an account can start a family, and families have their own admins. */
   familiesStart: boolean;
+  /** FAMILIES: two families can connect through a marriage. */
+  familiesConnect: boolean;
   /** Signing in needs an invite, so the app offers members the "allow by email" page. */
   accessInvitesEnforced: boolean;
   bsConversionApproved: boolean;
@@ -74,6 +77,7 @@ export function capabilities(
     relativeInvites: relativeInvitesEnabled(env),
     qrJoin: qrJoinEnabled(env),
     familiesStart: familiesStartEnabled(env),
+    familiesConnect: familiesConnectEnabled(env),
     accessInvitesEnforced: env.AUTH_ACCESS_INVITES_ENFORCED === 'true',
     bsConversionApproved,
     communityReactionType: communityReactionConfig(env).type,

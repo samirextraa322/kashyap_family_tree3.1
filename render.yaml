@@ -124,6 +124,9 @@ services:
       # FAMILIES: anybody may start a family. The owner switches it on.
       - key: FAMILIES_START_ENABLED
         value: "false"
+      # FAMILIES: two families may connect through a marriage. The owner switches it on.
+      - key: FAMILIES_CONNECT_ENABLED
+        value: "false"
       - key: JOIN_LINK_HOST
         value: kashyap-staging-admin.vercel.app
       - key: IMPORT_PROMOTION_ENABLED

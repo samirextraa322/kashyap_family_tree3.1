@@ -35,6 +35,8 @@ export interface PersonSummaryDto {
   isMinorProtected?: boolean;
   /** A distant relative on the family line: only the name and generation are given, and there is no page to open. */
   nameOnly?: boolean;
+  /** Somebody of a connected family: a short card (name, and what their own settings allow), read only. */
+  fromConnectedFamily?: boolean;
 }
 
 export interface PersonDetailDto extends PersonSummaryDto {
@@ -115,6 +117,8 @@ export interface TreeNodeDto {
   hiddenAncestors?: number;
   /** A distant relative on the family line: only the name and generation are given, and there is no page to open. */
   nameOnly?: boolean;
+  /** Somebody of a connected family. */
+  fromConnectedFamily?: boolean;
 }
 
 export interface TreeQueryDto {

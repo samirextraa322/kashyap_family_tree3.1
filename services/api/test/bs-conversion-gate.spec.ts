@@ -94,6 +94,7 @@ describe('E2-2 BS conversion gate (AC-BS-SWITCH-1)', () => {
         shraddhaReminders: false,
         minAppVersion: '1.0.0',
         familiesStart: false,
+        familiesConnect: false,
         calendarDatasetVersion: BS_CALENDAR_DATASET_VERSION,
       });
       expect(on).toMatchObject({ bsConversionApproved: true });

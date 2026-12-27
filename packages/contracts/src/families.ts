@@ -73,3 +73,104 @@ export interface FamilyDetailDto extends FamilySummaryDto {
 export interface FamilyPersonRequest {
   personId: string;
 }
+
+/*
+ * Connecting two families through a marriage. Behind `familiesConnect`. One side asks and gets a one-time code, the
+ * other spouse opens it and answers; then the admins of both families have 7 days to object.
+ */
+
+export interface AskFamilyConnectionRequest {
+  /** Which of the caller's families asks. Absent: the family of the caller's own record. */
+  familyId?: string;
+  /** The one of the couple in that family. Absent: the caller. Another person only by an admin, for somebody without an account. */
+  personId?: string;
+  /** Their husband or wife as recorded in that family. Absent: the only marriage that stands. */
+  spouseId?: string;
+}
+
+export interface FamilyConnectionCodeDto {
+  connectionId: string;
+  /** Shown once, to hand to the other spouse privately. It works once, for this long. */
+  code: string;
+  expiresAt: string;
+}
+
+export interface FamilyConnectionCodeRequest {
+  code: string;
+}
+
+/** What somebody holding the code sees: the couple and the family's name, nothing more. */
+export interface FamilyConnectionPreviewDto {
+  familyNameNepali: string | null;
+  familyNameEnglish: string | null;
+  personNameNepali: string;
+  personNameEnglish: string;
+  spouseNameNepali: string;
+  spouseNameEnglish: string;
+  expiresAt: string;
+}
+
+export interface AnswerFamilyConnectionRequest {
+  code: string;
+  accept: boolean;
+  /** The caller's side. Absent: their only other family. */
+  familyId?: string;
+  /** The asked spouse, as recorded in the caller's family. Absent: the caller. */
+  personId?: string;
+  /** The asker, as recorded in the caller's family. Absent: the only marriage that stands. */
+  spouseId?: string;
+}
+
+export type FamilyConnectionState =
+  | 'WAITING_ANSWER'
+  | 'EXPIRED'
+  /** Both said yes; the admins' time to object is running. */
+  | 'WAITING_PERIOD'
+  | 'OBJECTED'
+  | 'OPEN'
+  | 'DECLINED'
+  | 'WITHDRAWN'
+  | 'UNDONE';
+
+/** Somebody of the other family the caller sees because of this connection. */
+export interface ConnectedPersonDto {
+  personId: string;
+  nameNepali: string;
+  nameEnglish: string;
+  relation: 'SPOUSE' | 'PARENT' | 'SIBLING';
+}
+
+export interface FamilyConnectionDto {
+  connectionId: string;
+  state: FamilyConnectionState;
+  /** The caller's side. */
+  familyId: string | null;
+  /** Known once the other side has said yes. */
+  otherFamilyNameNepali: string | null;
+  otherFamilyNameEnglish: string | null;
+  /** The couple as the caller's own family records them; absent for a relative who only sees people through it. */
+  personId?: string;
+  personNameNepali?: string;
+  personNameEnglish?: string;
+  spouseId?: string;
+  spouseNameNepali?: string;
+  spouseNameEnglish?: string;
+  askedAt: string;
+  expiresAt: string;
+  answeredAt: string | null;
+  opensAt: string | null;
+  endedAt: string | null;
+  objectedByMySide: boolean;
+  objectedByOtherSide: boolean;
+  approvedByMySide: boolean;
+  approvedByOtherSide: boolean;
+  canObject: boolean;
+  canWithdrawObjection: boolean;
+  canApprove: boolean;
+  canUndo: boolean;
+  people: ConnectedPersonDto[];
+}
+
+export interface FamilyConnectionsDto {
+  connections: FamilyConnectionDto[];
+}
