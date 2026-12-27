@@ -27,7 +27,7 @@ enum TreeLevel {
 
   static TreeLevel at(double scale) => scale >= .6
       ? near
-      : scale >= .28
+      : scale >= .38
           ? middle
           : far;
 }

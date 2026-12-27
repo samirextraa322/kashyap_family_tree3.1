@@ -162,6 +162,11 @@ void main() {
     final semantics = tester.ensureSemantics();
     await open(tester, crowd(3));
     expect(find.byType(TreeFace), findsNothing);
+    // Just before they turn into dots the faces are still faces.
+    await holdAt(tester, .385);
+    expect(
+        tester.getRect(find.byKey(const ValueKey('tree-face-me'))).width,
+        greaterThanOrEqualTo(24));
     await holdAt(tester, .4);
     expect(find.byType(TreeFace), findsWidgets);
     // Thirteen on the screen: never too small to read.
@@ -214,7 +219,7 @@ void main() {
       print('$people: 20 moves near ${watch.elapsedMilliseconds} ms');
       expect(find.byType(TreePerson).evaluate().length, inInclusiveRange(1, 30));
 
-      await holdAt(tester, .3);
+      await holdAt(tester, .4);
       expect(find.byType(TreeFace).evaluate().length, lessThanOrEqualTo(200));
       await holdAt(tester, .05);
       expect(key('tree-far'), findsOneWidget);
