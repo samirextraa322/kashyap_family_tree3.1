@@ -21,3 +21,4 @@ export * from './attention.js';
 export * from './families.js';
 export * from './family-branches.js';
 export * from './family-distant-join.js';
+export * from './family-code-join.js';
