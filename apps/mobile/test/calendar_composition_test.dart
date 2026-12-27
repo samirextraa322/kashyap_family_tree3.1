@@ -279,19 +279,24 @@ void main(){
   expect(writes,1);expect(reads,1);expect(find.byType(AlertDialog),findsNothing);expect(find.text('Approved private details'),findsNothing);expect(find.text(calendarSessionChangedMessage()),findsOneWidget);expect(tester.takeException(),isNull);
  });
  testWidgets('ordinary reschedule sends only explicit new instant with current version',(tester)async{
+  final today=DateTime.now().toUtc();
+  final original=DateTime.utc(today.year,today.month+1,2,4,15);
+  final replacement=DateTime.utc(today.year,today.month+1,20,4,15);
+  final originalIso=original.toIso8601String();
+  final replacementIso=replacement.toIso8601String();
   Map<String,dynamic>? patch;
   final api=GenealogyApiService(client:MockClient((request)async{
    if(request.method=='PATCH'){patch=jsonDecode(request.body) as Map<String,dynamic>;return jsonResponse({});}
-   return jsonResponse([ordinaryEvent()]);
+   return jsonResponse([{...ordinaryEvent(),'startsAt':originalIso}]);
   }))..setAuthToken('mock-access');addTearDown(api.dispose);
   await tester.pumpWidget(MaterialApp(home:CalendarEventsScreen(apiService:api)));await tester.pumpAndSettle();await tapEventAction(tester,calendarLabels()['edit']!);
-  expect(find.textContaining('2027-01-02'),findsNothing);
+  expect(find.textContaining(originalIso.substring(0,10)),findsNothing);
   final pick=find.byKey(const ValueKey('calendar-edit-pick'));await tester.ensureVisible(pick);await tester.tap(pick);await tester.pumpAndSettle();
-  final day=find.byKey(const ValueKey('family-date-day-2027-01-20'));await tester.ensureVisible(day);await tester.tap(day);await tester.pumpAndSettle();
+  final day=find.byKey(ValueKey('family-date-day-${replacementIso.substring(0,10)}'));await tester.ensureVisible(day);await tester.tap(day);await tester.pumpAndSettle();
   final choose=find.byKey(const ValueKey('family-date-choose'));await tester.ensureVisible(choose);await tester.tap(choose);await tester.pumpAndSettle();
   await tester.tap(find.text('OK').last);await tester.pumpAndSettle();
   await tapButton(tester,calendarLabels()['save']!);
-  expect(patch,{'version':4,'title':'Fictional meeting','description':'Approved private details','location':'Approved venue','startsAt':'2027-01-20T04:15:00.000Z'});
+  expect(patch,{'version':4,'title':'Fictional meeting','description':'Approved private details','location':'Approved venue','startsAt':replacementIso});
  });
 
 }

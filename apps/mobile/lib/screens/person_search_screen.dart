@@ -41,6 +41,7 @@ import '../widgets/look/quiet_loading.dart';
 
 class PersonSearchScreen extends StatefulWidget {
   final GenealogyApiService apiService;
+  final DateTime Function()? now;
   final VoidCallback? onSignIn;
   final Future<void> Function()? onSignOut;
   final Future<bool> Function()? onEnablePush;
@@ -55,6 +56,7 @@ class PersonSearchScreen extends StatefulWidget {
   const PersonSearchScreen(
       {super.key,
       required this.apiService,
+      this.now,
       this.onSignIn,
       this.onSignOut,
       this.onEnablePush,
@@ -1004,6 +1006,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     ];
     if (home) {
       return HomeDashboard(
+        now: widget.now,
           key: const ValueKey('home-dashboard'),
           api: widget.apiService,
           directory: _directory,

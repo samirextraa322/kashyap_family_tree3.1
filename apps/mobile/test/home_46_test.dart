@@ -545,7 +545,7 @@ void main() {
         final api = backend.api();
         addTearDown(api.dispose);
 
-        await tester.pumpWidget(_wrap(PersonSearchScreen(apiService: api)));
+        await tester.pumpWidget(_wrap(PersonSearchScreen(apiService: api, now: () => _now)));
         await tester.pumpAndSettle();
 
         // Header top-right buttons: Search, Bell, Chat in exact order.
@@ -622,6 +622,7 @@ void main() {
       await tester.pumpWidget(_wrap(PersonSearchScreen(
         key: const ValueKey('see-all-many'),
         apiService: apiMany,
+        now: () => _now,
       )));
       await tester.pumpAndSettle();
       final seeAll = find.byKey(const ValueKey('home-see-all-news'));
@@ -637,6 +638,7 @@ void main() {
       await tester.pumpWidget(_wrap(PersonSearchScreen(
         key: const ValueKey('see-all-two'),
         apiService: apiTwo,
+        now: () => _now,
       )));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('feed-item-post:post-1')), findsOneWidget);
@@ -650,6 +652,7 @@ void main() {
       await tester.pumpWidget(_wrap(PersonSearchScreen(
         key: const ValueKey('see-all-one'),
         apiService: apiOne,
+        now: () => _now,
       )));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('home-see-all-news')), findsNothing);
@@ -662,6 +665,7 @@ void main() {
         PersonSearchScreen(
           key: const ValueKey('see-all-ne'),
           apiService: apiNe,
+          now: () => _now,
         ),
         lang: 'ne',
       ));
@@ -830,7 +834,7 @@ void main() {
         addTearDown(api.dispose);
 
         await tester.pumpWidget(_wrap(
-          PersonSearchScreen(apiService: api),
+          PersonSearchScreen(apiService: api, now: () => _now),
           lang: lang,
           dark: dark,
           width: width,

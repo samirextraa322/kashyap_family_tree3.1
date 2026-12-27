@@ -1,3 +1,4 @@
+import { hiddenEventHostsSql } from '../../database/repositories/branch-wall';
 import { firstFamilySql, inFamilySql } from '../../database/repositories/families';
 import {
   SqlQueryExecutor,
@@ -9,9 +10,15 @@ import {
 export function recurrenceVisibility(e = 'e', u = 'u'): string {
  return `(${e}.recurrence_rule_id IS NULL OR (${e}.host_user_id=${u}.id AND ${e}.audience_scope='PRIVATE' AND calendar_recurrence_current(${e}.recurrence_rule_id)))`;
 }
+/** Apply the branch wall before counts, pages and delivery rosters are built. */
+function eventBranchVisible(e: string, u: string, viewer?: string, event?: string): string {
+  return `(${e}.host_user_id=${u}.id OR CASE WHEN EXISTS(SELECT 1 FROM family_branches WHERE status='ACTIVE' AND is_private)
+    THEN (${u}.id,${e}.host_user_id) NOT IN (${hiddenEventHostsSql(viewer,event)}) ELSE TRUE END)`;
+}
+
 // Alias arguments are internal SQL identifiers, never request values.
-export function eventVisibility(e = 'e', u = 'u'): string {
-  return `${recurrenceVisibility(e,u)} AND ${u}.is_active=TRUE AND ${u}.is_suspended=FALSE AND ${u}.deleted_at IS NULL AND (
+export function eventVisibility(e = 'e', u = 'u', viewer?: string, event?: string): string {
+  return `${eventBranchVisible(e,u,viewer,event)} AND ${recurrenceVisibility(e,u)} AND ${u}.is_active=TRUE AND ${u}.is_suspended=FALSE AND ${u}.deleted_at IS NULL AND (
     ${e}.host_user_id=${u}.id OR ${inFamilySql(`${u}.id`, `${e}.family_id`)} AND (${e}.audience_scope='PUBLIC'
     OR (${e}.audience_scope='COMMUNITY' AND EXISTS(SELECT 1 FROM user_roles cr WHERE cr.user_id=${u}.id AND cr.role NOT IN ('GUEST','REGISTERED_USER')))
     OR (${e}.audience_scope='BRANCH' AND EXISTS(SELECT 1 FROM user_roles br WHERE br.user_id=${u}.id
@@ -30,8 +37,8 @@ export function eventVisibility(e = 'e', u = 'u'): string {
 }
 
 /** A Super Admin's reach past an event's audience: in the first family only. */
-export function superAdminSql(e = 'e', u = 'u'): string {
-  return `(${firstFamilySql(`${e}.family_id`)} AND EXISTS(SELECT 1 FROM user_roles sr WHERE sr.user_id=${u}.id AND sr.role='SUPER_ADMIN'))`;
+export function superAdminSql(e = 'e', u = 'u', viewer?: string, event?: string): string {
+  return `(${eventBranchVisible(e,u,viewer,event)} AND ${firstFamilySql(`${e}.family_id`)} AND EXISTS(SELECT 1 FROM user_roles sr WHERE sr.user_id=${u}.id AND sr.role='SUPER_ADMIN'))`;
 }
 
 /** SQL predicate matching accounts that can view a calendar event (including SUPER_ADMIN for non-recurring events). */

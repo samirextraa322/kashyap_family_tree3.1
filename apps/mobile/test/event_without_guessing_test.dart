@@ -198,7 +198,8 @@ void main() {
 
   testWidgets('E2: a refused reply shows the event as it is and says why',
       (tester) async {
-    final server = _Server(_event());
+    final start = DateTime.now().toUtc().add(const Duration(days: 6));
+    final server = _Server(_event({'startsAt': start.toIso8601String()}));
     await _open(tester, server);
     server
       ..refuse = 'EVENT_CANCELLED'
@@ -211,11 +212,12 @@ void main() {
 
   testWidgets('E2: a reply to a changed time is refused and the change is named',
       (tester) async {
-    final server = _Server(_event());
+    final start = DateTime.now().toUtc().add(const Duration(days: 6));
+    final server = _Server(_event({'startsAt': start.toIso8601String()}));
     await _open(tester, server);
     server
       ..refuse = 'EVENT_CHANGED'
-      ..event = _event({'startsAt': '2027-01-02T16:15:00Z', 'version': 2});
+      ..event = _event({'startsAt': start.add(const Duration(hours: 12)).toIso8601String(), 'version': 2});
     await _tap(tester, _going);
     expect(find.text('The time changed'), findsOneWidget);
     expect(_going, findsOneWidget);

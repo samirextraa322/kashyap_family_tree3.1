@@ -71,14 +71,14 @@ class PageHeader extends StatelessWidget {
             child: _Round(child: action)),
     ];
     final back = leading == null ? null : _Round(child: leading!);
-    // Large words (or a narrow screen with 3 buttons) get the whole width:
-    // the buttons move above them.
+    // Main-tab titles fit one line beside their actions. Longer page titles
+    // get the whole width when the phone enlarges words.
     final screenWidth = MediaQuery.sizeOf(context).width;
     final textLarge = MediaQuery.textScalerOf(context).scale(10) > 12;
     final mainTab = (child is PageTitle && (child as PageTitle).showLogo) ||
         (child is AppLogo && (child as AppLogo).showWordmark);
     final large =
-        textLarge || (screenWidth < 360 && (mainTab || buttons.length >= 3));
+        !mainTab && (textLarge || (screenWidth < 360 && buttons.length >= 3));
     final row = large
         ? Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -95,8 +95,6 @@ class PageHeader extends StatelessWidget {
                       ...buttons,
                     ],
                   ),
-                if (mainTab && back == null && buttons.isEmpty)
-                  const SizedBox(height: 48),
                 child,
               ])
         // Title and buttons start on one line on every tab, however long
@@ -212,7 +210,12 @@ class PageTitle extends StatelessWidget {
                 ? SizedBox(
                     height: HeaderMetrics.firstLine,
                     child: Align(
-                        alignment: AlignmentDirectional.centerStart,
+                        // Narrow titles can fit down by different amounts;
+                        // enlarged words still begin on the same line.
+                        alignment:
+                            MediaQuery.textScalerOf(context).scale(10) > 12
+                                ? AlignmentDirectional.topStart
+                                : AlignmentDirectional.centerStart,
                         child: FittedBox(
                             fit: BoxFit.scaleDown,
                             alignment: AlignmentDirectional.centerStart,

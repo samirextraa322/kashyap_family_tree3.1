@@ -44,6 +44,33 @@ void main() {
     }
   });
 
+  testWidgets('NEXT-51 large text keeps brand and three actions on one row',
+      (tester) async {
+    for (final language in ['en', 'ne']) {
+      await pumpSmall(
+          tester,
+          const Scaffold(
+              body: PageHeader(
+            actions: [
+              IconButton(onPressed: null, icon: Icon(Icons.search)),
+              IconButton(onPressed: null, icon: Icon(Icons.notifications)),
+              IconButton(onPressed: null, icon: Icon(Icons.chat)),
+            ],
+            child: AppLogo.brand(),
+          )),
+          language: language,
+          dark: false,
+          width: 320,
+          height: 640,
+          scale: 2);
+      expect(tester.getTopLeft(find.byKey(const Key('home-brand'))).dy,
+          lessThan(tester.getBottomLeft(find.byType(IconButton).first).dy));
+      expect(tester.getSize(find.byType(PageHeader)).height,
+          lessThanOrEqualTo(122));
+      expect(tester.takeException(), isNull);
+    }
+  });
+
   for (final look in [
     (name: 'en-light', language: 'en', dark: false, width: 390.0, scale: 1.0),
     (name: 'ne-dark', language: 'ne', dark: true, width: 390.0, scale: 1.0),

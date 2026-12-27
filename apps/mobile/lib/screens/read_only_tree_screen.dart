@@ -913,7 +913,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     if (widget.asTab) {
       return holdBack(Scaffold(
         body: Column(children: [
-          compact && back != null
+          compact
               ? _compactHeader(context, title, back)
               : PageHeader(
                   compact: true,

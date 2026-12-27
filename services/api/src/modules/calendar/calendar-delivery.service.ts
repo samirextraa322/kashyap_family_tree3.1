@@ -58,7 +58,7 @@ export class CalendarDeliveryService implements OnModuleInit, OnModuleDestroy {
         (u.id=e.host_user_id OR EXISTS(SELECT 1 FROM event_invitations i
           WHERE i.event_id=e.id AND i.revoked_at IS NULL
             AND (i.invited_user_id=u.id OR i.invited_person_id=u.person_id)))
-      WHERE e.id=$2 AND ($3::uuid[] IS NULL OR u.id=ANY($3::uuid[])) AND ($4::uuid IS NULL OR u.id<>$4) AND ${eventVisibility()}
+      WHERE e.id=$2 AND ($3::uuid[] IS NULL OR u.id=ANY($3::uuid[])) AND ($4::uuid IS NULL OR u.id<>$4) AND ${eventVisibility('e','u',undefined,'$2::uuid')}
       ON CONFLICT DO NOTHING`,[record.id,event.id,onlyUser===undefined?null:[onlyUser].flat(),skipActor?actorId:null]);
     return record.id;
   }
@@ -78,7 +78,7 @@ export class CalendarDeliveryService implements OnModuleInit, OnModuleDestroy {
     const ids=(await client.query<{id:string}>(`SELECT u.id FROM calendar_events e
       JOIN user_accounts u ON u.id<>e.host_user_id
       LEFT JOIN notification_preferences np ON np.user_id=u.id
-      WHERE e.id=$1 AND np.family_events_enabled IS NOT FALSE AND ${eventVisibility()}
+      WHERE e.id=$1 AND np.family_events_enabled IS NOT FALSE AND ${eventVisibility('e','u',undefined,'$1::uuid')}
         AND EXISTS(SELECT 1 FROM event_invitations i WHERE i.event_id=e.id AND i.revoked_at IS NULL
           AND (i.invited_user_id=u.id OR i.invited_person_id=u.person_id))
         AND NOT EXISTS(SELECT 1 FROM event_invitations i WHERE i.event_id=e.id AND i.revoked_at IS NULL
@@ -99,7 +99,7 @@ export class CalendarDeliveryService implements OnModuleInit, OnModuleDestroy {
     const localDate=nptDateString(this.clock?this.clock():new Date());
     const ids=(await client.query<{id:string}>(`SELECT u.id FROM calendar_events e
       JOIN user_accounts u ON u.id<>$2
-      WHERE e.id=$1 AND ${eventVisibility()}
+      WHERE e.id=$1 AND ${eventVisibility('e','u',undefined,'$1::uuid')}
         AND (u.id=e.host_user_id OR EXISTS(SELECT 1 FROM event_invitations i WHERE i.event_id=e.id AND i.revoked_at IS NULL
           AND (i.invited_user_id=u.id OR i.invited_person_id=u.person_id)))
         AND ${notBlockedSql('u.id','$2::uuid')}
@@ -119,7 +119,7 @@ export class CalendarDeliveryService implements OnModuleInit, OnModuleDestroy {
     await client.query(`INSERT INTO calendar_rsvp_notice_pending(event_id,organizer_user_id,due_at,last_actor_id,last_response)
       SELECT e.id,u.id,COALESCE($3::timestamptz,NOW())+INTERVAL '2 minutes',$2::uuid,$4 FROM calendar_events e
       JOIN user_accounts u ON u.id=e.host_user_id
-      WHERE e.id=$1 AND u.id<>$2::uuid AND ${eventVisibility()}
+      WHERE e.id=$1 AND u.id<>$2::uuid AND ${eventVisibility('e','u',undefined,'$1::uuid')}
       ON CONFLICT(event_id,organizer_user_id) WHERE status='PENDING' DO UPDATE SET
         change_count=calendar_rsvp_notice_pending.change_count+1,
         last_actor_id=EXCLUDED.last_actor_id,last_response=EXCLUDED.last_response`,
@@ -141,7 +141,7 @@ export class CalendarDeliveryService implements OnModuleInit, OnModuleDestroy {
         for(const job of jobs){
           const eligible=e.lifecycle_state==='ACTIVE'&&e.host_user_id===job.organizer_user_id&&
             (await client.query(`SELECT 1 FROM calendar_events e JOIN user_accounts u ON u.id=e.host_user_id
-              WHERE e.id=$1 AND ${eventVisibility()}`,[e.id])).rows.length>0;
+              WHERE e.id=$1 AND ${eventVisibility('e','u',undefined,'$1::uuid')}`,[e.id])).rows.length>0;
           if(!eligible){await client.query("UPDATE calendar_rsvp_notice_pending SET status='SKIPPED' WHERE id=$1",[job.id]);continue;}
           const record=await this.audit.recordAuditIntent({action:'CALENDAR_EVENT_RSVP_CHANGED',entityType:'CALENDAR_EVENT',
             entityId:e.id,actorId:job.last_actor_id,
@@ -180,7 +180,7 @@ export class CalendarDeliveryService implements OnModuleInit, OnModuleDestroy {
         (u.id=e.host_user_id OR EXISTS(SELECT 1 FROM event_invitations i WHERE i.event_id=e.id
           AND i.revoked_at IS NULL AND i.rsvp_status<>'DECLINED'
           AND (i.invited_user_id=u.id OR i.invited_person_id=u.person_id)))
-      WHERE e.id=$1 AND e.starts_at>COALESCE($2::timestamptz,NOW()) AND ${eventVisibility()}
+      WHERE e.id=$1 AND e.starts_at>COALESCE($2::timestamptz,NOW()) AND ${eventVisibility('e','u',undefined,'$1::uuid')}
         AND e.starts_at-(minutes*INTERVAL '1 minute')>COALESCE($2::timestamptz,NOW())
       ON CONFLICT(event_id,event_version,recipient_user_id,offset_minutes) DO NOTHING`,[event.id,this.nowParam(now)]);
   }
@@ -210,7 +210,7 @@ export class CalendarDeliveryService implements OnModuleInit, OnModuleDestroy {
       FROM calendar_events e JOIN user_accounts u ON (u.id=e.host_user_id OR EXISTS(
         SELECT 1 FROM event_invitations i WHERE i.event_id=e.id AND i.revoked_at IS NULL AND i.rsvp_status<>'DECLINED'
           AND (i.invited_user_id=u.id OR i.invited_person_id=u.person_id)))
-      WHERE e.id=$1 AND e.recurrence_rule_id IS NULL AND ($2::uuid IS NULL OR u.id=$2) AND ${eventVisibility()}
+      WHERE e.id=$1 AND e.recurrence_rule_id IS NULL AND ($2::uuid IS NULL OR u.id=$2) AND ${eventVisibility('e','u',undefined,'$1::uuid')}
         AND (COALESCE(e.provenance->>'source','')='SOLAR_BS' OR e.starts_at>COALESCE($4::timestamptz,NOW()))
         AND (e.starts_at AT TIME ZONE 'Asia/Kathmandu')::date>=(COALESCE($4::timestamptz,NOW()) AT TIME ZONE 'Asia/Kathmandu')::date
         AND (

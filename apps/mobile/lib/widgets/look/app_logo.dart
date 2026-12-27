@@ -72,7 +72,9 @@ class AppLogo extends StatelessWidget {
                   key: const Key('home-brand-word'),
                   maxLines: 1,
                   style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontSize: HeaderMetrics.brandTitle,
+                        fontSize: MediaQuery.textScalerOf(context).scale(10) > 12
+                            ? 21
+                            : HeaderMetrics.brandTitle,
                         fontWeight: FontWeight.w700,
                         letterSpacing: 0.1,
                         height: 1.15,

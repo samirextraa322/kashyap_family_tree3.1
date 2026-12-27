@@ -50,42 +50,64 @@ export const branchMembershipCtes = (families: string): string => `
      WHERE (s.status IS NULL OR s.status NOT IN ('DIVORCED', 'CANCELLED'))
        AND NOT EXISTS (SELECT 1 FROM bdown own WHERE own.person_id = s.other AND own.sure))`;
 
-/** SQL that selects the person ids a private branch hides from the account in `account` (NULL: a visitor). */
-export function hiddenPersonsSql(account: string): string {
-  const me = `(SELECT ${account} AS id)`;
+/** One branch graph and set-based household expansion for the supplied readers. */
+function hiddenReadersSql(readers: string, targets?: string): string {
   return `WITH RECURSIVE
-  walled AS (SELECT DISTINCT family_id FROM family_branches WHERE status = 'ACTIVE' AND is_private),
+  readers AS MATERIALIZED (${readers}),
+  ${targets ? `targets AS MATERIALIZED (${targets}),` : ''}
+  walled AS (SELECT DISTINCT family_id FROM family_branches WHERE status='ACTIVE' AND is_private),
   ${branchMembershipCtes('SELECT family_id FROM walled')},
   me AS (
-    SELECT fm.person_id AS id FROM family_memberships fm WHERE fm.account_id = ${account} AND fm.status = 'ACTIVE' AND fm.person_id IS NOT NULL
-    UNION SELECT u.person_id FROM user_accounts u WHERE u.id = ${account} AND u.person_id IS NOT NULL),
-  mine AS (SELECT DISTINCT m.branch_id FROM bmembers m JOIN me ON me.id = m.person_id WHERE m.sure),
-  closed AS (SELECT DISTINCT p.family_id FROM bmembers m JOIN me ON me.id = m.person_id JOIN persons p ON p.id = m.person_id WHERE m.private),
+    SELECT r.id AS viewer_id, fm.person_id AS id FROM readers r JOIN family_memberships fm ON fm.account_id=r.id
+      WHERE fm.status='ACTIVE' AND fm.person_id IS NOT NULL
+    UNION SELECT r.id,u.person_id FROM readers r JOIN user_accounts u ON u.id=r.id WHERE u.person_id IS NOT NULL),
+  mine AS (SELECT DISTINCT me.viewer_id,m.branch_id FROM bmembers m JOIN me ON me.id=m.person_id WHERE m.sure),
+  closed AS (SELECT DISTINCT me.viewer_id,p.family_id FROM bmembers m JOIN me ON me.id=m.person_id
+    JOIN persons p ON p.id=m.person_id WHERE m.private),
   behind AS (
-    SELECT m.person_id FROM bmembers m WHERE m.private AND m.branch_id NOT IN (SELECT branch_id FROM mine)
-    UNION
-    SELECT m.person_id FROM bmembers m JOIN persons p ON p.id = m.person_id
-     WHERE p.living_status <> 'DECEASED' AND p.family_id IN (SELECT family_id FROM closed)
-       AND NOT EXISTS (SELECT 1 FROM bmembers x WHERE x.person_id = m.person_id AND x.branch_id IN (SELECT branch_id FROM mine))),
-  plinks AS (SELECT l.parent_id, l.child_id FROM parent_links l WHERE ${SURE_PARENT('l')}),
-  couples AS (SELECT s.one, s.other FROM bmarried s WHERE s.confidence = 'VERIFIED' AND ${STANDING('s')}),
-  sp AS (SELECT c.other AS id FROM couples c JOIN me ON me.id = c.one),
-  par AS (SELECT l.parent_id AS id FROM plinks l JOIN me ON me.id = l.child_id),
-  kid AS (SELECT l.child_id AS id FROM plinks l JOIN me ON me.id = l.parent_id),
-  sib AS (SELECT l.child_id AS id FROM plinks l JOIN par ON par.id = l.parent_id),
+    SELECT r.id AS viewer_id,m.person_id FROM readers r CROSS JOIN bmembers m WHERE m.private
+      ${targets ? 'AND m.person_id IN (SELECT person_id FROM targets)' : ''}
+      AND NOT EXISTS(SELECT 1 FROM mine x WHERE x.viewer_id=r.id AND x.branch_id=m.branch_id)
+    UNION SELECT c.viewer_id,m.person_id FROM closed c JOIN persons p ON p.family_id=c.family_id
+      JOIN bmembers m ON m.person_id=p.id WHERE p.living_status<>'DECEASED'
+      ${targets ? 'AND m.person_id IN (SELECT person_id FROM targets)' : ''}
+      AND NOT EXISTS(SELECT 1 FROM bmembers x JOIN mine own ON own.branch_id=x.branch_id
+        WHERE own.viewer_id=c.viewer_id AND x.person_id=m.person_id)),
+  plinks AS (SELECT l.parent_id,l.child_id FROM parent_links l WHERE ${SURE_PARENT('l')}),
+  couples AS (SELECT s.one,s.other FROM bmarried s WHERE s.confidence='VERIFIED' AND ${STANDING('s')}),
+  sp AS (SELECT me.viewer_id,c.other AS id FROM couples c JOIN me ON me.id=c.one),
+  par AS (SELECT me.viewer_id,l.parent_id AS id FROM plinks l JOIN me ON me.id=l.child_id),
+  kid AS (SELECT me.viewer_id,l.child_id AS id FROM plinks l JOIN me ON me.id=l.parent_id),
+  sib AS (SELECT par.viewer_id,l.child_id AS id FROM plinks l JOIN par ON par.id=l.parent_id),
   near AS (
-    SELECT id FROM sp UNION SELECT id FROM par UNION SELECT id FROM kid UNION SELECT id FROM sib
-    UNION SELECT l.parent_id FROM plinks l JOIN sp ON sp.id = l.child_id
-    UNION SELECT other_child.child_id FROM sp JOIN plinks up ON up.child_id = sp.id JOIN plinks other_child ON other_child.parent_id = up.parent_id
-    UNION SELECT c.other FROM couples c JOIN sib ON sib.id = c.one
-    UNION SELECT c.other FROM couples c JOIN kid ON kid.id = c.one
-    UNION SELECT l.parent_id FROM couples c JOIN kid ON kid.id = c.one JOIN plinks l ON l.child_id = c.other),
-  connected AS (
-    SELECT n.id FROM near n WHERE NOT ${blockedBetweenSql(me, accountsOfPersonsSql('n.id'))})
-  SELECT b.person_id FROM behind b
+    SELECT * FROM sp UNION SELECT * FROM par UNION SELECT * FROM kid UNION SELECT * FROM sib
+    UNION SELECT sp.viewer_id,l.parent_id FROM plinks l JOIN sp ON sp.id=l.child_id
+    UNION SELECT sp.viewer_id,other_child.child_id FROM sp JOIN plinks up ON up.child_id=sp.id JOIN plinks other_child ON other_child.parent_id=up.parent_id
+    UNION SELECT sib.viewer_id,c.other FROM couples c JOIN sib ON sib.id=c.one
+    UNION SELECT kid.viewer_id,c.other FROM couples c JOIN kid ON kid.id=c.one
+    UNION SELECT kid.viewer_id,l.parent_id FROM couples c JOIN kid ON kid.id=c.one JOIN plinks l ON l.child_id=c.other),
+  connected AS (SELECT n.viewer_id,n.id FROM near n WHERE NOT ${blockedBetweenSql('(SELECT n.viewer_id AS id)', accountsOfPersonsSql('n.id'))})
+  SELECT b.viewer_id,b.person_id FROM behind b
    WHERE b.person_id NOT IN (SELECT person_id FROM broots WHERE is_first)
-     AND b.person_id NOT IN (SELECT id FROM me)
-     AND b.person_id NOT IN (SELECT id FROM connected)`;
+     AND NOT EXISTS(SELECT 1 FROM me WHERE me.viewer_id=b.viewer_id AND me.id=b.person_id)
+     AND NOT EXISTS(SELECT 1 FROM connected c WHERE c.viewer_id=b.viewer_id AND c.id=b.person_id)`;
+}
+
+/** SQL that selects the person ids a private branch hides from the account (NULL: a visitor). */
+export function hiddenPersonsSql(account: string): string {
+  return `SELECT person_id FROM (${hiddenReadersSql(`SELECT ${account} AS id`)}) hidden_reader`;
+}
+
+/** Uncorrelated hidden (viewer, organizer) pairs: one graph per statement, one household
+ * expansion per reader. IN lets PostgreSQL hash this once before filtering event rows. */
+export function hiddenEventHostsSql(viewer?: string, event?: string): string {
+  const hosts = event ? `SELECT host_user_id AS id FROM calendar_events WHERE id=${event}` : 'SELECT id FROM user_accounts';
+  return `WITH hosts AS MATERIALIZED (${hosts}), reader_hidden AS MATERIALIZED (${hiddenReadersSql(
+    `SELECT id FROM user_accounts WHERE ${viewer ? `id=${viewer} AND ` : ''}EXISTS(SELECT 1 FROM family_branches WHERE status='ACTIVE' AND is_private)`,
+    'SELECT u.person_id FROM user_accounts u JOIN hosts h ON h.id=u.id WHERE u.person_id IS NOT NULL UNION SELECT fm.person_id FROM family_memberships fm JOIN hosts h ON h.id=fm.account_id WHERE fm.person_id IS NOT NULL',
+  )})
+  SELECT h.viewer_id,host.id FROM reader_hidden h JOIN user_accounts host ON host.person_id=h.person_id JOIN hosts selected ON selected.id=host.id
+  UNION SELECT h.viewer_id,fm.account_id FROM reader_hidden h JOIN family_memberships fm ON fm.person_id=h.person_id JOIN hosts selected ON selected.id=fm.account_id`;
 }
 
 export interface BranchHidden {
