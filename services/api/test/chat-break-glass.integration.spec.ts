@@ -93,7 +93,8 @@ describe('Chat break-glass (real PostgreSQL/HTTP)', () => {
     const approved = await http().post(`${base}/${id}/approve`).set(auth(superB)).expect(200);
     expect(approved.body).toMatchObject({ status: 'approved', approvedBy: superB.id });
     const window = new Date(approved.body.expiresAt).getTime() - new Date(approved.body.approvedAt).getTime();
-    expect(window).toBe(24 * 3_600_000);
+    // Two readings of a clock with finer steps than a millisecond may round apart by one.
+    expect(Math.abs(window - 24 * 3_600_000)).toBeLessThanOrEqual(1);
     await http().post(`${base}/${id}/approve`).set(auth(superB)).expect(409); // already decided
     await http().get(`${base}/${id}/messages`).set(auth(superA)).expect(403); // neither requester nor approver
 
