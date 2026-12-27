@@ -14,6 +14,8 @@ import { isLivingMinor } from '../../common/privacy/known-minor';
 export const PERSON_REFERENCES: Readonly<Record<string, 'MOVE' | 'HISTORY'>> = {
   'access_invites.issuer_person_id': 'MOVE',
   'birthday_occurrences.person_id': 'MOVE',
+  'distant_relative_joins.inviter_person_id': 'MOVE',
+  'distant_relative_joins.target_person_id': 'MOVE',
   'duplicate_candidates.person_a_id': 'MOVE',
   'duplicate_candidates.person_b_id': 'MOVE',
   'duplicate_merges.merged_person_id': 'HISTORY',
@@ -53,6 +55,7 @@ export const PERSON_REFERENCES: Readonly<Record<string, 'MOVE' | 'HISTORY'>> = {
   'profile_claims.target_person_id': 'MOVE',
   'qr_join_codes.inviter_person_id': 'MOVE',
   'qr_join_codes.target_person_id': 'MOVE',
+  'relation_path_drafts.author_person_id': 'MOVE',
   'relative_invitations.inviter_person_id': 'MOVE',
   'relative_invitations.target_person_id': 'MOVE',
   'shraddha_asks.person_id': 'MOVE',
@@ -61,6 +64,9 @@ export const PERSON_REFERENCES: Readonly<Record<string, 'MOVE' | 'HISTORY'>> = {
   'shraddha_people.person_id': 'MOVE',
   'spouse_links.person_id': 'MOVE',
   'spouse_links.spouse_id': 'MOVE',
+  'unplaced_invites.inviter_person_id': 'MOVE',
+  'unplaced_memberships.inviter_person_id': 'MOVE',
+  'unplaced_memberships.placed_person_id': 'MOVE',
   'user_accounts.person_id': 'MOVE',
 };
 
@@ -222,6 +228,14 @@ export async function moveRecordsForMerge(
   await run(`UPDATE relative_invitations SET status = 'CANCELLED' WHERE target_person_id = $1 AND status IN ('OPEN', 'WAITING')`, [m.from]);
   await move('relative_invitations', 'target_person_id');
   await move('relative_invitations', 'inviter_person_id');
+  // The same for distant-relative joins, path drafts, and unplaced invitations/memberships.
+  await run(`UPDATE distant_relative_joins SET status = 'CANCELLED' WHERE target_person_id = $1 AND status IN ('OPEN', 'WAITING_SECOND')`, [m.from]);
+  await move('distant_relative_joins', 'target_person_id');
+  await move('distant_relative_joins', 'inviter_person_id');
+  await move('relation_path_drafts', 'author_person_id');
+  await move('unplaced_invites', 'inviter_person_id');
+  await move('unplaced_memberships', 'inviter_person_id');
+  await move('unplaced_memberships', 'placed_person_id');
   // The same for a code on somebody's screen. A used one moves, so the family can still undo that join.
   await run(`UPDATE qr_join_codes SET status = 'CANCELLED' WHERE target_person_id = $1 AND status IN ('OPEN', 'WAITING', 'MATCHED')`, [m.from]);
   await move('qr_join_codes', 'target_person_id');
