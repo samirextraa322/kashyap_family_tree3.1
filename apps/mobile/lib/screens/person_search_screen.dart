@@ -155,12 +155,20 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     WidgetsBinding.instance.addObserver(this);
     widget.apiService.sessionChanges.addListener(_sessionChanged);
     widget.apiService.chatReads.addListener(_chatRead);
+    widget.apiService.treeTabRequests.addListener(_onTreeTabRequested);
     if (!_shows(_tab)) _tab = _tabs.firstOrNull?.tab ?? AppTab.home;
-    if (widget.findFamilyOnOpen && _shows(AppTab.tree)) {
+    final pendingTree = widget.apiService.takePendingTreeTab();
+    if (pendingTree != null && _shows(AppTab.tree)) {
+      _myPersonSession = widget.apiService.pushSessionGeneration;
+      _myPersonId = pendingTree;
+      _tab = AppTab.tree;
+      _treeId = pendingTree;
+      _treeStart = null;
+    } else if (widget.findFamilyOnOpen && _shows(AppTab.tree)) {
       _tab = AppTab.tree;
     }
-    if (!widget.findFamilyOnOpen) _performSearch('');
-    if (widget.findFamilyOnOpen) _lookForMyName();
+    if (!widget.findFamilyOnOpen && pendingTree == null) _performSearch('');
+    if (widget.findFamilyOnOpen && pendingTree == null) _lookForMyName();
     _loadNeedsCode();
     _loadUnread();
     _loadUnreadNotices();
@@ -215,6 +223,16 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
 
   void _sessionChanged() {
     if (mounted) setState(() {});
+  }
+
+  void _onTreeTabRequested() {
+    if (!mounted) return;
+    final id = widget.apiService.takePendingTreeTab();
+    if (id == null) return;
+    _myPersonSession = widget.apiService.pushSessionGeneration;
+    _myPersonId = id;
+    _treeStart = null;
+    _selectTab(AppTab.tree);
   }
 
   @override
@@ -357,6 +375,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     WidgetsBinding.instance.removeObserver(this);
     widget.apiService.sessionChanges.removeListener(_sessionChanged);
     widget.apiService.chatReads.removeListener(_chatRead);
+    widget.apiService.treeTabRequests.removeListener(_onTreeTabRequested);
     _searchController.dispose();
     super.dispose();
   }
