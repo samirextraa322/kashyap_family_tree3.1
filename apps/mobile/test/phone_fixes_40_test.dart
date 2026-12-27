@@ -1,0 +1,417 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:kashyap_mobile/screens/connect/connect_detail_screen.dart';
+import 'package:kashyap_mobile/screens/family_group_screen.dart';
+import 'package:kashyap_mobile/services/family_connections.dart';
+import 'package:kashyap_mobile/services/genealogy_api_service.dart';
+import 'package:kashyap_mobile/theme/app_theme.dart';
+
+import 'native_session_test.dart' show jsonResponse;
+import 'start_family_test.dart' show family;
+
+String _token(String sub) =>
+    'x.${base64Url.encode(utf8.encode(jsonEncode({'sub': sub})))}.x';
+
+Map<String, dynamic> _connJson({
+  String id = 'c-1',
+  String state = 'WAITING_ANSWER',
+  String? otherNe = 'गुरुङ परिवार',
+  String? otherEn = 'Gurung Family',
+  String? personNe = 'माया नमुना',
+  String? personEn = 'Maya Example',
+  String? spouseNe = 'अर्जुन नमुना',
+  String? spouseEn = 'Arjun Example',
+  bool canConfirm = false,
+  bool canApprove = false,
+  bool canObject = false,
+  bool canUndo = true,
+  String? opensAt,
+  String? endedAt,
+  List<Map<String, dynamic>> people = const [],
+}) =>
+    {
+      'connectionId': id,
+      'state': state,
+      'familyId': 'family-1',
+      'otherFamilyNameNepali': otherNe,
+      'otherFamilyNameEnglish': otherEn,
+      'personId': 'me',
+      'personNameNepali': personNe,
+      'personNameEnglish': personEn,
+      'spouseId': 'sp-1',
+      'spouseNameNepali': spouseNe,
+      'spouseNameEnglish': spouseEn,
+      'askedAt': '2026-12-20T06:00:00.000Z',
+      'expiresAt': '2026-12-23T06:00:00.000Z',
+      'answeredAt': canConfirm ? '2026-12-21T06:00:00.000Z' : null,
+      'opensAt': opensAt,
+      'endedAt': endedAt,
+      'objectedByMySide': false,
+      'objectedByOtherSide': false,
+      'approvedByMySide': false,
+      'approvedByOtherSide': false,
+      'canConfirm': canConfirm,
+      'otherSideSays': canConfirm
+          ? {
+              'personNameNepali': spouseNe,
+              'personNameEnglish': spouseEn,
+              'familyNameNepali': otherNe,
+              'familyNameEnglish': otherEn,
+            }
+          : null,
+      'canObject': canObject,
+      'canWithdrawObjection': false,
+      'canApprove': canApprove,
+      'canUndo': canUndo,
+      'people': people,
+    };
+
+Widget _app(Widget home, {String locale = 'en'}) => MaterialApp(
+      theme: AppTheme.theme,
+      locale: Locale(locale),
+      supportedLocales: const [Locale('en'), Locale('ne')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      home: home,
+    );
+
+GenealogyApiService _makeApi(
+  Future<http.Response> Function(http.Request) handler, {
+  String sub = 'account-1',
+}) {
+  final api = GenealogyApiService(client: MockClient(handler))
+    ..setAuthToken(_token(sub));
+  addTearDown(api.dispose);
+  return api;
+}
+
+Future<void> _resume(WidgetTester tester) async {
+  tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+  tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+  await tester.pump();
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  group('Step 1: stale connection pages', () {
+    testWidgets('ConnectDetailScreen reloads quietly on open, resume, and pull',
+        (tester) async {
+      var listState = 'WAITING_ANSWER';
+      var listCalls = 0;
+      final api = _makeApi((req) async {
+        if (req.url.path == '/family-connections' && req.method == 'GET') {
+          listCalls++;
+          return jsonResponse({
+            'connections': [_connJson(state: listState)],
+          });
+        }
+        return jsonResponse({}, 404);
+      });
+
+      listState = 'WAITING_CONFIRMATION';
+      await tester.pumpWidget(_app(ConnectDetailScreen(
+        api: api,
+        initial: FamilyConnection.fromJson(_connJson(state: 'WAITING_ANSWER')),
+      )));
+      await tester.pumpAndSettle();
+
+      // Reloaded once on open.
+      expect(listCalls, 1);
+      expect(find.text('Waiting for Gurung Family to check who answered.'),
+          findsOneWidget);
+
+      // Reloads on app resumed.
+      listState = 'OPEN';
+      await _resume(tester);
+      expect(listCalls, 2);
+      expect(find.text('Connected'), findsOneWidget);
+
+      // Pull-to-refresh works even on a short page.
+      listState = 'UNDONE';
+      await tester.fling(
+        find.byType(SingleChildScrollView),
+        const Offset(0, 320),
+        1000,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(listCalls, 3);
+      expect(find.text('Undone'), findsOneWidget);
+    });
+
+    testWidgets(
+        'ConnectDetailScreen keeps shown state when missing or network fails',
+        (tester) async {
+      var mode = 'empty';
+      final api = _makeApi((req) async {
+        if (req.url.path == '/family-connections' && req.method == 'GET') {
+          if (mode == 'error') throw http.ClientException('offline');
+          return jsonResponse({
+            'connections': [_connJson(id: 'other', state: 'OPEN')],
+          });
+        }
+        return jsonResponse({}, 404);
+      });
+
+      await tester.pumpWidget(_app(ConnectDetailScreen(
+        api: api,
+        initial: FamilyConnection.fromJson(_connJson(state: 'WAITING_ANSWER')),
+      )));
+      await tester.pumpAndSettle();
+      expect(find.text('Waiting'), findsOneWidget);
+
+      mode = 'error';
+      await _resume(tester);
+      expect(find.text('Waiting'), findsOneWidget);
+      expect(find.byKey(const Key('connect-detail-error')), findsNothing);
+    });
+
+    testWidgets(
+        'ConnectDetailScreen stale quiet reload cannot overwrite a later action',
+        (tester) async {
+      final staleReload = Completer<http.Response>();
+      var call = 0;
+      final api = _makeApi((req) async {
+        if (req.url.path == '/family-connections' && req.method == 'GET') {
+          call++;
+          if (call == 1) {
+            return jsonResponse({
+              'connections': [
+                _connJson(state: 'WAITING_CONFIRMATION', canConfirm: true),
+              ],
+            });
+          }
+          return staleReload.future;
+        }
+        if (req.url.path == '/family-connections/c-1/confirm' &&
+            req.method == 'POST') {
+          return jsonResponse(_connJson(
+            state: 'WAITING_PERIOD',
+            opensAt: '2026-12-30T06:00:00.000Z',
+          ));
+        }
+        return jsonResponse({}, 404);
+      });
+
+      await tester.pumpWidget(_app(ConnectDetailScreen(
+        api: api,
+        initial: FamilyConnection.fromJson(
+          _connJson(state: 'WAITING_CONFIRMATION', canConfirm: true),
+        ),
+      )));
+      await tester.pumpAndSettle();
+
+      // Start a quiet reload (stays in flight).
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(call, 2);
+
+      // Start and finish an action while the reload is in flight.
+      await tester.tap(find.byKey(const Key('connect-confirm-yes')));
+      await tester.pumpAndSettle();
+      expect(find.text('Opening soon'), findsOneWidget);
+
+      // Now the stale reload arrives with the old state.
+      staleReload.complete(jsonResponse({
+        'connections': [
+          _connJson(state: 'WAITING_CONFIRMATION', canConfirm: true),
+        ],
+      }));
+      await tester.pumpAndSettle();
+      expect(find.text('Opening soon'), findsOneWidget);
+      expect(find.byKey(const Key('connect-confirm-yes')), findsNothing);
+    });
+
+    testWidgets(
+        'ConnectDetailScreen quiet reload keeps lost-answer retry state and skips open dialog',
+        (tester) async {
+      var listCalls = 0;
+      final api = _makeApi((req) async {
+        if (req.url.path == '/family-connections' && req.method == 'GET') {
+          listCalls++;
+          return jsonResponse({
+            'connections': [
+              _connJson(
+                state: 'WAITING_PERIOD',
+                canObject: true,
+                opensAt: '2026-12-30T06:00:00.000Z',
+              ),
+            ],
+          });
+        }
+        if (req.url.path == '/family-connections/c-1/object' &&
+            req.method == 'POST') {
+          throw http.ClientException('Connection closed');
+        }
+        return jsonResponse({}, 404);
+      });
+
+      await tester.pumpWidget(_app(ConnectDetailScreen(
+        api: api,
+        initial: FamilyConnection.fromJson(_connJson(
+          state: 'WAITING_PERIOD',
+          canObject: true,
+          opensAt: '2026-12-30T06:00:00.000Z',
+        )),
+      )));
+      await tester.pumpAndSettle();
+      expect(listCalls, 1);
+
+      // Open confirm dialog; resuming must not reload or close the dialog.
+      await tester.ensureVisible(find.byKey(const Key('connect-object')));
+      await tester.tap(find.byKey(const Key('connect-object')));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await _resume(tester);
+      expect(listCalls, 1);
+      expect(find.byType(AlertDialog), findsOneWidget);
+
+      // Confirm object -> network error -> lost-answer retry state.
+      await tester.tap(find.byKey(const Key('connect-dialog-yes')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('connect-detail-retry')), findsOneWidget);
+
+      // Resuming must not clear retry state or reload over it.
+      await _resume(tester);
+      expect(listCalls, 1);
+      expect(find.byKey(const Key('connect-detail-retry')), findsOneWidget);
+    });
+
+    testWidgets(
+        'ConnectDetailScreen quiet reload ignores data after session change',
+        (tester) async {
+      final reload = Completer<http.Response>();
+      final api = _makeApi((req) async {
+        if (req.url.path == '/family-connections' && req.method == 'GET') {
+          return reload.future;
+        }
+        return jsonResponse({}, 404);
+      });
+
+      await tester.pumpWidget(_app(ConnectDetailScreen(
+        api: api,
+        initial: FamilyConnection.fromJson(_connJson(state: 'WAITING_ANSWER')),
+      )));
+      await tester.pump();
+
+      api.setAuthToken(_token('account-2'));
+      await tester.pump();
+      reload.complete(jsonResponse({
+        'connections': [_connJson(state: 'OPEN')],
+      }));
+      await tester.pumpAndSettle();
+      expect(find.text('Your sign-in changed.'), findsOneWidget);
+      expect(find.text('Connected'), findsNothing);
+    });
+
+    testWidgets(
+        'FamilyGroupScreen reloads quietly on resume, pull-to-refresh, and return from detail',
+        (tester) async {
+      var state = 'WAITING_ANSWER';
+      var listCalls = 0;
+      var failList = false;
+      final api = _makeApi((req) async {
+        final path = req.url.path;
+        if (path == '/capabilities') {
+          return jsonResponse({
+            'familiesStart': true,
+            'familiesConnect': true,
+          });
+        }
+        if (path == '/families/mine') {
+          return jsonResponse({
+            'families': [
+              family(
+                ne: 'तामाङ परिवार',
+                en: 'Tamang Family',
+                place: 'Lamjung',
+                members: 2,
+                people: 5,
+              ),
+            ],
+          });
+        }
+        if (path.startsWith('/families/')) {
+          return jsonResponse(family(
+            ne: 'तामाङ परिवार',
+            en: 'Tamang Family',
+            place: 'Lamjung',
+            members: 2,
+            people: 5,
+          ));
+        }
+        if (path == '/family-connections' && req.method == 'GET') {
+          listCalls++;
+          if (failList) throw http.ClientException('offline');
+          return jsonResponse({
+            'connections': [_connJson(state: state)],
+          });
+        }
+        return jsonResponse({'items': []});
+      });
+
+      await tester.pumpWidget(_app(FamilyGroupScreen(api: api)));
+      await tester.pumpAndSettle();
+      expect(listCalls, 1);
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('family-connection-c-1')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Waiting'), findsOneWidget);
+
+      // Resume reloads quietly.
+      state = 'OPEN';
+      await _resume(tester);
+      expect(listCalls, 2);
+      expect(find.text('Connected'), findsOneWidget);
+
+      // Network failure during quiet reload keeps what is shown.
+      failList = true;
+      await _resume(tester);
+      expect(find.text('Connected'), findsOneWidget);
+      expect(find.byKey(const Key('family-connect-problem')), findsNothing);
+
+      // Scroll back to top and pull-to-refresh reloads quietly.
+      failList = false;
+      state = 'WAITING_CONFIRMATION';
+      final listScroll = tester.state<ScrollableState>(
+        find.byType(Scrollable).first,
+      );
+      listScroll.position.jumpTo(0);
+      await tester.pumpAndSettle();
+      await tester.fling(
+        find.byType(ListView),
+        const Offset(0, 320),
+        1000,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('family-connection-c-1')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Waiting for Gurung Family to check who answered.'),
+          findsOneWidget);
+
+      // Open detail, state changes on server, come back -> My family shows new state.
+      await tester.ensureVisible(find.byKey(const Key('family-connection-c-1')));
+      await tester.tap(find.byKey(const Key('family-connection-c-1')));
+      await tester.pumpAndSettle();
+      state = 'OPEN';
+      await tester.tap(find.byKey(const Key('connect-detail-back')));
+      await tester.pumpAndSettle();
+      expect(find.text('Connected'), findsOneWidget);
+    });
+  });
+}

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../localization/launch_copy.dart';
@@ -32,10 +34,14 @@ class FamilyGroupScreen extends StatefulWidget {
   State<FamilyGroupScreen> createState() => _FamilyGroupScreenState();
 }
 
-class _FamilyGroupScreenState extends State<FamilyGroupScreen> {
+class _FamilyGroupScreenState extends State<FamilyGroupScreen>
+    with WidgetsBindingObserver {
   late final int _session;
   Family? _family;
   bool _loading = true, _busy = false;
+  bool _dialogOpen = false;
+  int _familyGen = 0;
+  int _connectionsGen = 0;
   String? _problem;
   bool _connectOn = false;
   bool _branchesOn = false;
@@ -49,13 +55,22 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen> {
     super.initState();
     _session = widget.api.pushSessionGeneration;
     widget.api.sessionChanges.addListener(_changed);
+    WidgetsBinding.instance.addObserver(this);
     _load();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.api.sessionChanges.removeListener(_changed);
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_refreshQuietly());
+    }
   }
 
   void _changed() {
@@ -71,19 +86,93 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen> {
 
   Future<void> _loadConnections() async {
     if (!_current || !_connectOn) return;
+    final gen = ++_connectionsGen;
     try {
       final list = await loadFamilyConnections(widget.api);
-      if (!_current) return;
+      if (!_current || gen != _connectionsGen) return;
       setState(() {
         _connections = list;
         _connectionsProblem = null;
       });
     } catch (error) {
-      if (!mounted || !_current) return;
+      if (!mounted || !_current || gen != _connectionsGen) return;
       setState(() {
         _connectionsProblem =
             familyConnectionError(error, nepali: context.usesNepali);
       });
+    }
+  }
+
+  Future<void> _refreshQuietly() async {
+    if (!_current || _busy || _loading || _dialogOpen) return;
+    if (ModalRoute.of(context)?.isCurrent == false) return;
+    final familyGen = ++_familyGen;
+    final connGen = ++_connectionsGen;
+    try {
+      final active = (await loadMyFamilies(widget.api)).active;
+      if (!_current ||
+          _busy ||
+          _loading ||
+          _dialogOpen ||
+          familyGen != _familyGen ||
+          ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
+      final family =
+          active == null ? null : await familyRequest(widget.api, active.id);
+      if (!_current ||
+          _busy ||
+          _loading ||
+          _dialogOpen ||
+          familyGen != _familyGen ||
+          ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
+      var connectOn = _connectOn;
+      var branchesOn = _branchesOn;
+      try {
+        final caps = await widget.api.capabilities();
+        connectOn = caps.familiesConnect;
+        branchesOn = caps.familyBranches;
+      } catch (_) {
+        // Keep previously known capabilities on a transient error.
+      }
+      if (!_current ||
+          _busy ||
+          _loading ||
+          _dialogOpen ||
+          familyGen != _familyGen ||
+          ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
+      List<FamilyConnection>? connections;
+      if (family != null && connectOn && connGen == _connectionsGen) {
+        try {
+          connections = await loadFamilyConnections(widget.api);
+        } catch (_) {
+          // Keep previously shown connections on a quiet-reload failure.
+        }
+      }
+      if (!_current ||
+          _busy ||
+          _loading ||
+          _dialogOpen ||
+          familyGen != _familyGen ||
+          ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
+      setState(() {
+        _family = family;
+        _connectOn = connectOn;
+        _branchesOn = branchesOn;
+        _problem = null;
+        if (connections != null && connGen == _connectionsGen) {
+          _connections = connections;
+          _connectionsProblem = null;
+        }
+      });
+    } catch (_) {
+      // Quiet reload never wipes the page or clears an error state.
     }
   }
 
@@ -132,16 +221,18 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen> {
 
   Future<void> _load() async {
     if (!_current) return;
+    final familyGen = ++_familyGen;
+    final connGen = ++_connectionsGen;
     setState(() {
       _loading = true;
       _problem = null;
     });
     try {
       final active = (await loadMyFamilies(widget.api)).active;
-      if (!_current) return;
+      if (!_current || familyGen != _familyGen) return;
       final family =
           active == null ? null : await familyRequest(widget.api, active.id);
-      if (!_current) return;
+      if (!_current || familyGen != _familyGen) return;
       var connectOn = false;
       var branchesOn = false;
       List<FamilyConnection> connections = const [];
@@ -154,27 +245,29 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen> {
         connectOn = false;
         branchesOn = false;
       }
-      if (!_current) return;
+      if (!_current || familyGen != _familyGen) return;
       if (family != null && connectOn) {
         try {
           connections = await loadFamilyConnections(widget.api);
         } catch (error) {
-          if (!mounted || !_current) return;
+          if (!mounted || !_current || familyGen != _familyGen) return;
           connectionsProblem =
               familyConnectionError(error, nepali: context.usesNepali);
         }
       }
-      if (!_current) return;
+      if (!_current || familyGen != _familyGen) return;
       setState(() {
         _family = family;
         _connectOn = connectOn;
         _branchesOn = branchesOn;
-        _connections = connections;
-        _connectionsProblem = connectionsProblem;
+        if (connGen == _connectionsGen) {
+          _connections = connections;
+          _connectionsProblem = connectionsProblem;
+        }
         _loading = false;
       });
     } catch (error) {
-      if (!_current) return;
+      if (!_current || familyGen != _familyGen) return;
       setState(() {
         _problem = familyError(error, nepali: context.usesNepali);
         _loading = false;
@@ -186,6 +279,7 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen> {
       {required String method, Map<String, dynamic>? data}) async {
     final family = _family;
     if (family == null || _busy || !_current) return;
+    final gen = ++_familyGen;
     setState(() {
       _busy = true;
       _problem = null;
@@ -193,7 +287,7 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen> {
     try {
       final after = await familyRequest(widget.api, family.id,
           path: path, method: method, data: data);
-      if (_current) setState(() => _family = after);
+      if (_current && gen == _familyGen) setState(() => _family = after);
     } catch (error) {
       if (!mounted || !_current) return;
       final said = familyError(error, nepali: context.usesNepali);
@@ -206,7 +300,10 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen> {
   }
 
   Future<bool> _ask(String title, String body, String yes) async {
-    final said = await showDialog<bool>(
+    _dialogOpen = true;
+    final bool? said;
+    try {
+      said = await showDialog<bool>(
         context: context,
         builder: (dialog) => AlertDialog(
               scrollable: true,
@@ -240,6 +337,9 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen> {
                 ],
               ),
             ));
+    } finally {
+      _dialogOpen = false;
+    }
     return said == true && _current;
   }
 
@@ -337,10 +437,14 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen> {
           : _loading && family == null
               ? const Padding(
                   padding: EdgeInsets.all(20), child: LoadingFaces())
-              : ListView(
-                  padding: pageInsets(
-                      context, const EdgeInsets.fromLTRB(20, 12, 20, 24)),
-                  children: [
+              : RefreshIndicator(
+                  key: const Key('family-group-refresh'),
+                  onRefresh: _refreshQuietly,
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: pageInsets(
+                        context, const EdgeInsets.fromLTRB(20, 12, 20, 24)),
+                    children: [
                     if (_busy || _loading) const BusyLine(),
                     if (_problem != null) ...[
                       Semantics(
@@ -398,6 +502,7 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen> {
                     ],
                   ],
                 ),
+              ),
     );
   }
 
