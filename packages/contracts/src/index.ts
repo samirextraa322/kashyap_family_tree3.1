@@ -20,3 +20,4 @@ export * from './members.js';
 export * from './attention.js';
 export * from './families.js';
 export * from './family-branches.js';
+export * from './family-distant-join.js';
