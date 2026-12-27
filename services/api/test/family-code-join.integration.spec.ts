@@ -1,0 +1,788 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import { randomUUID } from 'crypto';
+import * as request from 'supertest';
+import { Role } from '@kashyap/contracts';
+import { branchFamily, type BranchFamily, type Who } from './helpers/branch-family';
+import { HALF_APPROVED_ALLOWLIST, isHalfApprovedRouteAllowed } from '../src/modules/auth';
+import { joinAccountToPerson, lockAccountAndPerson } from '../src/modules/claims';
+import { UserRepository } from '../src/database/repositories/user.repository';
+import { FamilyCodeJoinService } from '../src/modules/family-code-join';
+import { RETENTION_CATEGORIES } from '../src/modules/retention/retention.categories';
+import { moveRecordsForMerge } from '../src/database/repositories/person-merge';
+import { RedisService } from '../src/redis/redis.service';
+
+const DB_NAME = process.env.TEST_DB_NAME || 'kashyap_test';
+
+function makeInMemoryRedis() {
+  const counts = new Map<string, number>();
+  return {
+    isReady: () => true,
+    eval: jest.fn(async (_script: string, numKeys: number, ...args: (string | number)[]) => {
+      const keys = args.slice(0, numKeys).map(String);
+      if (args.length === numKeys) {
+        // releaseTry
+        for (const k of keys) {
+          const cur = counts.get(k) ?? 0;
+          if (cur > 0) counts.set(k, cur - 1);
+        }
+        return 1;
+      }
+      // reserveTry
+      const maxTries = Number(args[numKeys + 1]);
+      let worst = 0;
+      let wait = 0;
+      for (const k of keys) {
+        const next = (counts.get(k) ?? 0) + 1;
+        counts.set(k, next);
+        if (next > worst) worst = next;
+        if (next > maxTries) wait = 60;
+      }
+      return [worst, wait];
+    }),
+  };
+}
+
+describe('CODE-50 family code join + half-approved stage (integration)', () => {
+  let bf: BranchFamily;
+  let svc: FamilyCodeJoinService;
+  let users: UserRepository;
+  let prevJoinFlag: string | undefined;
+  let prevHideMinors: string | undefined;
+  let prevHashKey: string | undefined;
+
+  const newUnlinkedAccount = async (label: string): Promise<{ userId: string; token: string }> => {
+    const userId = await bf.f.account(
+      { personalProfile: { fullName: `${label} Madeup`, nameLanguage: 'en', birthDate: { calendar: 'AD', value: '1990-01-01' } } },
+      Role.REGISTERED_USER,
+    );
+    return { userId, token: await bf.f.token(userId) };
+  };
+
+  const makeCode = async (issuer: Who): Promise<{ id: string; code: string }> => {
+    const res = await bf.call(issuer, 'post', '/genealogy/family-codes');
+    expect(res.status).toBe(201);
+    return { id: res.body.id as string, code: res.body.code as string };
+  };
+
+  const createFamilyPost = async (
+    author: Who,
+    opts: { title: string; content: string; audience?: 'EVERYONE' | 'RELATIVES'; fullMembersOnly?: boolean; branchId?: string },
+  ) => {
+    const res = await bf.call(author, 'post', '/community/posts', {
+      title: opts.title,
+      content: opts.content,
+      category: 'DISCUSSION',
+      familyId: bf.family,
+      ...(opts.branchId ? { branchId: opts.branchId } : {}),
+      ...(opts.audience ? { audience: opts.audience } : {}),
+      ...(opts.fullMembersOnly !== undefined ? { fullMembersOnly: opts.fullMembersOnly } : {}),
+    });
+    expect(res.status).toBeLessThan(300);
+    await bf.db.query("UPDATE community_posts SET status = 'PUBLISHED' WHERE id = $1", [res.body.id]);
+    return res.body;
+  };
+
+  const createFamilyEvent = async (
+    host: Who,
+    opts: { title: string; location: string; audienceScope: 'PUBLIC' | 'COMMUNITY' | 'INVITED_ONLY' },
+  ) => {
+    const startsAt = new Date(Date.now() + 7 * 86_400_000).toISOString();
+    const res = await bf.db.query<{ id: string }>(
+      `INSERT INTO calendar_events (host_user_id, family_id, branch_id, event_type, title, description, starts_at, location, audience_scope, lifecycle_state)
+       VALUES ($1, $2, $3, 'GENERAL_EVENT', $4, 'Fictional event desc', $5, $6, $7, 'ACTIVE')
+       RETURNING id`,
+      [host.userId, bf.family, bf.branch, opts.title, startsAt, opts.location, opts.audienceScope],
+    );
+    return res.rows[0].id;
+  };
+
+  beforeAll(async () => {
+    prevJoinFlag = process.env.FAMILY_CODE_JOIN_ENABLED;
+    prevHideMinors = process.env.FAMILY_CODE_TREE_HIDE_MINORS;
+    prevHashKey = process.env.ACCESS_INVITE_HASH_KEY;
+    process.env.ACCESS_INVITE_HASH_KEY = 'x'.repeat(40);
+    process.env.FAMILY_CODE_JOIN_ENABLED = 'true';
+    delete process.env.FAMILY_CODE_TREE_HIDE_MINORS;
+
+    bf = await branchFamily(DB_NAME);
+    svc = bf.f.moduleRef.get(FamilyCodeJoinService, { strict: false });
+    users = bf.f.moduleRef.get(UserRepository, { strict: false });
+
+    const redis = bf.f.moduleRef.get(RedisService, { strict: false });
+    const fakeRedis = makeInMemoryRedis();
+    jest.spyOn(redis, 'isReady').mockImplementation(fakeRedis.isReady);
+    jest.spyOn(redis, 'eval').mockImplementation(fakeRedis.eval as unknown as typeof redis.eval);
+  });
+
+  afterAll(async () => {
+    await bf?.close();
+    if (prevJoinFlag === undefined) delete process.env.FAMILY_CODE_JOIN_ENABLED;
+    else process.env.FAMILY_CODE_JOIN_ENABLED = prevJoinFlag;
+    if (prevHideMinors === undefined) delete process.env.FAMILY_CODE_TREE_HIDE_MINORS;
+    else process.env.FAMILY_CODE_TREE_HIDE_MINORS = prevHideMinors;
+    if (prevHashKey === undefined) delete process.env.ACCESS_INVITE_HASH_KEY;
+    else process.env.ACCESS_INVITE_HASH_KEY = prevHashKey;
+  });
+
+  it('switch off: every new route returns 404 and capability familyCodeJoin is false', async () => {
+    process.env.FAMILY_CODE_JOIN_ENABLED = 'false';
+    try {
+      const cap = await bf.call(bf.who.Pokowner, 'get', '/capabilities');
+      expect(cap.status).toBe(200);
+      expect(cap.body.familyCodeJoin).toBe(false);
+
+      const routes: Array<['get' | 'post', string]> = [
+        ['post', '/family-code-join/preview'],
+        ['get', '/family-code-join/tree'],
+        ['post', '/family-code-join/requests'],
+        ['get', '/family-code-join/me'],
+        ['get', `/family-code-join/admin/families/${bf.family}/requests`],
+      ];
+      for (const [m, url] of routes) {
+        const res = await bf.call(bf.who.Pokowner, m, url, m === 'post' ? {} : undefined);
+        expect(res.status).toBe(404);
+      }
+    } finally {
+      process.env.FAMILY_CODE_JOIN_ENABLED = 'true';
+    }
+    const capOn = await bf.call(bf.who.Pokowner, 'get', '/capabilities');
+    expect(capOn.status).toBe(200);
+    expect(capOn.body.familyCodeJoin).toBe(true);
+  });
+
+  it('migration 162 down and up runs cleanly without errors', async () => {
+    const downSql = readFileSync(join(__dirname, '../../../database/migrations/162_family_code_join.down.sql'), 'utf8');
+    const upSql = readFileSync(join(__dirname, '../../../database/migrations/162_family_code_join.sql'), 'utf8');
+    await bf.db.transaction(async (tx) => {
+      await tx.query(downSql);
+      await tx.query(upSql);
+      // Verify table and columns exist after re-applying.
+      const col = await tx.query(
+        `SELECT column_name FROM information_schema.columns
+          WHERE table_name = 'community_posts' AND column_name = 'full_members_only'`,
+      );
+      expect(col.rows).toHaveLength(1);
+    });
+  });
+
+  it('Stage 0 preview + names-only tree: minimal fields, same error on invalid/revoked/own code, minors toggle', async () => {
+    const { code, id: codeId } = await makeCode(bf.who.Poksis);
+    const newcomer = await newUnlinkedAccount('StageZero');
+
+    // Invalid code errors are identical
+    const bad = await bf.call(newcomer, 'post', '/family-code-join/preview', { code: '2222-2222' });
+    expect(bad.status).toBe(404);
+    expect(bad.body.errorCode).toBe('FAMILY_CODE_INVALID');
+
+    const own = await bf.call(bf.who.Poksis, 'post', '/family-code-join/preview', { code });
+    expect(own.status).toBe(404);
+    expect(own.body.errorCode).toBe('FAMILY_CODE_INVALID');
+
+    // Valid code -> Stage 0 preview
+    const preview = await bf.call(newcomer, 'post', '/family-code-join/preview', { code });
+    expect(preview.status).toBe(200);
+    expect(Object.keys(preview.body).sort()).toEqual([
+      'familyId',
+      'familyNameEnglish',
+      'familyNameNepali',
+      'inviterFirstName',
+      'peopleCount',
+      'stage',
+    ]);
+    expect(preview.body.familyId).toBe(bf.family);
+    expect(preview.body.inviterFirstName).toBe('Poksis');
+    expect(preview.body.stage).toBe('STAGE_0');
+
+    // Names-only tree contains NO photos, dates, gender, places, contacts, notes, posts
+    const treeRes = await bf.call(newcomer, 'get', '/family-code-join/tree');
+    expect(treeRes.status).toBe(200);
+    const nodes = treeRes.body.nodes as Array<Record<string, unknown>>;
+    expect(nodes.length).toBeGreaterThan(0);
+    const allowedKeys = new Set(['id', 'name', 'state', 'generation', 'parentIds', 'spouseIds']);
+    for (const node of nodes) {
+      for (const k of Object.keys(node)) {
+        expect(allowedKeys.has(k)).toBe(true);
+      }
+      expect(node).not.toHaveProperty('gender');
+      expect(node).not.toHaveProperty('birthDateAd');
+      expect(node).not.toHaveProperty('birthDateBs');
+      expect(node).not.toHaveProperty('avatarAssetId');
+      expect(node).not.toHaveProperty('phone');
+    }
+
+    // Add a living minor and verify BOTH values of FAMILY_CODE_TREE_HIDE_MINORS
+    const minorId = await bf.person('TinyKid', 'FEMALE', 'LIVING', '2020-05-05');
+    await bf.db.query('UPDATE persons SET is_minor_protected = TRUE WHERE id = $1', [minorId]);
+
+    const treeWithMinors = await bf.call(newcomer, 'get', '/family-code-join/tree');
+    expect(treeWithMinors.status).toBe(200);
+    expect((treeWithMinors.body.nodes as Array<{ id: string }>).some((n) => n.id === minorId)).toBe(true);
+
+    process.env.FAMILY_CODE_TREE_HIDE_MINORS = 'true';
+    try {
+      const treeNoMinors = await bf.call(newcomer, 'get', '/family-code-join/tree');
+      expect(treeNoMinors.status).toBe(200);
+      expect((treeNoMinors.body.nodes as Array<{ id: string }>).some((n) => n.id === minorId)).toBe(false);
+    } finally {
+      delete process.env.FAMILY_CODE_TREE_HIDE_MINORS;
+    }
+
+    // Revoking code immediately kills Stage 0 lookup
+    const rev = await bf.call(bf.who.Poksis, 'post', `/genealogy/family-codes/${codeId}/revoke`, {});
+    expect(rev.status).toBe(200);
+    const afterRev = await bf.call(newcomer, 'get', '/family-code-join/tree');
+    expect(afterRev.status).toBe(404);
+    expect(afterRev.body.errorCode).toBe('FAMILY_CODE_INVALID');
+    const badRetry = await bf.call(newcomer, 'post', '/family-code-join/preview', { code });
+    expect(badRetry.status).toBe(404);
+    expect(badRetry.body.errorCode).toBe('FAMILY_CODE_INVALID');
+
+    // Audit entries never contain raw code text
+    const rawCodePlain = code.replace(/-/g, '');
+    const auditCheck = await bf.db.query(
+      `SELECT 1 FROM audit_outbox WHERE new_value::text LIKE $1 OR new_value::text LIKE $2 LIMIT 1`,
+      [`%${code}%`, `%${rawCodePlain}%`],
+    );
+    expect(auditCheck.rows).toHaveLength(0);
+  });
+
+  it('private branch stays closed box (no member names, no count, same 404 error)', async () => {
+    const dharan = await bf.make('Dharan branch', 'Dambar', ['Prvadmin', 'Prvtwo']);
+    const prv = await bf.call(bf.who.Prvadmin, 'post', `/family-branches/${dharan.branchId}/privacy`, { private: true });
+    expect(prv.status).toBe(200);
+    const made = { dharan: dharan.branchId as string };
+
+    const { code } = await makeCode(bf.who.Pokowner);
+    const newcomer = await newUnlinkedAccount('BranchProbe');
+    const prev = await bf.call(newcomer, 'post', '/family-code-join/preview', { code });
+    expect(prev.status).toBe(200);
+
+    const tree = await bf.call(newcomer, 'get', '/family-code-join/tree');
+    expect(tree.status).toBe(200);
+    const serialized = JSON.stringify(tree.body);
+    // Private branch members must NEVER appear by name
+    expect(serialized).not.toContain('Prvadmin');
+    expect(serialized).not.toContain('Prvtwo');
+    expect(serialized).not.toContain('Prvasha');
+    expect(serialized).not.toContain('Prvcousin');
+    // Closed branch box IS shown without any member count
+    const box = (tree.body.nodes as Array<{ state: string; branchId?: string; count?: unknown }>).find(
+      (n) => n.state === 'CLOSED_BRANCH' && n.branchId === made.dharan,
+    );
+    expect(box).toBeDefined();
+    expect(box?.count).toBeUndefined();
+
+    // Probing a hidden private branch person gives exact same 404 as random UUID
+    const probeHidden = await bf.call(newcomer, 'post', '/family-code-join/requests', {
+      kind: 'CLAIM_EXISTING',
+      targetPersonId: bf.p.Prvtwo,
+    });
+    const probeMissing = await bf.call(newcomer, 'post', '/family-code-join/requests', {
+      kind: 'CLAIM_EXISTING',
+      targetPersonId: randomUUID(),
+    });
+    expect(probeHidden.status).toBe(404);
+    expect(probeMissing.status).toBe(404);
+    expect(probeHidden.body.errorCode).toBe(probeMissing.body.errorCode);
+  });
+
+  it('full path Way 1 (CLAIM_EXISTING) + Stage 1 access limits + all-routes fail-closed test + admin chat + approve', async () => {
+    const { code } = await makeCode(bf.who.Pokowner);
+    const freePersonId = await bf.person('FreeClaimTarget', 'MALE', 'LIVING', '1992-03-04');
+    const normalPost = await createFamilyPost(bf.who.Pokowner, {
+      title: 'Ordinary Family News',
+      content: 'Visible to Stage 1',
+      audience: 'EVERYONE',
+      fullMembersOnly: false,
+    });
+    const fullOnlyPost = await createFamilyPost(bf.who.Pokowner, {
+      title: 'Full Members Secret Post',
+      content: 'NEVER visible to Stage 1',
+      audience: 'EVERYONE',
+      fullMembersOnly: true,
+    });
+    const pubEventId = await createFamilyEvent(bf.who.Pokowner, {
+      title: 'Open Family Gathering',
+      location: 'Kathmandu Hall',
+      audienceScope: 'COMMUNITY',
+    });
+    const privEventId = await createFamilyEvent(bf.who.Pokowner, {
+      title: 'Invited Only Event',
+      location: 'Secret Place',
+      audienceScope: 'INVITED_ONLY',
+    });
+
+    const newcomer = await newUnlinkedAccount('ClaimantOne');
+    await bf.call(newcomer, 'post', '/family-code-join/preview', { code });
+
+    // Submit CLAIM_EXISTING -> Stage 1 (half-approved)
+    const reqRes = await bf.call(newcomer, 'post', '/family-code-join/requests', {
+      kind: 'CLAIM_EXISTING',
+      targetPersonId: freePersonId,
+      note: 'This is me!',
+    });
+    expect(reqRes.status).toBe(201);
+    const reqId = reqRes.body.id as string;
+
+    // Account MUST NOT have a person_id, membership, or elevated role yet!
+    const accRow = (await bf.db.query<{ person_id: string | null }>('SELECT person_id FROM user_accounts WHERE id = $1', [newcomer.userId])).rows[0];
+    expect(accRow.person_id).toBeNull();
+    const memRow = await bf.db.query('SELECT 1 FROM family_memberships WHERE account_id = $1 AND status = $2', [newcomer.userId, 'ACTIVE']);
+    expect(memRow.rows).toHaveLength(0);
+
+    // Stage 1 feed: ordinary post visible, fullMembersOnly post invisible (including count!)
+    const feed = await bf.call(newcomer, 'get', `/family-code-join/requests/${reqId}/feed`);
+    expect(feed.status).toBe(200);
+    const titles = (feed.body.items as Array<{ title: string }>).map((p) => p.title);
+    expect(titles).toContain(normalPost.title);
+    expect(titles).not.toContain(fullOnlyPost.title);
+    expect(feed.body.total).toBe((feed.body.items as unknown[]).length);
+
+    const secretDetail = await bf.call(newcomer, 'get', `/family-code-join/requests/${reqId}/posts/${fullOnlyPost.id}`);
+    expect(secretDetail.status).toBe(404);
+
+    // Stage 1 events: dates & location only, no guest list, invited-only hidden
+    const events = await bf.call(newcomer, 'get', `/family-code-join/requests/${reqId}/events`);
+    expect(events.status).toBe(200);
+    const evIds = (events.body.items as Array<{ id: string }>).map((e) => e.id);
+    expect(evIds).toContain(pubEventId);
+    expect(evIds).not.toContain(privEventId);
+    const openEv = (events.body.items as Array<Record<string, unknown>>).find((e) => e.id === pubEventId)!;
+    expect(openEv).not.toHaveProperty('rsvpCounts');
+    expect(openEv).not.toHaveProperty('invitedUserIds');
+
+    // Stage 1 chat: can write to active family admin, CANNOT write to non-admin member (Poksis)
+    const chatBad = await bf.call(newcomer, 'post', `/family-code-join/requests/${reqId}/chat`, {
+      text: 'Hi non-admin',
+      withUserId: bf.who.Poksis.userId,
+    });
+    expect(chatBad.status).toBe(403);
+
+    const chatOk = await bf.call(newcomer, 'post', `/family-code-join/requests/${reqId}/chat`, {
+      text: 'Hello admin!',
+      withUserId: bf.who.Pokowner.userId,
+    });
+    expect(chatOk.status).toBe(200);
+
+    const adminChat = await bf.call(bf.who.Pokowner, 'get', `/family-code-join/admin/requests/${reqId}/chat`);
+    expect(adminChat.status).toBe(200);
+    expect(adminChat.body.messages.some((m: { text: string }) => m.text === 'Hello admin!')).toBe(true);
+
+    // Report message + block/unblock works
+    const rep = await bf.call(bf.who.Pokowner, 'post', `/family-code-join/admin/requests/${reqId}/chat/messages/${chatOk.body.id}/report`, {
+      reason: 'Testing report',
+    });
+    expect(rep.status).toBe(200);
+
+    // ALL-ROUTES FAIL-CLOSED TEST: walk every registered HTTP route on the live Express app!
+    const stack = bf.app.getHttpAdapter().getInstance().router.stack as Array<{
+      route?: { path: string; methods: Record<string, boolean> };
+    }>;
+    const tested: string[] = [];
+    const publicOk = new Set(['/health', '/health/ready', '/auth/otp/request', '/auth/otp/verify', '/auth/native/verify',
+      '/auth/refresh', '/auth/native/refresh', '/auth/logout', '/auth/email/request', '/auth/email/verify',
+      '/auth/email/native/verify', '/auth/email/password/login', '/auth/email/password/web-login',
+      '/qr-join', '/qr-join/open', '/qr-join/ask', '/qr-join/finish', '/qr-join/stop',
+      '/auth/dev/login', '/auth/test-otp', '/auth/test-clear-cooldown', '/auth/test-ensure-linked-person',
+      '/privacy/removal-requests']);
+    for (const layer of stack) {
+      if (!layer.route) continue;
+      const routePath = layer.route.path;
+      for (const method of Object.keys(layer.route.methods)) {
+        const upper = method.toUpperCase();
+        if (!['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(upper)) continue;
+        if (isHalfApprovedRouteAllowed(upper, routePath)) continue;
+        // Skip open public routes (especially POST /auth/logout which would end the test session!)
+        if (publicOk.has(routePath)) continue;
+        const concrete = routePath.replace(/:[A-Za-z0-9_]+/g, randomUUID());
+        const res = await request(bf.app.getHttpServer())[method as 'get' | 'post' | 'put' | 'patch' | 'delete'](concrete)
+          .set('Authorization', `Bearer ${newcomer.token}`)
+          .send(upper === 'GET' ? undefined : {});
+        const featureOff404 = res.status === 404 && res.body?.message === 'Not Found' && !res.body?.errorCode;
+        if (res.status !== 403 && !featureOff404) {
+          throw new Error(`FAIL-CLOSED VIOLATION: ${upper} ${routePath} returned ${res.status} (${JSON.stringify(res.body)})`);
+        }
+        if (res.status === 403) {
+          expect(res.body.errorCode).toBe('HALF_APPROVED_ACCESS_RESTRICTED');
+        }
+        tested.push(`${upper} ${routePath}`);
+      }
+    }
+    expect(tested.length).toBeGreaterThan(100);
+    // Sanity check allowlist size didn't accidentally balloon
+    expect(HALF_APPROVED_ALLOWLIST.length).toBeLessThan(80);
+
+    // Non-admin (Poksis) CANNOT view/decide admin queue
+    const nonAdminList = await bf.call(bf.who.Poksis, 'get', `/family-code-join/admin/families/${bf.family}/requests`);
+    expect(nonAdminList.status).toBe(404);
+    const nonAdminDecide = await bf.call(bf.who.Poksis, 'post', `/family-code-join/admin/requests/${reqId}/decide`, {
+      decision: 'APPROVE',
+    });
+    expect(nonAdminDecide.status).toBe(404);
+
+    // Admin APPROVES -> full member via existing joinAccountToPerson()
+    const approve = await bf.call(bf.who.Pokowner, 'post', `/family-code-join/admin/requests/${reqId}/decide`, {
+      decision: 'APPROVE',
+    });
+    expect(approve.status).toBe(200);
+    expect(approve.body.status).toBe('APPROVED');
+    expect(approve.body.placedPersonId).toBe(freePersonId);
+    expect(approve.body.undoUntil).toBeTruthy();
+
+    // Now account is a full member!
+    const accAfter = (await bf.db.query<{ person_id: string | null }>('SELECT person_id FROM user_accounts WHERE id = $1', [newcomer.userId])).rows[0];
+    expect(accAfter.person_id).toBe(freePersonId);
+    const postApproveFeed = await bf.call(newcomer, 'get', '/community/posts');
+    expect(postApproveFeed.status).toBe(200);
+  });
+
+  it('Way 2 (ADD_SELF): no person row before approval, dotted WAITING node, sibling never invents parent/gender', async () => {
+    const { code } = await makeCode(bf.who.Pokowner);
+    const newcomer = await newUnlinkedAccount('AddSelfChild');
+    await bf.call(newcomer, 'post', '/family-code-join/preview', { code });
+
+    const beforeCount = (await bf.db.query<{ c: number }>('SELECT count(*)::int AS c FROM persons WHERE family_id = $1', [bf.family])).rows[0].c;
+
+    const reqRes = await bf.call(newcomer, 'post', '/family-code-join/requests', {
+      kind: 'ADD_SELF',
+      relativePersonId: bf.p.Pokowner,
+      relationToRelative: 'CHILD',
+      proposedName: 'Kiran Madeup',
+      proposedNameLanguage: 'en',
+    });
+    expect(reqRes.status).toBe(201);
+    const reqId = reqRes.body.id as string;
+
+    // ZERO new person rows created while waiting!
+    const duringCount = (await bf.db.query<{ c: number }>('SELECT count(*)::int AS c FROM persons WHERE family_id = $1', [bf.family])).rows[0].c;
+    expect(duringCount).toBe(beforeCount);
+
+    // Whole family sees dotted WAITING node in the names-only tree
+    const memberTree = await bf.call(bf.who.Poksis, 'get', `/family-code-join/tree?familyId=${bf.family}`);
+    expect(memberTree.status).toBe(200);
+    const waitingNode = (memberTree.body.nodes as Array<{ id: string; state: string; name: string; parentIds: string[] }>).find(
+      (n) => n.id === `waiting:${reqId}`,
+    );
+    expect(waitingNode).toBeDefined();
+    expect(waitingNode?.state).toBe('WAITING');
+    expect(waitingNode?.name).toBe('Kiran Madeup');
+    expect(waitingNode?.parentIds).toEqual([bf.p.Pokowner]);
+
+    // Admin APPROVES -> real person created with gender UNKNOWN, linked ONLY to Pokowner (never invented second parent!)
+    const approve = await bf.call(bf.who.Pokowner, 'post', `/family-code-join/admin/requests/${reqId}/decide`, {
+      decision: 'APPROVE',
+    });
+    expect(approve.status).toBe(200);
+    const placedId = approve.body.placedPersonId as string;
+    const pRow = (await bf.db.query<{ gender: string }>('SELECT gender FROM persons WHERE id = $1', [placedId])).rows[0];
+    expect(pRow.gender).toBe('UNKNOWN');
+    const parents = (await bf.db.query<{ parent_id: string }>('SELECT parent_id FROM parent_links WHERE child_id = $1', [placedId])).rows;
+    expect(parents.map((r) => r.parent_id)).toEqual([bf.p.Pokowner]);
+
+    // SIBLING with 0 verified parents must REFUSE (never invent parent!)
+    const rootPersonId = await bf.person('OrphanRoot', 'UNKNOWN', 'LIVING', '1970-01-01');
+    const sibNewcomer = await newUnlinkedAccount('SiblingNoParent');
+    await bf.call(sibNewcomer, 'post', '/family-code-join/preview', { code });
+    const sibReq = await bf.call(sibNewcomer, 'post', '/family-code-join/requests', {
+      kind: 'ADD_SELF',
+      relativePersonId: rootPersonId,
+      relationToRelative: 'SIBLING',
+      proposedName: 'Sib Waiting',
+    });
+    expect(sibReq.status).toBe(201);
+    const sibApprove = await bf.call(bf.who.Pokowner, 'post', `/family-code-join/admin/requests/${sibReq.body.id}/decide`, {
+      decision: 'APPROVE',
+    });
+    expect(sibApprove.status).toBe(409);
+    expect(sibApprove.body.errorCode).toBe('NO_VERIFIED_PARENT_FOR_SIBLING');
+  });
+
+  it('DECLINE revokes open sessions/push tokens at once and leaves nothing in tree', async () => {
+    const { code } = await makeCode(bf.who.Pokowner);
+    const newcomer = await newUnlinkedAccount('DeclinedOne');
+    await bf.call(newcomer, 'post', '/family-code-join/preview', { code });
+    const reqRes = await bf.call(newcomer, 'post', '/family-code-join/requests', {
+      kind: 'ADD_SELF',
+      relativePersonId: bf.p.Pokowner,
+      relationToRelative: 'CHILD',
+      proposedName: 'Temp Ghost',
+    });
+    expect(reqRes.status).toBe(201);
+    const reqId = reqRes.body.id as string;
+
+    const dec = await bf.call(bf.who.Pokowner, 'post', `/family-code-join/admin/requests/${reqId}/decide`, {
+      decision: 'DECLINE',
+      reason: 'Wrong family',
+    });
+    expect(dec.status).toBe(200);
+    expect(dec.body.status).toBe('DECLINED');
+
+    // Open session immediately fails!
+    const afterNo = await bf.call(newcomer, 'get', '/family-code-join/me');
+    expect(afterNo.status).toBe(401);
+
+    // Nothing left in tree
+    const memberTree = await bf.call(bf.who.Pokowner, 'get', `/family-code-join/tree?familyId=${bf.family}`);
+    expect(JSON.stringify(memberTree.body)).not.toContain('Temp Ghost');
+  });
+
+  it('concurrency: two people claiming same free person; two admins answering; approve vs withdraw', async () => {
+    const { code } = await makeCode(bf.who.Pokowner);
+    const freeOne = await bf.person('RaceFreeOne', 'MALE', 'LIVING', '1991-01-01');
+    const a = await newUnlinkedAccount('RaceA');
+    const b = await newUnlinkedAccount('RaceB');
+    await bf.call(a, 'post', '/family-code-join/preview', { code });
+    await bf.call(b, 'post', '/family-code-join/preview', { code });
+
+    const [ra, rb] = await Promise.all([
+      bf.call(a, 'post', '/family-code-join/requests', { kind: 'CLAIM_EXISTING', targetPersonId: freeOne }),
+      bf.call(b, 'post', '/family-code-join/requests', { kind: 'CLAIM_EXISTING', targetPersonId: freeOne }),
+    ]);
+    const statuses = [ra.status, rb.status].sort();
+    expect(statuses).toEqual([201, 409]);
+
+    const winnerReqId = (ra.status === 201 ? ra.body.id : rb.body.id) as string;
+    const winnerUser = ra.status === 201 ? a : b;
+
+    // Approve vs withdraw race
+    const [decRes, wRes] = await Promise.all([
+      bf.call(bf.who.Pokowner, 'post', `/family-code-join/admin/requests/${winnerReqId}/decide`, { decision: 'APPROVE' }),
+      bf.call(winnerUser, 'post', `/family-code-join/requests/${winnerReqId}/withdraw`, {}),
+    ]);
+    expect([decRes.status, wRes.status].sort()).toEqual([200, 409]);
+
+    // Two concurrent decisions on same request
+    const freeTwo = await bf.person('RaceFreeTwo', 'FEMALE', 'LIVING', '1993-02-02');
+    const c = await newUnlinkedAccount('RaceC');
+    await bf.call(c, 'post', '/family-code-join/preview', { code });
+    const rc = await bf.call(c, 'post', '/family-code-join/requests', { kind: 'CLAIM_EXISTING', targetPersonId: freeTwo });
+    expect(rc.status).toBe(201);
+    const [d1, d2] = await Promise.all([
+      bf.call(bf.who.Pokowner, 'post', `/family-code-join/admin/requests/${rc.body.id}/decide`, { decision: 'DECLINE' }),
+      bf.call(bf.who.Pokowner, 'post', `/family-code-join/admin/requests/${rc.body.id}/decide`, { decision: 'APPROVE' }),
+    ]);
+    expect([d1.status, d2.status].sort()).toEqual([200, 409]);
+  });
+
+  it('code revoked with removeWaiting=true kills Stage 1 sessions immediately; place taken via joinAccountToPerson ends waiting claim', async () => {
+    const { code, id: codeId } = await makeCode(bf.who.Poksis);
+    const victim = await newUnlinkedAccount('StolenVictim');
+    await bf.call(victim, 'post', '/family-code-join/preview', { code });
+    const vr = await bf.call(victim, 'post', '/family-code-join/requests', {
+      kind: 'ADD_SELF',
+      relativePersonId: bf.p.Pokowner,
+      relationToRelative: 'CHILD',
+      proposedName: 'Revoked Waiting',
+    });
+    expect(vr.status).toBe(201);
+
+    // Family admin (NOT the maker!) revokes stolen code with removeWaiting: true
+    const rev = await bf.call(bf.who.Pokowner, 'post', `/genealogy/family-codes/${codeId}/revoke`, { removeWaiting: true });
+    expect(rev.status).toBe(200);
+    expect(rev.body.removedWaitingCount).toBe(1);
+
+    // Victim's open session is immediately revoked!
+    const afterRev = await bf.call(victim, 'get', `/family-code-join/requests/${vr.body.id}/feed`);
+    expect(afterRev.status).toBe(401);
+
+    // Place taken by someone else via joinAccountToPerson
+    const { code: code2 } = await makeCode(bf.who.Pokowner);
+    const freeTaken = await bf.person('TakenPerson', 'MALE', 'LIVING', '1994-04-04');
+    const waiter = await newUnlinkedAccount('WaiterTaken');
+    const taker = await newUnlinkedAccount('Taker');
+    await bf.call(waiter, 'post', '/family-code-join/preview', { code: code2 });
+    const wr = await bf.call(waiter, 'post', '/family-code-join/requests', { kind: 'CLAIM_EXISTING', targetPersonId: freeTaken });
+    expect(wr.status).toBe(201);
+
+    await bf.db.transaction(async (tx) => {
+      const { person } = await lockAccountAndPerson(tx, taker.userId, freeTaken);
+      await joinAccountToPerson(tx, users, taker.userId, person!, bf.who.Pokowner.userId);
+    });
+
+    const row = (await bf.db.query<{ status: string }>('SELECT status FROM family_code_join_requests WHERE id = $1', [wr.body.id])).rows[0];
+    expect(row.status).toBe('ENDED_PLACE_TAKEN');
+    const afterTaken = await bf.call(waiter, 'get', `/family-code-join/requests/${wr.body.id}/feed`);
+    expect(afterTaken.status).toBe(401);
+  });
+
+  it('second family: being half-approved in Family A changes nothing for Family B where account is already a member', async () => {
+    // outsider is already a full member of the first family!
+    const { code } = await makeCode(bf.who.Pokowner);
+    const prev = await bf.call(bf.who.outsider, 'post', '/family-code-join/preview', { code });
+    expect(prev.status).toBe(200);
+    const freeInB = await bf.person('SecondFamPlace', 'FEMALE', 'LIVING', '1995-05-05');
+    const req = await bf.call(bf.who.outsider, 'post', '/family-code-join/requests', {
+      kind: 'CLAIM_EXISTING',
+      targetPersonId: freeInB,
+    });
+    expect(req.status).toBe(201);
+
+    // outsider's normal member routes in their own family STILL work!
+    const ownPosts = await bf.call(bf.who.outsider, 'get', '/community/posts');
+    expect(ownPosts.status).toBe(200);
+    const ownEvents = await bf.call(bf.who.outsider, 'get', '/calendar/events');
+    expect(ownEvents.status).toBe(200);
+    const ownPerson = await bf.call(bf.who.outsider, 'get', `/genealogy/people/${bf.who.outsider.personId}`);
+    expect(ownPerson.status).toBe(200);
+    // And outsider STILL cannot read Family B's private/normal records via normal member routes
+    const bPerson = await bf.call(bf.who.outsider, 'get', `/genealogy/people/${bf.p.Pokowner}`);
+    expect(bPerson.status).toBe(404);
+  });
+
+  it('limits (3 tries per 30 days), reminders (day 3 & 7), export, retention, and merge work cleanly', async () => {
+    const { code } = await makeCode(bf.who.Pokowner);
+    const limited = await newUnlinkedAccount('ThreeTries');
+    for (let i = 0; i < 3; i++) {
+      await bf.call(limited, 'post', '/family-code-join/preview', { code });
+      const r = await bf.call(limited, 'post', '/family-code-join/requests', {
+        kind: 'ADD_SELF',
+        relativePersonId: bf.p.Pokowner,
+        relationToRelative: 'CHILD',
+        proposedName: `Try ${i}`,
+      });
+      expect(r.status).toBe(201);
+      // Admin declines so user can try again
+      await bf.db.query(
+        `UPDATE family_code_join_requests SET status = 'DECLINED', ended_at = NOW(), updated_at = NOW() WHERE id = $1`,
+        [r.body.id],
+      );
+      await bf.db.query('UPDATE family_code_uses SET ended_at = NULL WHERE account_id = $1', [limited.userId]);
+    }
+    const fourth = await bf.call(limited, 'post', '/family-code-join/requests', {
+      kind: 'ADD_SELF',
+      relativePersonId: bf.p.Pokowner,
+      relationToRelative: 'CHILD',
+      proposedName: 'Try 4',
+    });
+    expect(fourth.status).toBe(429);
+
+    // Reminders at day 3 and day 7
+    const rAccount = await newUnlinkedAccount('RemindTarget');
+    await bf.call(rAccount, 'post', '/family-code-join/preview', { code });
+    const rr = await bf.call(rAccount, 'post', '/family-code-join/requests', {
+      kind: 'ADD_SELF',
+      relativePersonId: bf.p.Pokowner,
+      relationToRelative: 'CHILD',
+      proposedName: 'Waiting Remind',
+    });
+    expect(rr.status).toBe(201);
+    await bf.db.query(
+      `UPDATE family_code_join_requests SET created_at = NOW() - INTERVAL '4 days' WHERE id = $1`,
+      [rr.body.id],
+    );
+    const run3 = await svc.runReminders();
+    expect(run3.day3).toBeGreaterThanOrEqual(1);
+    const run3Again = await svc.runReminders();
+    expect(run3Again.day3).toBe(0);
+
+    await bf.db.query(
+      `UPDATE family_code_join_requests SET created_at = NOW() - INTERVAL '8 days' WHERE id = $1`,
+      [rr.body.id],
+    );
+    const run7 = await svc.runReminders();
+    expect(run7.day7).toBeGreaterThanOrEqual(1);
+
+    // Export includes familyCodeJoinRequests
+    const exp = await bf.call(rAccount, 'get', '/profile/export');
+    expect(exp.status).toBe(200);
+    expect(Array.isArray(exp.body.familyCodeJoinRequests)).toBe(true);
+    expect(exp.body.familyCodeJoinRequests.some((x: { id: string }) => x.id === rr.body.id)).toBe(true);
+
+    // Retention category exists
+    const retCat = RETENTION_CATEGORIES.find((c) => c.key === 'closed_family_code_join_requests');
+    expect(retCat).toBeDefined();
+
+    // Person merge moves family_code_join_requests references cleanly
+    const dupA = await bf.person('DupMergeA', 'MALE', 'LIVING', '1988-01-01');
+    const dupB = await bf.person('DupMergeB', 'MALE', 'LIVING', '1988-01-01');
+    await bf.db.query(
+      'UPDATE family_code_join_requests SET relative_person_id = $1 WHERE id = $2',
+      [dupA, rr.body.id],
+    );
+    await bf.db.transaction(async (tx) => {
+      await moveRecordsForMerge(tx, {
+        from: dupA,
+        to: dupB,
+        actorId: bf.who.Pokowner.userId,
+        accountMoved: false,
+      });
+    });
+    const moved = (await bf.db.query<{ relative_person_id: string }>(
+      'SELECT relative_person_id FROM family_code_join_requests WHERE id = $1',
+      [rr.body.id],
+    )).rows[0];
+    expect(moved.relative_person_id).toBe(dupB);
+  });
+
+  it('admin OTHER_PLACE (existing free person AND beside another relative) + ADD_SELF PARENT and SPOUSE', async () => {
+    const { code } = await makeCode(bf.who.Pokowner);
+
+    // OTHER_PLACE to an existing free person
+    const wrongTarget = await bf.person('WrongFreePlace', 'MALE', 'LIVING', '1991-01-01');
+    const rightTarget = await bf.person('RightFreePlace', 'MALE', 'LIVING', '1992-01-01');
+    const u1 = await newUnlinkedAccount('OtherExisting');
+    await bf.call(u1, 'post', '/family-code-join/preview', { code });
+    const r1 = await bf.call(u1, 'post', '/family-code-join/requests', {
+      kind: 'CLAIM_EXISTING',
+      targetPersonId: wrongTarget,
+    });
+    expect(r1.status).toBe(201);
+    const d1 = await bf.call(bf.who.Pokowner, 'post', `/family-code-join/admin/requests/${r1.body.id}/decide`, {
+      decision: 'OTHER_PLACE',
+      existingPersonId: rightTarget,
+    });
+    expect(d1.status).toBe(200);
+    expect(d1.body.placedPersonId).toBe(rightTarget);
+    expect(d1.body.placedByOtherPlace).toBe(true);
+    const acc1 = (await bf.db.query<{ person_id: string | null }>('SELECT person_id FROM user_accounts WHERE id = $1', [u1.userId])).rows[0];
+    expect(acc1.person_id).toBe(rightTarget);
+
+    // OTHER_PLACE beside another relative
+    const u2 = await newUnlinkedAccount('OtherRelative');
+    await bf.call(u2, 'post', '/family-code-join/preview', { code });
+    const r2 = await bf.call(u2, 'post', '/family-code-join/requests', {
+      kind: 'ADD_SELF',
+      relativePersonId: bf.p.Pokowner,
+      relationToRelative: 'CHILD',
+      proposedName: 'Moved Self',
+    });
+    expect(r2.status).toBe(201);
+    const d2 = await bf.call(bf.who.Pokowner, 'post', `/family-code-join/admin/requests/${r2.body.id}/decide`, {
+      decision: 'OTHER_PLACE',
+      relativePersonId: bf.p.Maina,
+      relationToRelative: 'SPOUSE',
+      proposedName: 'Moved Spouse',
+    });
+    expect(d2.status).toBe(200);
+    expect(d2.body.placedByOtherPlace).toBe(true);
+    const sp = await bf.db.query(
+      'SELECT 1 FROM spouse_links WHERE (person_id = $1 AND spouse_id = $2) OR (person_id = $2 AND spouse_id = $1)',
+      [bf.p.Maina, d2.body.placedPersonId],
+    );
+    expect(sp.rows.length).toBeGreaterThanOrEqual(1);
+
+    // ADD_SELF as PARENT
+    const childAnchor = await bf.person('ChildForParent', 'FEMALE', 'LIVING', '2000-01-01');
+    const u3 = await newUnlinkedAccount('SelfParent');
+    await bf.call(u3, 'post', '/family-code-join/preview', { code });
+    const r3 = await bf.call(u3, 'post', '/family-code-join/requests', {
+      kind: 'ADD_SELF',
+      relativePersonId: childAnchor,
+      relationToRelative: 'PARENT',
+      proposedName: 'New Parent',
+    });
+    expect(r3.status).toBe(201);
+    const d3 = await bf.call(bf.who.Pokowner, 'post', `/family-code-join/admin/requests/${r3.body.id}/decide`, {
+      decision: 'APPROVE',
+    });
+    expect(d3.status).toBe(200);
+    const pl = await bf.db.query('SELECT 1 FROM parent_links WHERE parent_id = $1 AND child_id = $2', [
+      d3.body.placedPersonId,
+      childAnchor,
+    ]);
+    expect(pl.rows).toHaveLength(1);
+    const pGender = (await bf.db.query<{ gender: string }>('SELECT gender FROM persons WHERE id = $1', [d3.body.placedPersonId])).rows[0];
+    expect(pGender.gender).toBe('UNKNOWN');
+  });
+});
