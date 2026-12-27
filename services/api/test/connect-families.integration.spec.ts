@@ -1,6 +1,8 @@
 import { randomUUID } from 'crypto';
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { FamilyConnectionsService } from '../src/modules/families/connections.service';
+import { NotificationDispatcherService } from '../src/modules/notifications/notification-dispatcher.service';
 import { moveRecordsForMerge } from '../src/database/repositories/person-merge';
 import { startedFamilies, StartedFamilies, Who } from './helpers/started-families';
 
@@ -430,6 +432,82 @@ describe('Connecting two families', () => {
     await t.db.query('DELETE FROM family_connections');
     await connect();
     await merge((row) => expect(row).toEqual({ status: 'ANSWERED', a_spouse_id: twin }));
+  });
+
+  describe('telling of one that opened by itself', () => {
+    const sweep = () => t.f.moduleRef.get(FamilyConnectionsService, { strict: false }).tellOpened();
+    const opened = async (id: string) => (await t.db.query(
+      "SELECT actor_id, actor_role, new_value->'recipientIds' AS ids FROM audit_outbox WHERE action = 'FAMILY_CONNECTION_OPENED' AND entity_id = $1", [id])).rows;
+
+    it('tells the couple and the admins of both sides once, however often and by however many servers it looks', async () => {
+      const id = await connect();
+      expect([await sweep(), await opened(id)]).toEqual([0, []]);
+      // Long over, as when no server was running at the moment.
+      await t.db.query("UPDATE family_connections SET opens_at = CURRENT_TIMESTAMP - INTERVAL '30 days' WHERE id = $1", [id]);
+      expect((await Promise.all([sweep(), sweep()])).sort()).toEqual([0, 1]);
+      expect(await sweep()).toBe(0);
+      const rows = await opened(id);
+      expect(rows).toHaveLength(1);
+      expect([rows[0].actor_id, rows[0].actor_role]).toEqual([null, 'SYSTEM']);
+      // Both families' admins and the couple (A's and B's founders), nobody left out for having acted.
+      const admins = (await t.db.query(
+        "SELECT account_id AS id FROM family_memberships WHERE family_id = ANY($1::uuid[]) AND status = 'ACTIVE' AND role IN ('OWNER', 'ADMIN')",
+        [[A.family, B.family]])).rows.map((r) => r.id as string);
+      expect(admins).toEqual(expect.arrayContaining([A.who.userId, B.who.userId]));
+      expect([...rows[0].ids].sort()).toEqual(admins.sort());
+      // And it is delivered like any other notice, though nobody did anything.
+      const record = (await t.db.query("SELECT * FROM audit_outbox WHERE action = 'FAMILY_CONNECTION_OPENED' AND entity_id = $1", [id])).rows[0];
+      const delivered = await t.f.moduleRef.get(NotificationDispatcherService, { strict: false }).processRecord(record);
+      expect(JSON.stringify(delivered)).toContain(A.who.userId);
+      const inbox = (await t.db.query('SELECT recipient_user_id, destination FROM notification_inbox WHERE outbox_id = $1', [record.id])).rows;
+      expect(inbox.map((r) => r.recipient_user_id)).toEqual(expect.arrayContaining([A.who.userId, B.who.userId]));
+      expect(inbox[0].destination).toBe('/family');
+    });
+
+    it('tells once when an objection is taken back after the days, and nothing while it stands', async () => {
+      const id = await connect();
+      await t.must(B.who, 'post', `/family-connections/${id}/object`);
+      await daysPass();
+      expect([await sweep(), await opened(id)]).toEqual([0, []]);
+      await t.must(B.who, 'post', `/family-connections/${id}/withdraw-objection`);
+      expect([await sweep(), await sweep()]).toEqual([1, 0]);
+      expect(await opened(id)).toHaveLength(1);
+    });
+
+    it('says nothing again where the admins’ approval already told, nor of one that was undone', async () => {
+      const id = await connect();
+      await t.must(A.who, 'post', `/family-connections/${id}/approve`);
+      await t.must(B.who, 'post', `/family-connections/${id}/approve`);
+      expect(await opened(id)).toHaveLength(1);
+      expect([await sweep(), (await opened(id)).length]).toEqual([0, 1]);
+
+      await t.db.query('DELETE FROM family_connections');
+      const undone = await connect();
+      await daysPass();
+      await t.must(A.who, 'post', `/family-connections/${undone}/undo`);
+      expect([await sweep(), await opened(undone)]).toEqual([0, []]);
+    });
+
+    it('says nothing with the switch off', async () => {
+      const id = await connect();
+      await daysPass();
+      process.env.FAMILIES_CONNECT_ENABLED = 'false';
+      try {
+        expect([await sweep(), await opened(id)]).toEqual([0, []]);
+      } finally { process.env.FAMILIES_CONNECT_ENABLED = 'true'; }
+      expect(await sweep()).toBe(1);
+    });
+  });
+
+  it('migration 155 lets a family notice into the inbox, and can be undone and put on again', async () => {
+    const sql = (kind: string) => readFileSync(join(__dirname, `../../../database/migrations/155_family_notice_destination${kind}.sql`), 'utf8');
+    const allows = async () => (await t.db.query(
+      "SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'notification_inbox_destination_check'")).rows[0].def.includes("'/family'");
+    expect(await allows()).toBe(true);
+    await t.db.query(sql('.down'));
+    expect(await allows()).toBe(false);
+    await t.db.query(sql(''));
+    expect(await allows()).toBe(true);
   });
 
   it('undoing migration 154 removes the table, and it can be put on again', async () => {
