@@ -1041,6 +1041,7 @@ class _HomeDashboardState extends State<HomeDashboard>
             bottom: MediaQuery.textScalerOf(context).scale(10) > 12 ? 2 : 6),
         child: PageHeader(
             actions: widget.headerActions ?? const [],
+            below: _dateHero(context),
             child: _greeting(context, name, status: quietGreeting)));
     final topBlocks = <Widget>[
       if (quietGreeting && _profileFailed)
@@ -1153,7 +1154,7 @@ class _HomeDashboardState extends State<HomeDashboard>
       // 1. To review (admins only, when something is waiting)
       if (_isFamilyAdmin(_activeFamily) && _reviewItems.isNotEmpty) {
         topBlocks.add(Padding(
-          padding: const EdgeInsets.only(bottom: 14),
+          padding: const EdgeInsets.only(bottom: 10),
           child: HomeToReviewCard(
             items: _reviewItems,
             onTap: _openToReview,
@@ -1194,7 +1195,7 @@ class _HomeDashboardState extends State<HomeDashboard>
       // 2. Coming up (primary large + one more small; inline reply buttons)
       topBlocks.add(Padding(
         key: const ValueKey('home-section-nextInFamily'),
-        padding: const EdgeInsets.only(bottom: 18),
+        padding: const EdgeInsets.only(bottom: 12),
         child: _nextInFamily(
           context,
           linked: linked,
@@ -1206,7 +1207,7 @@ class _HomeDashboardState extends State<HomeDashboard>
       // 3. My family (clean horizontal row, no repeated red Invite buttons)
       topBlocks.add(Padding(
         key: const ValueKey('home-section-myFamily'),
-        padding: const EdgeInsets.only(bottom: 18),
+        padding: const EdgeInsets.only(bottom: 14),
         child: _myFamily(context, people, linked: true),
       ));
       if (_feed.newlyJoined case final relative?) {
@@ -1487,11 +1488,36 @@ class _HomeDashboardState extends State<HomeDashboard>
     final copy = context.launchText;
     final theme = Theme.of(context);
     final colors = context.colors;
-    final usesNepali = context.usesNepali;
-    final now = widget.now?.call();
     // A linked member is greeted by first name; others see the name they gave.
     // Never capitalise or rewrite the stored name.
     final first = status ? name.trim().split(RegExp(r'\s+')).first : name.trim();
+    return LayoutBuilder(
+      builder: (context, box) => FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: AlignmentDirectional.centerStart,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: box.maxWidth * 1.5),
+          child: Text(
+              first.isEmpty
+                  ? copy(ne: 'नमस्ते!', en: 'Namaste!')
+                  : copy(ne: 'नमस्ते, $first', en: 'Namaste, $first'),
+              key: const Key('home-greeting'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleMedium?.copyWith(
+                color: colors.text.withValues(alpha: 0.85),
+                fontWeight: FontWeight.w600,
+              )),
+        ),
+      ),
+    );
+  }
+
+  Widget _dateHero(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = context.colors;
+    final usesNepali = context.usesNepali;
+    final now = widget.now?.call();
     final bs = BsDay.today(now);
     final adDate = friendlyWeekdayDate(nepalTodayDate(now), nepali: usesNepali);
     final bsYear = bs == null
@@ -1499,80 +1525,57 @@ class _HomeDashboardState extends State<HomeDashboard>
         : usesNepali
             ? '${context.bsNumber(bs.year)} वि.सं.'
             : '${bs.year} BS';
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      LayoutBuilder(
-        builder: (context, box) => FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: AlignmentDirectional.centerStart,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: box.maxWidth * 1.5),
-            child: Text(
-                first.isEmpty
-                    ? copy(ne: 'नमस्ते!', en: 'Namaste!')
-                    : copy(ne: 'नमस्ते, $first', en: 'Namaste, $first'),
-                key: const Key('home-greeting'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  color: colors.text.withValues(alpha: 0.85),
-                  fontWeight: FontWeight.w600,
-                )),
-          ),
+    if (bs == null) {
+      return Text(
+        adDate,
+        key: const Key('home-date'),
+        style: theme.textTheme.headlineSmall?.copyWith(
+          fontWeight: FontWeight.w700,
+          color: colors.text,
         ),
-      ),
-      const SizedBox(height: 2),
-      if (bs != null)
-        Wrap(
-          key: const Key('home-date'),
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 12,
-          runSpacing: 4,
-          children: [
-            Text(
-              context.bsDayMonth(bs),
-              style: theme.textTheme.headlineMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-                height: usesNepali ? 1.2 : 1.08,
-                color: colors.text,
-              ),
-            ),
-            Container(
-              width: 1.5,
-              height: 32,
-              color: AppTheme.gold.withValues(alpha: 0.65),
-            ),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  adDate,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.text,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                if (bsYear != null)
-                  Text(
-                    bsYear,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.muted,
-                    ),
-                  ),
-              ],
-            ),
-          ],
-        )
-      else
+      );
+    }
+    return Wrap(
+      key: const Key('home-date'),
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 13,
+      runSpacing: 4,
+      children: [
         Text(
-          adDate,
-          key: const Key('home-date'),
-          style: theme.textTheme.headlineSmall?.copyWith(
+          context.bsDayMonth(bs),
+          style: theme.textTheme.headlineMedium?.copyWith(
             fontWeight: FontWeight.w700,
+            height: usesNepali ? 1.18 : 1.08,
             color: colors.text,
           ),
         ),
-    ]);
+        Container(
+          width: 1.5,
+          height: 34,
+          color: AppTheme.gold.withValues(alpha: 0.65),
+        ),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              adDate,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.text,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            if (bsYear != null)
+              Text(
+                bsYear,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.muted,
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
   }
 
   Future<void> _openEvent(

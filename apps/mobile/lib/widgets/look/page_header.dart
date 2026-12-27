@@ -28,7 +28,8 @@ class PageHeader extends StatelessWidget {
       {super.key,
       required this.child,
       this.actions = const [],
-      this.leading});
+      this.leading,
+      this.below});
 
   /// With the usual size of words; larger words make it taller.
   static const height = 150.0;
@@ -48,6 +49,9 @@ class PageHeader extends StatelessWidget {
   /// A way back, on a page opened on top of another.
   final Widget? leading;
 
+  /// Full-width line directly under the title and buttons, inside the header.
+  final Widget? below;
+
   @override
   Widget build(BuildContext context) {
     final top = MediaQuery.paddingOf(context).top;
@@ -63,7 +67,7 @@ class PageHeader extends StatelessWidget {
     final screenWidth = MediaQuery.sizeOf(context).width;
     final large = MediaQuery.textScalerOf(context).scale(10) > 12 ||
         (buttons.length >= 3 && screenWidth < 360);
-    final words = large
+    final row = large
         ? Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
@@ -83,12 +87,23 @@ class PageHeader extends StatelessWidget {
               ])
         // Title and buttons start on one line on every tab, however long
         // the words are.
-        : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        : Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
             if (back != null)
               Padding(padding: const EdgeInsets.only(right: 10), child: back),
             Expanded(child: child),
             ...buttons,
           ]);
+    final words = below == null
+        ? row
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              row,
+              const SizedBox(height: 2),
+              below!,
+            ],
+          );
     return AnnotatedRegion<SystemUiOverlayStyle>(
         value: pageBars(context),
         child: LayoutBuilder(builder: (context, box) {
