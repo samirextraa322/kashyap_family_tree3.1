@@ -776,7 +776,10 @@ class TreePerson extends StatelessWidget {
         Text(
           name,
           textAlign: TextAlign.center,
-          maxLines: 2,
+          // The layout measures the card, so a long name stands whole and no
+          // two people meet. With very large words two lines stay, or a family
+          // would no longer fit on the screen it opens on.
+          maxLines: MediaQuery.textScalerOf(context).scale(10) > 13 ? 2 : 4,
           overflow: TextOverflow.ellipsis,
           style: nameStyle,
         ),
@@ -784,8 +787,6 @@ class TreePerson extends StatelessWidget {
           Text(
             line.replaceAll('/', '/\u200B'),
             textAlign: TextAlign.center,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: 13,
               height: context.usesNepali ? 1.25 : 1.2,
