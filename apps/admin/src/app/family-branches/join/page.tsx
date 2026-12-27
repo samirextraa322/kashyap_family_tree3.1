@@ -25,6 +25,7 @@ import {
   isLostAnswerError,
   FamilyBranchesApi,
 } from '../../../lib/family-branches';
+import { BRANCH_JOIN_EXPLANATION } from '../../../lib/join-review';
 import { Monogram } from '../../../components/Monogram';
 import {
   Button,
@@ -227,7 +228,7 @@ function JoinBranchesContent({ accessToken, family, isOwner }: BranchContextValu
       <PageHeader
         eyebrow={family.name}
         title="Join two branches into one"
-        description="Review clearly what happens to people, past posts, and admins before confirming."
+        description={BRANCH_JOIN_EXPLANATION}
         actions={
           <Link
             href="/family-branches"

@@ -24,6 +24,10 @@ import {
   Skeleton,
   Textarea,
 } from '../../components/ui';
+import { AloneDecisions } from '../../components/join-review/AloneDecisions';
+import { FamilyCodeGate } from '../../components/join-review/FamilyCodeGate';
+import { FamilyCodeWaiting } from '../../components/join-review/FamilyCodeWaiting';
+import { ALONE_EXPLANATION } from '../../lib/join-review';
 import ClaimDisputesPanel from './claim-disputes-panel';
 import { canViewClaimDisputes } from '../../lib/family-admin';
 import { nameMatches } from '../../lib/queue-search';
@@ -72,7 +76,7 @@ function typedMembers(value: unknown): string[] {
   return value.map((item) => (typeof item === 'string' ? item : (item as { name?: string })?.name ?? '')).filter(Boolean);
 }
 
-const askedBy = (claim: ClaimDetailDto) => claim.claimantName || claim.claimantEmail || claim.claimantPhoneNumber || 'Name not given';
+const askedBy = (claim: ClaimDetailDto) => claim.claimantName || 'Name not given';
 
 export default function ClaimsAdminPage() {
   const { accessToken, user, isLoading, familyAccess } = useAuth();
@@ -84,6 +88,7 @@ export default function ClaimsAdminPage() {
   const loadVersion = useRef(0);
   const [loadedScope, setLoadedScope] = useState('');
   const [claims, setClaims] = useState<ClaimDetailDto[]>([]);
+  const [aloneClaims, setAloneClaims] = useState<string[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
@@ -114,6 +119,16 @@ export default function ClaimsAdminPage() {
       downloadBusy.current = null;
     };
   }, [scope]);
+
+  useEffect(() => {
+    let live = true;
+    setAloneClaims([]);
+    if (accessToken && familyAccess.family && !isLoading) {
+      ApiClient.json<Array<{ id: string; alone?: boolean }>>(`/claims/to-decide?familyId=${encodeURIComponent(familyAccess.family.familyId)}`, accessToken)
+        .then(items => { if (live) setAloneClaims(items.filter(item => item.alone === true).map(item => item.id)); }).catch(() => {});
+    }
+    return () => { live = false; };
+  }, [scope, familyAccess.family?.familyId, isLoading]);
 
   useEffect(() => {
     if (!isLoading) void loadClaims();
@@ -170,7 +185,7 @@ export default function ClaimsAdminPage() {
         }
       : {
           title: `Link ${who} to ${record}?`,
-          message: `The account of ${who} becomes ${record} in the family tree, and can see what ${record}'s relatives see. This is hard to undo.`,
+          message: `The account of ${who} becomes ${record} in the family tree, and can see what ${record}'s relatives see. Check the place carefully before confirming.`,
           confirmLabel: 'Yes, link them',
         });
     return answer !== null;
@@ -277,7 +292,7 @@ export default function ClaimsAdminPage() {
       <PageHeader
         eyebrow="Family records"
         title="Profile claims queue"
-        description="Two-step verification: first review to vouch for the relationship, then final approval to link the account."
+        description="Review people asking to join and decisions you can still undo."
         actions={
           <Button variant="outline" size="sm" onClick={() => void loadClaims()}>
             <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -297,6 +312,11 @@ export default function ClaimsAdminPage() {
           onRetry={() => void loadClaims()}
         />
       )}
+
+      {accessToken && familyAccess.status === 'ready' && familyAccess.family && <div className="space-y-8">
+        <FamilyCodeGate>{token => <FamilyCodeWaiting key={`${token}:${familyAccess.family!.familyId}`} token={token} familyId={familyAccess.family!.familyId}/>}</FamilyCodeGate>
+        <AloneDecisions key={`${accessToken}:${familyAccess.family.familyId}`} token={accessToken} familyId={familyAccess.family.familyId}/>
+      </div>}
 
       {/* Status Filter Bar */}
       <div className="flex flex-wrap gap-2 border-b border-[#EDE3CF] pb-4">
@@ -452,12 +472,6 @@ export default function ClaimsAdminPage() {
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs font-medium text-slate-500">Email or phone</dt>
-                    <dd className="mt-0.5 break-all text-slate-900">
-                      {[activeClaim.claimantEmail, activeClaim.claimantPhoneNumber].filter(Boolean).join(' · ') || 'Not available'}
-                    </dd>
-                  </div>
-                  <div>
                     <dt className="text-xs font-medium text-slate-500">Asked on</dt>
                     <dd className="mt-0.5 text-slate-900">{formatDateOnly(activeClaim.createdAt)}</dd>
                   </div>
@@ -561,6 +575,7 @@ export default function ClaimsAdminPage() {
 
               {/* Anchored decision footer */}
               <div className="space-y-3 border-t border-slate-200 bg-slate-50 p-4 sm:p-5 lg:sticky lg:bottom-0">
+                {aloneClaims.includes(activeClaim.id) && <Alert variant="info">{ALONE_EXPLANATION}</Alert>}
                 {activeClaim.reviewBlock ? (
                   <Alert variant="info">{BLOCKED[activeClaim.reviewBlock]}</Alert>
                 ) : (<>
@@ -588,10 +603,10 @@ export default function ClaimsAdminPage() {
                         <Button
                           variant="primary"
                           size="sm"
-                          onClick={() => void handleTier1('VOUCHED')}
+                          onClick={() => void (aloneClaims.includes(activeClaim.id) ? handleTier2('APPROVED') : handleTier1('VOUCHED'))}
                           disabled={actionLoading}
                         >
-                          Vouch (first review)
+                          {aloneClaims.includes(activeClaim.id) ? 'Yes, confirm now' : 'Vouch (first review)'}
                         </Button>
                         <Button
                           variant="secondary"
