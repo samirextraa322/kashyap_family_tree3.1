@@ -298,7 +298,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Gurung Family'), findsOneWidget);
-      expect(find.text('Open.'), findsOneWidget);
+      expect(find.text('Connected.'), findsOneWidget);
 
       await tester.scrollUntilVisible(
         key('family-connection-c-open'),
@@ -735,12 +735,27 @@ void main() {
       await press(tester, key('connect-person-p-parent'));
       expect(find.byType(PersonDetailScreen), findsOneWidget);
       expect(find.text('From a connected family'), findsOneWidget);
+      expect(find.text('No family added yet.'), findsNothing);
       expect(key('person-add-relative'), findsNothing);
       expect(key('person-action-message'), findsNothing);
       expect(key('person-action-invite'), findsNothing);
       expect(key('person-action-relationship'), findsNothing);
       expect(key('person-action-memorial'), findsNothing);
       expect(key('person-action-tree'), findsOneWidget);
+    });
+
+    testWidgets('cancelling before it opened does not say anybody was seen',
+        (tester) async {
+      final s = _ConnectServer();
+      final conn = FamilyConnection.fromJson(
+          _connectionJson(state: 'WAITING_ANSWER', canUndo: true));
+      await show(tester, ConnectDetailScreen(api: s.api, initial: conn));
+      await press(tester, key('connect-undo'));
+      expect(
+          find.text(
+              'Nobody sees anything yet. Both families stay as they are.'),
+          findsOneWidget);
+      expect(find.textContaining('stop seeing'), findsNothing);
     });
 
     testWidgets('Undo asks once with required warning', (tester) async {

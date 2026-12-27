@@ -250,8 +250,8 @@ String connectStateSentence(BuildContext context, FamilyConnection c) {
           ),
       },
     FamilyConnectionState.open => copy(
-        ne: 'खुला छ।',
-        en: 'Open.',
+        ne: 'जोडिएको छ।',
+        en: 'Connected.',
       ),
     FamilyConnectionState.expired => copy(
         ne: 'यो अनुरोधको समय सकियो।',
@@ -288,7 +288,7 @@ String connectStateBadge(BuildContext context, FamilyConnection c) {
     FamilyConnectionState.waitingPeriod =>
       copy(ne: 'खुल्ने क्रममा', en: 'Opening soon'),
     FamilyConnectionState.objected => copy(ne: 'आपत्ति', en: 'Objected'),
-    FamilyConnectionState.open => copy(ne: 'खुला', en: 'Open'),
+    FamilyConnectionState.open => copy(ne: 'जोडिएको', en: 'Connected'),
     FamilyConnectionState.expired => copy(ne: 'समय सकियो', en: 'Expired'),
     FamilyConnectionState.declined => copy(ne: 'अस्वीकार', en: 'Declined'),
     FamilyConnectionState.withdrawn => copy(ne: 'रद्द', en: 'Cancelled'),

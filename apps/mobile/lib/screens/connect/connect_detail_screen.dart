@@ -154,7 +154,12 @@ class _ConnectDetailScreenState extends State<ConnectDetailScreen> {
       title: isCancel
           ? copy(ne: 'अनुरोध रद्द गर्ने?', en: 'Cancel this request?')
           : copy(ne: 'सम्बन्ध हटाउने?', en: 'Undo this connection?'),
-      body: copy(
+      body: c.state != FamilyConnectionState.open
+          ? copy(
+              ne: 'अहिलेसम्म कसैले केही देखेको छैन। दुवै परिवार पहिलेजस्तै रहनेछन्।',
+              en: 'Nobody sees anything yet. Both families stay as they are.',
+            )
+          : copy(
         ne: 'दुवै पक्षले तुरुन्तै एकअर्कालाई देख्न छाड्नेछन्। दुवै परिवार पहिलेजस्तै रहनेछन्।',
         en: 'Both sides will stop seeing each other at once. Both families stay as they are.',
       ),

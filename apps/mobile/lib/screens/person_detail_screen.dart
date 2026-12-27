@@ -469,7 +469,10 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
       BuildContext context, PersonDetail p, String displayName) {
     final copy = context.launchText;
     return [
-      if (p.parents.isEmpty && p.spouses.isEmpty && p.children.isEmpty) ...[
+      if (!p.fromConnectedFamily &&
+          p.parents.isEmpty &&
+          p.spouses.isEmpty &&
+          p.children.isEmpty) ...[
         _heading(context, copy(ne: 'परिवार', en: 'Family')),
         _none(context,
             copy(ne: 'परिवार अझै जोडिएको छैन।', en: 'No family added yet.')),
