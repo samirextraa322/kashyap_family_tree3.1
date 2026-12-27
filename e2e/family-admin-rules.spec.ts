@@ -108,7 +108,7 @@ test('needsFamilyLookup skips global roles and checks everyone else', () => {
   expect(needsFamilyLookup([Role.SUPER_ADMIN])).toBe(false);
   expect(needsFamilyLookup([Role.SUPER_ADMIN, Role.BRANCH_ADMIN])).toBe(false);
   expect(needsFamilyLookup([Role.CENTRAL_ADMIN, Role.BRANCH_ADMIN])).toBe(false);
-  expect(needsFamilyLookup([Role.CULTURAL_HISTORIAN, Role.BRANCH_ADMIN])).toBe(false);
+  expect(needsFamilyLookup([Role.CULTURAL_HISTORIAN, Role.BRANCH_ADMIN])).toBe(true);
   expect(needsFamilyLookup([Role.BRANCH_ADMIN])).toBe(true);
   expect(needsFamilyLookup([Role.BRANCH_VERIFIER])).toBe(true);
   expect(needsFamilyLookup([])).toBe(false);
@@ -157,7 +157,6 @@ test('old Branch Admins, Verifiers, Super Admin, Central Admin, and Cultural His
     { name: 'SUPER_ADMIN even with OWNER', roles: [Role.SUPER_ADMIN, Role.BRANCH_ADMIN], access: ownerAccess },
     { name: 'SUPER_ADMIN while error', roles: [Role.SUPER_ADMIN], access: errorAccess },
     { name: 'CENTRAL_ADMIN even with ADMIN', roles: [Role.CENTRAL_ADMIN, Role.BRANCH_ADMIN], access: adminAccess },
-    { name: 'CULTURAL_HISTORIAN even with OWNER', roles: [Role.CULTURAL_HISTORIAN, Role.BRANCH_ADMIN], access: ownerAccess },
     { name: 'CULTURAL_HISTORIAN only', roles: [Role.CULTURAL_HISTORIAN], access: idleAccess },
   ];
 
@@ -168,6 +167,27 @@ test('old Branch Admins, Verifiers, Super Admin, Central Admin, and Cultural His
     expect(isFamilyOnlyAdmin(roles, access), `${name} must not be family-only`).toBe(false);
     expect(isFamilyRestricted(roles, access), `${name} must not be restricted`).toBe(false);
   }
+});
+
+test('somebody who also has a task in the app keeps every page and gets the tools of the own family', () => {
+  const both = pickFamilyAdmin({
+    families: [{ familyId: 'f2', nameEnglish: 'Gurung Family', nameNepali: null, role: 'OWNER', isActive: true }],
+    canStartFamily: false,
+    hasAppRole: true,
+  });
+  const cases: Array<[string[], FamilyAccess]> = [
+    [[Role.BRANCH_ADMIN], { status: 'ready', family: both }],
+    [[Role.BRANCH_VERIFIER, Role.BRANCH_ADMIN], { status: 'ready', family: both }],
+    [[Role.CULTURAL_HISTORIAN, Role.BRANCH_ADMIN], ownerAccess],
+  ];
+  for (const [roles, access] of cases) {
+    expect(ALL_SIDEBAR_HREFS.filter((href) => mayOpen(href, roles, access))).toEqual(ALL_SIDEBAR_HREFS.filter((href) => mayOpen(href, roles)));
+    expect(canViewClaimDisputes(roles, access)).toBe(true);
+    expect(canModerateChatReports(roles, access)).toBe(true);
+  }
+  // A Culture editor's own pages do not wait for the answer about families.
+  expect(isFamilyRestricted([Role.CULTURAL_HISTORIAN], loadingAccess)).toBe(false);
+  expect(canViewClaimDisputes([Role.CULTURAL_HISTORIAN], errorAccess)).toBe(false);
 });
 
 test('claim disputes, chat reports, and archive buttons match server guards', () => {

@@ -51,6 +51,8 @@ export interface MyFamiliesDto {
   families: FamilySummaryDto[];
   canStartFamily: boolean;
   cannotStartReason?: FamilyStartRefusal;
+  /** Has a task in the app itself, besides running an own family (an old branch admin, for example). */
+  hasAppRole?: boolean;
 }
 
 export interface FamilyAdminDto {
