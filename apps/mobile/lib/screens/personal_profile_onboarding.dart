@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/bs_calendar.dart';
+import '../services/family_code_join.dart';
 import '../widgets/date_typing.dart';
 import '../services/calendar_time.dart';
 import '../services/genealogy_api_service.dart';
@@ -13,6 +14,7 @@ import '../widgets/family_date_picker.dart';
 import '../widgets/gender_choice.dart';
 import '../widgets/look/app_icon.dart';
 import '../services/relative_invitations.dart';
+import 'family_code_join/half_approved_shell.dart';
 import 'start/family_step.dart';
 import '../widgets/old_account.dart';
 import 'start/join_invitation_screen.dart';
@@ -50,6 +52,7 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
   /// A newcomer holding a join link is not asked whether they were invited.
   bool _leftStepForLink = false;
   bool _findMyself = false;
+  FamilyCodeJoinRequest? _waitingCodeJoin;
 
   /// What comes before the family step for a newcomer, when starting a family
   /// is on: asked, then offered. Null is the family step as it always was.
@@ -68,6 +71,7 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
     widget.api.sessionChanges.addListener(_changed);
     widget.api.joinInvitation.addListener(_offerInvitation);
     widget.api.joinedByCode.addListener(_joinedByCode);
+    familyCodeJoinStatusPulse.addListener(_checkWaitingCodeJoin);
     _load();
   }
 
@@ -169,6 +173,28 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
           onboarding['familyStatus'] == 'UNLINKED';
     });
     _offerInvitation();
+    if (_canFindFamily) {
+      _checkWaitingCodeJoin();
+    } else if (_waitingCodeJoin != null) {
+      setState(() => _waitingCodeJoin = null);
+    }
+  }
+
+  Future<void> _checkWaitingCodeJoin() async {
+    if (!_current || !_ready) return;
+    try {
+      final caps = await widget.api.capabilities();
+      if (!_current || !caps.familyCodeJoin) return;
+      final items = await loadMyFamilyCodeJoinRequests(widget.api);
+      if (!_current) return;
+      final waiting = items.where((r) => r.status.isWaiting).firstOrNull;
+      if (waiting?.id != _waitingCodeJoin?.id ||
+          waiting?.status != _waitingCodeJoin?.status) {
+        setState(() => _waitingCodeJoin = waiting);
+      }
+    } catch (_) {
+      // Never break startup if the optional route fails or is absent.
+    }
   }
 
   Future<void> _load() async {
@@ -210,6 +236,7 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
     widget.api.sessionChanges.removeListener(_changed);
     widget.api.joinInvitation.removeListener(_offerInvitation);
     widget.api.joinedByCode.removeListener(_joinedByCode);
+    familyCodeJoinStatusPulse.removeListener(_checkWaitingCodeJoin);
     super.dispose();
   }
 
@@ -256,6 +283,31 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
           onDone: () {
             if (_current) setState(() => _showFamilyStep = false);
           });
+    }
+    if (_ready && _waitingCodeJoin != null && _canFindFamily) {
+      return HalfApprovedShell(
+        key: ValueKey('fcjoin-shell-${_waitingCodeJoin!.id}'),
+        api: widget.api,
+        initialRequest: _waitingCodeJoin!,
+        onLanguageSelected: widget.onLanguageSelected,
+        onSignOut: widget.onSignOut,
+        onApproved: () {
+          if (!_current) return;
+          setState(() {
+            _waitingCodeJoin = null;
+            _homeEpoch++;
+          });
+          _load();
+        },
+        onEnded: (_) {
+          if (!_current) return;
+          setState(() {
+            _waitingCodeJoin = null;
+            _homeEpoch++;
+          });
+          _load();
+        },
+      );
     }
     if (_ready) {
       return KeyedSubtree(

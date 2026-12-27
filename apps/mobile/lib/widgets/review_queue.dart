@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../localization/launch_copy.dart';
 import '../services/distant_join.dart';
+import '../services/family_code_join.dart';
 import '../services/friendly_error.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../services/review_queue.dart';
+import '../screens/family_code_join/admin_join_review_screen.dart';
 import '../screens/new_family/distant_join_flows.dart';
 import '../theme/app_theme.dart';
 import 'look/look_parts.dart';
@@ -29,6 +31,7 @@ class _ReviewSectionState extends State<ReviewSection>
   late final int _session;
   List<ReviewItem> _items = const [];
   List<DistantJoinRequestItem> _secondYes = const [];
+  List<FamilyCodeJoinRequest> _codeJoins = const [];
   List<AloneDecision> _decided = const [];
 
   /// The one card being answered; nothing else can be pressed meanwhile.
@@ -64,6 +67,7 @@ class _ReviewSectionState extends State<ReviewSection>
       setState(() {
         _items = const [];
         _secondYes = const [];
+        _codeJoins = const [];
         _decided = const [];
         _unsure.clear();
         _said = _loadProblem = _busy = null;
@@ -76,13 +80,20 @@ class _ReviewSectionState extends State<ReviewSection>
     try {
       final items = await loadReviewQueue(widget.api, widget.familyId);
       List<DistantJoinRequestItem> secondYes = const [];
+      List<FamilyCodeJoinRequest> codeJoins = const [];
       try {
         final caps = await widget.api.capabilities();
         if (caps.familyDistantJoin) {
           secondYes = await loadPendingSecondYes(widget.api);
         }
+        if (caps.familyCodeJoin) {
+          codeJoins = (await loadAdminFamilyCodeJoinRequests(
+                  widget.api, widget.familyId))
+              .where((r) => r.status.isWaiting)
+              .toList();
+        }
       } catch (_) {
-        // Keep queue working even if distant join check fails.
+        // Keep queue working even if optional checks fail.
       }
       final decided = await loadAloneDecisions(widget.api, widget.familyId);
       if (!_current) return;
@@ -90,6 +101,7 @@ class _ReviewSectionState extends State<ReviewSection>
         _decided = decided;
         _items = items;
         _secondYes = secondYes;
+        _codeJoins = codeJoins;
         _loadProblem = null;
         _unsure.removeWhere((key, _) => !items.any((i) => i.key == key));
       });
@@ -337,6 +349,7 @@ class _ReviewSectionState extends State<ReviewSection>
     if (!_current ||
         (_items.isEmpty &&
             _secondYes.isEmpty &&
+            _codeJoins.isEmpty &&
             _decided.isEmpty &&
             _said == null &&
             _loadProblem == null)) {
@@ -378,6 +391,46 @@ class _ReviewSectionState extends State<ReviewSection>
           for (final item in _items) ...[
             const SizedBox(height: 10),
             _card(context, item),
+          ],
+          for (final join in _codeJoins) ...[
+            const SizedBox(height: 10),
+            SoftCard(
+              key: Key('review-fcjoin-${join.id}'),
+              margin: EdgeInsets.zero,
+              color: context.colors.softPeach,
+              child: ListTile(
+                minTileHeight: 64,
+                title: Text(
+                  copy(
+                    ne: '${join.requesterFirstName(nepali: true)} जोडिन चाहनुहुन्छ',
+                    en: '${join.requesterFirstName(nepali: false)} wants to join',
+                  ),
+                  style: theme.titleMedium,
+                ),
+                subtitle: Text(
+                  copy(
+                    ne: 'पारिवारिक कोडबाट',
+                    en: 'With the family code',
+                  ),
+                  style: theme.bodySmall,
+                ),
+                onTap: () async {
+                  final changed = await Navigator.push<bool>(
+                    context,
+                    MaterialPageRoute<bool>(
+                      builder: (_) => AdminJoinReviewScreen(
+                        api: widget.api,
+                        requestId: join.id,
+                        initialRequest: join,
+                      ),
+                    ),
+                  );
+                  if (changed == true && _current) {
+                    _load();
+                  }
+                },
+              ),
+            ),
           ],
           for (final decided in _decided) ...[
             const SizedBox(height: 10),

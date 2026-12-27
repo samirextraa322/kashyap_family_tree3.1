@@ -735,24 +735,57 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
     if (!_current || _busy) return;
     final copy = context.launchText;
     final messenger = ScaffoldMessenger.of(context);
+    var canRemoveWaiting = false;
+    try {
+      canRemoveWaiting = (await widget.api.capabilities()).familyCodeJoin;
+    } catch (_) {
+      canRemoveWaiting = false;
+    }
+    if (!mounted || !_current) return;
+    var removeWaiting = false;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialog) => AlertDialog(
-        title: Text(copy(ne: 'यो कोड रद्द गर्ने?', en: 'Cancel this code?')),
-        content: Text(copy(
-            ne: 'यो कोड पाउने कसैले पनि यसबाट परिवार खोज्न सक्ने छैनन्।',
-            en: 'Nobody can use it to find your family any more.')),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog, false),
-            child: Text(copy(ne: 'राख्नुहोस्', en: 'Keep it')),
+      builder: (dialog) => StatefulBuilder(
+        builder: (dialog, setDialogState) => AlertDialog(
+          title: Text(copy(ne: 'यो कोड रद्द गर्ने?', en: 'Cancel this code?')),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(copy(
+                  ne: 'यो कोड पाउने कसैले पनि यसबाट परिवार खोज्न सक्ने छैनन्।',
+                  en: 'Nobody can use it to find your family any more.')),
+              if (canRemoveWaiting) ...[
+                const SizedBox(height: 12),
+                CheckboxListTile(
+                  key: const Key('family-code-cancel-remove-waiting'),
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: removeWaiting,
+                  onChanged: (v) =>
+                      setDialogState(() => removeWaiting = v == true),
+                  title: Text(
+                    copy(
+                      ne: 'यो कोडबाट आएर पर्खिरहेका सबैलाई पनि हटाउनुहोस्',
+                      en: 'Also remove everybody waiting who came with it',
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
-          FilledButton(
-            key: const Key('family-code-cancel-confirm'),
-            onPressed: () => Navigator.pop(dialog, true),
-            child: Text(copy(ne: 'रद्द गर्नुहोस्', en: 'Cancel code')),
-          ),
-        ],
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: Text(copy(ne: 'राख्नुहोस्', en: 'Keep it')),
+            ),
+            FilledButton(
+              key: const Key('family-code-cancel-confirm'),
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text(copy(ne: 'रद्द गर्नुहोस्', en: 'Cancel code')),
+            ),
+          ],
+        ),
       ),
     );
     if (confirmed != true || !_current || _busy) return;
@@ -764,6 +797,7 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
       await widget.api.requestJson(
         '/genealogy/family-codes/${Uri.encodeComponent(code.id)}/revoke',
         method: 'POST',
+        data: canRemoveWaiting ? {'removeWaiting': removeWaiting} : null,
       );
       if (_current && _made?.id == code.id) setState(() => _made = null);
     } catch (_) {

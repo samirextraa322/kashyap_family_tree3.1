@@ -267,17 +267,56 @@ class CommunityPostCard extends StatelessWidget {
                       if (communityTypeLabel(post['category'],
                               nepali: usesNepali)
                           case final type?)
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            Container(
+                              key: ValueKey('post-type-${post['id']}'),
+                              margin: const EdgeInsets.only(top: 4),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 1),
+                              decoration: BoxDecoration(
+                                  color: context.colors.field,
+                                  borderRadius: BorderRadius.circular(12)),
+                              child: Text(type,
+                                  style: text.labelSmall
+                                      ?.copyWith(color: context.colors.muted)),
+                            ),
+                            if (post['fullMembersOnly'] == true)
+                              Container(
+                                key: ValueKey(
+                                    'post-full-members-${post['id']}'),
+                                margin: const EdgeInsets.only(top: 4),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 1),
+                                decoration: BoxDecoration(
+                                    color: context.colors.marigoldSoft,
+                                    borderRadius: BorderRadius.circular(12)),
+                                child: Text(
+                                    copy(
+                                        ne: 'पूर्ण सदस्य मात्र',
+                                        en: 'Full members only'),
+                                    style: text.labelSmall?.copyWith(
+                                        color: context.colors.marigoldInk)),
+                              ),
+                          ],
+                        )
+                      else if (post['fullMembersOnly'] == true)
                         Container(
-                          key: ValueKey('post-type-${post['id']}'),
+                          key: ValueKey('post-full-members-${post['id']}'),
                           margin: const EdgeInsets.only(top: 4),
                           padding: const EdgeInsets.symmetric(
                               horizontal: 10, vertical: 1),
                           decoration: BoxDecoration(
-                              color: context.colors.field,
+                              color: context.colors.marigoldSoft,
                               borderRadius: BorderRadius.circular(12)),
-                          child: Text(type,
-                              style: text.labelSmall
-                                  ?.copyWith(color: context.colors.muted)),
+                          child: Text(
+                              copy(
+                                  ne: 'पूर्ण सदस्य मात्र',
+                                  en: 'Full members only'),
+                              style: text.labelSmall?.copyWith(
+                                  color: context.colors.marigoldInk)),
                         ),
                     ],
                   ),

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../localization/launch_copy.dart';
+import '../screens/family_code_join/enter_family_code_screen.dart';
+import '../services/family_code_join.dart';
 import '../services/genealogy_api_service.dart';
 import '../services/join_invitation.dart';
 import '../theme/app_theme.dart';
@@ -47,6 +49,7 @@ class _FamilyCodeBoxState extends State<FamilyCodeBox> {
   final _code = TextEditingController();
   late final int _session;
   bool _available = false;
+  bool _familyCodeJoin = false;
 
   /// An invitation link may be pasted too.
   bool _links = false;
@@ -70,8 +73,11 @@ class _FamilyCodeBoxState extends State<FamilyCodeBox> {
     widget.api.capabilities().then((capabilities) {
       if (!_current) return;
       setState(() {
-        _available = capabilities.familyCodes || capabilities.relativeInvites;
+        _available = capabilities.familyCodes ||
+            capabilities.relativeInvites ||
+            capabilities.familyCodeJoin;
         _links = capabilities.relativeInvites;
+        _familyCodeJoin = capabilities.familyCodeJoin;
       });
     });
   }
@@ -221,6 +227,34 @@ class _FamilyCodeBoxState extends State<FamilyCodeBox> {
                   style: theme.titleMedium,
                 ),
                 const SizedBox(height: 12),
+                if (_familyCodeJoin) ...[
+                  FilledButton.icon(
+                    key: const Key('family-code-open-join'),
+                    style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(48)),
+                    onPressed: _busy
+                        ? null
+                        : () async {
+                            final submitted =
+                                await Navigator.push<FamilyCodeJoinRequest>(
+                              context,
+                              MaterialPageRoute<FamilyCodeJoinRequest>(
+                                builder: (_) =>
+                                    EnterFamilyCodeScreen(api: widget.api),
+                              ),
+                            );
+                            if (submitted != null && _current) {
+                              familyCodeJoinStatusPulse.value++;
+                              widget.onRedeemed();
+                            }
+                          },
+                    icon: const Icon(Icons.vpn_key_outlined),
+                    label: Text(copy(
+                        ne: 'मसँग पारिवारिक कोड छ',
+                        en: 'I have a family code')),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 TextField(
                   key: const Key('family-code-input'),
                   controller: _code,
@@ -293,6 +327,7 @@ class FamilyCodeButton extends StatefulWidget {
 class _FamilyCodeButtonState extends State<FamilyCodeButton> {
   late final int _session;
   bool _available = false;
+  bool _familyCodeJoin = false;
 
   bool get _current => mounted && widget.api.pushSessionGeneration == _session;
 
@@ -301,13 +336,29 @@ class _FamilyCodeButtonState extends State<FamilyCodeButton> {
     super.initState();
     _session = widget.api.pushSessionGeneration;
     widget.api.capabilities().then((capabilities) {
-      if (_current && capabilities.familyCodes) {
-        setState(() => _available = true);
+      if (_current && (capabilities.familyCodes || capabilities.familyCodeJoin)) {
+        setState(() {
+          _available = true;
+          _familyCodeJoin = capabilities.familyCodeJoin;
+        });
       }
     });
   }
 
   Future<void> _ask() async {
+    if (_familyCodeJoin) {
+      final submitted = await Navigator.push<FamilyCodeJoinRequest>(
+        context,
+        MaterialPageRoute<FamilyCodeJoinRequest>(
+          builder: (_) => EnterFamilyCodeScreen(api: widget.api),
+        ),
+      );
+      if (submitted != null && _current) {
+        familyCodeJoinStatusPulse.value++;
+        widget.onRedeemed();
+      }
+      return;
+    }
     final accepted = await showModalBottomSheet<bool>(
         context: context,
         isScrollControlled: true,

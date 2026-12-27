@@ -74,6 +74,8 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
   CommunityPickedPhoto? _photo;
   String? _photoError;
   bool _more = false;
+  bool _canFullMembersOnly = false;
+  bool _fullMembersOnly = false;
 
   /// A new post being written is kept until it is sent or thrown away.
   DraftKeeper? _draft;
@@ -167,6 +169,7 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
       if (communityShowsTitle(post)) _title.text = post['title'] as String;
       _content.text = post['content'] as String;
       _category = post['category'] as String;
+      _fullMembersOnly = post['fullMembersOnly'] == true;
     } else {
       _category = widget.category ?? _category;
       PostAudienceChoice.of(widget.api).load().ignore();
@@ -180,6 +183,11 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
         });
       }
     }
+    widget.api.capabilities().then((caps) {
+      if (mounted && caps.familyCodeJoin) {
+        setState(() => _canFullMembersOnly = true);
+      }
+    });
   }
 
   /// Also when the new kind of post is one that is always checked.
@@ -228,6 +236,7 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
       if (_reviewed) 'reason': _reason.text.trim(),
       if (widget.post == null && audience.supported)
         'audience': audience.selected.code,
+      if (_canFullMembersOnly) 'fullMembersOnly': _fullMembersOnly,
       if (_photo != null) 'photo': _photo,
     });
   }
@@ -513,6 +522,27 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
                 ],
                 onChanged: (v) => setState(() => _category = v!),
               ),
+              if (_canFullMembersOnly) ...[
+                const SizedBox(height: 8),
+                SwitchListTile(
+                  key: const ValueKey('new-post-full-members-only'),
+                  contentPadding: EdgeInsets.zero,
+                  value: _fullMembersOnly,
+                  onChanged: (v) => setState(() => _fullMembersOnly = v),
+                  title: Text(
+                    copy(
+                      ne: 'पूर्ण सदस्य मात्र',
+                      en: 'Only full members',
+                    ),
+                  ),
+                  subtitle: Text(
+                    copy(
+                      ne: 'स्वीकृत भएका सदस्यहरूले मात्र देख्नेछन्।',
+                      en: 'People waiting for approval will not see this post.',
+                    ),
+                  ),
+                ),
+              ],
               if (needsPreReviewNote)
                 Padding(
                   padding: const EdgeInsets.only(top: 12),

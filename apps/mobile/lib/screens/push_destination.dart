@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../services/family_code_join.dart';
 import '../services/genealogy_api_service.dart';
 import '../services/native_push_inbox_router.dart';
 import 'calendar_event_detail_screen.dart';
@@ -121,6 +122,9 @@ Future<WidgetBuilder?> pushDestination(
       case PushKind.remembrance:
       case PushKind.postComment:
         return null;
+      case PushKind.familyCodeJoin:
+        familyCodeJoinStatusPulse.value++;
+        return (_) => FamilyGroupScreen(api: api);
       case PushKind.linkRequest:
         return (_) => LinkRequestsScreen(api: api);
       case PushKind.requestConfirmed:

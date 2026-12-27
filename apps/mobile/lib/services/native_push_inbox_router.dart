@@ -1,8 +1,9 @@
 import 'dart:async';
+import 'family_code_join.dart';
 import 'genealogy_api_service.dart';
 
 /// The only thing navigation learns from a notification: what kind it is.
-enum PushKind { other, chat, newEvent, eventCancelled, eventChanged, eventReply, eventReminder, birthday, linkRequest, requestConfirmed, notice, remembrance, eventPhotos, postComment }
+enum PushKind { other, chat, newEvent, eventCancelled, eventChanged, eventReply, eventReminder, birthday, linkRequest, requestConfirmed, notice, remembrance, eventPhotos, postComment, familyCodeJoin }
 
 /// What the server writes on the lock screen, in the one language the member
 /// chose, or in both ("Nepali / English") when it does not know which.
@@ -55,6 +56,16 @@ const _pushTexts = <(String, String, PushKind)>[
       'A family remembrance is coming up', PushKind.remembrance),
   ('तपाईंको पोस्टमा नयाँ टिप्पणी',
       'New comment on your post', PushKind.postComment),
+  ('परिवारको कोडबाट जोडिन अनुरोध आएको छ।',
+      'Someone asked to join with a family code.', PushKind.familyCodeJoin),
+  ('तपाईंको अनुरोध स्वीकृत भएको छ।',
+      'Your request to join has been approved.', PushKind.familyCodeJoin),
+  ('तपाईंको अनुरोधबारे जानकारी आएको छ।',
+      'There is news about your request.', PushKind.familyCodeJoin),
+  ('तपाईंको अनुरोध समाप्त भएको छ।',
+      'Your request to join has ended.', PushKind.familyCodeJoin),
+  ('नयाँ सन्देश आएको छ।',
+      'You have a new message.', PushKind.familyCodeJoin),
 ];
 
 /// The server sends one fixed line per kind (`push-text.ts`), never a name or
@@ -167,6 +178,9 @@ class NativePushInboxRouter {
           if (const {PushKind.newEvent, PushKind.eventCancelled, PushKind.eventChanged,
               PushKind.eventReply}.contains(arrivedKind)) {
             api.eventNotices.value++;
+          }
+          if (arrivedKind == PushKind.familyCodeJoin) {
+            familyCodeJoinStatusPulse.value++;
           }
           _prompt?.call();
         }

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'services/launch_look.dart';
+import 'services/family_code_join.dart';
 import 'services/genealogy_api_service.dart';
 import 'services/api_endpoint_config.dart';
 import 'services/firebase_push_source.dart';
@@ -233,6 +234,7 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
       if (_apiService.authToken != null) {
         unawaited(_apiService.eventRsvpOutbox.resume());
         _apiService.chatOutbox.start();
+        familyCodeJoinStatusPulse.value++;
       }
     } else if (state == AppLifecycleState.paused &&
         _apiService.authToken != null) {

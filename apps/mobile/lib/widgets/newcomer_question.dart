@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../localization/launch_copy.dart';
+import '../screens/family_code_join/enter_family_code_screen.dart';
+import '../services/family_code_join.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import 'family_code.dart';
@@ -40,6 +42,7 @@ class _InvitedQuestionState extends State<InvitedQuestion> {
   /// Null while asking; heading and box appear together once answered.
   bool? _familyCodes;
   bool? _relativeInvites;
+  bool _familyCodeJoin = false;
 
   bool? get _box => _familyCodes == null && _relativeInvites == null
       ? null
@@ -53,9 +56,23 @@ class _InvitedQuestionState extends State<InvitedQuestion> {
         setState(() {
           _familyCodes = capabilities.familyCodes;
           _relativeInvites = capabilities.relativeInvites;
+          _familyCodeJoin = capabilities.familyCodeJoin;
         });
       }
     });
+  }
+
+  Future<void> _openFamilyCodeJoin() async {
+    final submitted = await Navigator.push<FamilyCodeJoinRequest>(
+      context,
+      MaterialPageRoute<FamilyCodeJoinRequest>(
+        builder: (_) => EnterFamilyCodeScreen(api: widget.api),
+      ),
+    );
+    if (submitted != null && mounted) {
+      familyCodeJoinStatusPulse.value++;
+      widget.onLater();
+    }
   }
 
   @override
@@ -89,7 +106,23 @@ class _InvitedQuestionState extends State<InvitedQuestion> {
                         : theme.textTheme.titleLarge)),
             const SizedBox(height: 16),
           ],
-          if (ask) ...[
+          if (_familyCodeJoin) ...[
+            FilledButton.icon(
+              key: const Key('family-step-have-code'),
+              style: FilledButton.styleFrom(minimumSize: size),
+              onPressed: _openFamilyCodeJoin,
+              icon: const Icon(Icons.vpn_key_outlined),
+              label: Text(
+                copy(
+                  ne: 'मसँग पारिवारिक कोड छ',
+                  en: 'I have a family code',
+                ),
+                textAlign: TextAlign.center,
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (ask && !_familyCodeJoin) ...[
             FamilyCodeBox(
                 api: widget.api,
                 familyCodes: _familyCodes,
