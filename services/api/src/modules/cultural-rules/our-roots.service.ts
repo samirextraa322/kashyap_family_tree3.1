@@ -1,3 +1,4 @@
+import { branchHidden } from '../../database/repositories/branch-wall';
 import { familyForWrite, familyOfPersonSql, inFamilySql } from '../../database/repositories/families';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'crypto';
@@ -77,7 +78,8 @@ export class OurRootsService {
 
   /** Counted over the people this viewer may see, so a hidden person is neither named nor counted. */
   private async vansha(c: PoolClient, userId: string, place: FamilyPlace, circles: FamilyCircles) {
-    const seen = [...circles.seen.keys()];
+    const behind = new Set((await branchHidden(c, userId)).persons);
+    const seen = [...circles.seen.keys()].filter((id) => !behind.has(id));
     const links = (await c.query<FamilyLink>(
       `SELECT l.parent_id AS "parentId", l.child_id AS "childId", p.gender = 'MALE' AS father, p.branch_id AS "branchId"
          FROM parent_links l JOIN persons p ON p.id = l.parent_id
@@ -243,17 +245,19 @@ export class OurRootsService {
               count(*) FILTER (WHERE d.published_revision IS NOT NULL)::int AS written,
               count(*) FILTER (WHERE EXISTS(SELECT 1 FROM cultural_revisions r WHERE r.document_id = d.id AND r.state = 'REVIEW'))::int AS waiting
          FROM cultural_documents d WHERE d.family_topic IS NOT NULL AND ${inFamilySql('$1::uuid', 'd.family_id')} GROUP BY 1, 2, 3`, [u.id])).rows;
+    const behind = (await branchHidden(this.db, u.id)).persons;
     const branches = (await this.db.query<{ id: string; name: string; people: number }>(
       `SELECT b.id, b.name_english AS name, count(p.id)::int AS people FROM branches b
-         JOIN persons p ON p.branch_id = b.id AND p.is_archived = FALSE WHERE ${inFamilySql('$1::uuid', 'b.family_id')}
-        GROUP BY b.id ORDER BY b.name_english, b.id`, [u.id])).rows;
+         JOIN persons p ON p.branch_id = b.id AND p.is_archived = FALSE AND NOT (p.id = ANY($2::uuid[])) WHERE ${inFamilySql('$1::uuid', 'b.family_id')}
+        GROUP BY b.id ORDER BY b.name_english, b.id`, [u.id, behind])).rows;
     const gotras = (await this.db.query<{ name: string; people: number }>(
       `SELECT min(btrim(p.gotra)) AS name, count(*)::int AS people FROM persons p
-        WHERE p.is_archived = FALSE AND ${gotraConfirmedSql('p')} AND ${inFamilySql('$1::uuid', 'p.family_id')}
-        GROUP BY lower(btrim(p.gotra)) ORDER BY 1`, [u.id])).rows;
+        WHERE p.is_archived = FALSE AND ${gotraConfirmedSql('p')} AND ${inFamilySql('$1::uuid', 'p.family_id')} AND NOT (p.id = ANY($2::uuid[]))
+        GROUP BY lower(btrim(p.gotra)) ORDER BY 1`, [u.id, behind])).rows;
     const unknown = (await this.db.query<{ people: number }>(
       `SELECT count(*)::int AS people FROM persons p
-        WHERE p.is_archived = FALSE AND NOT coalesce(${gotraConfirmedSql('p')}, FALSE) AND ${inFamilySql('$1::uuid', 'p.family_id')}`, [u.id])).rows[0].people;
+        WHERE p.is_archived = FALSE AND NOT coalesce(${gotraConfirmedSql('p')}, FALSE) AND ${inFamilySql('$1::uuid', 'p.family_id')}
+          AND NOT (p.id = ANY($2::uuid[]))`, [u.id, behind])).rows[0].people;
     const topicsOf = (match: (row: (typeof counts)[number]) => boolean) => FAMILY_TOPICS.map((topic) => {
       const row = counts.find((x) => x.topic === topic && match(x));
       return { topic, written: row?.written ?? 0, waiting: row?.waiting ?? 0 };

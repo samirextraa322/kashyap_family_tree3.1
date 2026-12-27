@@ -21,7 +21,9 @@ describe('ChatService event group & organizer chat rules (unit, EVT-10, AC-EVT-1
     const query = jest.fn();
     const clientQuery = jest.fn();
     const transaction = jest.fn(async (fn: (c: { query: jest.Mock }) => Promise<unknown>) =>
-      fn({ query: clientQuery }),
+      // No branch is private here, whenever that is asked: it takes none of the queued answers.
+      fn({ query: jest.fn((sql: string, ...rest: unknown[]) =>
+        sql.includes('FROM family_branches WHERE is_private') ? Promise.resolve({ rows: [{ found: false }] }) : clientQuery(sql, ...rest)) as jest.Mock }),
     );
     const db = { query, transaction };
     const audit = { recordAuditIntent: jest.fn() };

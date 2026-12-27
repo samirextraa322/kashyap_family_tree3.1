@@ -1,3 +1,4 @@
+import { branchHidden } from './branch-wall';
 import { familyOfBranchSql, familyOfPersonSql, inFamilySql, FIRST_FAMILY_ID } from './families';
 import { Injectable, Logger } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
@@ -162,6 +163,12 @@ export class DuplicateRepository {
       for (const side of ['person_a_id', 'person_b_id']) {
         conditions.push(`EXISTS (SELECT 1 FROM persons p WHERE p.id = duplicate_candidates.${side} AND p.branch_id = ANY(${branches}))`);
       }
+    }
+
+    const behind = forAccount ? (await branchHidden(client ?? this.db, forAccount)).persons : [];
+    if (behind.length) {
+      params.push(behind);
+      conditions.push(`NOT (person_a_id = ANY($${paramIdx}::uuid[]) OR person_b_id = ANY($${paramIdx++}::uuid[]))`);
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';

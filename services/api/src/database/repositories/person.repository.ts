@@ -1,3 +1,4 @@
+import { branchHidden } from './branch-wall';
 import { normalizeSearchQuery, literalSearchPattern } from '../../modules/genealogy/search-normalization';
 import { Injectable, Logger } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
@@ -359,6 +360,9 @@ export class PersonRepository {
     const usual = appendPersonVisibilityConditions(viewer, params, conditions, { includeArchived: filter.includeArchived, alsoVisible, nameOnlyMatch, connected: connectedIds });
     // COALESCE: an unclaimed row makes the "own record" test NULL, and NOT NULL would not mark it.
     const familyOnlySql = usual ? `NOT COALESCE(${usual}, FALSE)` : 'FALSE';
+    // Before counting and paging: a total never includes somebody a private branch hides (branch-wall.ts).
+    const behind = (await branchHidden(this.db, viewer?.userId)).persons;
+    if (behind.length) conditions.push(`NOT (p.id = ANY($${params.push(behind)}::uuid[]))`);
     let paramIdx = params.length + 1;
 
     let searchScoreSql = '0.0 as similarity_score';

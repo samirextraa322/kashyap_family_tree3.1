@@ -1,3 +1,4 @@
+import { branchHidden } from '../../database/repositories/branch-wall';
 import { familyForWrite, inFamilySql } from '../../database/repositories/families';
 import { searchPattern } from '../../common/search/feed-search';
 import type { PoolClient } from 'pg';
@@ -177,7 +178,10 @@ export class CalendarService {
       const seen=new Set((await this.audiences.invitable({userId,personId:actor.linked_person_id??null,roles:actor.roles},found.filter(r=>!r.invited),tx)).map(p=>p.id));
       const rows=found.filter(r=>r.invited||seen.has(r.id)).map(({userId:id,personId,name})=>({userId:id,personId,name}));
       if(rows.length!==ids.length)throw new ForbiddenException('One or more selected invitees are unavailable in this scope');
-      return {recipientCount:rows.length,recipients:rows};
+      // Named and counted only for those the organizer may see (branch-wall.ts).
+      const behind=new Set((await branchHidden(tx,userId)).accounts);
+      const shown=rows.filter(r=>!behind.has(r.userId));
+      return {recipientCount:shown.length,recipients:shown};
     };
     return client?run(client):this.db.transaction(run);
   }
@@ -219,13 +223,17 @@ export class CalendarService {
     if(outsiders?.rows?.length)throw new ForbiddenException('One or more selected invitees are unavailable in this scope');
     if(!isNewEvent){
       const personIds=[...new Set([...recipientPersonIds.filter((id):id is string=>Boolean(id)),...unclaimedPersonIds])];
+      // An organizer's edit never takes off the list somebody they are not shown (branch-wall.ts).
+      const host=(await client.query('SELECT host_user_id FROM calendar_events WHERE id=$1',[eventId])).rows[0]?.host_user_id;
+      const behind=await branchHidden(client,host);
       await client.query(
         `UPDATE event_invitations SET revoked_at=NOW(),updated_at=NOW()
          WHERE event_id=$1 AND revoked_at IS NULL
+           AND NOT COALESCE(invited_user_id=ANY($4::uuid[]),FALSE) AND NOT COALESCE(invited_person_id=ANY($5::uuid[]),FALSE)
            AND NOT EXISTS(SELECT 1 FROM calendar_events e WHERE e.id=$1 AND e.host_user_id=event_invitations.invited_user_id)
            AND NOT((invited_user_id IS NOT NULL AND invited_user_id=ANY($2::uuid[]))
              OR (invited_person_id IS NOT NULL AND invited_person_id=ANY($3::uuid[])))`,
-        [eventId,userIds,personIds],
+        [eventId,userIds,personIds,behind.accounts,behind.persons],
       );
       if(recipients.length){
         await client.query(
@@ -695,7 +703,7 @@ export class CalendarService {
         proxyRuleAllowed: boolean;
         notDeceased: boolean;
       }
-      const rows=(await client.query<RosterQueryRow>(
+      let rows=(await client.query<RosterQueryRow>(
         `SELECT
            i.id AS "invitationId",
            COALESCE(i.invited_person_id,iu.person_id) AS "personId",
@@ -793,6 +801,9 @@ export class CalendarService {
         if (!r.nameVisible) r.displayName = 'Member';
         if (r.proxyByName && !(r.proxyBy === actor.id || (r.proxyByPersonId && shown.has(r.proxyByPersonId)))) r.proxyByName = 'Member';
       }
+      // Replies of people a private branch hides from this viewer are neither listed nor counted.
+      const behind = await branchHidden(client, actor.id);
+      rows = rows.filter((r) => !(r.userId && behind.accounts.includes(r.userId)) && !(r.personId && behind.persons.includes(r.personId)));
       const photos = await this.photos?.personPhotos(ids.filter((id) => shown.has(id)), actor);
       const nameIds = new Set<string>();
       for (const r of rows) {
@@ -991,7 +1002,7 @@ export class CalendarService {
     const noticeCount=event.canManage?(await this.db.query(`SELECT count(*)::int AS count FROM calendar_events e JOIN user_accounts u ON
         (u.id=e.host_user_id OR EXISTS(SELECT 1 FROM event_invitations i WHERE i.event_id=e.id AND i.revoked_at IS NULL
           AND (i.invited_user_id=u.id OR i.invited_person_id=u.person_id)))
-      WHERE e.id=$1 AND u.id<>$2 AND ${eventVisibility()}`,[event.id,userId])).rows[0].count:undefined;
+      WHERE e.id=$1 AND u.id<>$2 AND ${eventVisibility()} AND NOT (u.id=ANY($3::uuid[]))`,[event.id,userId,(await branchHidden(this.db,userId)).accounts])).rows[0].count:undefined;
     return {
       ...(changes.startsAt||changes.location?{changes}:{}),
       ...(chat?{eventChat:chat}:{}),
@@ -1205,11 +1216,13 @@ export class CalendarService {
     }
     const canManage=!e.recurrence_rule_id&&await this.manageable(e,userId,client);
     let counts:any;
+    const behind=canManage||e.host_user_id===userId?await branchHidden(client??this.db,userId):{accounts:[],persons:[]};
     const selection=canManage&&e.audience_preview_id?(await this.db.query('SELECT selection FROM calendar_audience_previews WHERE id=$1',[e.audience_preview_id],client)).rows[0]?.selection:undefined;
     if(e.host_user_id===userId&&!e.recurrence_rule_id)counts=(await this.db.query(`SELECT count(*) FILTER(WHERE rsvp_status='GOING')::int AS going,
       count(*) FILTER(WHERE rsvp_status='MAYBE')::int AS maybe,count(*) FILTER(WHERE rsvp_status='DECLINED')::int AS declined,
       count(*) FILTER(WHERE rsvp_status='INVITED')::int AS awaiting
-      FROM event_invitations WHERE event_id=$1 AND revoked_at IS NULL`,[e.id],client)).rows[0];
+      FROM event_invitations WHERE event_id=$1 AND revoked_at IS NULL AND NOT COALESCE(invited_user_id=ANY($2::uuid[]),FALSE)
+        AND NOT COALESCE(invited_person_id=ANY($3::uuid[]),FALSE)`,[e.id,behind.accounts,behind.persons],client)).rows[0];
     const rsvpProxies=canManage?(await this.db.query(
       `SELECT i.invited_person_id AS "personId",i.invited_user_id AS "userId",i.rsvp_status AS "response",i.proxy_by AS "proxyBy",
         COALESCE(pn.full_name,'Member') AS "proxyByName",pu.person_id AS "byPersonId"

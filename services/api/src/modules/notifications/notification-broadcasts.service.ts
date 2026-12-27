@@ -1,3 +1,4 @@
+import { branchHidden } from '../../database/repositories/branch-wall';
 import { familyForWrite, FIRST_FAMILY_ID, inFamilySql } from '../../database/repositories/families';
 import type { PoolClient } from 'pg';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
@@ -88,8 +89,8 @@ export class NotificationBroadcastsService {
     const family = await this.authorize(user, input);
     const result = await this.db.query(`SELECT count(*)::int AS count FROM
       (VALUES($1::varchar,$2::uuid,$3::int,$4::uuid[],$5::uuid)) AS b(scope,branch_id,generation,target_user_ids,family_id)
-      CROSS JOIN user_accounts u WHERE ${broadcastEligibility()}`,
-      [input.scope, input.branchId, input.generation, input.targetUserIds, family]);
+      CROSS JOIN user_accounts u WHERE ${broadcastEligibility()} AND NOT (u.id = ANY($6::uuid[]))`,
+      [input.scope, input.branchId, input.generation, input.targetUserIds, family, (await branchHidden(this.db, user.id)).accounts]);
     if (input.targetUserIds && result.rows[0].count !== input.targetUserIds.length) {
       throw new ForbiddenException('One or more selected members are outside the permitted audience');
     }
@@ -134,8 +135,9 @@ export class NotificationBroadcastsService {
           JSON.stringify(old.target_user_ids) !== JSON.stringify(input.targetUserIds)) {
           throw new ConflictException('requestId has already been used for a different notice');
         }
-        const count = (await client.query('SELECT count(*)::int AS count FROM notification_broadcast_recipients WHERE broadcast_id=$1',
-          [old.id])).rows[0].count;
+        const count = (await client.query(
+          'SELECT count(*)::int AS count FROM notification_broadcast_recipients WHERE broadcast_id=$1 AND NOT (user_id = ANY($2::uuid[]))',
+          [old.id, (await branchHidden(client, user.id)).accounts])).rows[0].count;
         return { id: old.id, recipientCount: count, alreadySent: true };
       }
       const id = inserted.rows[0].id;
@@ -148,7 +150,9 @@ export class NotificationBroadcastsService {
       await this.audit.recordAuditIntent({ action: 'NOTIFICATION_BROADCAST_CREATED', entityType: 'NOTIFICATION_BROADCAST',
         entityId: id, actorId: user.id, newValue: { scope: input.scope, branchId: input.branchId,
           generation: input.generation, recipientCount: recipients.rowCount } }, client);
-      return { id, recipientCount: recipients.rowCount, alreadySent: false };
+      // Everybody is sent it; the number told leaves out whom a private branch hides from the sender.
+      const behind = new Set((await branchHidden(client, user.id)).accounts);
+      return { id, recipientCount: recipients.rows.filter((r) => !behind.has(r.user_id)).length, alreadySent: false };
     });
   }
 

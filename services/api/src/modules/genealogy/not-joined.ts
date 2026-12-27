@@ -1,3 +1,4 @@
+import { branchHidden } from '../../database/repositories/branch-wall';
 import { Controller, Get, Header, Injectable, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Role, type NotJoinedDto } from '@kashyap/contracts';
@@ -65,8 +66,9 @@ export class NotJoinedService {
           AND NOT ${livingMinorSql('p')}
           AND ($1::boolean OR p.branch_id = ANY($2::uuid[]))
           AND ${inFamilySql('$3::uuid', 'p.family_id')}
+          AND NOT (p.id = ANY($4::uuid[]))
         ORDER BY b.name_english NULLS LAST, p.generation NULLS LAST, name, p.id LIMIT ${LIST_LIMIT}`,
-      [all, branches, user.id]);
+      [all, branches, user.id, (await branchHidden(this.db, user.id)).persons]);
     return {
       total: rows[0]?.total ?? 0,
       items: rows.map((r) => ({

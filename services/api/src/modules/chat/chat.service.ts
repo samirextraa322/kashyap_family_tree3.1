@@ -1,3 +1,4 @@
+import { branchHidden } from '../../database/repositories/branch-wall';
 import { withoutBranchHidden } from '../auth';
 import { administeredFamilies } from '../../common/authority/may-administer';
 import { mayModerateSenderSql } from '../../database/repositories/families';
@@ -299,8 +300,8 @@ export class ChatService {
     const isParticipant = Boolean(myRow && !myRow.left_at && !myRow.removed_at);
     const memberCount = (
      await client.query<{ count: number }>(
-      'SELECT count(*)::int AS count FROM chat_participants WHERE conversation_id=$1 AND left_at IS NULL AND removed_at IS NULL',
-      [existing.id],
+      'SELECT count(*)::int AS count FROM chat_participants WHERE conversation_id=$1 AND left_at IS NULL AND removed_at IS NULL AND NOT (user_id = ANY($2::uuid[]))',
+       [existing.id, (await branchHidden(client, user.id)).accounts],
      )
     ).rows[0].count;
     return {
@@ -457,9 +458,10 @@ export class ChatService {
         LEFT JOIN user_accounts iu ON iu.id=i.invited_user_id
         LEFT JOIN persons p ON p.id=COALESCE(i.invited_person_id,iu.person_id)
        WHERE i.event_id=$1 AND i.revoked_at IS NULL AND i.rsvp_status IN ('GOING','MAYBE','ATTENDING')
+         AND NOT COALESCE(p.id=ANY($3::uuid[]),FALSE)
          AND NOT EXISTS(SELECT 1 FROM chat_participants m JOIN user_accounts u ON u.id=m.user_id
            WHERE m.conversation_id=$2 AND (u.id=i.invited_user_id OR u.person_id=p.id OR u.id=p.claimed_user_id))`,
-     [id, createdRow.id],
+     [id, createdRow.id, (await branchHidden(client, user.id)).persons],
     )
    ).rows[0];
 
@@ -485,7 +487,7 @@ export class ChatService {
      isParticipant: true,
      myRole: 'OWNER',
      version: createdRow.version,
-     memberCount: 1 + memberIds.length,
+     memberCount: 1 + memberIds.length - (await branchHidden(client, user.id)).accounts.filter((a) => memberIds.includes(a)).length,
      leftOutCount: leftOut.count,
     },
    };
@@ -959,7 +961,9 @@ export class ChatService {
    const found=r.userId!==user.id&&isLivingMinor(r)?HIDDEN_NAME:names.get(r.userId)??HIDDEN_NAME;
    return {userId:r.userId,role:r.role,name:found.name??'Member',nameNepali:found.nepali,nameEnglish:found.english};
   });
-  const count=(await this.db.query('SELECT count(*)::int AS count FROM chat_participants WHERE conversation_id=$1 AND left_at IS NULL AND removed_at IS NULL',[id])).rows[0].count;
+  // The number is of those this member may see (branch-wall.ts).
+  const count=(await this.db.query('SELECT count(*)::int AS count FROM chat_participants WHERE conversation_id=$1 AND left_at IS NULL AND removed_at IS NULL AND NOT (user_id = ANY($2::uuid[]))',
+   [id,(await branchHidden(this.db,user.id)).accounts])).rows[0].count;
   return {id:row.id,type:row.conversation_type,eventId:row.event_id??null,title:row.title,description:row.description,version:row.version,
    myRole:role,lastReadSequence:myState.last_read_sequence,...formatMuteState(myState),canManage:row.is_group&&['OWNER','ADMIN'].includes(role),isOwner:row.is_group&&role==='OWNER',members,memberCount:count};
  }
