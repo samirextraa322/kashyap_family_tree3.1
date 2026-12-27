@@ -1,3 +1,4 @@
+import { branchHidden } from '../../database/repositories/branch-wall';
 import { inFamilySql } from '../../database/repositories/families';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash } from 'crypto';
@@ -400,6 +401,9 @@ export class GenealogyImportService {
       nameNepali: p.nameNepali,
       targetPersonId: p.targetPersonId?.toLowerCase() ?? null,
     }));
+    // The people of a private branch are never offered as a match, whoever runs the import: the answer is the
+    // same for every admin, so a review and its approval still agree (branch-wall.ts).
+    const behind = (await branchHidden(tx, null)).persons;
     const rows = (
       await tx.query<{ source_id: string; person_id: string }>(
         `WITH input_rows AS (
@@ -415,14 +419,14 @@ export class GenealogyImportService {
              ${normalizeNameSqlExpr('n.full_name')} AS norm_name
            FROM persons p
            JOIN person_names n ON n.person_id = p.id
-           WHERE p.branch_id = $2 AND p.is_archived = FALSE
+           WHERE p.branch_id = $2 AND p.is_archived = FALSE AND NOT (p.id = ANY($3::uuid[]))
          )
          SELECT DISTINCT ir.source_id, bn.person_id
            FROM input_rows ir
            JOIN branch_names bn ON bn.norm_name = ir.norm_name
           WHERE ir.target_person_id IS NULL OR bn.person_id <> ir.target_person_id
           ORDER BY ir.source_id, bn.person_id`,
-        [JSON.stringify(input), payload.branchId],
+        [JSON.stringify(input), payload.branchId, behind],
       )
     ).rows;
     const map = new Map<string, string[]>();
@@ -462,12 +466,12 @@ export class GenealogyImportService {
              )
                FROM parent_links pl
                JOIN persons pp ON pp.id = pl.parent_id AND pp.is_archived = FALSE
-              WHERE pl.child_id = t.id
+              WHERE pl.child_id = t.id AND NOT (pp.id = ANY($2::uuid[]))
               ORDER BY pp.gender, pl.created_at
            ) AS parent_names
          FROM persons t
         WHERE t.id = ANY($1::uuid[])`,
-        [unique],
+        [unique, (await branchHidden(tx, null)).persons],
       )
     ).rows;
     const map = new Map<string, LivePersonSummary>();

@@ -110,7 +110,8 @@ describe('MSG-03 chat attachments through the upload-intent pipeline (real Postg
   expect(file.body).toEqual(pngBytes);expect(file.headers['cache-control']).toBe('private, no-store');
   await http().get(issued.body.url).expect(401);
   await http().get(issued.body.url).set('Authorization',auth(author)).expect(403);
-  await http().get(issued.body.url.replace(/sig=[a-f0-9]/,'sig=0')).set('Authorization',auth(reader)).expect(403);
+  // The first character of the signature is always changed to another one, never to itself.
+  await http().get(issued.body.url.replace(/sig=([a-f0-9])/,(_:string,c:string)=>`sig=${c==='0'?'1':'0'}`)).set('Authorization',auth(reader)).expect(403);
   await http().get(`/chat/conversations/${group}/messages/${message.id}/attachment-url`).set('Authorization',auth(outsider)).expect(404);
   await http().get(`/chat/conversations/${group}/messages/${randomUUID()}/attachment-url`).set('Authorization',auth(reader)).expect(404);
   // a link issued before removal stops working at once
