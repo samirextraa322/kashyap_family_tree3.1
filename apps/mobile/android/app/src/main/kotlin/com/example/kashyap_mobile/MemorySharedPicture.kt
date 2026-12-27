@@ -45,7 +45,7 @@ class MemorySharedPicture : ContentProvider() {
         val size = bytes(uri).size
         val columns = projection ?: arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
         return MatrixCursor(columns).apply {
-            addRow(columns.map { when (it) {
+            addRow(columns.map<String, Any?> { when (it) {
                 OpenableColumns.DISPLAY_NAME -> "bansaj.png"
                 OpenableColumns.SIZE -> size
                 else -> null
