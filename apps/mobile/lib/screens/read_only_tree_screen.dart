@@ -1602,7 +1602,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     // As much as can be read at once: everybody, or the person in focus with
     // parents, spouses and children, or fewer of them.
     var shown = bounds;
-    final fitClose = showClose && fit(shown.size) < _readableScale;
+    var fitClose = showClose && fit(shown.size) < _readableScale;
     if (fit(shown.size) < _readableScale) {
       final beside = plan.cards.keys.where((id) => _besides.hasMatch(id));
       final parents = plan.cards.keys.where((id) => _parents.hasMatch(id));
@@ -1613,7 +1613,10 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
       final closeWithKids = plan.around(closeWithKidsIds)!;
       final closeParts = plan.aroundWithParts(closeIds)!;
       final close = plan.around(closeIds)!;
-      if (showClose) {
+      // Hundreds of children are not brought in all at once: then the
+      // person and those beside them, at a size that is read.
+      fitClose = showClose && fit(closeWithKidsParts.size) >= .3;
+      if (fitClose) {
         // Bring the whole close family into view, measured from real cards.
         shown = closeWithKidsParts.inflate(6).intersect(bounds);
       } else {
@@ -1634,7 +1637,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     // Rather a little smaller than cards cut off at the side.
     final wide = viewport.size.width / graph.size.width;
     final scale = _fittedScale = (fitClose
-            ? fit(shown.size).clamp(_lowestScale, 1.0)
+            ? fit(shown.size).clamp(.35, 1.0)
             : math
                 .min(fit(shown.size), wide < _readableScale ? 1.0 : wide)
                 .clamp(_readableScale, 1.0))
