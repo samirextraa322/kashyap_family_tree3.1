@@ -147,6 +147,34 @@ void main() {
     });
   }
 
+  testWidgets('a correction that counts at once says corrected, not added',
+      (tester) async {
+    final api = GenealogyApiService(client: MockClient((r) async => r.method == 'POST'
+        ? jsonResponse({'id': 'request', 'status': 'APPROVED'}, 201)
+        : jsonResponse({'id': 'person', 'primaryNameEnglish': 'Synthetic person'})))
+      ..setAuthToken('mock');
+    addTearDown(api.dispose);
+    await tester.pumpWidget(MaterialApp(
+        home: ChangeRequestScreen(
+            personId: 'person',
+            personName: 'Synthetic person',
+            initialType: 'EDIT_PERSON',
+            apiService: api)));
+    await tester.pumpAndSettle();
+    final name = find.byType(TextField).first;
+    await tester.ensureVisible(name);
+    await tester.enterText(name, 'परीक्षण नाम');
+    await tester.enterText(
+        find.byKey(const ValueKey('new-proposal-reason')), 'Family record');
+    final send = find.byKey(const ValueKey('new-proposal-submit'));
+    await tester.ensureVisible(send);
+    await tester.pumpAndSettle();
+    await tester.tap(send);
+    await tester.pumpAndSettle();
+    expect(find.text('Corrected'), findsOneWidget);
+    expect(find.text('Added'), findsNothing);
+  });
+
   testWidgets('recording a passing asks how it is known; adding another starts clean',
       (tester) async {
     final sent = <Map<String, dynamic>>[];

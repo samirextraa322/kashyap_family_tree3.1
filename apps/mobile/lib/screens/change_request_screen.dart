@@ -1136,7 +1136,9 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
           liveRegion: true,
           child: Text(
               _sentRoute == 'ADDED'
-                  ? copy(ne: 'थपियो', en: 'Added')
+                  ? _changeType == 'EDIT_PERSON'
+                      ? copy(ne: 'सच्याइयो', en: 'Corrected')
+                      : copy(ne: 'थपियो', en: 'Added')
                   : copy(ne: 'पठाइयो', en: 'Sent'),
               textAlign: TextAlign.center, style: theme.headlineSmall),
         ),
