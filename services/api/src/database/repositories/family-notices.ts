@@ -16,6 +16,7 @@ export const FAMILY_NOTICES: Record<string, { ne: string; en: string }> = {
   FAMILY_BRANCH_MOVED: { ne: 'परिवारका शाखामा फेरबदल भएको छ। ७ दिनभित्र फिर्ता गर्न सकिन्छ।', en: 'The branches of your family were changed. It can be undone for 7 days.' },
   FAMILY_BRANCH_MOVE_UNDONE: { ne: 'शाखाको फेरबदल फिर्ता गरिएको छ।', en: 'A change of branches was undone.' },
   FAMILY_BRANCH_NEEDS_ADMIN: { ne: 'एउटा शाखामा व्यवस्थापक छैन। नयाँ व्यवस्थापक चाहिएको छ।', en: 'A branch has no admin. It needs a new one.' },
+  FAMILY_BRANCH_NEW_ADMIN: { ne: 'शाखामा नयाँ व्यवस्थापक तोकिएको छ।', en: 'A branch has a new admin.' },
   FAMILY_BRANCH_ADMIN_OFFERED: { ne: 'शाखा हेरचाह गर्न कसैले तयारी देखाउनुभएको छ।', en: 'Somebody has offered to look after a branch.' },
   FAMILY_CONNECTION_ENDED: { ne: 'दुई परिवारको सम्बन्ध हटाइएको छ।', en: 'A connection between two families was ended.' },
 };

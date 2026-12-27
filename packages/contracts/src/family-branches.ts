@@ -36,6 +36,8 @@ export interface FamilyBranchDto {
   needsSecondAdmin: boolean;
   /** The caller is an admin of it now. */
   isAdmin: boolean;
+  /** Private, no admin left, and the caller is one of its people: they may offer to look after it. */
+  canOfferToLookAfter: boolean;
   /** The caller may rename, split, join, move and archive it (the family owner; some only while it is open). */
   canManage: boolean;
   version: number;

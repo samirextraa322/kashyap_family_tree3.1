@@ -120,4 +120,27 @@ export class FamilyBranchesController {
   changes(@CurrentUser() user: AuthenticatedUser, @Param('familyId') familyId: string) {
     return this.branches.changes(user.id, familyId);
   }
+
+  @Post('family-branches/:id/admin-offers')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'A member offers to look after a private branch that has no admin' })
+  offer(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.branches.offerToLookAfter(user.id, id);
+  }
+
+  @Get('family-branches/:id/admin-offers')
+  @Header('Cache-Control', 'private, no-store')
+  offers(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.branches.offers(user.id, id);
+  }
+
+  @Post('family-branches/:id/admin-offers/:offerId/accept')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Header('Cache-Control', 'private, no-store')
+  accept(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Param('offerId') offerId: string) {
+    return this.branches.acceptOffer(user.id, id, offerId);
+  }
 }
