@@ -771,7 +771,11 @@ export default function DuplicatesPage() {
   }
 
   const actionsDisabled = loadingCompare || merging || dismissing || !idsMatch;
-  const mergeDisabled = actionsDisabled || bothClaimed || missingConflicts.length > 0 || dateContradicts || !justificationReason.trim();
+  // A family branch may stand in the way of keeping this record; the server says so before the button is pressed.
+  const branchRefusal = comparison
+    ? comparison.branchRefusals?.[survivingPersonId === comparison.personB.id ? 'keepB' : 'keepA']
+    : undefined;
+  const mergeDisabled = actionsDisabled || bothClaimed || Boolean(branchRefusal) || missingConflicts.length > 0 || dateContradicts || !justificationReason.trim();
 
   const compareRows: Array<{ label: string; a: string; b: string; isNepali?: boolean }> =
     comparison
@@ -1106,6 +1110,12 @@ export default function DuplicatesPage() {
                         <Alert variant="error" title="Cannot combine these two records">
                           Each of these records is linked to a different member account, so they
                           cannot be combined here.
+                        </Alert>
+                      )}
+
+                      {branchRefusal && (
+                        <Alert variant="error" title="Cannot combine these two records yet">
+                          {branchRefusal}
                         </Alert>
                       )}
 
