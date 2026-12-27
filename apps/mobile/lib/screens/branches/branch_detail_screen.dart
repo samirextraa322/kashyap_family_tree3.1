@@ -94,7 +94,7 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
       if (detail.isOutsideView) {
         if (widget.onBecameOutsideView != null) {
           widget.onBecameOutsideView!();
-        } else {
+        } else if (mounted) {
           await Navigator.pushReplacement<void, void>(
             context,
             MaterialPageRoute<void>(
@@ -394,8 +394,6 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
   Widget build(BuildContext context) {
     final copy = context.launchText;
     final nepali = context.usesNepali;
-    final colors = context.colors;
-    final theme = Theme.of(context);
     final detail = _detail;
     final title = detail?.name(nepali) ??
         widget.initial?.name(nepali) ??
