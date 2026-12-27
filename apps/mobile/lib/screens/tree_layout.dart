@@ -57,8 +57,6 @@ class TreeCell {
 
 enum TreeLineKind { couple, descent }
 
-enum TreeOrientation { vertical, horizontal }
-
 class TreeLine {
   const TreeLine(this.kind, this.from, this.to, this.points,
       {this.waiting = false});
@@ -75,27 +73,13 @@ class TreeLine {
 }
 
 class TreePlan {
-  const TreePlan(
-    this.size,
-    this.cards,
-    this.lines, {
-    this.cells = const {},
-    this.orientation = TreeOrientation.vertical,
-    this.genBands = const {},
-    this.nodeGens = const {},
-  });
+  const TreePlan(this.size, this.cards, this.lines, {this.cells = const {}});
   final Size size;
   final Map<String, Rect> cards;
   final List<TreeLine> lines;
+
+  /// What each card was measured at, with the buttons above and below it.
   final Map<String, TreeCell> cells;
-  final TreeOrientation orientation;
-
-  /// Maps relative generation (`0` = focus, `+1` = parents, `-1` = children)
-  /// to row Y center (vertical) or column X center (horizontal).
-  final Map<int, double> genBands;
-
-  /// Maps node id to relative generation from focus (`0` = focus).
-  final Map<String, int> nodeGens;
 
   /// The smallest frame around those of [ids] that are drawn.
   Rect? around(Iterable<String> ids) {
@@ -282,8 +266,6 @@ class _Layout {
   final cards = <String, Rect>{};
   final lines = <TreeLine>[];
   final _down = <_Level>[];
-  final _genBands = <int, double>{};
-  final _nodeGens = <String, int>{};
 
   TreeCell _cell(String id) => cells[id] ?? const TreeCell(0);
 
@@ -317,10 +299,6 @@ class _Layout {
           level.above;
     }
     _placeFamily(family, 0);
-    _genBands[0] = _down.first.top + _down.first.card / 2;
-    for (var i = 1; i < _down.length; i++) {
-      _genBands[-i] = _down[i].top + _down[i].card / 2;
-    }
     _placeAbove(family.row, family.rowX);
     return _finish();
   }
@@ -444,8 +422,7 @@ class _Layout {
 
   void _placeFamily(_Family family, double x) {
     final level = _down[family.level];
-    _placeRow(family.row, x + family.rowX, level.top, level.card, level.above,
-        gen: -family.level);
+    _placeRow(family.row, x + family.rowX, level.top, level.card, level.above);
     for (final group in family.groups) {
       final seat = group.mate == null ? null : family.row.seat(group.mate!);
       final start = Offset(
@@ -500,7 +477,7 @@ class _Layout {
       for (final (at, kid) in row) {
         final own = kid.row;
         final chips = _people(own).map((cell) => cell.above).reduce(math.max);
-        _placeRow(own, x + at, top, height, chips, gen: -shelf.level);
+        _placeRow(own, x + at, top, height, chips);
         final face = x + at + own.face;
         _hang(from, kid, [
           ...stem,
@@ -528,11 +505,9 @@ class _Layout {
   double _marriageY(_Seat seat, double top, double card, double above) =>
       seat.place == 0 ? top + card / 2 : top - above - seat.place * _lane;
 
-  void _placeRow(_Row row, double x, double top, double card, double above,
-      {required int gen}) {
+  void _placeRow(_Row row, double x, double top, double card, double above) {
     void put(String id, double middle) {
       cards[id] = Rect.fromLTWH(middle - w / 2, top, w, card);
-      _nodeGens[id] = gen;
     }
     final face = x + row.face;
     put(row.spot.id, face);
@@ -570,9 +545,7 @@ class _Layout {
     var under = _down.first;
     var top = under.top;
     var lowest = x, highest = x + root.width;
-    var gen = 0;
     while (below.any((person) => person.$1.parents.isNotEmpty)) {
-      gen++;
       final level = _Level();
       final groups = <_Parents>[];
       for (final (spot, middle) in below) {
@@ -614,8 +587,7 @@ class _Layout {
         final group = groups[i];
         final across = first - lanes[i] * _lane;
         for (final (at, row) in group.rows) {
-          _placeRow(row, group.x + at, level.top, level.card, level.above,
-              gen: gen);
+          _placeRow(row, group.x + at, level.top, level.card, level.above);
           final face = group.x + at + row.face;
           lines.add(TreeLine(
               TreeLineKind.descent,
@@ -633,7 +605,6 @@ class _Layout {
       }
       below = next;
       under = level;
-      _genBands[gen] = level.top + level.card / 2;
       top = level.top;
     }
   }
@@ -682,13 +653,7 @@ class _Layout {
                 [for (final point in line.points) point + move],
                 waiting: line.waiting),
         ],
-        cells: Map.unmodifiable(cells),
-        orientation: TreeOrientation.vertical,
-        genBands: {
-          for (final entry in _genBands.entries)
-            entry.key: entry.value + move.dy,
-        },
-        nodeGens: Map.unmodifiable(_nodeGens));
+        cells: cells);
   }
 }
 
@@ -762,9 +727,11 @@ class _SideCol {
     for (final (mate, mSide, place) in ordered) {
       if (mate == null) continue;
       final mPos = positions[mate]!;
+      // The space between this spouse and whoever stands next to them
+      // towards the person.
       final gapMidY = mSide < 0
           ? mPos.$1 + mPos.$2 + mPos.$4 + coupleGap / 2
-          : pPos.$1 + pPos.$2 + pPos.$4 + coupleGap / 2;
+          : mPos.$1 - mPos.$3 - coupleGap / 2;
       seats.add(_SideSeat(
         mate,
         mSide,
@@ -830,8 +797,6 @@ class _SidewaysLayout {
   final cards = <String, Rect>{};
   final lines = <TreeLine>[];
   final _right = <_SideLevel>[];
-  final _genBands = <int, double>{};
-  final _nodeGens = <String, int>{};
 
   static const _colDrop = 22.0;
   static const _colRise = 26.0;
@@ -844,16 +809,12 @@ class _SidewaysLayout {
       final over = _right[i - 1], level = _right[i];
       level.left = over.left +
           w +
-          over.arches * _lane +
           _colDrop +
           over.lanes * _lane +
-          _colRise;
+          _colRise +
+          level.arches * _lane;
     }
     _placeFamily(family, 0);
-    _genBands[0] = _right.first.left + w / 2;
-    for (var i = 1; i < _right.length; i++) {
-      _genBands[-i] = _right[i].left + w / 2;
-    }
     _placeLeft(family.col, family.colY);
     return _finish();
   }
@@ -867,8 +828,7 @@ class _SidewaysLayout {
 
     final drops = <(int?, double)>[
       (null, col.face),
-      for (final seat in col.seats)
-        (seat.mate, seat.place == 0 ? seat.gapMidY : seat.centerY),
+      for (final seat in col.seats) (seat.mate, seat.gapMidY),
     ]..sort((a, b) => a.$2.compareTo(b.$2));
 
     var y = 0.0;
@@ -911,17 +871,17 @@ class _SidewaysLayout {
 
   void _placeFamily(_SideFamily family, double y) {
     final level = _right[family.depth];
-    _placeCol(family.col, level.left, y + family.colY, gen: -family.depth);
+    _placeCol(family.col, level.left, y + family.colY);
     for (final group in family.groups) {
       final seat = group.mate == null ? null : family.col.seat(group.mate!);
+      // From a couple: on their line, then across the gap between them.
       final startX = seat == null
           ? level.left + w
           : seat.place == 0
               ? level.left + w / 2
-              : level.left + w + seat.place * _lane;
+              : level.left - seat.place * _lane;
       final startY = y + group.dropY;
-      final acrossX =
-          level.left + w + level.arches * _lane + _colDrop + group.lane * _lane;
+      final acrossX = level.left + w + _colDrop + group.lane * _lane;
       final from = [
         family.col.spot.id,
         if (seat != null) family.col.spot.mates[seat.mate].id,
@@ -946,21 +906,19 @@ class _SidewaysLayout {
     }
   }
 
-  void _placeCol(_SideCol col, double left, double top, {required int gen}) {
+  void _placeCol(_SideCol col, double left, double top) {
     final primaryRect = Rect.fromLTWH(left, top + col.primaryTop, w, col.primaryHeight);
     cards[col.spot.id] = primaryRect;
-    _nodeGens[col.spot.id] = gen;
 
     for (final seat in col.seats) {
       final mate = col.spot.mates[seat.mate];
       final mCell = _cell(mate.id);
       final mRect = Rect.fromLTWH(left, top + seat.topY, w, mCell.card);
       cards[mate.id] = mRect;
-      _nodeGens[mate.id] = gen;
       if (seat.place == 0) {
         final x = left + w / 2;
-        final y1 = seat.side < 0 ? mRect.bottom : primaryRect.bottom;
-        final y2 = seat.side < 0 ? primaryRect.top : mRect.top;
+        final y1 = seat.side < 0 ? primaryRect.top : primaryRect.bottom;
+        final y2 = seat.side < 0 ? mRect.bottom : mRect.top;
         lines.add(TreeLine(
           TreeLineKind.couple,
           [col.spot.id],
@@ -969,19 +927,22 @@ class _SidewaysLayout {
           waiting: mate.waiting,
         ));
       } else {
-        final archX = left + w + seat.place * _lane;
+        // Arches stand on the left, where no line to a child runs. The one
+        // standing farthest leaves nearest the middle, so they nest.
+        final archX = left - seat.place * _lane;
+        final lean = primaryRect.height / 2 * seat.place / (col.arches + 1);
         final leaveY = seat.side < 0
-            ? primaryRect.top + math.min(primaryRect.height * 0.35, 10.0 + (seat.place - 1) * _lane)
-            : primaryRect.bottom - math.min(primaryRect.height * 0.35, 10.0 + (seat.place - 1) * _lane);
+            ? primaryRect.top + lean
+            : primaryRect.bottom - lean;
         lines.add(TreeLine(
           TreeLineKind.couple,
           [col.spot.id],
           mate.id,
           [
-            Offset(primaryRect.right, leaveY),
+            Offset(primaryRect.left, leaveY),
             Offset(archX, leaveY),
             Offset(archX, mRect.center.dy),
-            Offset(mRect.right, mRect.center.dy),
+            Offset(mRect.left, mRect.center.dy),
           ],
           waiting: mate.waiting,
         ));
@@ -992,11 +953,10 @@ class _SidewaysLayout {
   void _placeLeft(_SideCol root, double y) {
     var right = [(root.spot, y + root.face)];
     var left = _right.first.left;
+    var under = _right.first;
     var lowest = y, highest = y + root.height;
-    var gen = 0;
 
     while (right.any((p) => p.$1.parents.isNotEmpty)) {
-      gen++;
       final level = _SideLevel();
       final groups = <_SideParents>[];
       for (final (spot, midY) in right) {
@@ -1024,18 +984,14 @@ class _SidewaysLayout {
         for (final group in groups)
           (group.childY, [for (final (atY, col) in group.cols) group.y + atY + col.face]),
       ]);
-      final firstX = left - _colRise;
-      level.left = firstX -
-          lanes.reduce(math.max) * _lane -
-          _colDrop -
-          level.arches * _lane -
-          w;
+      final firstX = left - under.arches * _lane - _colRise;
+      level.left = firstX - lanes.reduce(math.max) * _lane - _colDrop - w;
       final next = <(TreeSpot, double)>[];
       for (var i = 0; i < groups.length; i++) {
         final group = groups[i];
         final acrossX = firstX - lanes[i] * _lane;
         for (final (atY, col) in group.cols) {
-          _placeCol(col, level.left, group.y + atY, gen: gen);
+          _placeCol(col, level.left, group.y + atY);
           final faceY = group.y + atY + col.face;
           lines.add(TreeLine(
             TreeLineKind.descent,
@@ -1053,8 +1009,8 @@ class _SidewaysLayout {
         }
       }
       right = next;
-      _genBands[gen] = level.left + w / 2;
       left = level.left;
+      under = level;
     }
   }
 
@@ -1108,14 +1064,7 @@ class _SidewaysLayout {
             waiting: line.waiting,
           ),
       ],
-      cells: Map.unmodifiable(cells),
-      orientation: TreeOrientation.horizontal,
-      genBands: {
-        for (final entry in _genBands.entries)
-          entry.key: entry.value + move.dx,
-      },
-      nodeGens: Map.unmodifiable(_nodeGens),
-    );
+      cells: cells);
   }
 }
 

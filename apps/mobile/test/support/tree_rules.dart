@@ -5,7 +5,7 @@ import 'package:kashyap_mobile/screens/tree_layout.dart';
 
 /// What must hold for the drawing of any family.
 void checkPlan(TreeSpot root, TreePlan plan, Map<String, TreeCell> cells,
-    {String reason = ''}) {
+    {String reason = '', bool sideways = false}) {
   Rect whole(String id) {
     final card = plan.cards[id]!, cell = cells[id]!;
     return Rect.fromLTRB(card.left, card.top - cell.above, card.right,
@@ -82,13 +82,18 @@ void checkPlan(TreeSpot root, TreePlan plan, Map<String, TreeCell> cells,
     final to = plan.cards[line.to]!;
     expect(onEdge(end, to), isTrue, reason: '$name ends off the card');
     if (line.kind == TreeLineKind.descent) {
-      expect((end - to.topCenter).distance, lessThan(.01), reason: name);
+      expect((end - (sideways ? to.centerLeft : to.topCenter)).distance,
+          lessThan(.01),
+          reason: name);
     }
     if (line.from.length == 1) {
       expect(onEdge(start, plan.cards[line.from.single]!), isTrue,
           reason: '$name starts off the card');
       if (line.kind == TreeLineKind.descent) {
-        expect((start - plan.cards[line.from.single]!.bottomCenter).distance,
+        final from = plan.cards[line.from.single]!;
+        expect(
+            (start - (sideways ? from.centerRight : from.bottomCenter))
+                .distance,
             lessThan(.01),
             reason: name);
       }

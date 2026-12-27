@@ -227,6 +227,8 @@ void main() {
               above: chance(.1) ? 56 : 0, below: chance(.1) ? 60 : 0),
       };
       checkPlan(root, layoutTree(root, sizes), sizes, reason: 'family $seed');
+      checkPlan(root, layoutTreeSideways(root, sizes), sizes,
+          reason: 'sideways family $seed', sideways: true);
     }
   });
 
