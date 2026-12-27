@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { AlertTriangle, ShieldCheck } from 'lucide-react';
-import { Role } from '@kashyap/contracts';
+import { Role, type AuthSessionDto } from '@kashyap/contracts';
 import { ApiClient } from '../../lib/api-client';
 import { useAuth } from '../../context/auth-context';
 import { safeNext } from '../../lib/session';
@@ -23,6 +23,10 @@ export default function LoginPage() {
   const [step, setStep] = useState<'PHONE' | 'OTP' | 'ACCESS_DENIED'>('PHONE');
   const emailPilot = process.env.NEXT_PUBLIC_ENABLE_EMAIL_PILOT === 'true';
   const [emailMethod, setEmailMethod] = useState(emailPilot);
+  const [byPassword, setByPassword] = useState(true);
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const withPassword = emailMethod && byPassword;
   const [phoneNumber, setPhoneNumber] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [otpSessionId, setOtpSessionId] = useState('');
@@ -80,6 +84,51 @@ export default function LoginPage() {
     }
   };
 
+  /** Signed in, by code or password: only the people this portal is for go on. */
+  const enter = (session: AuthSessionDto) => {
+    const hasAdminPrivilege =
+      session.user.roles.includes(Role.SUPER_ADMIN) ||
+      session.user.roles.includes(Role.CENTRAL_ADMIN) ||
+      session.user.roles.includes(Role.BRANCH_ADMIN) ||
+      session.user.roles.includes(Role.BRANCH_VERIFIER);
+
+    const editor = isEditorOnly(session.user.roles);
+    const culturalEntry =
+      new URLSearchParams(window.location.search).get('next') === '/cultural' &&
+      session.user.roles.some((r) => r !== Role.GUEST && r !== Role.REGISTERED_USER);
+    const lookupEntry =
+      new URLSearchParams(window.location.search).get('next') === '/lookup' &&
+      session.user.roles.some((r) =>
+        [Role.SUPER_ADMIN, Role.CENTRAL_ADMIN, Role.BRANCH_ADMIN, Role.BRANCH_VERIFIER].includes(
+          r,
+        ),
+      );
+    if (!hasAdminPrivilege && !editor && !culturalEntry && !lookupEntry) {
+      setPendingUserPhone(session.user.phoneNumber || phoneNumber);
+      setStep('ACCESS_DENIED');
+      return;
+    }
+
+    login(session);
+    const next = new URLSearchParams(window.location.search).get('next');
+    router.push(afterSignIn(next, session.user.roles));
+  };
+
+  const handlePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setIsSubmitting(true);
+    try {
+      const session = await ApiClient.passwordLogin(phoneNumber.trim(), password);
+      setPassword('');
+      enter(session);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Could not sign in');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -99,32 +148,7 @@ export default function LoginPage() {
         emailMethod,
       );
 
-      const hasAdminPrivilege =
-        session.user.roles.includes(Role.SUPER_ADMIN) ||
-        session.user.roles.includes(Role.CENTRAL_ADMIN) ||
-        session.user.roles.includes(Role.BRANCH_ADMIN) ||
-        session.user.roles.includes(Role.BRANCH_VERIFIER);
-
-      const editor = isEditorOnly(session.user.roles);
-      const culturalEntry =
-        new URLSearchParams(window.location.search).get('next') === '/cultural' &&
-        session.user.roles.some((r) => r !== Role.GUEST && r !== Role.REGISTERED_USER);
-      const lookupEntry =
-        new URLSearchParams(window.location.search).get('next') === '/lookup' &&
-        session.user.roles.some((r) =>
-          [Role.SUPER_ADMIN, Role.CENTRAL_ADMIN, Role.BRANCH_ADMIN, Role.BRANCH_VERIFIER].includes(
-            r,
-          ),
-        );
-      if (!hasAdminPrivilege && !editor && !culturalEntry && !lookupEntry) {
-        setPendingUserPhone(session.user.phoneNumber);
-        setStep('ACCESS_DENIED');
-        return;
-      }
-
-      login(session);
-      const next = new URLSearchParams(window.location.search).get('next');
-      router.push(afterSignIn(next, session.user.roles));
+      enter(session);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Verification failed');
     } finally {
@@ -177,7 +201,7 @@ export default function LoginPage() {
           )}
 
           {step === 'PHONE' && (
-            <form onSubmit={handleRequestOtp} aria-busy={isSubmitting} className="space-y-5">
+            <form onSubmit={withPassword ? handlePassword : handleRequestOtp} aria-busy={isSubmitting} className="space-y-5">
               {!emailPilot && (
                 <button
                   type="button"
@@ -207,7 +231,7 @@ export default function LoginPage() {
                   <input
                     id="login-phone"
                     ref={phoneInput}
-                    autoComplete={emailMethod ? 'email' : 'tel-national'}
+                    autoComplete={withPassword ? 'username' : emailMethod ? 'email' : 'tel-national'}
                     inputMode={emailMethod ? 'email' : 'tel'}
                     aria-describedby={error ? 'phone-help login-error' : 'phone-help'}
                     aria-invalid={Boolean(error)}
@@ -227,15 +251,69 @@ export default function LoginPage() {
                 </p>
               </div>
 
+              {withPassword && (
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <label htmlFor="login-password" className="text-sm font-medium text-slate-700">
+                      Password
+                    </label>
+                    <button
+                      type="button"
+                      aria-pressed={showPassword}
+                      aria-label="Show password"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="inline-flex min-h-[44px] items-center text-xs font-medium text-maroon-700 hover:underline sm:min-h-0"
+                    >
+                      {showPassword ? 'Hide' : 'Show'}
+                    </button>
+                  </div>
+                  <input
+                    id="login-password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    aria-describedby={error ? 'password-help login-error' : 'password-help'}
+                    aria-invalid={Boolean(error)}
+                    disabled={isSubmitting}
+                    required
+                    maxLength={128}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="block w-full rounded-[14px] border border-[#E2D5BC] bg-white px-4 py-2.5 text-base text-[#1F1A17] focus:border-[#A8182D] focus:outline-none focus:ring-2 focus:ring-[#A8182D]/15 disabled:bg-[#F3F0EB]"
+                  />
+                  <p id="password-help" className="mt-2 text-xs text-slate-600">
+                    The same password as in the Bansaj app. No password yet? Set one in the app under Settings, Password.
+                  </p>
+                </div>
+              )}
+
               <Button
                 type="submit"
                 variant="primary"
                 size="lg"
-                disabled={isSubmitting || !phoneNumber.trim()}
+                disabled={isSubmitting || !phoneNumber.trim() || (withPassword && !password)}
                 className="w-full"
               >
-                {isSubmitting ? 'Sending code...' : 'Send OTP'}
+                {withPassword
+                  ? isSubmitting ? 'Signing in...' : 'Sign in'
+                  : isSubmitting ? 'Sending code...' : 'Send OTP'}
               </Button>
+
+              {emailMethod && (
+                <div className="text-center">
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => {
+                      setByPassword(!byPassword);
+                      setPassword('');
+                      setError(null);
+                    }}
+                    className="inline-flex min-h-[44px] items-center text-sm font-medium text-maroon-700 underline underline-offset-2 hover:text-maroon-900"
+                  >
+                    {byPassword ? 'Email me a code instead' : 'Use my password instead'}
+                  </button>
+                </div>
+              )}
             </form>
           )}
 

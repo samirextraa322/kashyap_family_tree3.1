@@ -220,6 +220,20 @@ export class ApiClient {
     return data;
   }
 
+  static async passwordLogin(email: string, password: string): Promise<AuthSessionDto> {
+    const res = await apiFetch(`${API_BASE}/auth/email/password/web-login`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) return data;
+    if (res.status === 429) throw new Error('Too many tries. Wait a few minutes, or sign in with a code.');
+    if (res.status === 401) throw new Error('The email or password is not right. If you never set a password, sign in with a code.');
+    throw new Error('Could not sign in just now. Please try again.');
+  }
+
   static async refreshToken(dto?: RefreshTokenDto): Promise<AuthSessionDto> {
     const res = await apiFetch(`${API_BASE}/auth/refresh`, {
       method: 'POST',

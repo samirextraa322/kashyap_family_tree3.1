@@ -30,12 +30,7 @@ export class EmailAuthController {
     const session = await this.email.verify(body, req.ip || req.socket.remoteAddress || 'unknown',
       req.headers['user-agent'] || 'unknown');
     if (!('refreshToken' in session)) throw new ForbiddenException('Invalid login purpose');
-    res.cookie('refreshToken', session.refreshToken, { httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: process.env.NODE_ENV === 'production' ? 'strict' : 'lax',
-      path: '/', maxAge: 30 * 24 * 60 * 60 * 1000 });
-    const { refreshToken: _refreshToken, ...browserSession } = session;
-    return browserSession;
+    return this.browserSession(session, res);
   }
 
   @Post('native/verify')
@@ -89,6 +84,20 @@ export class EmailAuthController {
     }
   }
 
+  /** The portal's sign-in: the same check and the same limit, but the long-lived token goes only into the cookie. */
+  @Post('password/web-login')
+  @Header('Cache-Control', 'no-store')
+  @HttpCode(200)
+  async passwordWebLogin(@Body() body: PasswordLoginDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    try {
+      return this.browserSession(await this.password.login(body, req.ip || req.socket.remoteAddress || 'unknown',
+        req.headers['user-agent'] || 'unknown'), res);
+    } catch (error) {
+      if (error instanceof PasswordRateLimitException) res.setHeader('Retry-After', String(error.retryAfterSeconds));
+      throw error;
+    }
+  }
+
   @Get('password')
   @UseGuards(JwtAuthGuard)
   @Header('Cache-Control', 'no-store')
@@ -118,5 +127,14 @@ export class EmailAuthController {
       }
       throw error;
     }
+  }
+
+  private browserSession<T extends { refreshToken?: string }>(session: T, res: Response): Omit<T, 'refreshToken'> {
+    res.cookie('refreshToken', session.refreshToken, { httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: process.env.NODE_ENV === 'production' ? 'strict' : 'lax',
+      path: '/', maxAge: 30 * 24 * 60 * 60 * 1000 });
+    const { refreshToken: _refreshToken, ...rest } = session;
+    return rest;
   }
 }

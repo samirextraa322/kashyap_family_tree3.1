@@ -169,6 +169,30 @@ describe('AUTH-1 email + password with PostgreSQL and Redis', () => {
     expect(withOrigin.status).toBe(403);
   }, 60000);
 
+  it('signs the portal in with the long-lived token in the cookie only, under the same limit', async () => {
+    const member = await signUpByCode();
+    await req('POST', '/auth/email/password', { password: 'garden-lantern-9' }, member.accessToken);
+    const web = (password: string) => req('POST', '/auth/email/password/web-login', { email: member.email, password },
+      undefined, { origin: 'http://localhost:3002' });
+
+    const good = await web('garden-lantern-9');
+    expect(good.status).toBe(200);
+    expect(good.headers.get('cache-control')).toContain('no-store');
+    expect(typeof good.body.accessToken).toBe('string');
+    expect(good.body.user).toEqual(member.user);
+    expect(JSON.stringify(good.body)).not.toContain('refreshToken');
+    const cookie = good.headers.get('set-cookie') ?? '';
+    expect(cookie).toMatch(/^refreshToken=[^;]+;/);
+    expect(cookie).toContain('HttpOnly');
+
+    const wrong = await web('wrong-password-99');
+    expect(wrong.status).toBe(401);
+    expect(wrong.headers.get('set-cookie')).toBeNull();
+    // Tries in the portal and in the app count together.
+    for (let i = 0; i < 9; i++) await req('POST', '/auth/email/password/login', { email: member.email, password: 'wrong-password-99' });
+    expect((await web('garden-lantern-9')).status).toBe(429);
+  }, 60000);
+
   it('throttles above 10 attempts identically for existing and unknown addresses without storing plain email', async () => {
     const unknown = uniqueEmail();
     for (let i = 0; i < 10; i++) {

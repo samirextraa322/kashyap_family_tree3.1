@@ -23,6 +23,7 @@ const OPEN: Record<string, string> = {
   'POST /auth/email/verify': 'signing in',
   'POST /auth/email/native/verify': 'signing in',
   'POST /auth/email/password/login': 'signing in',
+  'POST /auth/email/password/web-login': 'signing in to the portal',
   'GET /qr-join': 'QR-JOIN: says only that joining by a relative\'s QR code is switched on; 404 while off',
   'POST /qr-join/open': 'QR-JOIN: a signed-out phone that scanned a relative\'s code; the 256-bit secret is the proof, two names are the answer',
   'POST /qr-join/ask': 'QR-JOIN: a signed-out phone asks to join by a code a close relative is showing; makes nothing but a waiting request',
