@@ -37,7 +37,7 @@ import { FamilyAdmins, Roles } from '../auth/decorators/roles.decorator';
 @Controller('claims')
 export class ClaimsController {
   constructor(private readonly claimsService: ClaimsService, private readonly memberDisputes: MemberDisputesService,
-    private readonly reviewQueue: ClaimReviewQueueService) {}
+    private readonly reviewQueue?: ClaimReviewQueueService) {}
 
   @Post()
   @UseGuards(JwtAuthGuard)
@@ -89,7 +89,7 @@ export class ClaimsController {
   @Header('Cache-Control', 'private, no-store')
   @UseGuards(JwtAuthGuard)
   async toDecide(@CurrentUser() user: AuthenticatedUser, @Query('familyId') familyId?: unknown) {
-    return this.reviewQueue.toDecide(user, familyId);
+    return this.reviewQueue!.toDecide(user, familyId);
   }
 
   @Get(':id')
