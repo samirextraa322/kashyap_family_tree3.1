@@ -1,0 +1,57 @@
+import { Body, Controller, Get, Header, HttpCode, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
+import { assertFamilyBranchesEnabled } from '../../platform/config/family-branches';
+import { AuthenticatedUser, CurrentUser, JwtAuthGuard } from '../auth';
+import { FamilyBranchesService } from './branches.service';
+
+/** FAMILY_BRANCHES_ENABLED: off, none of these exist. */
+class BranchesSwitchGuard {
+  canActivate(): boolean {
+    assertFamilyBranchesEnabled();
+    return true;
+  }
+}
+
+@ApiTags('Family branches')
+@ApiBearerAuth()
+@Controller()
+@UseGuards(BranchesSwitchGuard, JwtAuthGuard)
+export class FamilyBranchesController {
+  constructor(private readonly branches: FamilyBranchesService) {}
+
+  @Get('families/:familyId/branches')
+  @Header('Cache-Control', 'private, no-store')
+  list(@CurrentUser() user: AuthenticatedUser, @Param('familyId') familyId: string) {
+    return this.branches.list(user.id, familyId);
+  }
+
+  @Post('families/:familyId/branches')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Make a branch from an ancestor' })
+  create(@CurrentUser() user: AuthenticatedUser, @Param('familyId') familyId: string, @Body() body: unknown) {
+    return this.branches.create(user.id, familyId, body);
+  }
+
+  @Post('families/:familyId/branches/preview')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
+  @Header('Cache-Control', 'private, no-store')
+  preview(@CurrentUser() user: AuthenticatedUser, @Param('familyId') familyId: string, @Body() body: unknown) {
+    return this.branches.preview(user.id, familyId, body);
+  }
+
+  @Get('family-branches/:id')
+  @Header('Cache-Control', 'private, no-store')
+  one(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.branches.one(user.id, id);
+  }
+
+  @Patch('family-branches/:id')
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
+  @Header('Cache-Control', 'private, no-store')
+  rename(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: unknown) {
+    return this.branches.rename(user.id, id, body);
+  }
+}

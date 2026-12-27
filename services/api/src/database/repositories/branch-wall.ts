@@ -1,0 +1,119 @@
+import { accountsOfPersonsSql, blockedBetweenSql } from './family-door';
+
+/**
+ * Family branches (docs/20-Many-Families-Plan.md, "Branches"): who belongs to a branch, and whom a private branch
+ * hides. This file is the only place that decides either; the wall (modules/auth/family-wall.ts) and every list
+ * ask it. Do not write the rule a second time.
+ *
+ * WHO BELONGS. Everybody below one of the branch's starting people (its first ancestor, and lines moved in),
+ * stopping where another branch starts; and their husbands and wives who have no branch by descent of their own.
+ * Somebody below two branches belongs to both. It is worked out each time, so a child added later is in at once.
+ *
+ * WHAT A PRIVATE BRANCH HIDES. Its people from everybody who is not one of them; and from its people, the living
+ * people of the family's other branches. Never hidden: a branch's first ancestor, people in no branch (the shared
+ * ancestors among them), the viewer's own record, and connected households — spouse, parents, children, brothers
+ * and sisters; the spouse's parents, brothers and sisters; and the same seen from their side. A block between the
+ * two accounts closes that door. The rule only ever hides: what a connected relative then sees is decided as before.
+ *
+ * A link that is not verified puts nobody inside (it opens nothing), but does keep the person at its far end
+ * private.
+ */
+type Queryable = { query(sql: string, params?: unknown[]): Promise<unknown> };
+
+const SURE_PARENT = (l: string) => `(${l}.confidence = 'VERIFIED' AND ${l}.parent_type IN ('BIOLOGICAL', 'ADOPTIVE'))`;
+const STANDING = (s: string) => `(${s}.status IS NULL OR ${s}.status IN ('CURRENT', 'WIDOWED'))`;
+
+/**
+ * CTEs for `WITH RECURSIVE`: broots, bdown and bmembers(branch_id, person_id, sure, private) of the families that
+ * `families` selects. `sure`: by verified links only.
+ */
+export const branchMembershipCtes = (families: string): string => `
+  broots AS (
+    SELECT r.branch_id, r.person_id, r.is_first, b.is_private, b.family_id FROM family_branch_roots r
+      JOIN family_branches b ON b.id = r.branch_id AND b.status = 'ACTIVE'
+     WHERE b.family_id IN (${families})),
+  bdown(branch_id, person_id, sure, private) AS (
+    SELECT branch_id, person_id, TRUE, is_private FROM broots
+    UNION
+    SELECT d.branch_id, l.child_id, d.sure AND ${SURE_PARENT('l')}, d.private
+      FROM bdown d JOIN parent_links l ON l.parent_id = d.person_id
+     WHERE NOT EXISTS (SELECT 1 FROM broots r WHERE r.person_id = l.child_id)),
+  bmarried AS (
+    SELECT person_id AS one, spouse_id AS other, status, confidence FROM spouse_links
+    UNION ALL SELECT spouse_id, person_id, status, confidence FROM spouse_links),
+  bmembers AS (
+    SELECT branch_id, person_id, sure, private FROM bdown
+    UNION
+    SELECT d.branch_id, s.other, d.sure AND s.confidence = 'VERIFIED' AND ${STANDING('s')}, d.private
+      FROM bdown d JOIN bmarried s ON s.one = d.person_id
+     WHERE (s.status IS NULL OR s.status NOT IN ('DIVORCED', 'CANCELLED'))
+       AND NOT EXISTS (SELECT 1 FROM bdown own WHERE own.person_id = s.other AND own.sure))`;
+
+/** SQL that selects the person ids a private branch hides from the account in `account` (NULL: a visitor). */
+export function hiddenPersonsSql(account: string): string {
+  const me = `(SELECT ${account} AS id)`;
+  return `WITH RECURSIVE
+  walled AS (SELECT DISTINCT family_id FROM family_branches WHERE status = 'ACTIVE' AND is_private),
+  ${branchMembershipCtes('SELECT family_id FROM walled')},
+  me AS (
+    SELECT fm.person_id AS id FROM family_memberships fm WHERE fm.account_id = ${account} AND fm.status = 'ACTIVE' AND fm.person_id IS NOT NULL
+    UNION SELECT u.person_id FROM user_accounts u WHERE u.id = ${account} AND u.person_id IS NOT NULL),
+  mine AS (SELECT DISTINCT m.branch_id FROM bmembers m JOIN me ON me.id = m.person_id WHERE m.sure),
+  closed AS (SELECT DISTINCT p.family_id FROM bmembers m JOIN me ON me.id = m.person_id JOIN persons p ON p.id = m.person_id WHERE m.private),
+  behind AS (
+    SELECT m.person_id FROM bmembers m WHERE m.private AND m.branch_id NOT IN (SELECT branch_id FROM mine)
+    UNION
+    SELECT m.person_id FROM bmembers m JOIN persons p ON p.id = m.person_id
+     WHERE p.living_status <> 'DECEASED' AND p.family_id IN (SELECT family_id FROM closed)
+       AND NOT EXISTS (SELECT 1 FROM bmembers x WHERE x.person_id = m.person_id AND x.branch_id IN (SELECT branch_id FROM mine))),
+  plinks AS (SELECT l.parent_id, l.child_id FROM parent_links l WHERE ${SURE_PARENT('l')}),
+  couples AS (SELECT s.one, s.other FROM bmarried s WHERE s.confidence = 'VERIFIED' AND ${STANDING('s')}),
+  sp AS (SELECT c.other AS id FROM couples c JOIN me ON me.id = c.one),
+  par AS (SELECT l.parent_id AS id FROM plinks l JOIN me ON me.id = l.child_id),
+  kid AS (SELECT l.child_id AS id FROM plinks l JOIN me ON me.id = l.parent_id),
+  sib AS (SELECT l.child_id AS id FROM plinks l JOIN par ON par.id = l.parent_id),
+  near AS (
+    SELECT id FROM sp UNION SELECT id FROM par UNION SELECT id FROM kid UNION SELECT id FROM sib
+    UNION SELECT l.parent_id FROM plinks l JOIN sp ON sp.id = l.child_id
+    UNION SELECT other_child.child_id FROM sp JOIN plinks up ON up.child_id = sp.id JOIN plinks other_child ON other_child.parent_id = up.parent_id
+    UNION SELECT c.other FROM couples c JOIN sib ON sib.id = c.one
+    UNION SELECT c.other FROM couples c JOIN kid ON kid.id = c.one
+    UNION SELECT l.parent_id FROM couples c JOIN kid ON kid.id = c.one JOIN plinks l ON l.child_id = c.other),
+  connected AS (
+    SELECT n.id FROM near n WHERE NOT ${blockedBetweenSql(me, accountsOfPersonsSql('n.id'))})
+  SELECT b.person_id FROM behind b
+   WHERE b.person_id NOT IN (SELECT person_id FROM broots WHERE is_first)
+     AND b.person_id NOT IN (SELECT id FROM me)
+     AND b.person_id NOT IN (SELECT id FROM connected)`;
+}
+
+export interface BranchHidden {
+  /** Person ids. */
+  persons: string[];
+  /** The accounts behind them. */
+  accounts: string[];
+}
+
+const NOTHING: BranchHidden = { persons: [], accounts: [] };
+
+/** Is any branch private? While none is, nothing below does anything and every answer is as before. */
+export async function anyPrivateBranch(db: Queryable): Promise<boolean> {
+  const found = (await db.query("SELECT EXISTS(SELECT 1 FROM family_branches WHERE is_private) AS found")) as { rows?: Array<{ found: boolean }> };
+  return found.rows?.[0]?.found === true;
+}
+
+/** Whom private branches hide from this account now. Nothing is kept between requests. */
+export async function branchHidden(db: Queryable, accountId: string | null | undefined): Promise<BranchHidden> {
+  if (!(await anyPrivateBranch(db))) return NOTHING;
+  const found = (await db.query(
+    `WITH gone AS MATERIALIZED (${hiddenPersonsSql('$1::uuid')})
+     SELECT person_id AS id, FALSE AS account FROM gone
+     UNION SELECT account_id, TRUE FROM family_memberships WHERE person_id IN (SELECT person_id FROM gone)
+     UNION SELECT id, TRUE FROM user_accounts WHERE person_id IN (SELECT person_id FROM gone)`,
+    [accountId || null],
+  )) as { rows: Array<{ id: string; account: boolean }> };
+  return {
+    persons: found.rows.filter((r) => !r.account).map((r) => r.id),
+    accounts: found.rows.filter((r) => r.account && r.id !== accountId).map((r) => r.id),
+  };
+}

@@ -24,6 +24,7 @@ export const PERSON_REFERENCES: Readonly<Record<string, 'MOVE' | 'HISTORY'>> = {
   'family_code_uses.account_person_id': 'MOVE',
   'family_code_uses.issuer_person_id': 'MOVE',
   'family_codes.issuer_person_id': 'MOVE',
+  'family_branch_roots.person_id': 'MOVE',
   'family_connections.a_person_id': 'MOVE',
   'family_connections.a_spouse_id': 'MOVE',
   'family_connections.b_person_id': 'MOVE',
@@ -149,6 +150,9 @@ export async function moveRecordsForMerge(
 
   // Where the family lives. The owner's choices, consent and audience branch stay exactly as they were.
   await move('household_locations', 'person_id');
+  // Where a family branch starts: a person starts at most one, and the survivor's own place stays.
+  await run('DELETE FROM family_branch_roots WHERE person_id = $1 AND EXISTS (SELECT 1 FROM family_branch_roots WHERE person_id = $2)');
+  await move('family_branch_roots', 'person_id');
 
   // Memorial: one for each person. The survivor's words win; what it lacks is taken from the other.
   await run(`UPDATE person_memorials k SET

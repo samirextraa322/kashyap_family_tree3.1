@@ -1,0 +1,302 @@
+import { ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
+import type { PoolClient } from 'pg';
+import type {
+  FamilyBranchDetailDto, FamilyBranchDto, FamilyBranchesDto, FamilyBranchPreviewDto,
+} from '@kashyap/contracts';
+import { allowedFields, uuid } from '../../common/validation/request-fields';
+import { DatabaseService } from '../../database/database.service';
+import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
+import { branchHidden, branchMembershipCtes } from '../../database/repositories/branch-wall';
+
+export const BRANCH_NAME_LENGTH = 60;
+const BRANCHES_PER_FAMILY = 40;
+
+const notFound = () => new NotFoundException({ errorCode: 'FAMILY_BRANCH_NOT_FOUND', message: 'Branch not found' });
+export const branchRefusal = (status: number, errorCode: string, message: string, messageNepali: string) =>
+  new HttpException({ statusCode: status, code: errorCode, errorCode, message, messageNepali }, status);
+const ownerOnly = () => new ForbiddenException({ errorCode: 'FAMILY_OWNER_REQUIRED', message: 'Only the family owner can do this' });
+const privateInTheWay = () => branchRefusal(409, 'BRANCH_PRIVATE',
+  'A private branch is in the way. Its admins have to open it first.',
+  'निजी शाखाका कारण यो मिल्दैन। पहिले त्यस शाखाका व्यवस्थापकले खुला गर्नुपर्छ।');
+
+interface Me { accountId: string; familyId: string; role: 'OWNER' | 'ADMIN' | 'MEMBER'; personId: string | null }
+export interface BranchRow {
+  id: string; family_id: string; name_nepali: string | null; name_english: string | null; status: string;
+  is_private: boolean; privacy_changed_at: Date | null; version: number;
+}
+interface Name { ne: string; en: string }
+
+/** A name of a branch: the same plain characters as the name of a family. */
+function branchName(value: unknown, field: string): string | null {
+  if (value === undefined || value === null) return null;
+  const text = typeof value === 'string' ? value.normalize('NFC').replace(/\s+/g, ' ').trim() : null;
+  if (text === '') return null;
+  if (text === null || [...text].length > BRANCH_NAME_LENGTH ||
+      !/^(?:[\p{L}\p{M}\p{N} .,'’()\-&/।]|‌|‍)+$/u.test(text) || !/\p{L}/u.test(text)) {
+    throw new HttpException({ statusCode: 400, errorCode: 'NAME_INVALID', field, message: 'Use a short name with letters, numbers and simple marks.',
+      messageNepali: 'अक्षर, अंक र साधारण चिह्न भएको छोटो नाम राख्नुहोस्।' }, 400);
+  }
+  return text;
+}
+
+/**
+ * Making and looking after family branches. Who belongs to one and what a private one hides is decided in
+ * database/repositories/branch-wall.ts, never here. Every change holds the family's row, so changes take turns.
+ *
+ * The family owner manages open branches. No change that the owner makes may put anybody into, or take anybody out
+ * of, a private branch ({@link keepingPrivate}): that is how the owner cannot look inside one by moving people.
+ */
+@Injectable()
+export class FamilyBranchesService {
+  constructor(private readonly db: DatabaseService, private readonly audit: AuditOutboxRepository) {}
+
+  // ---- Reading
+
+  async list(accountId: string, familyId: string): Promise<FamilyBranchesDto> {
+    const id = uuid(familyId, 'family');
+    return this.db.transaction(async (tx) => {
+      const me = await this.member(tx, accountId, id);
+      return { familyId: id, branches: await this.views(tx, me), canCreate: me.role === 'OWNER' };
+    });
+  }
+
+  async one(accountId: string, branchId: string): Promise<FamilyBranchDetailDto> {
+    const id = uuid(branchId, 'branch');
+    return this.db.transaction(async (tx) => {
+      const { me } = await this.branch(tx, accountId, id);
+      return this.detail(tx, me, id);
+    });
+  }
+
+  // ---- Making and naming
+
+  async preview(accountId: string, familyId: string, body: unknown): Promise<FamilyBranchPreviewDto> {
+    const id = uuid(familyId, 'family');
+    allowedFields(body, ['personId']);
+    const personId = uuid((body as { personId?: unknown }).personId, 'personId').toLowerCase();
+    let preview: FamilyBranchPreviewDto | undefined;
+    const undone = new Error('preview');
+    // Made exactly as the real one would be, counted, and rolled back.
+    await this.db.transaction(async (tx) => {
+      const me = await this.owner(tx, accountId, id);
+      const branchId = await this.make(tx, me, personId, 'Preview', 'Preview');
+      const members = new Set((await this.visible(tx, me, (await this.members(tx, id)).get(branchId))));
+      const children = (await tx.query<{ id: string }>(
+        `SELECT DISTINCT l.child_id AS id FROM parent_links l JOIN persons p ON p.id = l.child_id AND p.is_archived = FALSE
+          WHERE l.parent_id = $1 AND l.confidence = 'VERIFIED'`, [personId])).rows.map((r) => r.id).filter((c) => members.has(c));
+      const names = await this.names(tx, children);
+      const byChild = [];
+      for (const child of children) {
+        const below = (await tx.query<{ id: string }>(
+          `WITH RECURSIVE down(id) AS (SELECT $1::uuid UNION SELECT l.child_id FROM down JOIN parent_links l ON l.parent_id = down.id AND l.confidence = 'VERIFIED')
+           SELECT id FROM down UNION SELECT s.spouse_id FROM down JOIN spouse_links s ON s.person_id = down.id
+           UNION SELECT s.person_id FROM down JOIN spouse_links s ON s.spouse_id = down.id`, [child])).rows;
+        byChild.push({ personId: child, nameNepali: names.get(child)!.ne, nameEnglish: names.get(child)!.en, peopleCount: below.filter((b) => members.has(b.id)).length });
+      }
+      preview = { peopleCount: members.size, byChild };
+      throw undone;
+    }).catch((error) => { if (error !== undone) throw error; });
+    return preview!;
+  }
+
+  async create(accountId: string, familyId: string, body: unknown): Promise<FamilyBranchDetailDto> {
+    const id = uuid(familyId, 'family');
+    allowedFields(body, ['personId', 'nameNepali', 'nameEnglish', 'adminPersonIds']);
+    const input = body as Record<string, unknown>;
+    const personId = uuid(input.personId, 'personId').toLowerCase();
+    const [ne, en] = this.namePair(input);
+    return this.db.transaction(async (tx) => {
+      const me = await this.owner(tx, accountId, id);
+      const branchId = await this.make(tx, me, personId, ne, en);
+      await this.record(tx, 'FAMILY_BRANCH_MADE', branchId, accountId, {});
+      return this.detail(tx, me, branchId);
+    });
+  }
+
+  async rename(accountId: string, branchId: string, body: unknown): Promise<FamilyBranchDetailDto> {
+    const id = uuid(branchId, 'branch');
+    allowedFields(body, ['nameNepali', 'nameEnglish', 'version']);
+    const input = body as Record<string, unknown>;
+    const [ne, en] = this.namePair(input);
+    return this.db.transaction(async (tx) => {
+      const { me, branch } = await this.branch(tx, accountId, id);
+      if (me.role !== 'OWNER') throw ownerOnly();
+      if (input.version !== branch.version) {
+        throw branchRefusal(409, 'BRANCH_CHANGED', 'This branch has changed. Look again before saving.', 'यो शाखा फेरिएको छ। फेरि हेरेर मात्र राख्नुहोस्।');
+      }
+      await tx.query('UPDATE family_branches SET name_nepali = $2, name_english = $3, version = version + 1, updated_at = NOW() WHERE id = $1', [id, ne, en]);
+      await this.record(tx, 'FAMILY_BRANCH_RENAMED', id, accountId, {});
+      return this.detail(tx, me, id);
+    });
+  }
+
+  private namePair(input: Record<string, unknown>): [string | null, string | null] {
+    const pair: [string | null, string | null] = [branchName(input.nameNepali, 'nameNepali'), branchName(input.nameEnglish, 'nameEnglish')];
+    if (!pair[0] && !pair[1]) {
+      throw branchRefusal(400, 'NAME_REQUIRED', 'A branch needs a name.', 'शाखाको नाम चाहिन्छ।');
+    }
+    return pair;
+  }
+
+  /** A new branch from this ancestor, inside the caller's transaction. */
+  private async make(tx: PoolClient, me: Me, personId: string, ne: string | null, en: string | null): Promise<string> {
+    const many = (await tx.query("SELECT count(*)::int AS n FROM family_branches WHERE family_id = $1 AND status = 'ACTIVE'", [me.familyId])).rows[0];
+    if (many.n >= BRANCHES_PER_FAMILY) throw branchRefusal(409, 'TOO_MANY_BRANCHES', 'This family has enough branches.', 'यस परिवारमा धेरै शाखा भइसके।');
+    await this.startingPerson(tx, me.familyId, personId);
+    if ((await tx.query('SELECT 1 FROM family_branch_roots WHERE person_id = $1 AND is_first', [personId])).rows.length) {
+      throw branchRefusal(409, 'BRANCH_STARTS_THERE', 'A branch already starts from this person.', 'यस व्यक्तिबाट एउटा शाखा पहिले नै सुरु भएको छ।');
+    }
+    return this.keepingPrivate(tx, me.familyId, async () => {
+      const branchId = (await tx.query(
+        'INSERT INTO family_branches (family_id, name_nepali, name_english, created_by) VALUES ($1, $2, $3, $4) RETURNING id',
+        [me.familyId, ne, en, me.accountId])).rows[0].id as string;
+      // A line that was moved into another branch starts its own from now.
+      await tx.query('DELETE FROM family_branch_roots WHERE person_id = $1', [personId]);
+      await tx.query('INSERT INTO family_branch_roots (person_id, branch_id, family_id, is_first) VALUES ($1, $2, $3, TRUE)', [personId, branchId, me.familyId]);
+      return branchId;
+    });
+  }
+
+  /** Somebody of this family with at least one child recorded; a branch of nobody below is not a branch. */
+  private async startingPerson(tx: PoolClient, familyId: string, personId: string): Promise<void> {
+    const found = (await tx.query<{ children: boolean }>(
+      `SELECT EXISTS(SELECT 1 FROM parent_links l JOIN persons c ON c.id = l.child_id AND c.is_archived = FALSE
+              WHERE l.parent_id = p.id AND l.confidence = 'VERIFIED' AND l.parent_type IN ('BIOLOGICAL', 'ADOPTIVE')) AS children
+         FROM persons p WHERE p.id = $1 AND p.family_id = $2 AND p.is_archived = FALSE FOR SHARE OF p`, [personId, familyId])).rows[0];
+    if (!found) throw new NotFoundException({ errorCode: 'PERSON_NOT_FOUND', message: 'Person not found' });
+    if (!found.children) {
+      throw branchRefusal(409, 'BRANCH_NEEDS_DESCENDANTS', 'A branch starts from somebody with children in the tree.',
+        'वंशवृक्षमा सन्तान भएका व्यक्तिबाट मात्र शाखा सुरु हुन्छ।');
+    }
+  }
+
+  /** Runs a change and refuses it (rolling everything back) if anybody entered or left a private branch by it. */
+  async keepingPrivate<T>(tx: PoolClient, familyId: string, change: () => Promise<T>): Promise<T> {
+    const inside = async () => (await tx.query<{ of: string }>(
+      `WITH RECURSIVE ${branchMembershipCtes('$1::uuid')}
+       SELECT DISTINCT branch_id::text || ' ' || person_id::text || ' ' || sure::text AS of FROM bmembers WHERE private ORDER BY 1`, [familyId]))
+      .rows.map((r) => r.of).join(',');
+    const before = await inside();
+    const result = await change();
+    if (await inside() !== before) throw privateInTheWay();
+    return result;
+  }
+
+  // ---- Shared
+
+  async member(tx: PoolClient, accountId: string, familyId: string): Promise<Me> {
+    // One change of a family's branches at a time.
+    await tx.query('SELECT 1 FROM families WHERE id = $1 FOR UPDATE', [familyId]);
+    const found = (await tx.query(
+      `SELECT m.role, m.person_id FROM family_memberships m JOIN families f ON f.id = m.family_id AND f.status = 'ACTIVE'
+        WHERE m.account_id = $1 AND m.family_id = $2 AND m.status = 'ACTIVE' FOR SHARE OF m`, [accountId, familyId])).rows[0];
+    // Somebody who has only signed in belongs to nobody's branches.
+    if (!found || !(await tx.query("SELECT 1 FROM user_roles WHERE user_id = $1 AND role NOT IN ('GUEST', 'REGISTERED_USER')", [accountId])).rows.length) {
+      throw new NotFoundException({ errorCode: 'FAMILY_NOT_FOUND', message: 'Family not found' });
+    }
+    return { accountId, familyId, role: found.role, personId: found.person_id };
+  }
+
+  async owner(tx: PoolClient, accountId: string, familyId: string): Promise<Me> {
+    const me = await this.member(tx, accountId, familyId);
+    if (me.role !== 'OWNER') throw ownerOnly();
+    return me;
+  }
+
+  /** A branch in use, of a family the caller is in; else the answer for a branch that does not exist. */
+  async branch(tx: PoolClient, accountId: string, branchId: string): Promise<{ me: Me; branch: BranchRow }> {
+    const of = (await tx.query('SELECT family_id FROM family_branches WHERE id = $1', [branchId])).rows[0];
+    if (!of) throw notFound();
+    const me = await this.member(tx, accountId, of.family_id).catch(() => { throw notFound(); });
+    const branch = (await tx.query<BranchRow>("SELECT * FROM family_branches WHERE id = $1 AND status = 'ACTIVE' FOR UPDATE", [branchId])).rows[0];
+    if (!branch) throw notFound();
+    return { me, branch };
+  }
+
+  /** For each branch in use: the people who belong to it by verified links and are still in the tree. */
+  async members(tx: PoolClient, familyId: string): Promise<Map<string, string[]>> {
+    const rows = (await tx.query<{ branch_id: string; person_id: string }>(
+      `WITH RECURSIVE ${branchMembershipCtes('$1::uuid')}
+       SELECT DISTINCT m.branch_id, m.person_id FROM bmembers m JOIN persons p ON p.id = m.person_id AND p.is_archived = FALSE
+        WHERE m.sure ORDER BY 1, 2`, [familyId])).rows;
+    const by = new Map<string, string[]>();
+    for (const row of rows) by.set(row.branch_id, [...(by.get(row.branch_id) ?? []), row.person_id]);
+    return by;
+  }
+
+  /** Without whom the wall keeps from this viewer. */
+  private async visible(tx: PoolClient, me: Me, ids: readonly string[] = []): Promise<string[]> {
+    const hidden = new Set((await branchHidden(tx, me.accountId)).persons);
+    return ids.filter((id) => !hidden.has(id));
+  }
+
+  async names(tx: PoolClient, ids: readonly string[]): Promise<Map<string, Name>> {
+    const rows = (await tx.query<{ person_id: string; language: string; full_name: string }>(
+      'SELECT person_id, language, full_name FROM person_names WHERE person_id = ANY($1::uuid[]) ORDER BY is_primary DESC, created_at', [ids])).rows;
+    return new Map(ids.map((id) => {
+      const mine = rows.filter((r) => r.person_id === id);
+      const named = (language: string) => mine.find((r) => r.language === language)?.full_name ?? mine[0]?.full_name;
+      return [id, { ne: named('ne') ?? 'अज्ञात', en: named('en') ?? 'Unknown' }];
+    }));
+  }
+
+  /** The admins who still count: a member of the branch, with a working account. */
+  async admins(tx: PoolClient, branchId: string, members: readonly string[]): Promise<Array<{ account_id: string; person_id: string }>> {
+    return (await tx.query<{ account_id: string; person_id: string }>(
+      `SELECT a.account_id, m.person_id FROM family_branch_admins a
+         JOIN family_branches b ON b.id = a.branch_id
+         JOIN family_memberships m ON m.account_id = a.account_id AND m.family_id = b.family_id AND m.status = 'ACTIVE'
+         JOIN user_accounts u ON u.id = a.account_id AND u.is_active AND NOT u.is_suspended AND u.deleted_at IS NULL
+        WHERE a.branch_id = $1 AND m.person_id = ANY($2::uuid[]) ORDER BY a.added_at, a.account_id`, [branchId, members])).rows;
+  }
+
+  private async views(tx: PoolClient, me: Me, only: string | null = null): Promise<FamilyBranchDto[]> {
+    const branches = (await tx.query<BranchRow & { first: string | null }>(
+      `SELECT b.*, r.person_id AS first FROM family_branches b LEFT JOIN family_branch_roots r ON r.branch_id = b.id AND r.is_first
+        WHERE b.family_id = $1 AND b.status = 'ACTIVE' AND ($2::uuid IS NULL OR b.id = $2::uuid) ORDER BY b.created_at, b.id`, [me.familyId, only])).rows;
+    if (!branches.length) return [];
+    const members = await this.members(tx, me.familyId);
+    const hidden = new Set((await branchHidden(tx, me.accountId)).persons);
+    const out: FamilyBranchDto[] = [];
+    for (const branch of branches) {
+      const people = members.get(branch.id) ?? [];
+      const isMember = !!me.personId && people.includes(me.personId);
+      const inside = !branch.is_private || isMember;
+      const admins = await this.admins(tx, branch.id, people);
+      // The owner sees who looks after a private branch, by name only: nothing that opens a person.
+      const listed = inside || me.role === 'OWNER' ? admins : [];
+      const names = await this.names(tx, [...listed.map((a) => a.person_id), ...(branch.first ? [branch.first] : [])]);
+      const person = (id: string) => ({ nameNepali: names.get(id)!.ne, nameEnglish: names.get(id)!.en });
+      out.push({
+        branchId: branch.id, familyId: branch.family_id, nameNepali: branch.name_nepali, nameEnglish: branch.name_english,
+        isPrivate: branch.is_private,
+        firstAncestor: branch.first ? { personId: branch.first, ...person(branch.first) } : null,
+        peopleCount: inside ? people.filter((id) => !hidden.has(id)).length : null,
+        isMember,
+        admins: listed.map((a) => ({
+          ...(inside && !hidden.has(a.person_id) ? { personId: a.person_id } : {}), ...person(a.person_id), me: a.account_id === me.accountId,
+        })),
+        needsSecondAdmin: (inside || me.role === 'OWNER') && admins.length < 2,
+        isAdmin: admins.some((a) => a.account_id === me.accountId),
+        canManage: me.role === 'OWNER',
+        version: branch.version,
+      });
+    }
+    return out;
+  }
+
+  async detail(tx: PoolClient, me: Me, branchId: string): Promise<FamilyBranchDetailDto> {
+    const [view] = await this.views(tx, me, branchId);
+    if (!view) throw notFound();
+    const people = view.isPrivate && !view.isMember ? [] : await this.visible(tx, me, (await this.members(tx, me.familyId)).get(branchId));
+    const names = await this.names(tx, people);
+    return { ...view, members: people.map((id) => ({ personId: id, nameNepali: names.get(id)!.ne, nameEnglish: names.get(id)!.en })) };
+  }
+
+  /** Ids only: the audit trail is read by the app's own admins, who do not look inside a family. */
+  async record(tx: PoolClient, action: string, branchId: string, actorId: string, value: Record<string, unknown>): Promise<void> {
+    await this.audit.recordAuditIntent({
+      action, entityType: 'FAMILY_BRANCH', entityId: branchId, actorId, actorRole: 'MEMBER', oldValue: null, newValue: value,
+    }, tx);
+  }
+}
