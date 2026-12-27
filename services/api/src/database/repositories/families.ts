@@ -71,6 +71,13 @@ export const reportedInFamiliesSql = (account: string, families: string): string
   `EXISTS (SELECT 1 FROM user_accounts su JOIN persons sp ON sp.id = su.person_id WHERE su.id = ${account} AND sp.family_id = ANY(${families}::uuid[]))`;
 
 /**
+ * SQL: may this moderator read and decide a report about this sender's message? The sender shares a family with
+ * them, and they are the main admin (`central`, a boolean parameter) or an admin of the sender's own family.
+ */
+export const mayModerateSenderSql = (viewer: string, sender: string, central: string, families: string): string =>
+  `(${sharesFamilySql(viewer, sender)} AND (${central} OR ${reportedInFamiliesSql(sender, families)}))`;
+
+/**
  * SQL that finds a row when these accounts (a uuid[] parameter) have no family all of them belong to. A group of
  * them would show people of one family to people of another.
  */

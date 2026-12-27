@@ -1,5 +1,5 @@
 import { administeredFamilies } from '../../common/authority/may-administer';
-import { reportedInFamiliesSql } from '../../database/repositories/families';
+import { mayModerateSenderSql } from '../../database/repositories/families';
 import { sharesFamilySql, noSharedFamilySql } from '../../database/repositories/families';
 import { assertReportQuota } from '../../common/abuse/report-quota';
 import { ChatMediaService } from './chat-media.service';
@@ -1077,7 +1077,7 @@ export class ChatService {
    EXISTS(SELECT 1 FROM chat_message_attachments link JOIN media_assets a ON a.id=link.asset_id WHERE link.message_id=m.id AND m.deleted_at IS NULL AND a.quarantine_status='CLEAN' AND a.retention_status='ACTIVE') AS "hasAttachment",
    CASE WHEN m.deleted_at IS NULL THEN m.message_text ELSE '' END AS content,m.deleted_at IS NOT NULL AS "isDeleted"
    FROM chat_message_reports r JOIN chat_messages m ON m.id=r.message_id
-   WHERE ${sharesFamilySql('$1::uuid','m.sender_id')} AND ($2 OR ${reportedInFamiliesSql('m.sender_id','$3')})
+   WHERE ${mayModerateSenderSql('$1::uuid','m.sender_id','$2','$3')}
    ORDER BY r.created_at DESC,r.id LIMIT 100`,[user.id,central,families])).rows;
  }
  async resolveReport(reportId:string,user:AuthenticatedUser,body:any){
@@ -1095,7 +1095,7 @@ export class ChatService {
    if(message.sender_id===user.id)throw new ForbiddenException('Another moderator must review your message');
    // The main admin decides about the first family's messages, a family's admin about their own family's; any
    // other report does not exist for them.
-   if(!(await client.query(`SELECT 1 FROM chat_messages m WHERE m.id=$1 AND ${sharesFamilySql('$2::uuid','m.sender_id')} AND ($3 OR ${reportedInFamiliesSql('m.sender_id','$4')})`,[report.message_id,user.id,central,families])).rows.length)throw new NotFoundException('Report not found');
+   if(!(await client.query(`SELECT 1 FROM chat_messages m WHERE m.id=$1 AND ${mayModerateSenderSql('$2::uuid','m.sender_id','$3','$4')}`,[report.message_id,user.id,central,families])).rows.length)throw new NotFoundException('Report not found');
    if(body.decision==='REMOVED'){
     await client.query('UPDATE chat_messages SET deleted_at=coalesce(deleted_at,NOW()) WHERE id=$1',[report.message_id]);
     await client.query(`UPDATE elder_question_answers SET hidden_at=coalesce(hidden_at,NOW()),hidden_by=coalesce(hidden_by,$2),
