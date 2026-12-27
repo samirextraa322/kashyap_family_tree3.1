@@ -102,7 +102,7 @@ export class FamilyBranchesService {
     // Made exactly as the real one would be, counted, and rolled back.
     await this.db.transaction(async (tx) => {
       const me = await this.owner(tx, accountId, id);
-      const branchId = await this.make(tx, me, personId, 'Preview', 'Preview');
+      const { branchId } = await this.make(tx, me, personId, 'Preview', 'Preview');
       const members = new Set((await this.visible(tx, me, (await this.members(tx, id)).get(branchId))));
       const children = (await tx.query<{ id: string }>(
         `SELECT DISTINCT l.child_id AS id FROM parent_links l JOIN persons p ON p.id = l.child_id AND p.is_archived = FALSE
@@ -131,9 +131,12 @@ export class FamilyBranchesService {
     const admins = this.personIds(input.adminPersonIds, 2);
     return this.db.transaction(async (tx) => {
       const me = await this.owner(tx, accountId, id);
-      const branchId = await this.make(tx, me, personId, ne, en);
+      const { branchId, changeId, ids } = await this.make(tx, me, personId, ne, en);
       await this.record(tx, 'FAMILY_BRANCH_MADE', branchId, accountId, {});
-      for (const admin of admins) await this.appoint(tx, me, branchId, admin);
+      if (admins.length) {
+        for (const admin of admins) await this.appoint(tx, me, branchId, admin);
+        await tx.query('UPDATE family_branch_changes SET after = $2 WHERE id = $1', [changeId, JSON.stringify(await this.snapshot(tx, ids))]);
+      }
       return this.detail(tx, me, branchId);
     });
   }
@@ -457,7 +460,7 @@ export class FamilyBranchesService {
   }
 
   /** One change of the branches, remembered so that it can be undone. */
-  private async change(tx: PoolClient, me: Me, kind: ChangeRow['kind'], branchId: string, other: string | null, work: () => Promise<unknown>): Promise<void> {
+  private async change(tx: PoolClient, me: Me, kind: ChangeRow['kind'], branchId: string, other: string | null, work: () => Promise<unknown>): Promise<string> {
     const ids = [branchId, ...(other ? [other] : [])];
     const count = async () => new Set([...await this.members(tx, me.familyId)].flatMap(([b, people]) => people.map((p) => `${b} ${p}`)));
     const before = await this.snapshot(tx, ids);
@@ -476,6 +479,7 @@ export class FamilyBranchesService {
     await this.record(tx, 'FAMILY_BRANCH_CHANGED', branchId, me.accountId, { changeId, kind });
     await this.tell(tx, 'FAMILY_BRANCH_MOVED', branchId, me.accountId,
       [...await this.adminAccounts(tx, ids), ...before.admins.map((a) => a.account_id)]);
+    return changeId;
   }
 
   private async adminAccounts(tx: PoolClient, branchIds: string[]): Promise<string[]> {
@@ -555,7 +559,7 @@ export class FamilyBranchesService {
   }
 
   /** A new branch from this ancestor, inside the caller's transaction. */
-  private async make(tx: PoolClient, me: Me, personId: string, ne: string | null, en: string | null): Promise<string> {
+  private async make(tx: PoolClient, me: Me, personId: string, ne: string | null, en: string | null): Promise<{ branchId: string; changeId: string; ids: string[] }> {
     const many = (await tx.query("SELECT count(*)::int AS n FROM family_branches WHERE family_id = $1 AND status = 'ACTIVE'", [me.familyId])).rows[0];
     if (many.n >= BRANCHES_PER_FAMILY) throw branchRefusal(409, 'TOO_MANY_BRANCHES', 'This family has enough branches.', 'यस परिवारमा धेरै शाखा भइसके।');
     await this.startingPerson(tx, me.familyId, personId);
@@ -564,14 +568,14 @@ export class FamilyBranchesService {
     }
     const branchId = randomUUID();
     const from = (await tx.query<{ branch_id: string }>('SELECT branch_id FROM family_branch_roots WHERE person_id = $1', [personId])).rows[0]?.branch_id;
-    await this.change(tx, me, 'CREATE', branchId, from ?? null, async () => {
+    const changeId = await this.change(tx, me, 'CREATE', branchId, from ?? null, async () => {
       await tx.query('INSERT INTO family_branches (id, family_id, name_nepali, name_english, created_by) VALUES ($1, $2, $3, $4, $5)',
         [branchId, me.familyId, ne, en, me.accountId]);
       // A line that was moved into another branch starts its own from now.
       await tx.query('DELETE FROM family_branch_roots WHERE person_id = $1', [personId]);
       await tx.query('INSERT INTO family_branch_roots (person_id, branch_id, family_id, is_first) VALUES ($1, $2, $3, TRUE)', [personId, branchId, me.familyId]);
     });
-    return branchId;
+    return { branchId, changeId, ids: [branchId, ...(from ? [from] : [])] };
   }
 
   /** Somebody of this family with at least one child recorded; a branch of nobody below is not a branch. */
