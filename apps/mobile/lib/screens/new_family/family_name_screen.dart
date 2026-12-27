@@ -82,15 +82,20 @@ class _FamilyNameScreenState extends State<FamilyNameScreen> {
 
     return Scaffold(
       body: SafeArea(
+        left: false,
+        right: false,
         child: SingleChildScrollView(
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: pageInsets(
+          padding: balancedPageInsets(
             context,
             const EdgeInsets.fromLTRB(20, 8, 20, 24),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 640),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
               _StepTopBar(
                 backKey: const Key('family-name-back'),
                 onBack: widget.onBack,
@@ -271,7 +276,9 @@ class _FamilyNameScreenState extends State<FamilyNameScreen> {
                   textAlign: TextAlign.center,
                 ),
               ),
-            ],
+                ],
+              ),
+            ),
           ),
         ),
       ),

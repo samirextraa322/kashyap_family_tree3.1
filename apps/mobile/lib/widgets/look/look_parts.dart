@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
@@ -7,6 +9,16 @@ import 'app_icon.dart';
 /// above the phone's own gesture bar.
 EdgeInsets pageInsets(BuildContext context, EdgeInsets base) =>
     base + EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom);
+
+/// Horizontal insets balanced to the larger side cut-out so sideways pages
+/// stay clear of the camera while remaining centred on screen.
+EdgeInsets balancedPageInsets(BuildContext context, EdgeInsets base) {
+  final pad = MediaQuery.paddingOf(context);
+  final side = math.max(pad.left, pad.right);
+  return base +
+      EdgeInsets.symmetric(horizontal: side) +
+      EdgeInsets.only(bottom: pad.bottom);
+}
 
 /// Day over month in a soft tile, for a list of dates. The caller passes words
 /// already in the chosen language; nothing is converted here.
