@@ -961,10 +961,13 @@ class _HomeDashboardState extends State<HomeDashboard>
         authenticated && !linked && (_profile != null || _claimStatus != null);
     final now = widget.now?.call() ?? DateTime.now();
     // Coming up: today's birthday or next event large, plus one more small.
+    // Unanswered invitations are always eligible even beyond 30 days so Home
+    // never says "no family dates" while an event waits for a reply.
     final eligibleDates = [
       for (final item in _upcoming?.items ?? const <FamilyDateItem>[])
         if (!item.hasPassed(now) &&
             (item.daysAway <= 1 ||
+                _asksMe(item) ||
                 item.daysAway <= 30 && (item.isBirthday || !item.isPrivate)))
           item
     ];
@@ -1038,7 +1041,7 @@ class _HomeDashboardState extends State<HomeDashboard>
     final header = Padding(
         key: const ValueKey('home-header'),
         padding: EdgeInsets.only(
-            bottom: MediaQuery.textScalerOf(context).scale(10) > 12 ? 2 : 6),
+            bottom: MediaQuery.textScalerOf(context).scale(10) > 12 ? 0 : 6),
         child: PageHeader(
             actions: widget.headerActions ?? const [],
             below: _dateHero(context),
@@ -1535,23 +1538,27 @@ class _HomeDashboardState extends State<HomeDashboard>
         ),
       );
     }
+    final large = MediaQuery.textScalerOf(context).scale(10) > 12;
     return Wrap(
       key: const Key('home-date'),
       crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 13,
-      runSpacing: 4,
+      spacing: large ? 10 : 13,
+      runSpacing: 2,
       children: [
         Text(
           context.bsDayMonth(bs),
-          style: theme.textTheme.headlineMedium?.copyWith(
+          style: (large
+                  ? theme.textTheme.titleLarge
+                  : theme.textTheme.headlineMedium)
+              ?.copyWith(
             fontWeight: FontWeight.w700,
-            height: usesNepali ? 1.18 : 1.08,
+            height: usesNepali ? 1.15 : 1.08,
             color: colors.text,
           ),
         ),
         Container(
           width: 1.5,
-          height: 34,
+          height: large ? 26 : 34,
           color: AppTheme.gold.withValues(alpha: 0.65),
         ),
         Column(
@@ -1565,7 +1572,7 @@ class _HomeDashboardState extends State<HomeDashboard>
                 fontWeight: FontWeight.w600,
               ),
             ),
-            if (bsYear != null)
+            if (bsYear != null && !large)
               Text(
                 bsYear,
                 style: theme.textTheme.bodySmall?.copyWith(

@@ -94,7 +94,7 @@ void main() {
       });
       await tester.pumpWidget(_app(_home(api)));
       await tester.pumpAndSettle();
-      expect(find.text('Needs your reply'), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-next-reply-far')), findsOneWidget);
       expect(find.textContaining('Far wedding'), findsWidgets);
       expect(find.textContaining('No family dates'), findsNothing);
     });

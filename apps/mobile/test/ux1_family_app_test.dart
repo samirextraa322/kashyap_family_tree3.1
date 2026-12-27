@@ -618,6 +618,8 @@ void main() {
         locale: const Locale('en'),
       ));
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('home-search-button')));
+      await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('family-search-query')), 'Hari');
       await tester.pumpAndSettle();
       expect(find.text('Hari Prasad'), findsOneWidget);
@@ -626,9 +628,11 @@ void main() {
 
       // Nepali
       await tester.pumpWidget(_localizedApp(
-        PersonSearchScreen(apiService: api),
+        PersonSearchScreen(key: const ValueKey('ne-search'), apiService: api),
         locale: const Locale('ne'),
       ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('home-search-button')));
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('family-search-query')), 'हरि');
       await tester.pumpAndSettle();

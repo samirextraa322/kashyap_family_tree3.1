@@ -431,7 +431,6 @@ Widget _wrap(
   String lang = 'en',
   bool dark = false,
   double width = 390,
-  double height = 844,
   double textScale = 1.0,
 }) {
   return MaterialApp(
@@ -690,11 +689,11 @@ void main() {
             onNotices: () {},
             onCulture: () {},
             onProfile: () {},
-            elderQuestionSource: _FakeElderSource(ElderQuestion(
+            elderQuestionSource: const _FakeElderSource(ElderQuestion(
               id: 'q-1',
               questionEn: 'How did you travel?',
               questionNe: 'कसरी जानुहुन्थ्यो?',
-              choices: const ElderChoices(elders: [], others: [], eldest: false, answeredQuestionIds: {}),
+              choices: ElderChoices(elders: [], others: [], eldest: false, answeredQuestionIds: {}),
             )),
             treeGapStore: _MemoryGapStore(),
           ),
