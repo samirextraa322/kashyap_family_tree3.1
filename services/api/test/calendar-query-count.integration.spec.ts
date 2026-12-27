@@ -212,7 +212,8 @@ describe('Calendar create and RSVP SQL query counts (real PostgreSQL)', () => {
     // Includes the one read of the organizer's family circles (setting, links, choices), and two for families: which
     // family the event is written for, and that nobody invited is outside it.
     expect(explicitCreate.report.total).toBeLessThanOrEqual(21);
-    expect(defaultCreate.report.total).toBeLessThanOrEqual(34);
+    // And one for family branches: whether any is private, asked when the guests are worked out from the family.
+    expect(defaultCreate.report.total).toBeLessThanOrEqual(35);
     expect(sameDayCreate.report.total).toBeLessThanOrEqual(25);
     expect(reply.report.total).toBeLessThanOrEqual(12);
 

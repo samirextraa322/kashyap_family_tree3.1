@@ -178,10 +178,7 @@ export class CalendarService {
       const seen=new Set((await this.audiences.invitable({userId,personId:actor.linked_person_id??null,roles:actor.roles},found.filter(r=>!r.invited),tx)).map(p=>p.id));
       const rows=found.filter(r=>r.invited||seen.has(r.id)).map(({userId:id,personId,name})=>({userId:id,personId,name}));
       if(rows.length!==ids.length)throw new ForbiddenException('One or more selected invitees are unavailable in this scope');
-      // Named and counted only for those the organizer may see (branch-wall.ts).
-      const behind=new Set((await branchHidden(tx,userId)).accounts);
-      const shown=rows.filter(r=>!behind.has(r.userId));
-      return {recipientCount:shown.length,recipients:shown};
+      return {recipientCount:rows.length,recipients:rows};
     };
     return client?run(client):this.db.transaction(run);
   }
