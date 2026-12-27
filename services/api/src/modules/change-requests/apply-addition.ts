@@ -309,7 +309,8 @@ export async function finalizeApproval(
     actorRole: string;
     reviewNotes?: string | null;
     transitionNote: string;
-    action: 'CHANGE_REQUEST_APPROVED_AND_MERGED' | 'CHANGE_REQUEST_CONFIRMED_BY_RELATIVE' | 'FOUNDING_ADDITION_APPLIED';
+    action: 'CHANGE_REQUEST_APPROVED_AND_MERGED' | 'CHANGE_REQUEST_CONFIRMED_BY_RELATIVE' | 'FOUNDING_ADDITION_APPLIED'
+      | 'CHANGE_REQUEST_APPLIED_WITHOUT_SECOND_ADMIN';
   },
 ): Promise<ChangeRequestRecord> {
   const { gcr, requestType } = input;
@@ -346,6 +347,7 @@ export async function finalizeApproval(
         targetPersonId: gcr.target_person_id,
         reviewNotes: input.reviewNotes,
         ...(input.action === 'CHANGE_REQUEST_CONFIRMED_BY_RELATIVE' ? { confirmedBy: 'RELATIVE' } : {}),
+        ...(input.action === 'CHANGE_REQUEST_APPLIED_WITHOUT_SECOND_ADMIN' ? { appliedWithoutSecondAdmin: true } : {}),
       },
     },
     client,

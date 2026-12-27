@@ -41,6 +41,7 @@ import { PersonPhotoService } from './person-photo.service';
 import { DuplicateService } from './duplicate.service';
 import { bsOnlyLabel, isBsOnlyDate } from './bs-only-date';
 import { PoolClient } from 'pg';
+import { reconsiderMinorMark } from './minor-mark';
 
 export const GENEALOGY_TEST_FIXTURE_MODE = 'GENEALOGY_TEST_FIXTURE_MODE';
 
@@ -697,6 +698,8 @@ export class GenealogyService {
                 names: dto.names,
                 branchId: dto.branchId,
                 generation: dto.generation,
+                // A mark put here by hand is never lifted by a later correction (reconsiderMinorMark).
+                isMinorProtected: dto.isMinorProtected ?? false,
                 justificationReason: justification,
                 duplicateOverride: (dto as AdminCreatePersonDto).allowDuplicateOverride ? true : false,
                 matchedCandidates: matchedCandidates.length > 0 ? matchedCandidates : undefined,
@@ -872,6 +875,13 @@ export class GenealogyService {
             },
             client,
           );
+        }
+
+        const bornOrLiving = [dto.birthDateBs, dto.birthDateAd, dto.birthYearBs, dto.livingStatus];
+        if (this.auditOutboxRepo && dto.isMinorProtected === undefined && bornOrLiving.some((value) => value !== undefined)) {
+          await reconsiderMinorMark(client, this.auditOutboxRepo, {
+            personId: id, actorId: actor.id, actorRole: highestRole(actor.roles, Role.BRANCH_ADMIN),
+          });
         }
 
         return id;

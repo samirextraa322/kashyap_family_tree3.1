@@ -1,4 +1,4 @@
-import { BadRequestException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, HttpException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { createHash, randomBytes } from 'crypto';
 import type { PoolClient } from 'pg';
 import {
@@ -13,11 +13,15 @@ import {
 } from '../../database/repositories/family-door';
 import { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
 import { disputedMarriageSql } from '../../database/repositories/marriages';
+import { familiesConnectEnabled } from '../../platform/config/families-connect';
+import { runsBackgroundJobs } from '../../platform/runtime/process-role';
 import { isMinor, loadAccountBirthDate, todayInNepal } from '../profile';
 
 export const CONNECT_CODE_HOURS = 72;
 export const CONNECT_OBJECTION_DAYS = 7;
 export const CONNECT_ASKS_PER_DAY = 5;
+/** How often connections that have opened by time alone are looked for, to tell of them. */
+const OPENED_TICK_MS = 5 * 60_000;
 
 export const CONNECTION_ANSWERED = 'FAMILY_CONNECTION_ANSWERED';
 export const CONNECTION_TO_REVIEW = 'FAMILY_CONNECTION_TO_REVIEW';
@@ -108,12 +112,51 @@ const persons = (row: Row) => [row.a_person_id, row.a_spouse_id, row.b_person_id
  * and then the connection's row.
  */
 @Injectable()
-export class FamilyConnectionsService {
+export class FamilyConnectionsService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(FamilyConnectionsService.name);
+  private timer?: NodeJS.Timeout;
+
   constructor(
     private readonly db: DatabaseService,
     private readonly audit: AuditOutboxRepository,
     private readonly graph: GenealogyLinkRepository,
   ) {}
+
+  onModuleInit(): void {
+    if (process.env.NODE_ENV === 'test' || !runsBackgroundJobs() || this.db.getIsMemoryDb()) return;
+    this.timer = setInterval(() => {
+      void this.tellOpened().catch(() => this.logger.warn('Opened connections could not be told'));
+    }, OPENED_TICK_MS);
+    this.timer.unref();
+  }
+
+  onModuleDestroy(): void {
+    if (this.timer) clearInterval(this.timer);
+  }
+
+  /**
+   * A connection can open with nobody doing anything: the objection days run out, or an objection is taken back
+   * after them. Each one is told once. That it was told is read from the notice itself, which {@link approve} also
+   * writes, and both write it under the lock of the family graph, so two servers cannot both do it.
+   */
+  async tellOpened(): Promise<number> {
+    if (!familiesConnectEnabled()) return 0;
+    const untold = `${openConnectionSql('c')} AND NOT EXISTS (SELECT 1 FROM audit_outbox o
+      WHERE o.action = '${CONNECTION_OPENED}' AND o.entity_id = c.id::text)`;
+    // Looked for without the lock first: most of the time there is nothing to do.
+    const due = (await this.db.query<{ id: string }>(
+      `SELECT c.id FROM family_connections c WHERE ${untold} ORDER BY c.opens_at, c.id LIMIT 100`)).rows;
+    let told = 0;
+    for (const { id } of due) {
+      told += await this.change(async (tx) => {
+        const row = (await tx.query<Row>(`${SELECT} WHERE c.id = $1 AND ${untold} FOR UPDATE`, [id])).rows[0];
+        if (!row) return 0;
+        await this.tell(tx, CONNECTION_OPENED, row, null);
+        return 1;
+      });
+    }
+    return told;
+  }
 
   async ask(accountId: string, body: unknown): Promise<FamilyConnectionCodeDto> {
     allowedFields(body, ['familyId', 'personId', 'spouseId']);
@@ -570,13 +613,13 @@ export class FamilyConnectionsService {
    * The admins of both families and the couple, without the one who just acted. Nothing else goes with it. While an
    * answer is not confirmed, only the asker and the one who answered hear of it.
    */
-  private async tell(tx: PoolClient, action: string, row: Row, actorId: string): Promise<void> {
+  private async tell(tx: PoolClient, action: string, row: Row, actorId: string | null): Promise<void> {
     if (!row.confirmed_at) {
       await this.record(tx, action, row.id, actorId, [row.asked_by, row.answered_by].filter((id): id is string => !!id && id !== actorId));
       return;
     }
     const recipients = (await tx.query<{ id: string }>(
-      `SELECT u.id FROM user_accounts u WHERE u.id <> $1 AND u.is_active AND NOT u.is_suspended AND u.deleted_at IS NULL
+      `SELECT u.id FROM user_accounts u WHERE u.id IS DISTINCT FROM $1::uuid AND u.is_active AND NOT u.is_suspended AND u.deleted_at IS NULL
           AND (u.id IN (SELECT account_id FROM family_memberships WHERE family_id = ANY($2::uuid[]) AND status = 'ACTIVE' AND role IN ('OWNER', 'ADMIN'))
             OR u.id IN (SELECT id FROM ${accountsOfPersonsSql('SELECT unnest($3::uuid[])')} couple)
             OR u.id = ANY($4::uuid[]))
@@ -586,9 +629,9 @@ export class FamilyConnectionsService {
   }
 
   /** No names and no family: the audit trail is read by the app's own admins, who do not look inside a family. */
-  private async record(tx: PoolClient, action: string, connectionId: string, actorId: string, recipientIds?: string[]): Promise<void> {
+  private async record(tx: PoolClient, action: string, connectionId: string, actorId: string | null, recipientIds?: string[]): Promise<void> {
     await this.audit.recordAuditIntent({
-      action, entityType: 'FAMILY_CONNECTION', entityId: connectionId, actorId, actorRole: 'MEMBER',
+      action, entityType: 'FAMILY_CONNECTION', entityId: connectionId, actorId, actorRole: actorId ? 'MEMBER' : 'SYSTEM',
       oldValue: null, newValue: recipientIds ? { recipientIds } : {},
     }, tx);
   }

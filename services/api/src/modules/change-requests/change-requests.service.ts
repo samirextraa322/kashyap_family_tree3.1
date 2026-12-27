@@ -43,6 +43,8 @@ import {
 } from '../genealogy';
 import { EXISTING_RELATIVE_KEYS, isAddRelativeType, validateProposal } from './proposal-validation';
 import { applyAddition, finalizeApproval } from './apply-addition';
+import { applyPersonEdit } from './apply-edit';
+import { administersOwnFamily, appliesWithoutSecondAdmin, type Decides } from './sole-admin';
 import { FamilyAddService } from './family-add.service';
 import { personSnapshot } from './person-snapshot';
 import { WaitingAdditionsService } from './waiting-additions.service';
@@ -189,8 +191,9 @@ export class ChangeRequestsService {
     const { memorialPayload = null, clientRequestId } = options;
     await this.assertSeesNamedPeople(client, requesterUserId, dto.targetPersonId, changes);
     const founding = isAddRelativeType(dto.type) && !!dto.targetPersonId && await this.familyAdd.foundingAlone(client, requesterUserId);
+    const ownEdit = (dto.type as string) === 'EDIT_PERSON' && await administersOwnFamily(client, requesterUserId, dto.targetPersonId!);
     // The same order of locks as an approval, which this then is.
-    if (founding) await client.query("SELECT pg_advisory_xact_lock(hashtext('kashyap_lineage_graph'))");
+    if (founding || ownEdit) await client.query("SELECT pg_advisory_xact_lock(hashtext('kashyap_lineage_graph'))");
     if (isAddRelativeType(dto.type)) {
       const account = await client.query('SELECT person_id FROM user_accounts WHERE id = $1', [requesterUserId]);
       if (!account.rows[0]?.person_id) {
@@ -225,7 +228,7 @@ export class ChangeRequestsService {
     let branchId = memorialPayload?.newPerson?.branchId || dto.branchId || null;
 
     if (dto.targetPersonId) {
-      const personRes = await client.query('SELECT * FROM persons WHERE id = $1', [dto.targetPersonId]);
+      const personRes = await client.query(`SELECT * FROM persons WHERE id = $1${ownEdit ? ' FOR UPDATE' : ''}`, [dto.targetPersonId]);
       const person = personRes.rows[0];
       if (!person) {
         throw new NotFoundException({
@@ -274,6 +277,9 @@ export class ChangeRequestsService {
     );
 
     if (founding) return this.addAtOnce(client, requesterUserId, req, changes, branchId);
+    if (ownEdit && await appliesWithoutSecondAdmin(client, req, changes, this.decides)) {
+      return this.editAtOnce(client, requesterUserId, req, changes, branchId);
+    }
 
     await this.auditOutboxRepo.recordAuditIntent(
       {
@@ -334,6 +340,24 @@ export class ChangeRequestsService {
     const updated = await finalizeApproval(client, this.auditOutboxRepo, {
       gcr: req, requestType: type, reviewerId: userId, actorId: userId, actorRole: 'MEMBER',
       reviewNotes: null, transitionNote: 'Added by the founder of the family', action: 'FOUNDING_ADDITION_APPLIED',
+    });
+    return this.mapToDetailDto(updated, branchId);
+  }
+
+  /**
+   * A family admin's own correction when nobody else could check it: stored as a request and carried out in the
+   * same step, as an approval would, and written down as applied without a second admin.
+   */
+  private async editAtOnce(
+    client: PoolClient, userId: string, req: ChangeRequestRecord, changes: Record<string, unknown>, branchId: string | null,
+  ): Promise<ChangeRequestDetailDto> {
+    await applyPersonEdit(client, this.auditOutboxRepo, {
+      personId: req.target_person_id!, changes, changeRequestId: req.id, actorId: userId, actorRole: 'MEMBER',
+    });
+    const updated = await finalizeApproval(client, this.auditOutboxRepo, {
+      gcr: req, requestType: 'EDIT_PERSON', reviewerId: userId, actorId: userId, actorRole: 'MEMBER',
+      reviewNotes: null, transitionNote: 'Applied without a second admin: nobody else could check it',
+      action: 'CHANGE_REQUEST_APPLIED_WITHOUT_SECOND_ADMIN',
     });
     return this.mapToDetailDto(updated, branchId);
   }
@@ -873,70 +897,10 @@ export class ChangeRequestsService {
           );
         }
       } else if (requestType === 'EDIT_PERSON') {
-        if (changes.primaryNameNepali) {
-          const parts = changes.primaryNameNepali.trim().split(/\s+/);
-          const firstName = parts[0] || 'अज्ञात';
-          const lastName = parts.slice(1).join(' ');
-          await client.query(
-            `INSERT INTO person_names (person_id, language, first_name, last_name, full_name, is_primary)
-             VALUES ($1, 'ne', $2, $3, $4, TRUE)
-             ON CONFLICT (person_id, language) WHERE is_primary = TRUE 
-             DO UPDATE SET full_name = EXCLUDED.full_name, first_name = EXCLUDED.first_name, last_name = EXCLUDED.last_name`,
-            [targetPerson.id, firstName, lastName, changes.primaryNameNepali],
-          );
-        }
-        if (changes.primaryNameEnglish) {
-          const parts = changes.primaryNameEnglish.trim().split(/\s+/);
-          const firstName = parts[0] || 'Unknown';
-          const lastName = parts.slice(1).join(' ');
-          await client.query(
-            `INSERT INTO person_names (person_id, language, first_name, last_name, full_name, is_primary)
-             VALUES ($1, 'en', $2, $3, $4, TRUE)
-             ON CONFLICT (person_id, language) WHERE is_primary = TRUE 
-             DO UPDATE SET full_name = EXCLUDED.full_name, first_name = EXCLUDED.first_name, last_name = EXCLUDED.last_name`,
-            [targetPerson.id, firstName, lastName, changes.primaryNameEnglish],
-          );
-        }
-
-        // A corrected birth date replaces the old one: the calendar not typed is cleared, never converted.
-        const newBirthDay = !!(changes.birthDateBs || changes.birthDateAd);
-        await client.query(
-          `UPDATE persons 
-           SET gender = COALESCE($1, gender),
-               living_status = COALESCE($2, living_status),
-               birth_date_bs = CASE WHEN $18 THEN $3 ELSE birth_date_bs END,
-               birth_date_ad = CASE WHEN $18 THEN $19::date ELSE birth_date_ad END,
-               birth_year_bs = CASE WHEN $18 THEN $4::int ELSE COALESCE($4::int, birth_year_bs) END,
-               death_date_bs = COALESCE($5, death_date_bs),
-               death_year_bs = COALESCE($6, death_year_bs),
-               birth_place = CASE WHEN $8 THEN $9 ELSE birth_place END,
-               occupation = CASE WHEN $10 THEN $11 ELSE occupation END,
-               education = CASE WHEN $12 THEN $13 ELSE education END,
-               biography = CASE WHEN $14 THEN $15 ELSE biography END,
-               current_address = CASE WHEN $16 THEN $17 ELSE current_address END,
-               gotra = COALESCE($20, gotra),
-               gotra_checked_at = CASE WHEN $20::text IS NULL THEN gotra_checked_at ELSE NOW() END,
-               version = version + 1,
-               updated_at = NOW()
-           WHERE id = $7`,
-          [
-            changes.gender || null,
-            changes.livingStatus || null,
-            changes.birthDateBs || null,
-            changes.birthYearBs || (changes.birthDateBs ? Number(String(changes.birthDateBs).slice(0, 4)) : null),
-            changes.deathDateBs || null,
-            changes.deathYearBs || null,
-            targetPerson.id,
-            Object.prototype.hasOwnProperty.call(changes, 'birthPlace'), changes.birthPlace ?? null,
-            Object.prototype.hasOwnProperty.call(changes, 'occupation'), changes.occupation ?? null,
-            Object.prototype.hasOwnProperty.call(changes, 'education'), changes.education ?? null,
-            Object.prototype.hasOwnProperty.call(changes, 'biography'), changes.biography ?? null,
-            Object.prototype.hasOwnProperty.call(changes, 'currentAddress'), changes.currentAddress ?? null,
-            newBirthDay, changes.birthDateAd || null,
-            // An approved gotra has been said by a person and checked by another, so it is no longer the old default.
-            typeof changes.gotra === 'string' ? changes.gotra.trim() || null : null,
-          ],
-        );
+        await applyPersonEdit(client, this.auditOutboxRepo, {
+          personId: targetPerson.id, changes, changeRequestId: id,
+          actorId: reviewer.id, actorRole: highestRole(reviewer.roles, Role.BRANCH_ADMIN),
+        });
       } else if (requestType === 'MEMORIAL') {
         const payload = validateMemorialPayload(changes, !!gcr.target_person_id);
         let memorialPersonId: string = gcr.target_person_id as string;
@@ -1243,16 +1207,21 @@ export class ChangeRequestsService {
     const reviewer = actor.roles?.includes(Role.SUPER_ADMIN) || (actor.roleAssignments || []).some(
       assignment => assignment.role === Role.BRANCH_ADMIN || assignment.role === Role.BRANCH_VERIFIER);
     if (!reviewer) return false;
+    return this.decides(this.db, actor, req);
+  }
+
+  /** The review's own checks of who may decide a request, as a yes or no. */
+  private readonly decides: Decides = async (client, actor, req) => {
     try {
       assertMayAnswerNewcomer(req, actor);
-      await this.validateBranchAuthority(this.db, actor, req);
-      await this.validateFamilyRecusal(this.db, actor, req);
+      await this.validateBranchAuthority(client, actor, req);
+      await this.validateFamilyRecusal(client, actor, req);
       return true;
     } catch (error) {
       if (error instanceof ForbiddenException) return false;
       throw error;
     }
-  }
+  };
 
   private async validateEvidenceAssets(client: any, requesterUserId: string, ids?: string[]): Promise<void> {
     if (ids === undefined) return;
