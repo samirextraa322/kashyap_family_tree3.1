@@ -3,6 +3,7 @@ import { BadRequestException, Injectable, NotFoundException, Optional, Inject, f
 import { AnalyticsEventName } from '@kashyap/contracts';
 import { AnalyticsService, classifyPushKind, lagBucket } from '../analytics';
 import { DatabaseService } from '../../database/database.service';
+import { branchHidden } from '../../database/repositories/branch-wall';
 import { broadcastEligibility } from './broadcast-eligibility';
 import { calendarNoticeEligibility, syncLateClaimerCalendarInbox } from '../calendar/calendar-eligibility';
 import { BIRTHDAY_ACTION, BIRTHDAY_MESSAGE, birthdayNoticePersonId, birthdayNoticeStillValid, eventManageability, validateViewerTimeZone,
@@ -284,7 +285,13 @@ export class NotificationInboxService {
   // Chat notices are rechecked at read time, so leaving a group, a block,
   // or deleting a message revokes even a previously queued notice.
   // Likewise a line about answers goes when nobody is left to count.
-  private visible(directIdsParameter: string, answeredParameter: string) { return `(
+  // And, as at sending time, nothing somebody did, hosts or wrote who is now behind a private branch's wall:
+  // these lines carry names and titles without the account beside them.
+  private visible(directIdsParameter: string, answeredParameter: string, hiddenParameter: string) { return `(
+    (cardinality(${hiddenParameter}::uuid[])=0 OR n.action IN (${Object.keys(FAMILY_NOTICES).map((action) => `'${action}'`).join(',')})
+      OR NOT EXISTS(SELECT 1 FROM audit_outbox w WHERE w.id=n.outbox_id AND (w.actor_id=ANY((${hiddenParameter}::uuid[])::text[])
+        OR EXISTS(SELECT 1 FROM calendar_events we WHERE we.id::text=w.entity_id AND we.host_user_id=ANY(${hiddenParameter}::uuid[]))
+        OR EXISTS(SELECT 1 FROM community_posts wp WHERE wp.id::text=w.entity_id AND wp.author_user_id=ANY(${hiddenParameter}::uuid[]))))) AND
     (n.action <> '${POST_ANSWERED_ACTION}' OR n.outbox_id=ANY(${answeredParameter}::uuid[])) AND
     (n.action <> 'COMMUNITY_POST_MODERATED' OR EXISTS(SELECT 1 FROM audit_outbox o
       JOIN community_posts p ON p.id::text=o.entity_id JOIN user_accounts u ON u.id=n.recipient_user_id
@@ -327,7 +334,7 @@ export class NotificationInboxService {
       before = [new Date(parts[0]).toISOString(), parts[1]];
     }
     // The calendar notices are caught up before anything is listed or counted.
-    const [directIds, answers] = await Promise.all([eligibleDirectConversationIds(this.db,userId), postAnswers(this.db,this.circles,userId,'LINE'), syncLateClaimerCalendarInbox(this.db, userId)]);
+    const [directIds, answers, hidden] = await Promise.all([eligibleDirectConversationIds(this.db,userId), postAnswers(this.db,this.circles,userId,'LINE'), this.behind(userId), syncLateClaimerCalendarInbox(this.db, userId)]);
     const answered = [...answers.keys()];
     const [rows, count] = await Promise.all([this.db.query(`SELECT n.id,n.outbox_id,n.category,n.action,n.message,n.destination,n.created_at,n.read_at,
       CASE WHEN n.category='BROADCAST' AND n.action='NOTIFICATION_BROADCAST_CREATED' THEN (
@@ -358,7 +365,7 @@ export class NotificationInboxService {
           (count(*) FILTER (WHERE n.read_at IS NULL) OVER (PARTITION BY COALESCE(m.conversation_id,n.id)))::int AS chat_unread,
           row_number() OVER (PARTITION BY COALESCE(m.conversation_id,n.id) ORDER BY n.created_at DESC,n.id DESC) AS line
         FROM notification_inbox n LEFT JOIN chat_messages m ON n.category='CHAT' AND m.id=n.chat_message_id
-        WHERE n.recipient_user_id=$1 AND ${this.visible('$5','$6')}
+        WHERE n.recipient_user_id=$1 AND ${this.visible('$5','$6','$7')}
       ) n JOIN user_accounts u ON u.id=n.recipient_user_id
       LEFT JOIN LATERAL (
         SELECT e.id AS calendar_event_id,
@@ -374,12 +381,12 @@ export class NotificationInboxService {
       ) ev ON TRUE
       WHERE n.recipient_user_id=$1 AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
       AND n.line=1 AND ($2::timestamptz IS NULL OR (n.created_at,n.id)<($2::timestamptz,$3::uuid))
-      ORDER BY n.created_at DESC,n.id DESC LIMIT $4`,[userId,before?.[0]??null,before?.[1]??null,number+1,directIds,answered]),
+      ORDER BY n.created_at DESC,n.id DESC LIMIT $4`,[userId,before?.[0]??null,before?.[1]??null,number+1,directIds,answered,hidden]),
     this.db.query(`SELECT count(DISTINCT COALESCE(m.conversation_id,n.id))::int AS count FROM notification_inbox n
       LEFT JOIN chat_messages m ON n.category='CHAT' AND m.id=n.chat_message_id
       JOIN user_accounts u ON u.id=n.recipient_user_id WHERE n.recipient_user_id=$1
       AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
-      AND n.read_at IS NULL AND ${this.visible('$2','$3')}`,[userId,directIds,answered])]);
+      AND n.read_at IS NULL AND ${this.visible('$2','$3','$4')}`,[userId,directIds,answered,hidden])]);
     const pageRows = rows.rows.slice(0,number);
     const rsvpActorIds = pageRows
       .filter(r => r.category==='EVENT' && r.action==='CALENDAR_EVENT_RSVP_CHANGED' && r.rsvp_actor_id && r.rsvp_response)
@@ -445,13 +452,18 @@ export class NotificationInboxService {
       nextCursor:rows.rows.length>number ? `${new Date(last.created_at).toISOString()}|${last.id}` : null};
   }
 
+  private async behind(userId: string): Promise<string[]> {
+    return (await branchHidden(this.db, userId)).accounts;
+  }
+
   private async remembranceNames(userId: string, personIds: string[]) {
     const found = new Map<string, { personId: string; subject?: string; subjectNe?: string; subjectEn?: string }>();
     if (!personIds.length || !this.circles) return found;
     const me = (await this.db.query<{ person_id: string | null }>('SELECT person_id FROM user_accounts WHERE id=$1', [userId])).rows[0]?.person_id;
     if (!me) return found;
     const seen = (await this.circles.forPerson(me, true)).seen;
-    const ids = [...new Set(personIds)].filter((id) => seen.has(id));
+    const hidden = new Set((await branchHidden(this.db, userId)).persons);
+    const ids = [...new Set(personIds)].filter((id) => seen.has(id) && !hidden.has(id));
     if (!ids.length) return found;
     const names = (await this.db.query<{ person_id: string; language: string; full_name: string }>(
       'SELECT person_id,language,full_name FROM person_names WHERE person_id=ANY($1::uuid[]) ORDER BY person_id,is_primary DESC,id', [ids])).rows;
@@ -468,13 +480,13 @@ export class NotificationInboxService {
 
   async markRead(userId:string,id:string) {
     if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id)) throw new NotFoundException();
-    const [directIds,answered]=await Promise.all([eligibleDirectConversationIds(this.db,userId),this.answered(userId)]);
+    const [directIds,answered,hidden]=await Promise.all([eligibleDirectConversationIds(this.db,userId),this.answered(userId),this.behind(userId)]);
     const updated=await this.db.query(`WITH target AS (
       SELECT n.id,n.action,n.read_at AS prev_read_at FROM notification_inbox n
-      WHERE n.id=$1 AND n.recipient_user_id=$2 AND ${this.visible('$3','$4')}
+      WHERE n.id=$1 AND n.recipient_user_id=$2 AND ${this.visible('$3','$4','$5')}
     )
     UPDATE notification_inbox n SET read_at=COALESCE(n.read_at,NOW())
-      FROM target t WHERE n.id=t.id RETURNING n.id,n.read_at,t.action,t.prev_read_at`,[id,userId,directIds,answered]);
+      FROM target t WHERE n.id=t.id RETURNING n.id,n.read_at,t.action,t.prev_read_at`,[id,userId,directIds,answered,hidden]);
     if(!updated.rows.length)throw new NotFoundException();
     const row=updated.rows[0];
     // One line stands for the whole chat, so opening it reads all of that chat's notices.
@@ -482,7 +494,7 @@ export class NotificationInboxService {
       WHERE n.recipient_user_id=$2 AND n.read_at IS NULL AND n.category='CHAT' AND n.chat_message_id IN (
         SELECT s.id FROM notification_inbox x JOIN chat_messages t ON t.id=x.chat_message_id
         JOIN chat_messages s ON s.conversation_id=t.conversation_id
-        WHERE x.id=$1 AND x.recipient_user_id=$2) AND ${this.visible('$3','$4')}`,[id,userId,directIds,answered]);
+        WHERE x.id=$1 AND x.recipient_user_id=$2) AND ${this.visible('$3','$4','$5')}`,[id,userId,directIds,answered,hidden]);
     if(row.prev_read_at===null){
       this.analytics?.record(AnalyticsEventName.PUSH_OPENED,userId,{kind:classifyPushKind(row.action)});
     }
@@ -608,18 +620,18 @@ export class NotificationInboxService {
 
   async markUnread(userId:string,id:string) {
     if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id)) throw new NotFoundException();
-    const [directIds,answered]=await Promise.all([eligibleDirectConversationIds(this.db,userId),this.answered(userId)]);
+    const [directIds,answered,hidden]=await Promise.all([eligibleDirectConversationIds(this.db,userId),this.answered(userId),this.behind(userId)]);
     const updated=await this.db.query(`UPDATE notification_inbox n SET read_at=NULL
-      WHERE n.id=$1 AND n.recipient_user_id=$2 AND ${this.visible('$3','$4')} RETURNING n.id`,[id,userId,directIds,answered]);
+      WHERE n.id=$1 AND n.recipient_user_id=$2 AND ${this.visible('$3','$4','$5')} RETURNING n.id`,[id,userId,directIds,answered,hidden]);
     if(!updated.rows.length)throw new NotFoundException();
     return {id:updated.rows[0].id,readAt:null};
   }
 
   async markAllRead(userId:string) {
     await syncLateClaimerCalendarInbox(this.db, userId);
-    const [directIds,answered]=await Promise.all([eligibleDirectConversationIds(this.db,userId),this.answered(userId)]);
+    const [directIds,answered,hidden]=await Promise.all([eligibleDirectConversationIds(this.db,userId),this.answered(userId),this.behind(userId)]);
     const result=await this.db.query(`UPDATE notification_inbox n SET read_at=NOW()
-      WHERE n.recipient_user_id=$1 AND n.read_at IS NULL AND ${this.visible('$2','$3')}`,[userId,directIds,answered]);
+      WHERE n.recipient_user_id=$1 AND n.read_at IS NULL AND ${this.visible('$2','$3','$4')}`,[userId,directIds,answered,hidden]);
     return {updated:result.rowCount};
   }
 
