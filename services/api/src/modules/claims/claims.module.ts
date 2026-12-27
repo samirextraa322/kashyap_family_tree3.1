@@ -13,11 +13,12 @@ import { QrJoinController, QrJoinMemberController } from './qr-join.controller';
 import { QrJoinService } from './qr-join.service';
 import { QrJoinedService } from './qr-joined.service';
 import { ClaimReviewQueueService } from './claim-review-queue.service';
+import { AloneDecisionsService } from './alone-decisions.service';
 
 @Module({
   imports: [GenealogyModule, ProfileModule],
   controllers: [ClaimsController, MemberDisputesController, PersonInvitationsController, RelativeInvitationsController, AdminRelativeInvitationsController, QrJoinController, QrJoinMemberController],
-  providers: [ClaimsService, MemberDisputesService, PersonInvitationsService, RelativeInvitationsService, QrJoinService, QrJoinedService, ClaimReviewQueueService],
+  providers: [ClaimsService, MemberDisputesService, PersonInvitationsService, RelativeInvitationsService, QrJoinService, QrJoinedService, ClaimReviewQueueService, AloneDecisionsService],
   exports: [ClaimsService],
 })
 export class ClaimsModule {}

@@ -1134,7 +1134,7 @@ describe('PLACE-46: distant relatives and place not known yet (PostgreSQL)', () 
       expect(overMit.body.errorCode).toBe('MIT_FRIEND_LIMIT_REACHED');
     });
 
-    it('refuses placing when a single admin has nobody else to give the second yes, leaving no hanging request', async () => {
+    it('lets a single admin place alone when nobody else could give the second yes', async () => {
       const soloFam = (await t.db.query<{ id: string }>(
         `INSERT INTO families (name_nepali, name_english, status) VALUES ('एक्लो परिवार', 'Solo Admin Family', 'ACTIVE') RETURNING id`,
       )).rows[0].id;
@@ -1167,16 +1167,8 @@ describe('PLACE-46: distant relatives and place not known yet (PostgreSQL)', () 
       const unplaced = await t.must(guest, 'post', '/distant-join/unplaced/accept', { token: inv.token });
 
       const attempt = await t.call(soloOwner, 'post', `/distant-join/unplaced/${unplaced.id}/place-existing`, { personId: soloTarget });
-      expect(attempt.status).toBe(409);
-      expect(attempt.body.errorCode).toBe('NO_SECOND_CONFIRMATION_PERSON');
-      expect(attempt.body.message).toBe('Somebody else must also confirm. Invite a second admin or a closer relative first.');
-
-      // No request left behind in distant_relative_joins.
-      const leftOpen = (await t.db.query(
-        'SELECT id FROM distant_relative_joins WHERE source_unplaced_id = $1',
-        [unplaced.id],
-      )).rows;
-      expect(leftOpen).toHaveLength(0);
+      expect(attempt.status).toBe(200);
+      expect(attempt.body.status).toBe('JOINED');
     });
   });
 });

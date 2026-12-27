@@ -223,6 +223,12 @@ export class DistantJoinController {
     return this.service.reportUnplacedChatMessage(user, messageId, body, id);
   }
 
+  @Get('unplaced/:id/alone')
+  @Header('Cache-Control', 'private, no-store')
+  placingAlone(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Query('personId') personId?: string) {
+    return this.service.placingAlone(user, id, personId);
+  }
+
   @Post('unplaced/:id/place-existing')
   @HttpCode(200)
   @Throttle({ default: { limit: 10, ttl: 60000 } })
