@@ -46,6 +46,8 @@ export interface FamilyCodeDto {
   createdAt: string;
   expiresAt: string;
   useCount: number;
+  /** How many people the code takes in all. Added later: an older app ignores it. */
+  maxUses: number;
 }
 
 interface CodeRow {
@@ -53,6 +55,7 @@ interface CodeRow {
   created_at: Date;
   expires_at: Date;
   use_count: number;
+  max_uses: number;
 }
 
 const toDto = (row: CodeRow): FamilyCodeDto => ({
@@ -60,6 +63,7 @@ const toDto = (row: CodeRow): FamilyCodeDto => ({
   createdAt: new Date(row.created_at).toISOString(),
   expiresAt: new Date(row.expires_at).toISOString(),
   useCount: row.use_count,
+  maxUses: row.max_uses,
 });
 
 /** JOIN-CODE: family codes a linked adult member sends to a relative who is not yet in the tree, or in a tree not yet joined. */
@@ -103,7 +107,7 @@ export class FamilyCodesService {
       const code = generateFamilyCode();
       const row = (await tx.query<CodeRow>(
         `INSERT INTO family_codes (code_hash, issuer_account_id, issuer_person_id)
-         VALUES ($1, $2, $3) RETURNING id, created_at, expires_at, use_count`,
+         VALUES ($1, $2, $3) RETURNING id, created_at, expires_at, use_count, max_uses`,
         [familyCodeDigest(code, hashKey), actor.id, personId],
       )).rows[0];
       await this.audit.recordAuditIntent(
@@ -123,7 +127,7 @@ export class FamilyCodesService {
   /** The caller's codes that are neither cancelled nor expired. No code text and no names. */
   async mine(actor: AuthenticatedUser): Promise<{ items: FamilyCodeDto[] }> {
     const res = await this.db.query<CodeRow>(
-      `SELECT c.id, c.created_at, c.expires_at, c.use_count
+      `SELECT c.id, c.created_at, c.expires_at, c.use_count, c.max_uses
          FROM family_codes c
          JOIN user_accounts u ON u.id = c.issuer_account_id AND u.person_id = c.issuer_person_id
         WHERE c.issuer_account_id = $1 AND c.revoked_at IS NULL AND c.expires_at > CURRENT_TIMESTAMP

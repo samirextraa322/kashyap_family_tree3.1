@@ -161,7 +161,7 @@ describe('family codes (integration)', () => {
     expect(stored.rows[0].dump).not.toContain(made.code);
     for (const action of ['FAMILY_CODE_CREATED', 'FAMILY_CODE_REDEEMED']) expect(stored.rows[0].dump).toContain(action);
     const mine = (await http().get('/genealogy/family-codes/mine').set('Authorization', auth(father)).expect(200)).body;
-    expect(mine.items[0]).toEqual({ id: made.id, createdAt: expect.any(String), expiresAt: expect.any(String), useCount: 1 });
+    expect(mine.items[0]).toEqual({ id: made.id, createdAt: expect.any(String), expiresAt: expect.any(String), useCount: 1, maxUses: 20 });
     expect(Date.parse(mine.items[0].expiresAt) - Date.parse(mine.items[0].createdAt)).toBe(14 * 86_400_000);
   });
 
@@ -304,6 +304,10 @@ describe('family codes (integration)', () => {
     const row = await db.query<{ use_count: number; n: number }>(
       `SELECT use_count, (SELECT count(*)::int FROM family_code_uses WHERE code_id = c.id) AS n FROM family_codes c WHERE id = $1`, [made.id]);
     expect(row.rows[0]).toEqual({ use_count: 20, n: 20 });
+    // The issuer is told the limit, so a full code can be seen as full.
+    expect(made).toMatchObject({ useCount: 0, maxUses: 20 });
+    const mine = (await http().get('/genealogy/family-codes/mine').set('Authorization', auth(father)).expect(200)).body;
+    expect(mine.items.find((item: { id: string }) => item.id === made.id)).toMatchObject({ useCount: 20, maxUses: 20 });
   });
 
   it('allows 10 wrong tries an hour per account and per address, also in parallel', async () => {
