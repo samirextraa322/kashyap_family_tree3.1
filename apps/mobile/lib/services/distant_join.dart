@@ -1,0 +1,454 @@
+import '../screens/new_family/family_pages_models.dart';
+import 'genealogy_api_service.dart';
+
+/// Client helpers for PLACE-46 (`/distant-join/*`).
+/// Every call is gated behind the `familyDistantJoin` capability.
+
+String _pickName(String? ne, String? en, {required bool nepali}) {
+  final a = (nepali ? ne : en)?.trim() ?? '';
+  final b = (nepali ? en : ne)?.trim() ?? '';
+  return a.isNotEmpty ? a : b;
+}
+
+class DistantJoinRequestItem {
+  const DistantJoinRequestItem({
+    required this.id,
+    required this.familyId,
+    required this.targetPersonId,
+    this.personNameNe,
+    this.personNameEn,
+    this.fatherNameNe,
+    this.fatherNameEn,
+    this.place,
+    this.familyNameNe,
+    this.familyNameEn,
+    required this.inviterUserId,
+    this.inviterNameNe,
+    this.inviterNameEn,
+    required this.way,
+    required this.status,
+    this.pathSteps = const [],
+    this.isExpired = false,
+    this.alreadyAnswered = false,
+  });
+
+  factory DistantJoinRequestItem.fromJson(Map<dynamic, dynamic> json) {
+    final rawSteps = (json['relationPath'] as List?) ?? const [];
+    return DistantJoinRequestItem(
+      id: '${json['id']}',
+      familyId: '${json['familyId']}',
+      targetPersonId: '${json['targetPersonId']}',
+      personNameNe: json['personNameNe'] as String?,
+      personNameEn: json['personNameEn'] as String?,
+      fatherNameNe: json['fatherNameNe'] as String?,
+      fatherNameEn: json['fatherNameEn'] as String?,
+      place: json['place'] as String?,
+      familyNameNe: json['familyNameNe'] as String?,
+      familyNameEn: json['familyNameEn'] as String?,
+      inviterUserId: '${json['inviterUserId']}',
+      inviterNameNe: json['inviterNameNe'] as String?,
+      inviterNameEn: json['inviterNameEn'] as String?,
+      way: '${json['way'] ?? 'LINK'}',
+      status: '${json['status'] ?? 'WAITING_SECOND'}',
+      isExpired: json['isExpired'] == true,
+      alreadyAnswered: json['alreadyAnswered'] == true,
+      pathSteps: [
+        for (final step in rawSteps)
+          if (step is Map)
+            RelationPathStep(
+              name: step['name'] as String?,
+              relationLabel: step['relationLabel'] as String?,
+              isViewer: step['isViewer'] == true,
+              isInTree: step['isInTree'] == true,
+              isTarget: step['isTarget'] == true,
+              fillInLater: step['fillInLater'] == true,
+            ),
+      ],
+    );
+  }
+
+  final String id;
+  final String familyId;
+  final String targetPersonId;
+  final String? personNameNe;
+  final String? personNameEn;
+  final String? fatherNameNe;
+  final String? fatherNameEn;
+  final String? place;
+  final String? familyNameNe;
+  final String? familyNameEn;
+  final String inviterUserId;
+  final String? inviterNameNe;
+  final String? inviterNameEn;
+  final String way;
+  final String status;
+  final List<RelationPathStep> pathSteps;
+  final bool isExpired;
+  final bool alreadyAnswered;
+
+  SecondYesInfo toSecondYesInfo({required bool nepali}) {
+    final personName = _pickName(personNameNe, personNameEn, nepali: nepali);
+    final inviterName = _pickName(inviterNameNe, inviterNameEn, nepali: nepali);
+    final fatherName = _pickName(fatherNameNe, fatherNameEn, nepali: nepali);
+    final familyName = _pickName(familyNameNe, familyNameEn, nepali: nepali);
+    return SecondYesInfo(
+      personName: personName.isNotEmpty
+          ? personName
+          : (nepali ? 'नाम थाहा छैन' : 'Name not known'),
+      inviterName: inviterName.isNotEmpty
+          ? inviterName
+          : (nepali ? 'परिवारका सदस्य' : 'Family member'),
+      fatherName: fatherName.isNotEmpty ? fatherName : null,
+      place: place,
+      familyName: familyName.isNotEmpty ? familyName : null,
+      pathSteps: pathSteps,
+      isViaQr: way == 'QR',
+      isExpired: isExpired,
+      alreadyAnswered: alreadyAnswered,
+    );
+  }
+}
+
+class UnplacedInvitedItem {
+  const UnplacedInvitedItem({
+    required this.id,
+    required this.kind,
+    required this.title,
+    required this.createdAt,
+    this.startsAt,
+  });
+
+  factory UnplacedInvitedItem.fromJson(Map<dynamic, dynamic> json) =>
+      UnplacedInvitedItem(
+        id: '${json['id']}',
+        kind: '${json['kind'] ?? 'POST'}',
+        title: '${json['title'] ?? ''}',
+        createdAt: '${json['createdAt'] ?? ''}',
+        startsAt: json['startsAt'] as String?,
+      );
+
+  final String id;
+  final String kind;
+  final String title;
+  final String createdAt;
+  final String? startsAt;
+}
+
+class UnplacedChatMessage {
+  const UnplacedChatMessage({
+    required this.id,
+    required this.senderId,
+    required this.isMine,
+    required this.text,
+    required this.createdAt,
+  });
+
+  factory UnplacedChatMessage.fromJson(Map<dynamic, dynamic> json) =>
+      UnplacedChatMessage(
+        id: '${json['id']}',
+        senderId: '${json['senderId']}',
+        isMine: json['isMine'] == true,
+        text: '${json['text'] ?? ''}',
+        createdAt: '${json['createdAt'] ?? ''}',
+      );
+
+  final String id;
+  final String senderId;
+  final bool isMine;
+  final String text;
+  final String createdAt;
+}
+
+class UnplacedMeData {
+  const UnplacedMeData({
+    required this.id,
+    required this.familyId,
+    this.familyNameNe,
+    this.familyNameEn,
+    required this.viewerName,
+    required this.inviterUserId,
+    this.inviterNameNe,
+    this.inviterNameEn,
+    this.inviterAvailable = true,
+    required this.status,
+    this.inviteCount = 0,
+  });
+
+  factory UnplacedMeData.fromJson(Map<dynamic, dynamic> json) => UnplacedMeData(
+        id: '${json['id']}',
+        familyId: '${json['familyId']}',
+        familyNameNe: json['familyNameNe'] as String?,
+        familyNameEn: json['familyNameEn'] as String?,
+        viewerName: '${json['viewerName'] ?? ''}',
+        inviterUserId: '${json['inviterUserId']}',
+        inviterNameNe: json['inviterNameNe'] as String?,
+        inviterNameEn: json['inviterNameEn'] as String?,
+        inviterAvailable: json['inviterAvailable'] != false,
+        status: '${json['status'] ?? 'WAITING'}',
+        inviteCount: (json['inviteCount'] as num?)?.toInt() ?? 0,
+      );
+
+  final String id;
+  final String familyId;
+  final String? familyNameNe;
+  final String? familyNameEn;
+  final String viewerName;
+  final String inviterUserId;
+  final String? inviterNameNe;
+  final String? inviterNameEn;
+  final bool inviterAvailable;
+  final String status;
+  final int inviteCount;
+
+  PlaceNotKnownInfo toInfo({required bool nepali}) {
+    final familyName = _pickName(familyNameNe, familyNameEn, nepali: nepali);
+    final inviterName = _pickName(inviterNameNe, inviterNameEn, nepali: nepali);
+    return PlaceNotKnownInfo(
+      viewerName: viewerName.isNotEmpty
+          ? viewerName
+          : (nepali ? 'सदस्य' : 'Member'),
+      familyName: familyName.isNotEmpty
+          ? familyName
+          : (nepali ? 'परिवार' : 'Family'),
+      inviterName: inviterName.isNotEmpty ? inviterName : null,
+      inviterAvailable: inviterAvailable,
+      inviteCount: inviteCount,
+    );
+  }
+}
+
+class UnplacedAdminQueue {
+  const UnplacedAdminQueue({
+    required this.familyId,
+    this.familyNameNe,
+    this.familyNameEn,
+    this.members = const [],
+  });
+
+  factory UnplacedAdminQueue.fromJson(Map<dynamic, dynamic> json) {
+    final rawMembers = (json['members'] as List?) ?? const [];
+    return UnplacedAdminQueue(
+      familyId: '${json['familyId']}',
+      familyNameNe: json['familyNameNe'] as String?,
+      familyNameEn: json['familyNameEn'] as String?,
+      members: [
+        for (final row in rawMembers)
+          if (row is Map)
+            WaitingMemberInfo(
+              id: '${row['id']}',
+              name: '${row['name'] ?? ''}',
+              invitedByName: _pickName(
+                row['inviterNameNe'] as String?,
+                row['inviterNameEn'] as String?,
+                nepali: false,
+              ).isEmpty
+                  ? null
+                  : _pickName(
+                      row['inviterNameNe'] as String?,
+                      row['inviterNameEn'] as String?,
+                      nepali: false,
+                    ),
+              daysAgo: (row['daysAgo'] as num?)?.toInt(),
+              status: row['status'] == 'MIT_FRIEND'
+                  ? WaitingMemberStatus.mitOrFriend
+                  : WaitingMemberStatus.needsPlace,
+            ),
+      ],
+    );
+  }
+
+  final String familyId;
+  final String? familyNameNe;
+  final String? familyNameEn;
+  final List<WaitingMemberInfo> members;
+
+  String familyName(bool nepali) {
+    final picked = _pickName(familyNameNe, familyNameEn, nepali: nepali);
+    return picked.isNotEmpty ? picked : (nepali ? 'परिवार' : 'Family');
+  }
+}
+
+Future<List<DistantJoinRequestItem>> loadPendingSecondYes(
+  GenealogyApiService api,
+) async {
+  final answer = await api.requestJson(
+    '/distant-join/second-yes',
+    boundAccountId: api.chatAccountId,
+  );
+  if (answer is! List) return const [];
+  return [
+    for (final row in answer)
+      if (row is Map) DistantJoinRequestItem.fromJson(row),
+  ];
+}
+
+Future<void> answerSecondYes(
+  GenealogyApiService api,
+  String id, {
+  required String decision,
+  bool moveToUnplaced = false,
+}) async {
+  await api.requestJson(
+    '/distant-join/second-yes/${Uri.encodeComponent(id)}/answer',
+    method: 'POST',
+    boundAccountId: api.chatAccountId,
+    data: {
+      'decision': decision,
+      if (moveToUnplaced) 'moveToUnplaced': true,
+    },
+  );
+}
+
+Future<Map<String, dynamic>> issueUnplacedInvite(
+  GenealogyApiService api, {
+  String kind = 'NEEDS_PLACE',
+}) async {
+  final answer = await api.requestJson(
+    '/distant-join/unplaced/invites',
+    method: 'POST',
+    boundAccountId: api.chatAccountId,
+    data: {'kind': kind},
+  );
+  return answer is Map ? Map<String, dynamic>.from(answer) : const {};
+}
+
+Future<void> submitRelationPath(
+  GenealogyApiService api, {
+  String? targetName,
+  required List<Map<String, dynamic>> steps,
+}) async {
+  await api.requestJson(
+    '/distant-join/paths/submit',
+    method: 'POST',
+    boundAccountId: api.chatAccountId,
+    data: {
+      if (targetName != null && targetName.trim().isNotEmpty)
+        'targetName': targetName.trim(),
+      'steps': steps,
+    },
+  );
+}
+
+Future<void> saveRelationPathDraft(
+  GenealogyApiService api, {
+  String? targetName,
+  required List<Map<String, dynamic>> steps,
+}) async {
+  await api.requestJson(
+    '/distant-join/paths/drafts',
+    method: 'POST',
+    boundAccountId: api.chatAccountId,
+    data: {
+      if (targetName != null && targetName.trim().isNotEmpty)
+        'targetName': targetName.trim(),
+      'steps': steps,
+    },
+  );
+}
+
+Future<UnplacedMeData> loadUnplacedMe(GenealogyApiService api) async {
+  final answer = await api.requestJson(
+    '/distant-join/unplaced/me',
+    boundAccountId: api.chatAccountId,
+  );
+  if (answer is! Map) throw const FormatException('Unexpected answer');
+  return UnplacedMeData.fromJson(answer);
+}
+
+Future<List<UnplacedInvitedItem>> loadUnplacedInvites(
+  GenealogyApiService api,
+) async {
+  final answer = await api.requestJson(
+    '/distant-join/unplaced/me/invites',
+    boundAccountId: api.chatAccountId,
+  );
+  if (answer is! Map || answer['items'] is! List) return const [];
+  return [
+    for (final row in answer['items'] as List)
+      if (row is Map) UnplacedInvitedItem.fromJson(row),
+  ];
+}
+
+Future<List<UnplacedChatMessage>> loadUnplacedChat(
+  GenealogyApiService api, {
+  String? unplacedId,
+}) async {
+  final path = unplacedId == null
+      ? '/distant-join/unplaced/me/chat'
+      : '/distant-join/unplaced/${Uri.encodeComponent(unplacedId)}/chat';
+  final answer = await api.requestJson(
+    path,
+    boundAccountId: api.chatAccountId,
+  );
+  if (answer is! Map || answer['messages'] is! List) return const [];
+  return [
+    for (final row in answer['messages'] as List)
+      if (row is Map) UnplacedChatMessage.fromJson(row),
+  ];
+}
+
+Future<UnplacedChatMessage> sendUnplacedChat(
+  GenealogyApiService api,
+  String text, {
+  String? unplacedId,
+}) async {
+  final path = unplacedId == null
+      ? '/distant-join/unplaced/me/chat'
+      : '/distant-join/unplaced/${Uri.encodeComponent(unplacedId)}/chat';
+  final answer = await api.requestJson(
+    path,
+    method: 'POST',
+    boundAccountId: api.chatAccountId,
+    data: {'text': text},
+  );
+  if (answer is! Map) throw const FormatException('Unexpected chat answer');
+  return UnplacedChatMessage.fromJson(answer);
+}
+
+Future<void> leaveUnplaced(GenealogyApiService api) async {
+  await api.requestJson(
+    '/distant-join/unplaced/me/leave',
+    method: 'POST',
+    boundAccountId: api.chatAccountId,
+  );
+}
+
+Future<UnplacedAdminQueue> loadUnplacedAdminQueue(
+  GenealogyApiService api,
+  String familyId,
+) async {
+  final answer = await api.requestJson(
+    '/distant-join/families/${Uri.encodeComponent(familyId)}/unplaced',
+    boundAccountId: api.chatAccountId,
+  );
+  if (answer is! Map) throw const FormatException('Unexpected queue answer');
+  return UnplacedAdminQueue.fromJson(answer);
+}
+
+Future<void> endUnplacedMember(
+  GenealogyApiService api,
+  String unplacedId, {
+  String? reason,
+}) async {
+  await api.requestJson(
+    '/distant-join/unplaced/${Uri.encodeComponent(unplacedId)}/end',
+    method: 'POST',
+    boundAccountId: api.chatAccountId,
+    data: {
+      if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
+    },
+  );
+}
+
+Future<void> markUnplacedMit(
+  GenealogyApiService api,
+  String unplacedId, {
+  required bool mitOrFriend,
+}) async {
+  await api.requestJson(
+    '/distant-join/unplaced/${Uri.encodeComponent(unplacedId)}/mark-mit',
+    method: 'POST',
+    boundAccountId: api.chatAccountId,
+    data: {'mitOrFriend': mitOrFriend},
+  );
+}

@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../localization/launch_copy.dart';
+import '../services/distant_join.dart';
 import '../services/friendly_error.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../services/review_queue.dart';
+import '../screens/new_family/distant_join_flows.dart';
 import '../theme/app_theme.dart';
 import 'look/look_parts.dart';
 import 'look/quiet_loading.dart';
@@ -26,6 +28,7 @@ class _ReviewSectionState extends State<ReviewSection>
     with AutomaticKeepAliveClientMixin {
   late final int _session;
   List<ReviewItem> _items = const [];
+  List<DistantJoinRequestItem> _secondYes = const [];
 
   /// The one card being answered; nothing else can be pressed meanwhile.
   String? _busy;
@@ -59,6 +62,7 @@ class _ReviewSectionState extends State<ReviewSection>
     if (mounted && !_current) {
       setState(() {
         _items = const [];
+        _secondYes = const [];
         _unsure.clear();
         _said = _loadProblem = _busy = null;
       });
@@ -69,9 +73,19 @@ class _ReviewSectionState extends State<ReviewSection>
     if (!_current) return;
     try {
       final items = await loadReviewQueue(widget.api, widget.familyId);
+      List<DistantJoinRequestItem> secondYes = const [];
+      try {
+        final caps = await widget.api.capabilities();
+        if (caps.familyDistantJoin) {
+          secondYes = await loadPendingSecondYes(widget.api);
+        }
+      } catch (_) {
+        // Keep queue working even if distant join check fails.
+      }
       if (!_current) return;
       setState(() {
         _items = items;
+        _secondYes = secondYes;
         _loadProblem = null;
         _unsure.removeWhere((key, _) => !items.any((i) => i.key == key));
       });
@@ -267,7 +281,10 @@ class _ReviewSectionState extends State<ReviewSection>
   Widget build(BuildContext context) {
     super.build(context);
     if (!_current ||
-        (_items.isEmpty && _said == null && _loadProblem == null)) {
+        (_items.isEmpty &&
+            _secondYes.isEmpty &&
+            _said == null &&
+            _loadProblem == null)) {
       return const SizedBox.shrink();
     }
     final copy = context.launchText;
@@ -306,6 +323,42 @@ class _ReviewSectionState extends State<ReviewSection>
           for (final item in _items) ...[
             const SizedBox(height: 10),
             _card(context, item),
+          ],
+          for (final pending in _secondYes) ...[
+            const SizedBox(height: 10),
+            SoftCard(
+              key: Key('review-second-yes-${pending.id}'),
+              margin: EdgeInsets.zero,
+              color: context.colors.softPeach,
+              child: ListTile(
+                minTileHeight: 64,
+                title: Text(
+                  copy(
+                    ne: 'टाढाको आफन्त पुष्टि गर्नुहोस्: ${pending.toSecondYesInfo(nepali: context.usesNepali).personName}',
+                    en: 'Confirm distant relative: ${pending.toSecondYesInfo(nepali: context.usesNepali).personName}',
+                  ),
+                ),
+                subtitle: Text(
+                  copy(
+                    ne: 'पुष्टि गर्न थिच्नुहोस्',
+                    en: 'Tap to confirm',
+                  ),
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () async {
+                  await Navigator.push<bool>(
+                    context,
+                    MaterialPageRoute<bool>(
+                      builder: (_) => SecondYesFlowScreen(
+                        api: widget.api,
+                        initialItem: pending,
+                      ),
+                    ),
+                  );
+                  if (_current) await _load();
+                },
+              ),
+            ),
           ],
         ],
       ),

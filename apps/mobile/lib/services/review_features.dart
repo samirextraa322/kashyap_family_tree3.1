@@ -32,6 +32,9 @@ class Capabilities {
   /// Family branches from an ancestor (list, create, privacy, history, rescue).
   final bool familyBranches;
 
+  /// PLACE-46: distant relatives (second yes, step-by-step path) and "place not known yet".
+  final bool familyDistantJoin;
+
   /// Signing in needs an invite, so a member can allow a relative by email.
   /// A server that does not say so has open sign-in.
   final bool accessInvitesEnforced;
@@ -51,6 +54,7 @@ class Capabilities {
     this.familiesStart = false,
     this.familiesConnect = false,
     this.familyBranches = false,
+    this.familyDistantJoin = false,
     this.accessInvitesEnforced = false,
     this.publicHelpEmail,
     this.shraddhaReminders = false,
@@ -72,6 +76,7 @@ class Capabilities {
       familiesStart: body['familiesStart'] == true,
       familiesConnect: body['familiesConnect'] == true,
       familyBranches: body['familyBranches'] == true,
+      familyDistantJoin: body['familyDistantJoin'] == true,
       accessInvitesEnforced: body['accessInvitesEnforced'] == true,
       publicHelpEmail: help,
       shraddhaReminders: body['shraddhaReminders'] == true,
