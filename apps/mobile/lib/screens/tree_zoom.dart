@@ -163,6 +163,22 @@ class _TreeWindowState extends State<TreeWindow> {
       focusName: widget.focusName,
       labelStyle: Theme.of(context).textTheme.bodySmall,
       forPicture: widget.forPicture,
+      drawBands: true,
+      drawLabels: false,
+    );
+    final bandLabels = TreeBandsPainter(
+      plan: plan,
+      view: widget.view.value,
+      viewport: widget.viewport(),
+      sideways: widget.sideways,
+      dark: dark,
+      nepali: context.usesNepali,
+      isSelf: widget.isSelf,
+      focusName: widget.focusName,
+      labelStyle: Theme.of(context).textTheme.bodySmall,
+      forPicture: widget.forPicture,
+      drawBands: false,
+      drawLabels: true,
     );
     final lines = TreeLinesPainter(
         drawn: drawn,
@@ -186,7 +202,18 @@ class _TreeWindowState extends State<TreeWindow> {
         },
         child: CustomPaint(
           size: plan.size,
-          painter: bands,
+          painter: TreeBandsPainter(
+            plan: plan,
+            view: widget.view.value,
+            viewport: widget.viewport(),
+            sideways: widget.sideways,
+            dark: dark,
+            nepali: context.usesNepali,
+            isSelf: widget.isSelf,
+            focusName: widget.focusName,
+            labelStyle: Theme.of(context).textTheme.bodySmall,
+            forPicture: widget.forPicture,
+          ),
           foregroundPainter: TreeFarPainter(
               drawn: drawn,
               area: _built,
@@ -212,6 +239,9 @@ class _TreeWindowState extends State<TreeWindow> {
               child: CustomPaint(painter: bands)),
         Positioned.fill(
             child: CustomPaint(key: const ValueKey('tree-lines'), painter: lines)),
+        if (plan.bands.isNotEmpty)
+          Positioned.fill(
+              child: IgnorePointer(child: CustomPaint(painter: bandLabels))),
         for (final id in ids)
           if (near || !drawn.people[id]!.isAddPlace)
           Positioned.fromRect(

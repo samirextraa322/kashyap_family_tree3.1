@@ -255,15 +255,17 @@ class FamilyCodeStatusPill extends StatelessWidget {
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
-        child: Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: fg,
-            height: 1.35,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            label,
+            maxLines: 1,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: fg,
+              height: 1.35,
+            ),
           ),
         ),
       ),
@@ -454,9 +456,74 @@ class FamilyCodeNamesTreeView extends StatefulWidget {
 class _FamilyCodeNamesTreeViewState extends State<FamilyCodeNamesTreeView> {
   final _search = TextEditingController();
   final _transform = TransformationController();
+  final _viewerKey = GlobalKey();
+  final _contentKey = GlobalKey();
+  final _waitingNodeKey = GlobalKey();
   String _query = '';
+  String? _centeredForId;
+  Size? _centeredViewport;
+  bool _userPanned = false;
 
   bool get _showSearch => widget.nodes.length > 20;
+
+  @override
+  void didUpdateWidget(covariant FamilyCodeNamesTreeView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.highlightWaitingId != widget.highlightWaitingId) {
+      _centeredForId = null;
+      _userPanned = false;
+    }
+  }
+
+  void _scheduleCenterOnWaiting(Size viewport) {
+    final targetId = widget.highlightWaitingId;
+    if (targetId == null || _userPanned) return;
+    if (_centeredForId == targetId && _centeredViewport == viewport) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _userPanned) return;
+      final waitingBox =
+          _waitingNodeKey.currentContext?.findRenderObject() as RenderBox?;
+      final contentBox =
+          _contentKey.currentContext?.findRenderObject() as RenderBox?;
+      if (waitingBox == null ||
+          contentBox == null ||
+          !waitingBox.hasSize ||
+          !contentBox.hasSize) {
+        return;
+      }
+      final nodeTopLeft =
+          waitingBox.localToGlobal(Offset.zero, ancestor: contentBox);
+      final nodeCenter = nodeTopLeft +
+          Offset(waitingBox.size.width / 2, waitingBox.size.height / 2);
+      final contentSize = contentBox.size;
+
+      // Put the waiting person horizontally centred and low enough that the
+      // dotted line from their parent above is clearly visible above the sheet.
+      final targetX = viewport.width / 2;
+      final targetY = (viewport.height * 0.62).clamp(
+        waitingBox.size.height / 2 + 56,
+        math.max(waitingBox.size.height / 2 + 56, viewport.height - 64),
+      );
+      var tx = targetX - nodeCenter.dx;
+      var ty = targetY - nodeCenter.dy;
+
+      // Keep the tree inside comfortable bounds when smaller than viewport.
+      if (contentSize.width <= viewport.width) {
+        tx = (viewport.width - contentSize.width) / 2;
+      } else {
+        tx = tx.clamp(viewport.width - contentSize.width - 24, 24.0);
+      }
+      if (contentSize.height <= viewport.height) {
+        ty = (viewport.height - contentSize.height) / 2;
+      } else {
+        ty = ty.clamp(viewport.height - contentSize.height - 16, 16.0);
+      }
+
+      _centeredForId = targetId;
+      _centeredViewport = viewport;
+      _transform.value = Matrix4.translationValues(tx, ty, 0);
+    });
+  }
 
   @override
   void dispose() {
@@ -562,6 +629,12 @@ class _FamilyCodeNamesTreeViewState extends State<FamilyCodeNamesTreeView> {
 
     final graph = buildFamilyCodeTreeGraph(widget.nodes);
     final ids = treeOrder(graph.root);
+    bool isWaitingTarget(FamilyCodeTreeNode node) =>
+        widget.highlightWaitingId != null &&
+        (node.id == widget.highlightWaitingId ||
+            (node.state == FamilyCodeTreeNodeState.waiting &&
+                node.requestId == widget.highlightWaitingId));
+
     final slots = <TreeSlot>[
       for (final id in ids)
         if (graph.byId[id] case final node?)
@@ -574,12 +647,10 @@ class _FamilyCodeNamesTreeViewState extends State<FamilyCodeNamesTreeView> {
                     onTap: () => widget.onNodeTap(node),
                   )
                 : _PersonFaceNode(
+                    key: isWaitingTarget(node) ? _waitingNodeKey : null,
                     node: node,
                     selected: node.id == widget.selectedId,
-                    isSelfWaiting: node.id == widget.highlightWaitingId ||
-                        (node.state == FamilyCodeTreeNodeState.waiting &&
-                            widget.highlightWaitingId != null &&
-                            node.requestId == widget.highlightWaitingId),
+                    isSelfWaiting: isWaitingTarget(node),
                     onTap: () => widget.onNodeTap(node),
                   ),
           ),
@@ -595,7 +666,7 @@ class _FamilyCodeNamesTreeViewState extends State<FamilyCodeNamesTreeView> {
           ringGround: colors.background,
           ringStroke: treeRingGold(context),
           gap: 14,
-          bandHead: 32,
+          bandHead: treeBandLabelHeight,
           faces: graph.faces,
           bandStyle: TreeBandStyle(
             sideways: false,
@@ -603,6 +674,7 @@ class _FamilyCodeNamesTreeViewState extends State<FamilyCodeNamesTreeView> {
             nepali: nepali,
             isSelf: false,
             focusName: '',
+            numberedBands: true,
             labelStyle: Theme.of(context).textTheme.labelSmall?.copyWith(
                   fontFamily: 'Mukta',
                   fontFamilyFallback: const ['NotoSansDevanagari'],
@@ -621,21 +693,29 @@ class _FamilyCodeNamesTreeViewState extends State<FamilyCodeNamesTreeView> {
         if (searchField != null) searchField,
         Expanded(
           child: LayoutBuilder(
-            builder: (context, constraints) => InteractiveViewer(
-              key: const Key('fcjoin-tree-viewer'),
-              transformationController: _transform,
-              constrained: false,
-              minScale: 0.45,
-              maxScale: 2.6,
-              boundaryMargin: const EdgeInsets.all(120),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minWidth: constraints.maxWidth),
-                child: _BandLabelOverlay(
-                  graph: graph,
-                  child: canvas,
+            builder: (context, constraints) {
+              _scheduleCenterOnWaiting(constraints.biggest);
+              return InteractiveViewer(
+                key: const Key('fcjoin-tree-viewer'),
+                transformationController: _transform,
+                constrained: false,
+                minScale: 0.45,
+                maxScale: 2.6,
+                boundaryMargin: const EdgeInsets.all(120),
+                onInteractionStart: (_) => _userPanned = true,
+                child: Container(
+                  key: _viewerKey,
+                  constraints: BoxConstraints(minWidth: constraints.maxWidth),
+                  child: KeyedSubtree(
+                    key: _contentKey,
+                    child: _BandLabelOverlay(
+                      graph: graph,
+                      child: canvas,
+                    ),
+                  ),
                 ),
-              ),
-            ),
+              );
+            },
           ),
         ),
       ],
@@ -664,6 +744,7 @@ class _BandLabelOverlay extends StatelessWidget {
 
 class _PersonFaceNode extends StatelessWidget {
   const _PersonFaceNode({
+    super.key,
     required this.node,
     required this.selected,
     required this.isSelfWaiting,

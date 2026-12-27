@@ -47,6 +47,11 @@ String generationBandLabel(
   };
 }
 
+/// Neutral numbered label for trees where nobody is placed yet.
+/// Counted from the top row starting at 1 ("Generation 1" / "पुस्ता १").
+String neutralGenerationBandLabel(int number, {required bool nepali}) =>
+    nepali ? 'पुस्ता ${toNepaliDigits('$number')}' : 'Generation $number';
+
 /// Converts ASCII digits to Devanagari digits without needing a BuildContext.
 String toNepaliDigits(String input) {
   const digits = ['०', '१', '२', '३', '४', '५', '६', '७', '८', '९'];

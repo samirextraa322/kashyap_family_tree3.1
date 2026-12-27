@@ -192,7 +192,6 @@ class _FindYourselfScreenState extends State<FindYourselfScreen> {
   Widget build(BuildContext context) {
     final copy = context.launchText;
     final nepali = context.usesNepali;
-    final colors = context.colors;
     final tree = _tree;
     final famName = tree?.familyName(nepali: nepali) ??
         (nepali
@@ -211,75 +210,85 @@ class _FindYourselfScreenState extends State<FindYourselfScreen> {
       }
     }
 
-    return Scaffold(
-      body: Stack(
-        children: [
-          Column(
-            children: [
-              PageHeader(
-                compact: true,
-                leading: const HeaderBack(),
-                child: PageTitle(
-                  copy(ne: 'आफूलाई खोज्नुहोस्', en: 'Find yourself'),
-                  subtitle: copy(
-                    ne: '$famName · $countLabel जना',
-                    en: '$famName · $countLabel people',
+    return Theme(
+      data: AppTheme.tabLook(Theme.of(context)),
+      child: Builder(
+        builder: (context) {
+          final colors = context.colors;
+          return Scaffold(
+            backgroundColor: colors.background,
+            body: Stack(
+              children: [
+                Column(
+                  children: [
+                    PageHeader(
+                      compact: true,
+                      leading: const HeaderBack(),
+                      child: PageTitle(
+                        copy(ne: 'आफूलाई खोज्नुहोस्', en: 'Find yourself'),
+                        subtitle: copy(
+                          ne: '$famName · $countLabel जना',
+                          en: '$famName · $countLabel people',
+                        ),
+                        compact: true,
+                      ),
+                    ),
+                    Expanded(
+                      child: _loading
+                          ? const Padding(
+                              padding: EdgeInsets.all(20),
+                              child: FamilyLoadingBody(
+                                  cardCount: 2, showRows: true),
+                            )
+                          : _error != null
+                              ? Padding(
+                                  padding: const EdgeInsets.all(20),
+                                  child: FamilyErrorCard(
+                                    message: _error!,
+                                    onRetry: _load,
+                                  ),
+                                )
+                              : FamilyCodeNamesTreeView(
+                                  nodes: tree?.nodes ?? const [],
+                                  selectedId: selectedNode?.id,
+                                  onNodeTap: _onNodeTap,
+                                  bottomPadding: 180,
+                                ),
+                    ),
+                  ],
+                ),
+                if (selectedNode != null)
+                  Positioned.fill(
+                    child: GestureDetector(
+                      onTap: _submitting
+                          ? null
+                          : () => setState(() => _selectedId = null),
+                      child: ColoredBox(
+                        color: colors.shadow.withValues(alpha: 0.30),
+                      ),
+                    ),
                   ),
-                  compact: true,
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: selectedNode != null
+                      ? _ThisIsMeSheet(
+                          node: selectedNode,
+                          allNodes: tree?.nodes ?? const [],
+                          busy: _submitting,
+                          onConfirm: () => _confirmMe(selectedNode!),
+                          onCancel: () => setState(() => _selectedId = null),
+                        )
+                      : _BottomAddSheet(
+                          busy: _loading || _error != null,
+                          onAddSelf: _openAddYourself,
+                        ),
                 ),
-              ),
-              Expanded(
-                child: _loading
-                    ? const Padding(
-                        padding: EdgeInsets.all(20),
-                        child: FamilyLoadingBody(cardCount: 2, showRows: true),
-                      )
-                    : _error != null
-                        ? Padding(
-                            padding: const EdgeInsets.all(20),
-                            child: FamilyErrorCard(
-                              message: _error!,
-                              onRetry: _load,
-                            ),
-                          )
-                        : FamilyCodeNamesTreeView(
-                            nodes: tree?.nodes ?? const [],
-                            selectedId: selectedNode?.id,
-                            onNodeTap: _onNodeTap,
-                            bottomPadding: 180,
-                          ),
-              ),
-            ],
-          ),
-          if (selectedNode != null)
-            Positioned.fill(
-              child: GestureDetector(
-                onTap: _submitting
-                    ? null
-                    : () => setState(() => _selectedId = null),
-                child: ColoredBox(
-                  color: colors.shadow.withValues(alpha: 0.30),
-                ),
-              ),
+              ],
             ),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: selectedNode != null
-                ? _ThisIsMeSheet(
-                    node: selectedNode,
-                    allNodes: tree?.nodes ?? const [],
-                    busy: _submitting,
-                    onConfirm: () => _confirmMe(selectedNode!),
-                    onCancel: () => setState(() => _selectedId = null),
-                  )
-                : _BottomAddSheet(
-                    busy: _loading || _error != null,
-                    onAddSelf: _openAddYourself,
-                  ),
-          ),
-        ],
+          );
+        },
       ),
     );
   }

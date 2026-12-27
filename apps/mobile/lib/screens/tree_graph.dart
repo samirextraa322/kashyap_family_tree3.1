@@ -68,9 +68,10 @@ class TreeBandStyle {
     required this.focusName,
     this.labelStyle,
     this.forPicture = false,
+    this.numberedBands = false,
   });
 
-  final bool sideways, dark, nepali, isSelf, forPicture;
+  final bool sideways, dark, nepali, isSelf, forPicture, numberedBands;
   final String focusName;
   final TextStyle? labelStyle;
 
@@ -83,11 +84,12 @@ class TreeBandStyle {
       other.isSelf == isSelf &&
       other.focusName == focusName &&
       other.labelStyle == labelStyle &&
-      other.forPicture == forPicture;
+      other.forPicture == forPicture &&
+      other.numberedBands == numberedBands;
 
   @override
-  int get hashCode => Object.hash(
-      sideways, dark, nepali, isSelf, focusName, labelStyle, forPicture);
+  int get hashCode => Object.hash(sideways, dark, nepali, isSelf, focusName,
+      labelStyle, forPicture, numberedBands);
 }
 
 /// Measures the cards, asks [layoutTree] where they stand, and draws the lines
@@ -332,14 +334,14 @@ class RenderTreeCanvas extends RenderBox
   @override
   void paint(PaintingContext context, Offset offset) {
     final bandStyle = _bandStyle;
+    TreeBandsPainter? bandsPainter;
     if (bandStyle != null && plan.bands.isNotEmpty) {
-      context.canvas
-        ..save()
-        ..translate(offset.dx, offset.dy);
-      TreeBandsPainter(
+      final view = _viewMatrix?.call() ?? Matrix4.identity();
+      final viewport = _viewport?.call() ?? size;
+      bandsPainter = TreeBandsPainter(
         plan: plan,
-        view: _viewMatrix?.call() ?? Matrix4.identity(),
-        viewport: _viewport?.call() ?? size,
+        view: view,
+        viewport: viewport,
         sideways: bandStyle.sideways,
         dark: bandStyle.dark,
         nepali: bandStyle.nepali,
@@ -347,10 +349,20 @@ class RenderTreeCanvas extends RenderBox
         focusName: bandStyle.focusName,
         labelStyle: bandStyle.labelStyle,
         forPicture: bandStyle.forPicture,
-      ).paint(context.canvas, size);
+        numberedBands: bandStyle.numberedBands,
+        drawBands: true,
+        drawLabels: false,
+      );
+      context.canvas
+        ..save()
+        ..translate(offset.dx, offset.dy);
+      bandsPainter.paint(context.canvas, size);
       context.canvas.restore();
     }
     final cutouts = <Rect>[];
+    if (bandsPainter != null) {
+      cutouts.addAll(bandsPainter.labelRects(size));
+    }
     var child = firstChild;
     while (child != null) {
       final data = child.parentData! as _SlotData;
@@ -457,6 +469,27 @@ class RenderTreeCanvas extends RenderBox
       }
     }
     context.canvas.restore();
+    if (bandStyle != null && plan.bands.isNotEmpty) {
+      context.canvas
+        ..save()
+        ..translate(offset.dx, offset.dy);
+      TreeBandsPainter(
+        plan: plan,
+        view: _viewMatrix?.call() ?? Matrix4.identity(),
+        viewport: _viewport?.call() ?? size,
+        sideways: bandStyle.sideways,
+        dark: bandStyle.dark,
+        nepali: bandStyle.nepali,
+        isSelf: bandStyle.isSelf,
+        focusName: bandStyle.focusName,
+        labelStyle: bandStyle.labelStyle,
+        forPicture: bandStyle.forPicture,
+        numberedBands: bandStyle.numberedBands,
+        drawBands: false,
+        drawLabels: true,
+      ).paint(context.canvas, size);
+      context.canvas.restore();
+    }
     defaultPaint(context, offset);
   }
 
@@ -1022,87 +1055,115 @@ class TreeBandsPainter extends CustomPainter {
     required this.focusName,
     this.labelStyle,
     this.forPicture = false,
+    this.numberedBands = false,
+    this.drawBands = true,
+    this.drawLabels = true,
   });
 
   final TreePlan plan;
   final Matrix4 view;
   final Size viewport;
-  final bool sideways, dark, nepali, isSelf, forPicture;
+  final bool sideways,
+      dark,
+      nepali,
+      isSelf,
+      forPicture,
+      numberedBands,
+      drawBands,
+      drawLabels;
   final String focusName;
   final TextStyle? labelStyle;
 
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (plan.bands.isEmpty) return;
-    final scale = forPicture ? 1.0 : view.getMaxScaleOnAxis().clamp(0.01, 4.0);
-    final seen = forPicture
-        ? (Offset.zero & size)
-        : MatrixUtils.inverseTransformRect(view, Offset.zero & viewport);
-    const pad = 10.0;
-    final labelFontSize = forPicture ? 13.0 : (13.0 / scale).clamp(13.0, 20.0);
-    final radius = Radius.circular(sideways ? 20 : 24);
-    for (final band in plan.bands) {
-      final tones = generationBandColors(band.delta, dark: dark);
-      final bg = Color(tones.bg);
-      final labelColor = Color(tones.label);
-      final labelText = generationBandLabel(
-        band.delta,
-        nepali: nepali,
-        isSelf: isSelf,
-        focusName: focusName,
-      );
-      if (sideways) {
-        final top = math.min(pad, seen.top + pad);
-        final bottom = math.max(size.height - pad, seen.bottom - pad);
-        final rect = Rect.fromLTRB(band.start, top, band.end, bottom);
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(rect, radius),
-          Paint()..color = bg,
+  String _textForBand(int index, TreeBand band) => numberedBands
+      ? neutralGenerationBandLabel(index + 1, nepali: nepali)
+      : generationBandLabel(
+          band.delta,
+          nepali: nepali,
+          isSelf: isSelf,
+          focusName: focusName,
         );
-        _paintLabel(
-          canvas,
-          labelText,
-          labelColor,
-          bg,
-          labelFontSize,
-          right: rect.right - 8,
-          top: (seen.top + 8).clamp(rect.top + 4, rect.bottom - 24),
-        );
-      } else {
-        final left = math.min(pad, seen.left + pad);
-        final right = math.max(size.width - pad, seen.right - pad);
-        final rect = Rect.fromLTRB(left, band.start, right, band.end);
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(rect, radius),
-          Paint()..color = bg,
-        );
-        final pinnedRight = forPicture
-            ? rect.right - 14
-            : math.min(rect.right - 14, seen.right - 14);
-        _paintLabel(
-          canvas,
-          labelText,
-          labelColor,
-          bg,
-          labelFontSize,
-          right: math.max(rect.left + 80, pinnedRight),
-          top: rect.top + 7,
-        );
+
+  /// Finds x-intervals on `[yTop, yBottom]` crossed by any tree line segment.
+  List<(double, double)> _crossedX(double yTop, double yBottom, double padX) {
+    final blocked = <(double, double)>[];
+    for (final line in plan.lines) {
+      final pts = line.points;
+      for (var i = 0; i < pts.length - 1; i++) {
+        final a = pts[i];
+        final b = pts[i + 1];
+        final segTop = math.min(a.dy, b.dy);
+        final segBot = math.max(a.dy, b.dy);
+        if (segBot < yTop || segTop > yBottom) continue;
+        final segLeft = math.min(a.dx, b.dx) - padX;
+        final segRight = math.max(a.dx, b.dx) + padX;
+        blocked.add((segLeft, segRight));
       }
     }
+    if (blocked.isEmpty) return blocked;
+    blocked.sort((a, b) => a.$1.compareTo(b.$1));
+    final merged = <(double, double)>[blocked.first];
+    for (final cur in blocked.skip(1)) {
+      final prev = merged.last;
+      if (cur.$1 <= prev.$2) {
+        merged[merged.length - 1] = (prev.$1, math.max(prev.$2, cur.$2));
+      } else {
+        merged.add(cur);
+      }
+    }
+    return merged;
   }
 
-  void _paintLabel(
-    Canvas canvas,
-    String text,
-    Color ink,
-    Color bg,
-    double fontSize, {
-    required double right,
-    required double top,
+  /// Picks an x origin for a label inside `[minX, maxX]` that avoids crossing
+  /// any line segment when possible (preferring right-aligned, then left-aligned,
+  /// then the widest clear gap). Falls back to right-aligned (which gets a solid
+  /// band-colour patch and line cutout).
+  double _placeLabelX({
+    required double minX,
+    required double maxX,
+    required double width,
+    required double yTop,
+    required double yBottom,
   }) {
+    final maxLeft = math.max(minX, maxX - width);
+    final blocked = _crossedX(yTop, yBottom, 6.0);
+    bool isClear(double x) {
+      final right = x + width;
+      for (final (bL, bR) in blocked) {
+        if (x < bR && right > bL) return false;
+      }
+      return true;
+    }
+
+    if (isClear(maxLeft)) return maxLeft;
+    if (isClear(minX)) return minX;
+
+    var cursor = minX;
+    double? bestX;
+    var bestGap = -1.0;
+    for (final (bL, bR) in blocked) {
+      if (bL > cursor) {
+        final gapEnd = math.min(bL, maxX);
+        final gap = gapEnd - cursor;
+        if (gap >= width && gap > bestGap) {
+          bestGap = gap;
+          // Prefer closer to the right side of the clear gap.
+          bestX = gapEnd - width;
+        }
+      }
+      cursor = math.max(cursor, bR);
+    }
+    if (cursor < maxX) {
+      final gap = maxX - cursor;
+      if (gap >= width && gap > bestGap) {
+        bestX = maxX - width;
+      }
+    }
+    return bestX ?? maxLeft;
+  }
+
+  TextPainter _layoutLabel(String text, Color ink, double fontSize) {
     final base = labelStyle ?? AppTheme.editorial;
-    final painter = TextPainter(
+    return TextPainter(
       textDirection: TextDirection.ltr,
       maxLines: 1,
       text: TextSpan(
@@ -1115,17 +1176,138 @@ class TreeBandsPainter extends CustomPainter {
         ),
       ),
     )..layout();
-    final x = right - painter.width;
-    // Soft halo matching the band so a vertical line passing behind never hurts legibility.
+  }
+
+  /// Exact padded rects where band labels sit, so lines can be clipped around them.
+  List<Rect> labelRects(Size size) {
+    if (plan.bands.isEmpty) return const [];
+    final scale = forPicture ? 1.0 : view.getMaxScaleOnAxis().clamp(0.01, 4.0);
+    final seen = forPicture
+        ? (Offset.zero & size)
+        : MatrixUtils.inverseTransformRect(view, Offset.zero & viewport);
+    const pad = 10.0;
+    final labelFontSize = forPicture ? 13.0 : (13.0 / scale).clamp(13.0, 20.0);
+    final out = <Rect>[];
+    for (var i = 0; i < plan.bands.length; i++) {
+      final band = plan.bands[i];
+      final tones = generationBandColors(band.delta, dark: dark);
+      final labelText = _textForBand(i, band);
+      final painter = _layoutLabel(labelText, Color(tones.label), labelFontSize);
+      if (sideways) {
+        final top = math.min(pad, seen.top + pad);
+        final bottom = math.max(size.height - pad, seen.bottom - pad);
+        final rect = Rect.fromLTRB(band.start, top, band.end, bottom);
+        final labelTop = (seen.top + 8).clamp(rect.top + 4, rect.bottom - 24);
+        final x = math.max(rect.left + 8, rect.right - 8 - painter.width);
+        out.add(Rect.fromLTWH(
+            x - 6, labelTop - 2, painter.width + 12, painter.height + 4));
+      } else {
+        final left = math.min(pad, seen.left + pad);
+        final right = math.max(size.width - pad, seen.right - pad);
+        final rect = Rect.fromLTRB(left, band.start, right, band.end);
+        final labelTop = rect.top + 7;
+        final visibleRight = forPicture
+            ? rect.right - 14
+            : math.min(rect.right - 14, seen.right - 14);
+        final visibleLeft =
+            forPicture ? rect.left + 14 : math.max(rect.left + 14, seen.left + 14);
+        final x = _placeLabelX(
+          minX: visibleLeft,
+          maxX: math.max(visibleLeft + painter.width, visibleRight),
+          width: painter.width,
+          yTop: labelTop - 2,
+          yBottom: labelTop + painter.height + 2,
+        );
+        out.add(Rect.fromLTWH(
+            x - 6, labelTop - 2, painter.width + 12, painter.height + 4));
+      }
+      painter.dispose();
+    }
+    return out;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (plan.bands.isEmpty) return;
+    final scale = forPicture ? 1.0 : view.getMaxScaleOnAxis().clamp(0.01, 4.0);
+    final seen = forPicture
+        ? (Offset.zero & size)
+        : MatrixUtils.inverseTransformRect(view, Offset.zero & viewport);
+    const pad = 10.0;
+    final labelFontSize = forPicture ? 13.0 : (13.0 / scale).clamp(13.0, 20.0);
+    final radius = Radius.circular(sideways ? 20 : 24);
+    for (var i = 0; i < plan.bands.length; i++) {
+      final band = plan.bands[i];
+      final tones = generationBandColors(band.delta, dark: dark);
+      final bg = Color(tones.bg);
+      final labelColor = Color(tones.label);
+      final labelText = _textForBand(i, band);
+      if (sideways) {
+        final top = math.min(pad, seen.top + pad);
+        final bottom = math.max(size.height - pad, seen.bottom - pad);
+        final rect = Rect.fromLTRB(band.start, top, band.end, bottom);
+        if (drawBands) {
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(rect, radius),
+            Paint()..color = bg,
+          );
+        }
+        if (drawLabels) {
+          final painter = _layoutLabel(labelText, labelColor, labelFontSize);
+          final labelTop = (seen.top + 8).clamp(rect.top + 4, rect.bottom - 24);
+          final x = math.max(rect.left + 8, rect.right - 8 - painter.width);
+          _paintLabelAt(canvas, painter, bg, x: x, top: labelTop);
+          painter.dispose();
+        }
+      } else {
+        final left = math.min(pad, seen.left + pad);
+        final right = math.max(size.width - pad, seen.right - pad);
+        final rect = Rect.fromLTRB(left, band.start, right, band.end);
+        if (drawBands) {
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(rect, radius),
+            Paint()..color = bg,
+          );
+        }
+        if (drawLabels) {
+          final painter = _layoutLabel(labelText, labelColor, labelFontSize);
+          final labelTop = rect.top + 7;
+          final visibleRight = forPicture
+              ? rect.right - 14
+              : math.min(rect.right - 14, seen.right - 14);
+          final visibleLeft = forPicture
+              ? rect.left + 14
+              : math.max(rect.left + 14, seen.left + 14);
+          final x = _placeLabelX(
+            minX: visibleLeft,
+            maxX: math.max(visibleLeft + painter.width, visibleRight),
+            width: painter.width,
+            yTop: labelTop - 2,
+            yBottom: labelTop + painter.height + 2,
+          );
+          _paintLabelAt(canvas, painter, bg, x: x, top: labelTop);
+          painter.dispose();
+        }
+      }
+    }
+  }
+
+  void _paintLabelAt(
+    Canvas canvas,
+    TextPainter painter,
+    Color bg, {
+    required double x,
+    required double top,
+  }) {
+    // Solid patch of the band colour so no line ever crosses behind the letters.
     canvas.drawRRect(
       RRect.fromRectAndRadius(
-        Rect.fromLTWH(x - 4, top - 1, painter.width + 8, painter.height + 2),
+        Rect.fromLTWH(x - 6, top - 2, painter.width + 12, painter.height + 4),
         const Radius.circular(6),
       ),
-      Paint()..color = bg.withValues(alpha: 0.94),
+      Paint()..color = bg,
     );
     painter.paint(canvas, Offset(x, top));
-    painter.dispose();
   }
 
   @override
@@ -1139,5 +1321,8 @@ class TreeBandsPainter extends CustomPainter {
       old.isSelf != isSelf ||
       old.focusName != focusName ||
       old.labelStyle != labelStyle ||
-      old.forPicture != forPicture;
+      old.forPicture != forPicture ||
+      old.numberedBands != numberedBands ||
+      old.drawBands != drawBands ||
+      old.drawLabels != drawLabels;
 }
