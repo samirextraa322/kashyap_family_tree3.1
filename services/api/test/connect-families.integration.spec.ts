@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { moveRecordsForMerge } from '../src/database/repositories/person-merge';
 import { startedFamilies, StartedFamilies, Who } from './helpers/started-families';
 
 /** Connecting two families: the ask, the two yeses, the admins' days, and ending it. Every name is made up. */
@@ -304,6 +305,23 @@ describe('Connecting two families', () => {
     } finally { process.env.FAMILIES_CONNECT_ENABLED = 'true'; }
     expect((await t.must(A.who, 'get', '/capabilities')).familiesConnect).toBe(true);
     expect(await sees(A.who, B.who.personId)).toBe(200);
+  });
+
+  it('a merge of two records keeps an answered connection, and takes back an ask that named the closed one', async () => {
+    const twin = await t.person(A.branch, 'Bikram Bemrai');
+    const merge = async (then: (row: Record<string, string>) => void) => {
+      const undone = new Error('put everything back');
+      await expect(t.db.transaction(async (client) => {
+        await moveRecordsForMerge(client, { from: bikramInA, to: twin, actorId: A.who.userId, accountMoved: false });
+        then((await client.query('SELECT status, a_spouse_id FROM family_connections')).rows[0]);
+        throw undone;
+      })).rejects.toBe(undone);
+    };
+    await ask();
+    await merge((row) => expect(row.status).toBe('WITHDRAWN'));
+    await t.db.query('DELETE FROM family_connections');
+    await connect();
+    await merge((row) => expect(row).toEqual({ status: 'ANSWERED', a_spouse_id: twin }));
   });
 
   it('undoing migration 154 removes the table, and it can be put on again', async () => {

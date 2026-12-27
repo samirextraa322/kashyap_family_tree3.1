@@ -24,6 +24,10 @@ export const PERSON_REFERENCES: Readonly<Record<string, 'MOVE' | 'HISTORY'>> = {
   'family_code_uses.account_person_id': 'MOVE',
   'family_code_uses.issuer_person_id': 'MOVE',
   'family_codes.issuer_person_id': 'MOVE',
+  'family_connections.a_person_id': 'MOVE',
+  'family_connections.a_spouse_id': 'MOVE',
+  'family_connections.b_person_id': 'MOVE',
+  'family_connections.b_spouse_id': 'MOVE',
   'family_memberships.person_id': 'MOVE',
   'family_suggestion_queries.issuer_person_id': 'HISTORY',
   'genealogy_change_requests.target_person_id': 'MOVE',
@@ -216,6 +220,10 @@ export async function moveRecordsForMerge(
   await run(`UPDATE qr_join_codes SET status = 'CANCELLED' WHERE target_person_id = $1 AND status IN ('OPEN', 'WAITING', 'MATCHED')`, [m.from]);
   await move('qr_join_codes', 'target_person_id');
   await move('qr_join_codes', 'inviter_person_id');
+  // Two families connected: one not yet answered is taken back, as its code named the closed record; an answered
+  // one is about the same two people under the surviving id.
+  await run(`UPDATE family_connections SET status = 'WITHDRAWN', ended_at = NOW() WHERE status = 'ASKED' AND $1::uuid IN (a_person_id, a_spouse_id)`, [m.from]);
+  for (const column of ['a_person_id', 'a_spouse_id', 'b_person_id', 'b_spouse_id']) await move('family_connections', column);
   // What the member had given out keeps working.
   await move('access_invites', 'issuer_person_id');
   await move('family_codes', 'issuer_person_id');
