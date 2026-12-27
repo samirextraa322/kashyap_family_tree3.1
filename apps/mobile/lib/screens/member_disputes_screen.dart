@@ -5,7 +5,6 @@ import '../localization/claim_labels.dart';
 import '../localization/launch_copy.dart';
 import '../theme/app_theme.dart';
 import '../widgets/localized_counter.dart';
-import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
 import '../widgets/look/quiet_loading.dart';
 
@@ -167,13 +166,6 @@ class _MemberDisputesScreenState extends State<MemberDisputesScreen> {
     };
     const gap = SizedBox(height: 16);
     return Scaffold(appBar:AppBar(
-      leading: Navigator.maybeOf(context)?.canPop() == true
-          ? IconButton(
-              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-              onPressed: () => Navigator.maybeOf(context)?.pop(),
-              icon: const AppIcon(AppGlyph.back, size: 24),
-            )
-          : null,
       title:Text(labels['title']!),
       actions: [
         IconButton(

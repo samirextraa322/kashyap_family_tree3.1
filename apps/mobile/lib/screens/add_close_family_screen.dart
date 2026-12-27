@@ -1482,13 +1482,6 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
       },
       child: Scaffold(
         appBar: AppBar(
-          leading: Navigator.maybeOf(context)?.canPop() == true
-              ? IconButton(
-                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                  onPressed: () => Navigator.maybeOf(context)?.maybePop(),
-                  icon: const AppIcon(AppGlyph.back, size: 24),
-                )
-              : null,
           title: Text(copy(ne: 'नजिकको परिवार', en: 'Close family')),
         ),
         body: _expired

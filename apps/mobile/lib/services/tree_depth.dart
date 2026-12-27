@@ -25,3 +25,50 @@ class TreeDepth {
     }
   }
 }
+
+/// Which layout the tree opens in: top to bottom (View A, normal) or sideways
+/// (View B, second choice). No circle view.
+enum TreeLayoutChoice { topToBottom, sideways }
+
+class TreeViewPrefs {
+  static const _layoutKey = 'kashyap_tree_layout_choice';
+  static const _minimapKey = 'kashyap_tree_minimap_open';
+
+  static Future<TreeLayoutChoice> readLayout() async {
+    try {
+      final saved = await SharedPreferencesAsync().getString(_layoutKey);
+      return saved == 'sideways'
+          ? TreeLayoutChoice.sideways
+          : TreeLayoutChoice.topToBottom;
+    } catch (_) {
+      return TreeLayoutChoice.topToBottom;
+    }
+  }
+
+  static Future<void> writeLayout(TreeLayoutChoice choice) async {
+    try {
+      await SharedPreferencesAsync().setString(
+        _layoutKey,
+        choice == TreeLayoutChoice.sideways ? 'sideways' : 'top_to_bottom',
+      );
+    } catch (_) {
+      // Kept for this visit.
+    }
+  }
+
+  static Future<bool> readMinimapOpen() async {
+    try {
+      return await SharedPreferencesAsync().getBool(_minimapKey) ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  static Future<void> writeMinimapOpen(bool open) async {
+    try {
+      await SharedPreferencesAsync().setBool(_minimapKey, open);
+    } catch (_) {
+      // Kept for this visit.
+    }
+  }
+}

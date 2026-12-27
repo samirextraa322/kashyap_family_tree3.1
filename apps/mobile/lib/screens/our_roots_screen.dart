@@ -382,13 +382,6 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
     final vansha = roots?.vansha;
     return Scaffold(
       appBar: AppBar(
-        leading: Navigator.maybeOf(context)?.canPop() == true
-            ? IconButton(
-                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                onPressed: () => Navigator.maybeOf(context)?.pop(),
-                icon: const AppIcon(AppGlyph.back, size: 24),
-              )
-            : null,
         title: Text(copy(ne: 'हाम्रो वंश', en: 'Our roots')),
       ),
       body: PullToRefresh(

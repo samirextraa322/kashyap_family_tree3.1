@@ -136,13 +136,6 @@ class _CalendarEventHistoryScreenState extends State<CalendarEventHistoryScreen>
     final rows = _rows;
     return Scaffold(
       appBar: AppBar(
-          leading: Navigator.maybeOf(context)?.canPop() == true
-              ? IconButton(
-                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                  onPressed: () => Navigator.maybeOf(context)?.pop(),
-                  icon: const AppIcon(AppGlyph.back, size: 24),
-                )
-              : null,
           title: Text(copy(ne: 'कार्यक्रम इतिहास', en: 'Event history'))),
       body: !calendarSessionCurrent
           ? Center(

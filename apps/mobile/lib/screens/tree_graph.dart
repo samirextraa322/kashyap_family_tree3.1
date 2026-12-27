@@ -55,29 +55,51 @@ class TreeCanvas extends MultiChildRenderObjectWidget {
       {super.key,
       required this.root,
       required this.line,
-      required List<TreeSlot> slots})
+      required List<TreeSlot> slots,
+      this.sideways = false,
+      this.accent = const Color(0x00000000),
+      this.lit})
       : super(children: slots);
 
   final TreeSpot root;
-  final Color line;
+  final Color line, accent;
+
+  /// Left to right instead of top to bottom.
+  final bool sideways;
+
+  /// The lines of the way being shown; the rest are faded. Null for none.
+  final bool Function(TreeLine line)? lit;
 
   @override
   RenderTreeCanvas createRenderObject(BuildContext context) =>
-      RenderTreeCanvas(root, line);
+      RenderTreeCanvas(root, line, sideways, accent, lit);
 
   @override
   void updateRenderObject(
           BuildContext context, RenderTreeCanvas renderObject) =>
       renderObject
         ..root = root
-        ..line = line;
+        ..line = line
+        ..way(sideways, accent, lit);
 }
 
 class RenderTreeCanvas extends RenderBox
     with
         ContainerRenderObjectMixin<RenderBox, _SlotData>,
         RenderBoxContainerDefaultsMixin<RenderBox, _SlotData> {
-  RenderTreeCanvas(this._root, this._line);
+  RenderTreeCanvas(
+      this._root, this._line, this._sideways, this._accent, this._lit);
+
+  bool _sideways;
+  Color _accent;
+  bool Function(TreeLine line)? _lit;
+  void way(
+      bool sideways, Color accent, bool Function(TreeLine line)? lit) {
+    _sideways = sideways;
+    _accent = accent;
+    _lit = lit;
+    markNeedsLayout();
+  }
 
   TreeSpot _root;
   set root(TreeSpot value) {
@@ -99,7 +121,6 @@ class RenderTreeCanvas extends RenderBox
 
   TreePlan? _plan;
   TreePlan get plan => _plan!;
-  Path _solid = Path(), _dots = Path();
 
   @override
   void setupParentData(RenderBox child) {
@@ -122,7 +143,7 @@ class RenderTreeCanvas extends RenderBox
           child.size.height + (data.part == TreePart.card ? 0 : _space);
       child = data.nextSibling;
     }
-    final plan = _plan = layoutTree(
+    final plan = _plan = (_sideways ? layoutTreeSideways : layoutTree)(
         _root,
         {
           for (final MapEntry(key: id, value: [above, card, below])
@@ -151,45 +172,11 @@ class RenderTreeCanvas extends RenderBox
       }
       child = data.nextSibling;
     }
-    _solid = Path();
-    _dots = Path();
-    for (final line in plan.lines) {
-      final path = _rounded(line.points);
-      if (line.waiting) {
-        for (final part in path.computeMetrics()) {
-          for (var at = 0.0; at < part.length; at += 8) {
-            _dots.addPath(part.extractPath(at, at + 2.5), Offset.zero);
-          }
-        }
-      } else {
-        _solid.addPath(path, Offset.zero);
-      }
-    }
     size = constraints.constrain(plan.size);
-  }
-
-  static Path _rounded(List<Offset> points) {
-    final path = Path()..moveTo(points.first.dx, points.first.dy);
-    for (var i = 1; i < points.length - 1; i++) {
-      final at = points[i];
-      final before = points[i - 1] - at, after = points[i + 1] - at;
-      final round = math.min(
-          10.0, math.min(before.distance, after.distance) / 2);
-      final from = at + before / before.distance * round;
-      final to = at + after / after.distance * round;
-      path
-        ..lineTo(from.dx, from.dy)
-        ..quadraticBezierTo(at.dx, at.dy, to.dx, to.dy);
-    }
-    return path..lineTo(points.last.dx, points.last.dy);
   }
 
   @override
   void paint(PaintingContext context, Offset offset) {
-    final pen = Paint()
-      ..color = _line
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = lineWidth;
     final cutouts = <Rect>[];
     var child = firstChild;
     while (child != null) {
@@ -212,10 +199,16 @@ class RenderTreeCanvas extends RenderBox
       }
       context.canvas.clipPath(visible);
     }
-    context.canvas
-      ..drawPath(_solid, pen)
-      ..drawPath(_dots, pen..strokeCap = StrokeCap.round)
-      ..restore();
+    final lit = _lit;
+    paintTreeLines(context.canvas,
+        lit == null ? plan.lines : plan.lines.where((line) => !lit(line)),
+        color: lit == null ? _line : _line.withValues(alpha: .25),
+        width: lineWidth);
+    if (lit != null) {
+      paintTreeLines(context.canvas, plan.lines.where(lit),
+          color: _accent, width: lineWidth * 1.8);
+    }
+    context.canvas.restore();
     defaultPaint(context, offset);
   }
 
@@ -223,6 +216,55 @@ class RenderTreeCanvas extends RenderBox
   bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
       defaultHitTestChildren(result, position: position);
 }
+
+/// Lines with soft corners; dotted where not confirmed yet.
+void paintTreeLines(Canvas canvas, Iterable<TreeLine> lines,
+    {required Color color, required double width}) {
+  final solid = Path(), dots = Path();
+  for (final line in lines) {
+    final path = _rounded(line.points);
+    if (line.waiting) {
+      for (final part in path.computeMetrics()) {
+        for (var at = 0.0; at < part.length; at += 8) {
+          dots.addPath(part.extractPath(at, at + 2.5), Offset.zero);
+        }
+      }
+    } else {
+      solid.addPath(path, Offset.zero);
+    }
+  }
+  final pen = Paint()
+    ..color = color
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = width;
+  canvas
+    ..drawPath(solid, pen)
+    ..drawPath(dots, pen..strokeCap = StrokeCap.round);
+}
+
+Path _rounded(List<Offset> points) {
+  final path = Path()..moveTo(points.first.dx, points.first.dy);
+  for (var i = 1; i < points.length - 1; i++) {
+    final at = points[i];
+    final before = points[i - 1] - at, after = points[i + 1] - at;
+    final round =
+        math.min(10.0, math.min(before.distance, after.distance) / 2);
+    final from = at + before / before.distance * round;
+    final to = at + after / after.distance * round;
+    path
+      ..lineTo(from.dx, from.dy)
+      ..quadraticBezierTo(at.dx, at.dy, to.dx, to.dy);
+  }
+  return path..lineTo(points.last.dx, points.last.dy);
+}
+
+/// Whether both ends of [line] are on the way being shown.
+bool treeLineLit(
+        TreeLine line, Set<String>? way, Map<String, TreePerson> people) =>
+    way != null &&
+    !line.waiting &&
+    way.contains(people[line.to]?.personId) &&
+    line.from.any((id) => way.contains(people[id]?.personId));
 
 /// A soft fade and a small arrow on a side of the screen, only while somebody's
 /// card is beyond it. Taps and drags go through.
@@ -316,7 +358,14 @@ class TreePerson extends StatelessWidget {
     this.focus = false,
     this.waiting = false,
     this.stacked = false,
+    this.personId = '',
+    this.branch,
   });
+
+  final String personId;
+
+  /// The family branch, only when the server names one.
+  final String? branch;
 
   final String name;
 
@@ -356,6 +405,8 @@ class TreePerson extends StatelessWidget {
         focus: focus,
         waiting: waiting,
         stacked: true,
+        personId: personId,
+        branch: branch,
       );
 
   TextStyle _nameStyle(BuildContext context) => TextStyle(

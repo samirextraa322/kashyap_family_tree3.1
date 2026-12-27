@@ -6,7 +6,6 @@ import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/family_visibility_choice.dart';
 import '../widgets/heritage.dart';
-import '../widgets/look/app_icon.dart';
 import '../widgets/my_birth_date.dart';
 import '../widgets/my_gender.dart';
 import '../widgets/profile_photo_editor.dart';
@@ -571,13 +570,6 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
       ),
       child: Scaffold(
         appBar: AppBar(
-          leading: Navigator.maybeOf(context)?.canPop() == true
-              ? IconButton(
-                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                  onPressed: () => Navigator.maybeOf(context)?.maybePop(),
-                  icon: const AppIcon(AppGlyph.back, size: 24),
-                )
-              : null,
           title: Text(widget.editDetails
               ? copy(ne: 'प्रोफाइल सम्पादन', en: 'Edit profile')
               : copy(

@@ -900,28 +900,6 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
           style: theme.titleMedium,
         ),
       ),
-      const SizedBox(height: 8),
-      _connectActionTile(
-        context,
-        tileKey: const Key('family-connect-ask'),
-        icon: Icons.link,
-        label: copy(
-          ne: 'जीवनसाथीको परिवारसँग जोड्नुहोस्',
-          en: "Connect with my spouse's family",
-        ),
-        onTap: _busy ? null : _openConnectAsk,
-      ),
-      const SizedBox(height: 8),
-      _connectActionTile(
-        context,
-        tileKey: const Key('family-connect-have-code'),
-        icon: Icons.qr_code_scanner_outlined,
-        label: copy(
-          ne: 'मसँग जीवनसाथीको कोड छ',
-          en: 'I have a code from my spouse',
-        ),
-        onTap: _busy ? null : _openConnectAnswer,
-      ),
       if (_connectionsProblem != null) ...[
         const SizedBox(height: 10),
         Text(
@@ -940,7 +918,7 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
         ),
       ],
       if (live.isNotEmpty) ...[
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         for (final c in live)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
@@ -948,7 +926,7 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
           ),
       ],
       if (ended.isNotEmpty) ...[
-        SizedBox(height: live.isNotEmpty ? 4 : 12),
+        SizedBox(height: live.isNotEmpty ? 4 : 8),
         Semantics(
           button: true,
           expanded: _earlierOpen,
@@ -996,6 +974,32 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
             ),
         ],
       ],
+      SizedBox(
+        height: ended.isNotEmpty
+            ? (_earlierOpen ? 4 : 12)
+            : (live.isNotEmpty ? 4 : 8),
+      ),
+      _connectActionTile(
+        context,
+        tileKey: const Key('family-connect-ask'),
+        icon: Icons.link,
+        label: copy(
+          ne: 'जीवनसाथीको परिवारसँग जोड्नुहोस्',
+          en: "Connect with my spouse's family",
+        ),
+        onTap: _busy ? null : _openConnectAsk,
+      ),
+      const SizedBox(height: 8),
+      _connectActionTile(
+        context,
+        tileKey: const Key('family-connect-have-code'),
+        icon: Icons.qr_code_scanner_outlined,
+        label: copy(
+          ne: 'मसँग जीवनसाथीको कोड छ',
+          en: 'I have a code from my spouse',
+        ),
+        onTap: _busy ? null : _openConnectAnswer,
+      ),
     ];
   }
 }

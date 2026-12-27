@@ -487,7 +487,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final compose = context.launchText(ne: 'नयाँ सन्देश', en: 'New message');
     return Scaffold(
       appBar: AppBar(
-        leading: chatBackButton(context),
         title: Text(
           context.launchText(ne: 'सन्देशहरू', en: 'Messages'),
           style: Theme.of(context).textTheme.headlineSmall,
@@ -2458,14 +2457,6 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
       toolbarHeight: MediaQuery.textScalerOf(context)
           .scale(kToolbarHeight)
           .clamp(kToolbarHeight, 92),
-      leading: canPop
-          ? IconButton(
-              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-              onPressed: () => Navigator.maybeOf(context)?.pop(),
-              icon: const AppIcon(AppGlyph.back, size: 24),
-            )
-          : null,
       title: Row(children: [
         if (direct) ...[
           ExcludeSemantics(

@@ -357,11 +357,6 @@ class _WriteArticleScreenState extends State<WriteArticleScreen> {
       },
       child: Scaffold(
         appBar: AppBar(
-          leading: IconButton(
-            tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-            onPressed: () => Navigator.maybePop(context),
-            icon: const AppIcon(AppGlyph.back, size: 24),
-          ),
           title: Text(copy(ne: 'लेख लेख्नुहोस्', en: 'Write an article')),
         ),
         body: !_ready

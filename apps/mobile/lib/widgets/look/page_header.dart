@@ -236,7 +236,10 @@ class HeaderBack extends StatelessWidget {
       tooltip: MaterialLocalizations.of(context).backButtonTooltip,
       constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
       onPressed: onPressed ?? () => Navigator.maybeOf(context)?.maybePop(),
-      icon: const AppIcon(AppGlyph.back, size: 24));
+      icon: Semantics(
+        label: MaterialLocalizations.of(context).backButtonTooltip,
+        child: AppIcon(AppGlyph.back, size: 24, color: context.colors.text),
+      ));
 }
 
 /// A header that scrolls away with the page leaves the words under the status

@@ -5,7 +5,6 @@ import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
-import '../widgets/look/app_icon.dart';
 import '../widgets/pull_to_refresh.dart';
 import '../widgets/look/look_parts.dart';
 import '../widgets/look/quiet_loading.dart';
@@ -53,13 +52,6 @@ class _PolicyAcknowledgementsScreenState extends State<PolicyAcknowledgementsScr
   final usesNepali = context.usesNepali;
   final labels = policyLabels(nepali: usesNepali);
   return Scaffold(appBar:AppBar(
-    leading: Navigator.maybeOf(context)?.canPop() == true
-        ? IconButton(
-            tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-            onPressed: () => Navigator.maybeOf(context)?.pop(),
-            icon: const AppIcon(AppGlyph.back, size: 24),
-          )
-        : null,
     title:Text(labels['title']!),
   ),body:PullToRefresh(onRefresh: () async { if (_current && !_busy) await _load(); }, label: labels['reload']!, child: ListView(
  physics: const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.all(20),children:[

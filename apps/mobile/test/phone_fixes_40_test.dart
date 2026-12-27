@@ -514,6 +514,12 @@ void main() {
       await tester.pumpAndSettle();
 
       // Close again.
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('family-connect-earlier-toggle')),
+        -200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
       await tester.ensureVisible(
         find.byKey(const Key('family-connect-earlier-toggle')),
       );

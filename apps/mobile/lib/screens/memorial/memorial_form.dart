@@ -459,15 +459,6 @@ class _MemorialFormState extends State<MemorialForm> {
       return Scaffold(
         backgroundColor: context.colors.background,
         appBar: AppBar(
-          leading: IconButton(
-            tooltip: copy(ne: 'पछाडि', en: 'Back'),
-            icon: AppIcon(
-              AppGlyph.back,
-              size: 24,
-              color: context.colors.text,
-            ),
-            onPressed: () => Navigator.of(context).maybePop(false),
-          ),
           title: Text(copy(ne: 'स्मृति पृष्ठ थप्नुहोस्', en: 'Add a memorial page')),
         ),
         body: Center(
@@ -493,11 +484,11 @@ class _MemorialFormState extends State<MemorialForm> {
       backgroundColor: context.colors.background,
       appBar: AppBar(
         leading: IconButton(
-          tooltip: copy(ne: 'पछाडि', en: 'Back'),
-          icon: AppIcon(
-            AppGlyph.back,
-            size: 24,
-            color: context.colors.text,
+          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          icon: Semantics(
+            label: MaterialLocalizations.of(context).backButtonTooltip,
+            child: const AppIcon(AppGlyph.back, size: 24),
           ),
           onPressed: _submitting ? null : _goBack,
         ),

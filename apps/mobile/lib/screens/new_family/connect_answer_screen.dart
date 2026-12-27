@@ -73,12 +73,9 @@ class _ConnectAnswerScreenState extends State<ConnectAnswerScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             PageHeader(
-              leading: IconButton(
-                key: const Key('connect-answer-back'),
-                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              leading: HeaderBack(
+                backKey: const Key('connect-answer-back'),
                 onPressed: widget.onBack,
-                icon: AppIcon(AppGlyph.back, size: 22, color: colors.text),
               ),
               child: PageTitle(
                 copy(

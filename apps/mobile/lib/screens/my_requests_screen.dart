@@ -34,13 +34,6 @@ class MyRequestsScreen extends StatelessWidget {
         LinkRow(icon: icon, title: title, subtitle: subtitle, onTap: onTap);
     return Scaffold(
       appBar: AppBar(
-        leading: Navigator.maybeOf(context)?.canPop() == true
-            ? IconButton(
-                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                onPressed: () => Navigator.maybeOf(context)?.pop(),
-                icon: const AppIcon(AppGlyph.back, size: 24),
-              )
-            : null,
         title: Text(copy(ne: 'मेरा अनुरोधहरू', en: 'My requests')),
       ),
       body: ListView(padding: pageInsets(context, const EdgeInsets.all(20)), children: [
