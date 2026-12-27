@@ -252,6 +252,11 @@ export class GenealogyImportPromotionService {
 
       // Serialise with every other graph writer, then re-validate the exact snapshot we write into.
       await tx.query("SELECT pg_advisory_xact_lock(hashtext('kashyap_lineage_graph'))");
+      // Hold the family row FOR SHARE so a concurrent privacy switch cannot commit before the links are written.
+      await tx.query(
+        'SELECT id FROM families WHERE id = (SELECT family_id FROM branches WHERE id = $1) FOR SHARE',
+        [batch.branch_id],
+      );
       // Lock every existing record this batch maps onto BEFORE reading it: a claim approved meanwhile (claims do not
       // take the graph lock) must either be seen by the report or wait until the links are written.
       const existingTargetIds = Array.from(
