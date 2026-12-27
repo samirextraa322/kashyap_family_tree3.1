@@ -13,6 +13,8 @@ import '../../widgets/look/quiet_loading.dart';
 import '../../widgets/person_finder.dart';
 import '../new_family/family_page_parts.dart';
 import '../person_detail_screen.dart';
+import 'branch_outside_screen.dart';
+import 'branch_privacy_setting_screen.dart';
 import 'branches_shared.dart';
 
 /// Screen 3: branch page showing people, admins (add/remove/step down),
@@ -47,6 +49,7 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
   bool _loading = true;
   bool _busy = false;
   bool _pickingAdmin = false;
+  bool _offered = false;
   String? _problem;
 
   bool get _current => mounted && widget.api.pushSessionGeneration == _session;
@@ -88,8 +91,21 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
     try {
       final detail = await loadFamilyBranch(widget.api, widget.branchId);
       if (!_current) return;
-      if (detail.isOutsideView && widget.onBecameOutsideView != null) {
-        widget.onBecameOutsideView!();
+      if (detail.isOutsideView) {
+        if (widget.onBecameOutsideView != null) {
+          widget.onBecameOutsideView!();
+        } else {
+          await Navigator.pushReplacement<void, void>(
+            context,
+            MaterialPageRoute<void>(
+              builder: (_) => BranchOutsideScreen(
+                api: widget.api,
+                branchId: detail.branchId,
+                initial: detail,
+              ),
+            ),
+          );
+        }
         return;
       }
       setState(() {
@@ -287,12 +303,62 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
   Future<void> _openPrivacy() async {
     final detail = _detail;
     if (!_current || _busy || detail == null || !detail.isAdmin) return;
-    if (widget.onOpenPrivacy == null) return;
-    final updated = await widget.onOpenPrivacy!(detail);
+    final updated = widget.onOpenPrivacy != null
+        ? await widget.onOpenPrivacy!(detail)
+        : await Navigator.push<FamilyBranchDetail>(
+            context,
+            MaterialPageRoute<FamilyBranchDetail>(
+              builder: (_) => BranchPrivacySettingScreen(
+                api: widget.api,
+                branch: detail,
+              ),
+            ),
+          );
     if (updated != null && _current) {
       setState(() => _detail = updated);
     } else if (_current) {
       await _load();
+    }
+  }
+
+  Future<void> _offerToLookAfter() async {
+    final detail = _detail;
+    if (!_current || _busy || detail == null || !detail.canOfferToLookAfter) {
+      return;
+    }
+    final copy = context.launchText;
+    final sure = await showBranchConfirmDialog(
+      context,
+      title: copy(
+        ne: 'हेरचाह गर्ने प्रस्ताव राख्ने?',
+        en: 'Offer to look after this branch?',
+      ),
+      body: copy(
+        ne: 'तपाईंको नाम मात्र परिवार प्रमुखलाई पठाइनेछ। उहाँले व्यवस्थापक छान्नुभएपछि खबर आउनेछ।',
+        en: 'Only your name will be sent to the family owner. You will be told once an admin is chosen.',
+      ),
+      yesLabel: copy(ne: 'प्रस्ताव राख्नुहोस्', en: 'Send offer'),
+      yesKey: const Key('branch-detail-offer-yes'),
+    );
+    if (!sure || !_current) return;
+    setState(() {
+      _busy = true;
+      _problem = null;
+    });
+    try {
+      final after = await offerToLookAfterBranch(widget.api, detail.branchId);
+      if (!_current) return;
+      setState(() {
+        _detail = after;
+        _offered = true;
+      });
+    } catch (error) {
+      if (!mounted || !_current) return;
+      setState(() {
+        _problem = familyBranchError(error, nepali: context.usesNepali);
+      });
+    } finally {
+      if (_current) setState(() => _busy = false);
     }
   }
 
@@ -470,7 +536,7 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
               onTap: _busy ? null : _rename,
             ),
           ),
-        if (detail.isAdmin && widget.onOpenPrivacy != null) ...[
+        if (detail.isAdmin) ...[
           if (detail.canManage) const SizedBox(height: 8),
           SoftCard(
             margin: EdgeInsets.zero,
@@ -506,6 +572,47 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
       if (detail.needsSecondAdmin) ...[
         const SizedBox(height: 8),
         BranchNeedsSecondAdminCard(count: detail.admins.length),
+      ],
+      if (detail.canOfferToLookAfter) ...[
+        const SizedBox(height: 10),
+        SoftCard(
+          key: const Key('branch-detail-offer-card'),
+          margin: EdgeInsets.zero,
+          color: colors.marigoldSoft,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  _offered
+                      ? copy(
+                          ne: 'तपाईंको प्रस्ताव परिवार प्रमुखलाई पठाइसकिएको छ।',
+                          en: 'Your offer has been sent to the family owner.',
+                        )
+                      : copy(
+                          ne: 'यो निजी शाखामा अहिले व्यवस्थापक हुनुहुन्न। तपाईंले हेरचाह गर्ने प्रस्ताव राख्न सक्नुहुन्छ।',
+                          en: 'This private branch has no admin left. You can offer to look after it.',
+                        ),
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.marigoldInk,
+                  ),
+                ),
+                if (!_offered) ...[
+                  const SizedBox(height: 12),
+                  FamilyPrimaryButton(
+                    buttonKey: const Key('branch-detail-offer-button'),
+                    label: copy(
+                      ne: 'हेरचाह गर्ने प्रस्ताव राख्नुहोस्',
+                      en: 'Offer to look after it',
+                    ),
+                    onPressed: _busy ? null : _offerToLookAfter,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
       ],
       if (detail.isPrivate && detail.canManage && !detail.isAdmin) ...[
         const SizedBox(height: 8),

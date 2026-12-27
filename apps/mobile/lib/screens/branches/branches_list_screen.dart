@@ -10,7 +10,11 @@ import '../../widgets/look/app_icon.dart';
 import '../../widgets/look/look_parts.dart';
 import '../../widgets/look/quiet_loading.dart';
 import '../new_family/family_page_parts.dart';
+import 'branch_detail_screen.dart';
+import 'branch_done_screen.dart';
+import 'branch_outside_screen.dart';
 import 'branches_shared.dart';
+import 'new_branch_screen.dart';
 
 /// Screen 11: live list of a family's branches from an ancestor.
 /// Shown only when the server capability `familyBranches` is true.
@@ -158,7 +162,26 @@ class _FamilyBranchesListScreenState extends State<FamilyBranchesListScreen> {
   Future<void> _openBranch(FamilyBranch branch) async {
     if (widget.onOpenBranch != null) {
       await _runAction(() => widget.onOpenBranch!(branch));
+      return;
     }
+    await _runAction(() async {
+      await Navigator.push<void>(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => branch.isOutsideView
+              ? BranchOutsideScreen(
+                  api: widget.api,
+                  branchId: branch.branchId,
+                  initial: branch,
+                )
+              : BranchDetailScreen(
+                  api: widget.api,
+                  branchId: branch.branchId,
+                  initial: branch,
+                ),
+        ),
+      );
+    });
   }
 
   Future<void> _createBranch() async {
@@ -166,7 +189,41 @@ class _FamilyBranchesListScreenState extends State<FamilyBranchesListScreen> {
       await _runAction(
         () => widget.onCreateBranch!(_list?.branches ?? const []),
       );
+      return;
     }
+    await _runAction(() async {
+      final result = await Navigator.push<NewBranchResult>(
+        context,
+        MaterialPageRoute<NewBranchResult>(
+          builder: (_) => NewBranchScreen(
+            api: widget.api,
+            family: widget.family,
+          ),
+        ),
+      );
+      if (result == null || !mounted || !_current) return;
+      await Navigator.push<void>(
+        context,
+        MaterialPageRoute<void>(
+          builder: (doneContext) => BranchDoneScreen(
+            api: widget.api,
+            branch: result.branch,
+            createChange: result.createChange,
+            onViewBranch: () => Navigator.pushReplacement<void, void>(
+              doneContext,
+              MaterialPageRoute<void>(
+                builder: (_) => BranchDetailScreen(
+                  api: widget.api,
+                  branchId: result.branch.branchId,
+                  initial: result.branch,
+                ),
+              ),
+            ),
+            onViewAllBranches: () => Navigator.pop(doneContext),
+          ),
+        ),
+      );
+    });
   }
 
   @override
