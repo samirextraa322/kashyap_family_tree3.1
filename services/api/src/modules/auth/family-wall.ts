@@ -2,7 +2,7 @@ import { createHmac, randomBytes } from 'crypto';
 import { DatabaseService } from '../../database/database.service';
 import { accountFamiliesSql, FIRST_FAMILY_ID, requestFamilySql } from '../../database/repositories/families';
 import { connectedPeople } from '../../database/repositories/family-door';
-import { anyPrivateBranch, BranchHidden, branchHidden, guardedAncestorsSql } from '../../database/repositories/branch-wall';
+import { anyPrivateBranch, BranchHidden, branchHidden, guardedAncestorsSql, hiddenChangeSql } from '../../database/repositories/branch-wall';
 
 /**
  * The wall for everything asked for by id. Before a request is handled, each id in its address, query and body
@@ -114,7 +114,7 @@ const BY_BRANCH: ReadonlyArray<readonly [table: string, hidden: string]> = [
   ['shraddha_days', person('person_id')],
   ['jutho_records', person('deceased_person_id')],
   ['elder_question_answers', `${person('elder_person_id')} OR ${account('asker_user_id')}`],
-  ['genealogy_change_requests', `${person('target_person_id')} OR ${account('requester_user_id')}`],
+  ['genealogy_change_requests', hiddenChangeSql('t', '$2::uuid[]', '$3::uuid[]')],
   ['access_invites', `${person('issuer_person_id')} OR ${account('issuer_account_id')}`],
 ];
 const BRANCH_HIDDEN_SQL = BY_BRANCH.map(([table, hidden]) => `SELECT t.id FROM ${table} t WHERE t.id = ANY($1::uuid[]) AND (${hidden})`).join(' UNION ');

@@ -452,7 +452,9 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen> {
           ]),
         ),
       ),
-      if (family.role == 'OWNER' || family.role == 'ADMIN')
+      if (family.role == 'OWNER' ||
+          family.role == 'ADMIN' ||
+          family.reviewsRequests)
         ReviewSection(
             key: ValueKey('review-${family.id}'),
             api: widget.api,

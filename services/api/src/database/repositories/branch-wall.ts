@@ -1,3 +1,4 @@
+import { Role } from '@kashyap/contracts';
 import { accountsOfPersonsSql, blockedBetweenSql, connectedPeople } from './family-door';
 
 /**
@@ -138,35 +139,138 @@ export const guardedAncestorsSql = (account: string): string => `WITH RECURSIVE
     SELECT m.branch_id FROM bmembers m JOIN family_memberships fm ON fm.person_id = m.person_id
      WHERE fm.account_id = ${account} AND fm.status = 'ACTIVE' AND m.sure)`;
 
-export interface AdditionBranch {
-  /** The person added to, or the member who asks, belongs to a private branch. */
+/*
+ * Requests that wait for somebody's decision ("this is me", additions, corrections). One is about, by or naming
+ * its people; who is shown it, and who of a private branch decides it, is decided here and nowhere else.
+ */
+
+/** Keys of a change request's proposal that name a person already in the tree. */
+export const NAMING_KEYS = [
+  'childPersonId', 'parentPersonId', 'parentId', 'spousePersonId', 'spouseId', 'secondaryPersonId', 'mergedPersonId',
+  'invitedPersonId', 'relativePersonId',
+] as const;
+
+/** What the admins of a private branch may decide about their own people: what concerns those people only. */
+export const BRANCH_DECIDES = [
+  'EDIT_PERSON', 'RECORD_DEATH', 'ADD_PARENT', 'ADD_CHILD', 'ADD_SPOUSE', 'ADD_PARENT_LINK', 'ADD_SPOUSE_LINK',
+  'REMOVE_PARENT_LINK', 'REMOVE_SPOUSE_LINK', 'MEMORIAL',
+];
+
+/** SQL, true when the change request `r` is about, by or naming somebody in these lists (uuid[] parameters). */
+export const hiddenChangeSql = (r: string, persons: string, accounts: string): string =>
+  `(COALESCE(${r}.target_person_id = ANY(${persons}), FALSE) OR ${r}.requester_user_id = ANY(${accounts})
+    OR EXISTS(SELECT 1 FROM jsonb_each_text(COALESCE(${r}.proposed_changes, '{}'::jsonb)) named
+               WHERE named.key IN (${NAMING_KEYS.map((key) => `'${key}'`).join(', ')}) AND lower(named.value) = ANY((${persons})::text[])))`;
+
+/** The same for a change request already read. */
+export const namesHidden = (
+  request: { target_person_id?: string | null; requester_user_id: string; proposed_changes?: unknown }, behind: BranchHidden,
+): boolean => {
+  const changes = (request.proposed_changes ?? {}) as Record<string, unknown>;
+  return behind.accounts.includes(request.requester_user_id) ||
+    [request.target_person_id, ...NAMING_KEYS.map((key) => changes[key])]
+      .some((id) => typeof id === 'string' && behind.persons.includes(id.toLowerCase()));
+};
+
+export type RequestKind = 'change' | 'claim';
+
+export interface RequestBranch {
+  /** One of its people, or the one who sent it, belongs to a private branch. */
   inside: boolean;
-  /** Accounts that look after a private branch holding the person added to. */
+  /** Accounts that look after a private branch holding the person it is about, and may decide it. */
   admins: string[];
+  /** The records branch and family of the person it is about. */
+  recordsBranch: string | null;
+  familyId: string | null;
+  persons: string[];
+  asker: string | null;
 }
 
-/** Which private branches an addition waiting for somebody's yes is inside. */
-export async function additionBranch(db: Queryable, requestId: string): Promise<AdditionBranch> {
+const UUID_TEXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const NO_BRANCH: RequestBranch = { inside: false, admins: [], recordsBranch: null, familyId: null, persons: [], asker: null };
+
+/** Which private branches a waiting request is inside. While no branch is private: none. */
+export async function requestBranch(db: Queryable, kind: RequestKind, requestId: string): Promise<RequestBranch> {
+  if (!UUID_TEXT.test(requestId) || !(await anyPrivateBranch(db))) return NO_BRANCH;
+  const request = kind === 'claim'
+    ? `SELECT c.target_person_id AS about, c.claimant_user_id AS asker, NULL::jsonb AS changes, NULL::text AS type
+         FROM profile_claims c WHERE c.id = $1`
+    : `SELECT CASE WHEN r.request_type = 'ADD_ME'
+                THEN COALESCE(r.proposed_changes->>'invitedPersonId', r.proposed_changes->>'relativePersonId')::uuid
+                ELSE r.target_person_id END AS about,
+              r.requester_user_id AS asker, r.proposed_changes AS changes, r.request_type::text AS type
+         FROM genealogy_change_requests r WHERE r.id = $1`;
   const found = (await db.query(
     `WITH RECURSIVE
-      req AS (SELECT CASE WHEN r.request_type = 'ADD_ME'
-                     THEN COALESCE(r.proposed_changes->>'invitedPersonId', r.proposed_changes->>'relativePersonId')::uuid
-                     ELSE r.target_person_id END AS target, r.requester_user_id AS asker
-                FROM genealogy_change_requests r WHERE r.id = $1),
+      req AS (${request}),
       walled AS (SELECT DISTINCT family_id FROM family_branches WHERE status = 'ACTIVE' AND is_private),
       ${branchMembershipCtes('SELECT family_id FROM walled')},
-      asker AS (
+      named(id) AS (
+        SELECT about::text FROM req WHERE about IS NOT NULL
+        UNION SELECT lower(n.value) FROM req, jsonb_each_text(COALESCE(req.changes, '{}'::jsonb)) n
+         WHERE n.key = ANY($2::text[])),
+      asking AS (
         SELECT fm.person_id AS id FROM family_memberships fm, req WHERE fm.account_id = req.asker AND fm.status = 'ACTIVE'
         UNION SELECT u.person_id FROM user_accounts u, req WHERE u.id = req.asker),
-      holds AS (SELECT DISTINCT m.branch_id FROM bmembers m, req WHERE m.private AND m.person_id = req.target)
-    SELECT EXISTS (SELECT 1 FROM holds)
-             OR EXISTS (SELECT 1 FROM bmembers m JOIN asker ON asker.id = m.person_id WHERE m.private) AS inside,
+      holds AS (SELECT DISTINCT m.branch_id FROM bmembers m, req
+                 WHERE m.private AND m.person_id = req.about AND (req.type IS NULL OR req.type = ANY($3::text[])))
+    SELECT EXISTS (SELECT 1 FROM bmembers m JOIN named ON named.id = m.person_id::text WHERE m.private)
+             OR EXISTS (SELECT 1 FROM bmembers m JOIN asking ON asking.id = m.person_id WHERE m.private) AS inside,
            ARRAY(SELECT DISTINCT a.account_id::text FROM family_branch_admins a
                    JOIN holds h ON h.branch_id = a.branch_id
                    JOIN family_memberships fm ON fm.account_id = a.account_id AND fm.status = 'ACTIVE'
-                   JOIN bmembers m ON m.branch_id = a.branch_id AND m.person_id = fm.person_id AND m.sure) AS admins`,
-    [requestId],
-  )) as { rows?: AdditionBranch[] };
+                   JOIN bmembers m ON m.branch_id = a.branch_id AND m.person_id = fm.person_id AND m.sure) AS admins,
+           (SELECT p.branch_id FROM persons p, req WHERE p.id = req.about) AS "recordsBranch",
+           (SELECT p.family_id FROM persons p, req WHERE p.id = req.about) AS "familyId",
+           ARRAY(SELECT id FROM named) AS persons,
+           (SELECT asker FROM req) AS asker`,
+    [requestId, NAMING_KEYS, BRANCH_DECIDES],
+  )) as { rows?: RequestBranch[] };
   const row = found.rows?.[0];
-  return { inside: row?.inside === true, admins: row?.admins ?? [] };
+  if (!row) return NO_BRANCH;
+  return { ...row, inside: row.inside === true, admins: row.recordsBranch ? row.admins ?? [] : [], persons: row.persons ?? [] };
+}
+
+/** May this account be shown the request at all: nobody in it, and not its sender, is hidden from them. */
+export async function seesRequest(db: Queryable, accountId: string, request: RequestBranch): Promise<boolean> {
+  if (!request.persons.length && !request.asker) return true;
+  const behind = await branchHidden(db, accountId);
+  return !request.persons.some((id) => behind.persons.includes(id)) && !(request.asker && behind.accounts.includes(request.asker));
+}
+
+/** Does the account look after a private branch (of this family, when named)? */
+export async function looksAfterPrivateBranch(db: Queryable, accountId: string, familyId: string | null = null): Promise<boolean> {
+  if (!(await anyPrivateBranch(db))) return false;
+  const found = (await db.query(
+    `SELECT 1 FROM family_branch_admins a
+       JOIN family_branches b ON b.id = a.branch_id AND b.is_private AND b.status = 'ACTIVE'
+       JOIN family_memberships m ON m.account_id = a.account_id AND m.family_id = b.family_id AND m.status = 'ACTIVE'
+      WHERE a.account_id = $1 AND ($2::uuid IS NULL OR b.family_id = $2::uuid) LIMIT 1`,
+    [accountId, familyId],
+  )) as { rows?: unknown[] };
+  return !!found.rows?.length;
+}
+
+export interface BranchReviewer {
+  /** Set on an actor who decides this one request as an admin of the private branch it is about. */
+  forBranch?: boolean;
+}
+
+/**
+ * The actor for this one request: an admin of the private branch it is about holds, for it, what an admin of the
+ * record's branch holds, so every rule of the review itself applies to them unchanged. Anybody else: as they are.
+ * Ask it only when the actor's own roles do not already answer.
+ */
+export async function asBranchReviewer<T extends {
+  id: string; roles: Role[]; roleAssignments?: Array<{ role: Role; branchId?: string | null; familyId?: string | null }>;
+}>(db: Queryable, actor: T, kind: RequestKind, requestId: string): Promise<T & BranchReviewer> {
+  const request = await requestBranch(db, kind, requestId);
+  if (!request.admins.includes(actor.id) || !(await seesRequest(db, actor.id, request))) return actor;
+  return {
+    ...actor,
+    forBranch: true,
+    roles: [...new Set([...actor.roles, Role.BRANCH_ADMIN])],
+    roleAssignments: [...(actor.roleAssignments ?? []),
+      { role: Role.BRANCH_ADMIN, branchId: request.recordsBranch, familyId: request.familyId }],
+  };
 }

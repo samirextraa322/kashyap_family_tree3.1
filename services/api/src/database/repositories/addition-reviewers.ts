@@ -1,4 +1,5 @@
-import { additionBranch, anyPrivateBranch, branchHidden } from './branch-wall';
+import { ConflictException } from '@nestjs/common';
+import { anyPrivateBranch, type RequestBranch, requestBranch, seesRequest } from './branch-wall';
 import { inFamilySql, requestFamilySql } from './families';
 import type { PoolClient } from 'pg';
 import type { AuditOutboxRepository } from './audit-outbox.repository';
@@ -9,6 +10,8 @@ export const ADDITION_FOR_ADMIN = 'FAMILY_ADD_FOR_ADMIN';
 export const ADDITION_FOR_BRANCH = 'FAMILY_ADD_FOR_BRANCH_ADMIN';
 /** The sender's addition was ended: nobody could check it. */
 export const ADDITION_NOT_CHECKED = 'FAMILY_ADD_NOT_CHECKED';
+/** The same for a "this is me". */
+export const CLAIM_NOT_CHECKED = 'CLAIM_CLOSED_NOT_CHECKED';
 
 type Query = { query(text: string, params?: unknown[]): Promise<{ rows: { id: string }[] }> };
 
@@ -20,7 +23,8 @@ type Query = { query(text: string, params?: unknown[]): Promise<{ rows: { id: st
 export async function additionReviewers(db: Query, requestId: string): Promise<string[]> {
   // Inside a private branch its own admins decide too, and nobody who may not see the person or the sender.
   const walled = await anyPrivateBranch(db);
-  const branchAdmins = walled ? (await additionBranch(db, requestId)).admins : [];
+  const request = walled ? await requestBranch(db, 'change', requestId) : null;
+  const branchAdmins = request?.admins ?? [];
   // A newcomer's "add me" has no target: the relative named (or who invited them) decides the branch, and
   // brothers and sisters are kept out too, as when it is carried out.
   const found = await db.query(
@@ -32,11 +36,11 @@ export async function additionReviewers(db: Query, requestId: string): Promise<s
        LEFT JOIN persons t ON t.id = r.decides_id
        JOIN user_accounts u ON u.id <> r.requester_user_id
         AND u.is_active = TRUE AND u.is_suspended = FALSE AND u.deleted_at IS NULL
-      WHERE r.id = $1 AND r.status = 'PENDING'
+      WHERE r.id = $1 AND r.status IN ('PENDING', 'RESUBMITTED', 'ESCALATED')
         AND ${inFamilySql('u.id', `COALESCE(t.family_id, ${requestFamilySql('r')})`)}
         AND COALESCE(r.relative_state = 'OPEN' AND r.relative_expires_at > NOW(), FALSE) = FALSE
         AND (u.id = ANY($2::uuid[]) OR EXISTS (SELECT 1 FROM user_roles a WHERE a.user_id = u.id
-              AND (a.role = 'SUPER_ADMIN' OR (a.role IN ('BRANCH_ADMIN', 'BRANCH_VERIFIER')
+              AND (a.role = 'SUPER_ADMIN' OR (r.status <> 'ESCALATED' AND a.role IN ('BRANCH_ADMIN', 'BRANCH_VERIFIER')
                     AND a.branch_id = t.branch_id))))
         AND (u.person_id IS NULL OR u.person_id IS DISTINCT FROM r.decides_id)
         AND NOT EXISTS (SELECT 1 FROM parent_links l
@@ -50,16 +54,14 @@ export async function additionReviewers(db: Query, requestId: string): Promise<s
       ORDER BY u.id`,
     [requestId, branchAdmins],
   );
-  const ids = found.rows.map((row) => row.id);
-  if (!walled || !ids.length) return ids;
-  const about = (await db.query(
-    `SELECT target_person_id AS id FROM genealogy_change_requests WHERE id = $1
-     UNION ALL SELECT requester_user_id FROM genealogy_change_requests WHERE id = $1`, [requestId])).rows.map((row) => row.id);
+  return seeingOnly(db, found.rows.map((row) => row.id), request);
+}
+
+/** Of these accounts, those a private branch lets see the request. */
+async function seeingOnly(db: Query, ids: string[], request: RequestBranch | null): Promise<string[]> {
+  if (!request) return ids;
   const seeing: string[] = [];
-  for (const id of ids) {
-    const behind = await branchHidden(db, id);
-    if (!about.some((one) => behind.persons.includes(one) || behind.accounts.includes(one))) seeing.push(id);
-  }
+  for (const id of ids) if (await seesRequest(db, id, request)) seeing.push(id);
   return seeing;
 }
 
@@ -71,6 +73,7 @@ export const CLAIM_FOR_ADMIN = 'JOIN_CLAIM_FOR_ADMIN';
  * never the claimant, the record itself, or its parent, child, spouse, brother or sister.
  */
 export async function claimReviewers(db: Query, claimId: string): Promise<string[]> {
+  const request = (await anyPrivateBranch(db)) ? await requestBranch(db, 'claim', claimId) : null;
   const found = await db.query(
     `SELECT u.id
        FROM profile_claims c
@@ -79,8 +82,8 @@ export async function claimReviewers(db: Query, claimId: string): Promise<string
         AND u.is_active = TRUE AND u.is_suspended = FALSE AND u.deleted_at IS NULL
       WHERE c.id = $1 AND c.status IN ('PENDING_TIER1', 'PENDING_TIER2', 'RESUBMITTED', 'ESCALATED')
         AND ${inFamilySql('u.id', 't.family_id')}
-        AND EXISTS (SELECT 1 FROM user_roles a WHERE a.user_id = u.id
-              AND (a.role = 'SUPER_ADMIN' OR (a.role IN ('BRANCH_ADMIN', 'BRANCH_VERIFIER') AND a.branch_id = t.branch_id)))
+        AND (u.id = ANY($2::uuid[]) OR EXISTS (SELECT 1 FROM user_roles a WHERE a.user_id = u.id
+              AND (a.role = 'SUPER_ADMIN' OR (a.role IN ('BRANCH_ADMIN', 'BRANCH_VERIFIER') AND a.branch_id = t.branch_id))))
         AND u.person_id IS DISTINCT FROM c.target_person_id
         AND NOT EXISTS (SELECT 1 FROM parent_links l
               WHERE (l.parent_id = u.person_id AND l.child_id = t.id) OR (l.parent_id = t.id AND l.child_id = u.person_id))
@@ -89,9 +92,9 @@ export async function claimReviewers(db: Query, claimId: string): Promise<string
         AND NOT EXISTS (SELECT 1 FROM parent_links a JOIN parent_links b ON a.parent_id = b.parent_id
               WHERE a.child_id = u.person_id AND b.child_id = t.id)
       ORDER BY u.id`,
-    [claimId],
+    [claimId, request?.admins ?? []],
   );
-  return found.rows.map((row) => row.id);
+  return seeingOnly(db, found.rows.map((row) => row.id), request);
 }
 
 /**
@@ -104,7 +107,14 @@ export async function tellAdditionReviewers(
   const requester = (await client.query('SELECT requester_user_id AS id FROM genealogy_change_requests WHERE id = $1', [requestId])).rows[0];
   if (!requester) return;
   await tellOnce(client, audit, { action: ADDITION_FOR_ADMIN, entityType: 'CHANGE_REQUEST', entityId: requestId, actorId: requester.id },
-    () => additionReviewers(client, requestId), dailyLimit);
+    async () => {
+      const reviewers = await additionReviewers(client, requestId);
+      if (!(await anyPrivateBranch(client))) return reviewers;
+      const type = (await client.query('SELECT request_type FROM genealogy_change_requests WHERE id = $1', [requestId])).rows[0]?.request_type;
+      if (!['ADD_PARENT', 'ADD_CHILD', 'ADD_SPOUSE'].includes(type)) return reviewers;
+      const { admins } = await requestBranch(client, 'change', requestId);
+      return reviewers.filter((id) => !admins.includes(id));
+    }, dailyLimit);
 }
 
 /** The same for a "this is me". */
@@ -139,4 +149,33 @@ async function tellOnce(
   )).rows.map((row: { id: string }) => row.id);
   if (!recipients.length) return;
   await audit.recordAuditIntent({ ...notice, actorRole: 'MEMBER', oldValue: null, newValue: { recipientIds: recipients } }, client);
+}
+
+/**
+ * A request inside a private branch that not enough people could ever decide. A "this is me" needs two different
+ * people for its two yeses, unless the first is given already.
+ */
+export async function nobodyCanDecide(db: Query, kind: 'change' | 'claim', id: string): Promise<boolean> {
+  if (!(await anyPrivateBranch(db)) || !(await requestBranch(db, kind, id)).inside) return false;
+  if (kind === 'change') return (await additionReviewers(db, id)).length === 0;
+  const claim = (await db.query('SELECT status, tier1_reviewed_by AS id FROM profile_claims WHERE id = $1', [id])).rows[0] as
+    { status: string; id: string | null } | undefined;
+  if (!claim) return false;
+  const reviewers = await claimReviewers(db, id);
+  if (claim.status === 'PENDING_TIER1' || claim.status === 'RESUBMITTED') return reviewers.length < 2;
+  return reviewers.filter((one) => one !== claim.id).length === 0;
+}
+
+/** Said instead of keeping a request nobody could ever answer. It names no branch and nobody. */
+export function nobodyCanCheck(): ConflictException {
+  return new ConflictException({
+    errorCode: 'ADDITION_NOBODY_CAN_CHECK',
+    message: 'Nobody can check this just now, so it was not sent. Please try again later.',
+    messageNepali: 'अहिले यो हेर्न सक्ने कोही हुनुहुन्न, त्यसैले पठाइएन। कृपया पछि फेरि प्रयास गर्नुहोस्।',
+  });
+}
+
+/** Run after a request is made or passed on, in its transaction: refused, it is not kept. */
+export async function assertSomebodyCanDecide(db: Query, kind: 'change' | 'claim', id: string): Promise<void> {
+  if (await nobodyCanDecide(db, kind, id)) throw nobodyCanCheck();
 }

@@ -1,4 +1,4 @@
-import { branchHidden } from '../../database/repositories/branch-wall';
+import { branchHidden, hiddenChangeSql } from '../../database/repositories/branch-wall';
 import { hiddenIds } from '../auth';
 import { administeredFamilies } from '../../common/authority/may-administer';
 import { inFamilySql, reportedInFamiliesSql, requestFamilySql, sharesFamilySql, FIRST_FAMILY_ID } from '../../database/repositories/families';
@@ -78,8 +78,8 @@ export class AuditService {
   const mine=(family:string)=>inFamilySql('$3::uuid',family);
   const [persons,pendingClaims,pendingChanges,pendingLocations]=await Promise.all([
    count(`SELECT count(*)::int AS count FROM persons WHERE NOT is_archived AND ($1 OR branch_id=ANY($2::uuid[])) AND ${mine('family_id')} AND ${shown('id')}`),
-   count(`SELECT count(*)::int AS count FROM profile_claims c JOIN persons p ON p.id=c.target_person_id WHERE c.status IN('PENDING_TIER1','PENDING_TIER2','RESUBMITTED','ESCALATED') AND ($1 OR p.branch_id=ANY($2::uuid[])) AND ${mine('p.family_id')} AND ${shown('p.id')}`),
-   count(`SELECT count(*)::int AS count FROM genealogy_change_requests c LEFT JOIN persons p ON p.id=c.target_person_id WHERE c.status IN('PENDING','RESUBMITTED','ESCALATED') AND ($1 OR p.branch_id=ANY($2::uuid[])) AND ${mine(requestFamilySql('c'))} AND ${shown('c.target_person_id')} AND ${from('c.requester_user_id')}`),
+   count(`SELECT count(*)::int AS count FROM profile_claims c JOIN persons p ON p.id=c.target_person_id WHERE c.status IN('PENDING_TIER1','PENDING_TIER2','RESUBMITTED','ESCALATED') AND ($1 OR p.branch_id=ANY($2::uuid[])) AND ${mine('p.family_id')} AND ${shown('p.id')} AND ${from('c.claimant_user_id')}`),
+   count(`SELECT count(*)::int AS count FROM genealogy_change_requests c LEFT JOIN persons p ON p.id=c.target_person_id WHERE c.status IN('PENDING','RESUBMITTED','ESCALATED') AND ($1 OR p.branch_id=ANY($2::uuid[])) AND ${mine(requestFamilySql('c'))} AND NOT ${hiddenChangeSql('c', '$4::uuid[]', '$5::uuid[]')}`),
    count(`SELECT count(*)::int AS count FROM household_locations WHERE status='PENDING' AND ($1 OR branch_id=ANY($2::uuid[])) AND ${mine('(SELECT family_id FROM persons WHERE id=person_id)')} AND ${shown('person_id')}`),
   ]);
   return {scope:global?'GLOBAL':'ASSIGNED_BRANCHES',persons,pendingClaims,pendingChanges,pendingLocations,generatedAt:new Date().toISOString()};
@@ -108,7 +108,7 @@ export class AuditService {
   await add('claims',superAdmin,reviewer,`FROM profile_claims c JOIN persons p ON p.id=c.target_person_id
     WHERE c.status IN('PENDING_TIER1','PENDING_TIER2','RESUBMITTED','ESCALATED') AND ($1 OR p.branch_id=ANY($2::uuid[])) AND ${mine('p.family_id')} AND ${shown('p.id')} AND ${from('c.claimant_user_id')}`);
   await add('changes',superAdmin,reviewer,`FROM genealogy_change_requests c LEFT JOIN persons p ON p.id=c.target_person_id
-    WHERE c.status IN('PENDING','RESUBMITTED','ESCALATED') AND ($1 OR p.branch_id=ANY($2::uuid[])) AND ${mine(requestFamilySql('c'))} AND ${shown('c.target_person_id')} AND ${from('c.requester_user_id')}`);
+    WHERE c.status IN('PENDING','RESUBMITTED','ESCALATED') AND ($1 OR p.branch_id=ANY($2::uuid[])) AND ${mine(requestFamilySql('c'))} AND NOT ${hiddenChangeSql('c', '$4::uuid[]', '$5::uuid[]')}`);
   await add('duplicates',central,reviewer,`FROM duplicate_candidates d JOIN persons a ON a.id=d.person_a_id JOIN persons b ON b.id=d.person_b_id
     WHERE d.status IN('DETECTED','UNDER_REVIEW') AND ($1 OR (a.branch_id=ANY($2::uuid[]) AND b.branch_id=ANY($2::uuid[]))) AND ${mine('a.family_id')} AND ${shown('a.id')} AND ${shown('b.id')}`);
   await add('marriages',central,reviewer,`${WAITING_MARRIAGES_SQL} AND NOT ${disputedMarriageSql('m.a_id','m.b_id')} AND ${personFamily('m.a_id')} AND ${shown('m.a_id')} AND ${shown('m.b_id')}`);

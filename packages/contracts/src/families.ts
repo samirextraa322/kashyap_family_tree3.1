@@ -36,6 +36,8 @@ export interface FamilySummaryDto {
   nameEnglish: string | null;
   originPlace: string | null;
   role: FamilyRole;
+  /** A member who looks after a private branch here: requests inside it wait in their "to decide" lists. */
+  reviewsRequests?: boolean;
   /** The family of the account's own record; what a write goes to when the app names none. */
   isActive: boolean;
   /** The account's own record in this family. */

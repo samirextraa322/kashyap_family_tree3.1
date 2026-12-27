@@ -1,3 +1,4 @@
+import { BranchReviewerGuard } from '../auth';
 import {
   Controller,
   Post,
@@ -29,12 +30,12 @@ import { FamilySendingService } from './family-sending.service';
 import { ChangeReviewQueueService } from './change-review-queue.service';
 import { CurrentUser, AuthenticatedUser } from '../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { MediaStorageService } from '../../media/media-storage.service';
 
 @Controller('change-requests')
-@UseGuards(JwtAuthGuard, RolesGuard)
+// An admin of a private branch passes the role check too; what they may decide is the service's to say.
+@UseGuards(JwtAuthGuard, BranchReviewerGuard)
 export class ChangeRequestsController {
   constructor(
     private readonly changeRequestsService: ChangeRequestsService,

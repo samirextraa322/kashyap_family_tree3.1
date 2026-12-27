@@ -1,3 +1,5 @@
+import { asBranchReviewer, branchHidden, namesHidden, type BranchReviewer } from '../../database/repositories/branch-wall';
+import { assertSomebodyCanDecide } from '../../database/repositories/addition-reviewers';
 import { inFamilySql, requestFamilySql } from '../../database/repositories/families';
 import {
   Injectable,
@@ -300,7 +302,10 @@ export class ChangeRequestsService {
     );
 
     const detail = await this.mapToDetailDto(req, branchId);
-    if (!isAddRelativeType(dto.type)) return detail;
+    if (!isAddRelativeType(dto.type)) {
+      await assertSomebodyCanDecide(client, 'change', req.id);
+      return detail;
+    }
     const route = await this.familyAdd.route(client, {
       id: req.id,
       type: dto.type,
@@ -465,8 +470,8 @@ export class ChangeRequestsService {
       }
 
       assertMayAnswerNewcomer(gcr, actor);
-      await this.validateBranchAuthority(client, actor, gcr);
-      await this.validateFamilyRecusal(client, actor, gcr);
+      const as = await this.authorised(client, actor, gcr);
+      await this.validateFamilyRecusal(client, as, gcr);
       this.assertActiveRequest(gcr.status);
       if (gcr.request_type === 'ADD_ME') throw new BadRequestException('Answer by adding or refusing');
 
@@ -576,6 +581,7 @@ export class ChangeRequestsService {
          VALUES ('CHANGE_REQUEST', $1, $2, 'PENDING', $3, $4)`,
         [id, gcr.status, requesterUserId, 'Requester amended and resubmitted change request proposal'],
       );
+      await assertSomebodyCanDecide(client, 'change', id);
 
       await this.auditOutboxRepo.recordAuditIntent(
         {
@@ -649,8 +655,8 @@ export class ChangeRequestsService {
       }
 
       assertMayAnswerNewcomer(gcr, actor);
-      await this.validateBranchAuthority(client, actor, gcr);
-      await this.validateFamilyRecusal(client, actor, gcr);
+      const as = await this.authorised(client, actor, gcr);
+      await this.validateFamilyRecusal(client, as, gcr);
       this.assertActiveRequest(gcr.status);
 
       const updatedRes = await client.query<ChangeRequestRecord>(
@@ -660,6 +666,8 @@ export class ChangeRequestsService {
         [notes, id],
       );
       const updated = updatedRes.rows[0];
+      // Inside a private branch the main admin sees nothing: passing it on would leave it with nobody.
+      await assertSomebodyCanDecide(client, 'change', id);
 
       await client.query(
         `INSERT INTO workflow_state_transitions (entity_type, entity_id, from_state, to_state, actor_user_id, reason_notes)
@@ -725,7 +733,7 @@ export class ChangeRequestsService {
       }
 
       assertMayAnswerNewcomer(gcr, reviewer);
-      await this.validateBranchAuthority(client, reviewer, gcr);
+      reviewer = await this.authorised(client, reviewer, gcr);
       await this.validateFamilyRecusal(client, reviewer, gcr);
 
       // Genuine Idempotency check: authorized idempotent retry
@@ -747,7 +755,7 @@ export class ChangeRequestsService {
       }
 
       if (gcr.status === ChangeRequestStatus.ESCALATED) {
-        if (!reviewer.roles.includes(Role.SUPER_ADMIN)) {
+        if (!reviewer.roles.includes(Role.SUPER_ADMIN) && !(reviewer as BranchReviewer).forBranch) {
           throw new ForbiddenException({
             errorCode: ErrorCode.FORBIDDEN,
             message: 'Escalated change requests strictly require designated Super Admin adjudication',
@@ -1052,6 +1060,7 @@ export class ChangeRequestsService {
         ? (await this.db.query('SELECT branch_id FROM persons WHERE id = $1', [placedBy])).rows[0]?.branch_id
         : proposedBranchId(req);
 
+      if (!mayAdminister(actor, targetBranchId)) actor = await asBranchReviewer(this.db, actor, 'change', req.id);
       if (!mayAdminister(actor, targetBranchId)) {
         throw new ForbiddenException({
           errorCode: ErrorCode.FORBIDDEN,
@@ -1190,7 +1199,9 @@ export class ChangeRequestsService {
     sql += ' ORDER BY r.created_at DESC';
     const res = await this.db.query<any>(sql, params);
 
-    let rows = res.rows;
+    // About, by or naming somebody a private branch hides from this account: not listed (branch-wall.ts).
+    const behind = await branchHidden(this.db, actor.id);
+    let rows = behind.persons.length || behind.accounts.length ? res.rows.filter((r) => !namesHidden(r, behind)) : res.rows;
     if (actor && isReviewer) {
       rows = rows.filter((r: any) => r.requester_user_id === actor.id
         // A newcomer who named nobody in the tree, or a record with no branch, is only for the main admin.
@@ -1292,6 +1303,19 @@ export class ChangeRequestsService {
           }
         : {}),
     };
+  }
+
+  /** The review's branch rule, met also by an admin of the private branch the request is inside. */
+  private async authorised(client: PoolClient, actor: AuthenticatedUser, req: ChangeRequestRecord): Promise<AuthenticatedUser> {
+    try {
+      await this.validateBranchAuthority(client, actor, req);
+      return actor;
+    } catch (error) {
+      if (!(error instanceof ForbiddenException)) throw error;
+      const as = await asBranchReviewer(client, actor, 'change', req.id);
+      if (!as.forBranch) throw error;
+      return as;
+    }
   }
 
   private async validateBranchAuthority(client: any, actor: AuthenticatedUser, req: ChangeRequestRecord) {

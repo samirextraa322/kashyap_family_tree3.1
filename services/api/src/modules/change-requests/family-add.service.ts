@@ -8,8 +8,8 @@ import { Gender } from '@kashyap/contracts';
 import { BS_CALENDAR_YEARS, getCurrentBsDate } from '@kashyap/localization';
 import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
-import { ADDITION_FOR_ADMIN, ADDITION_FOR_BRANCH, ADDITION_NOT_CHECKED, additionReviewers, tellAdditionReviewers } from '../../database/repositories/addition-reviewers';
-import { additionBranch, anyPrivateBranch } from '../../database/repositories/branch-wall';
+import { ADDITION_FOR_ADMIN, ADDITION_FOR_BRANCH, ADDITION_NOT_CHECKED, additionReviewers, CLAIM_NOT_CHECKED, tellAdditionReviewers, nobodyCanDecide, nobodyCanCheck } from '../../database/repositories/addition-reviewers';
+import { anyPrivateBranch, requestBranch } from '../../database/repositories/branch-wall';
 import { notIndependentSql } from '../../database/repositories/brought-in';
 import { onTrialSql } from '../../database/repositories/qr-trial';
 import { familiesStartEnabled } from '../../platform/config/families-start';
@@ -151,7 +151,7 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
     if (await this.closeIfStuck(client, requestId)) return;
     if (await anyPrivateBranch(client)) {
       // A private branch's own admins have no records queue: they are asked where a relative is asked.
-      const { admins } = await additionBranch(client, requestId);
+      const { admins } = await requestBranch(client, 'change', requestId);
       const theirs = admins.length ? (await additionReviewers(client, requestId)).filter((id) => admins.includes(id)) : [];
       if (theirs.length && !(await client.query('SELECT 1 FROM audit_outbox WHERE action = $1 AND entity_id = $2', [ADDITION_FOR_BRANCH, requestId])).rowCount) {
         const asker = (await client.query('SELECT requester_user_id AS id FROM genealogy_change_requests WHERE id = $1', [requestId])).rows[0];
@@ -164,20 +164,35 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
     await tellAdditionReviewers(client, this.audit, requestId, NOTICES_PER_DAY);
   }
 
-  /** The additions waiting inside private branches, looked at again: admins come and go. */
+  /** The requests waiting inside private branches, looked at again: admins come and go. */
   private async lookAtStuck(client: PoolClient): Promise<void> {
     if (!(await anyPrivateBranch(client))) return;
     const waiting = (await client.query<{ id: string }>(
-      `SELECT id FROM genealogy_change_requests WHERE status = 'PENDING' AND request_type LIKE 'ADD%'
+      `SELECT id FROM genealogy_change_requests WHERE status IN ('PENDING', 'RESUBMITTED', 'ESCALATED')
           AND NOT COALESCE(relative_state = 'OPEN' AND relative_expires_at > NOW(), FALSE)
         ORDER BY updated_at LIMIT 200 FOR UPDATE SKIP LOCKED`)).rows;
     for (const { id } of waiting) await this.closeIfStuck(client, id);
+    const claims = (await client.query<{ id: string; claimant: string; status: string }>(
+      `SELECT id, claimant_user_id AS claimant, status FROM profile_claims
+        WHERE status IN ('PENDING_TIER1', 'PENDING_TIER2', 'RESUBMITTED', 'ESCALATED')
+        ORDER BY updated_at LIMIT 200 FOR UPDATE SKIP LOCKED`)).rows;
+    for (const claim of claims) {
+      if (!(await nobodyCanDecide(client, 'claim', claim.id))) continue;
+      await client.query("UPDATE profile_claims SET status = 'WITHDRAWN', version = version + 1, updated_at = NOW() WHERE id = $1", [claim.id]);
+      await client.query(
+        `INSERT INTO workflow_state_transitions (entity_type, entity_id, from_state, to_state, actor_user_id, reason_notes)
+         VALUES ('PROFILE_CLAIM', $1, $2, 'WITHDRAWN', $3, 'Nobody could check it')`, [claim.id, claim.status, claim.claimant]);
+      await this.audit.recordAuditIntent({
+        action: CLAIM_NOT_CHECKED, entityType: 'PROFILE_CLAIM', entityId: claim.id, actorId: claim.claimant,
+        actorRole: 'MEMBER', oldValue: null, newValue: null,
+      }, client);
+    }
   }
 
   /** Does this member look after the private branch the addition is inside, and may they decide it now? */
   private async decidesForBranch(client: PoolClient, userId: string, requestId: string): Promise<boolean> {
     if (!(await anyPrivateBranch(client))) return false;
-    return (await additionBranch(client, requestId)).admins.includes(userId) && (await additionReviewers(client, requestId)).includes(userId);
+    return (await requestBranch(client, 'change', requestId)).admins.includes(userId) && (await additionReviewers(client, requestId)).includes(userId);
   }
 
   /**
@@ -261,27 +276,24 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
     const route = await this.askRelatives(client, proposal);
     if (route.confirmation !== 'ADMIN') return route;
     // Nobody could ever decide it: said now, and nothing is kept. The words name no branch and nobody.
-    if (await this.nobodyCanDecide(client, proposal.id)) throw nobodyCanCheck();
+    if (await nobodyCanDecide(client, 'change', proposal.id)) throw nobodyCanCheck();
     await this.tellAdmins(client, proposal.id);
     return route;
   }
 
-  private async nobodyCanDecide(client: PoolClient, requestId: string): Promise<boolean> {
-    if (!(await anyPrivateBranch(client)) || !(await additionBranch(client, requestId)).inside) return false;
-    return (await additionReviewers(client, requestId)).length === 0;
-  }
-
-  /** A waiting addition inside a private branch that nobody can decide any more is ended, and its sender told. */
+  /** A waiting request inside a private branch that nobody can decide any more is ended, and its sender told. */
   private async closeIfStuck(client: PoolClient, requestId: string): Promise<boolean> {
-    if (!(await this.nobodyCanDecide(client, requestId))) return false;
+    if (!(await nobodyCanDecide(client, 'change', requestId))) return false;
     const row = (await client.query(
-      `UPDATE genealogy_change_requests SET status = 'WITHDRAWN', relative_state = NULL, relative_expires_at = NULL,
-              version = version + 1, updated_at = NOW()
-        WHERE id = $1 AND status = 'PENDING' RETURNING requester_user_id`, [requestId])).rows[0];
+      `UPDATE genealogy_change_requests r SET status = 'WITHDRAWN', relative_state = NULL, relative_expires_at = NULL,
+              version = r.version + 1, updated_at = NOW()
+         FROM (SELECT id, status FROM genealogy_change_requests WHERE id = $1) was
+        WHERE r.id = was.id AND r.status IN ('PENDING', 'RESUBMITTED', 'ESCALATED')
+      RETURNING r.requester_user_id, was.status AS was`, [requestId])).rows[0];
     if (!row) return false;
     await client.query(
       `INSERT INTO workflow_state_transitions (entity_type, entity_id, from_state, to_state, actor_user_id, reason_notes)
-       VALUES ('CHANGE_REQUEST', $1, 'PENDING', 'WITHDRAWN', $2, 'Nobody could check it')`, [requestId, row.requester_user_id]);
+       VALUES ('CHANGE_REQUEST', $1, $3, 'WITHDRAWN', $2, 'Nobody could check it')`, [requestId, row.requester_user_id, row.was]);
     await this.audit.recordAuditIntent({
       action: ADDITION_NOT_CHECKED, entityType: 'CHANGE_REQUEST', entityId: requestId, actorId: row.requester_user_id,
       actorRole: 'MEMBER', oldValue: null, newValue: { recipientIds: [row.requester_user_id] },
@@ -1114,14 +1126,6 @@ function isOpen(row: ChangeRequestRecord): boolean {
 }
 
 /** Plain, and the same whatever the reason: it says nothing about who is in the family. */
-function nobodyCanCheck(): ConflictException {
-  return new ConflictException({
-    errorCode: 'ADDITION_NOBODY_CAN_CHECK',
-    message: 'Nobody can check this addition just now, so it was not sent. Please try again later.',
-    messageNepali: 'अहिले यो थपाइ हेर्न सक्ने कोही हुनुहुन्न, त्यसैले पठाइएन। कृपया पछि फेरि प्रयास गर्नुहोस्।',
-  });
-}
-
 /** The same answer for an unknown request and one the viewer may not decide. */
 function unknownRequest(): NotFoundException {
   return new NotFoundException({ errorCode: 'CHANGE_REQUEST_NOT_FOUND', message: 'Change request not found' });

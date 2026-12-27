@@ -1,3 +1,4 @@
+import { asBranchReviewer, branchHidden, looksAfterPrivateBranch } from '../../database/repositories/branch-wall';
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { administeredFamilies, administersFamilyBranch } from '../../common/authority/may-administer';
 import { accountMinorSql } from '../../common/privacy/known-minor';
@@ -27,10 +28,12 @@ export class ClaimReviewQueueService {
   ) {}
 
   async toDecide(actor: AuthenticatedUser, familyId: unknown) {
-    if (typeof familyId !== 'string' || !isUuid(familyId) || !administeredFamilies(actor).includes(familyId.toLowerCase())) {
+    const runs = typeof familyId === 'string' && isUuid(familyId) && administeredFamilies(actor).includes(familyId.toLowerCase());
+    // An admin of a private branch of this family gets what waits inside it, and nothing else.
+    if (typeof familyId !== 'string' || !isUuid(familyId) || (!runs && !(await looksAfterPrivateBranch(this.db, actor.id, familyId)))) {
       throw new ForbiddenException({ errorCode: 'FAMILY_ADMIN_REQUIRED', message: 'Only a family admin can do this' });
     }
-    const rows = (await this.db.query<Row>(
+    const found = (await this.db.query<Row>(
       `SELECT c.*, p.branch_id,
               (p.is_minor_protected OR ${accountMinorSql('u')}) AS child,
               (SELECT n.full_name FROM person_names n WHERE n.person_id = p.id AND n.language = 'ne'
@@ -43,9 +46,19 @@ export class ClaimReviewQueueService {
          JOIN user_accounts u ON u.id = c.claimant_user_id AND u.deleted_at IS NULL
         WHERE p.family_id = $1 AND c.claimant_user_id <> $2
           AND c.status IN ('PENDING_TIER1', 'PENDING_TIER2', 'RESUBMITTED', 'ESCALATED', 'DISPUTED')
-        ORDER BY c.created_at, c.id LIMIT 50`,
+        ORDER BY c.created_at, c.id LIMIT 500`,
       [familyId, actor.id],
-    )).rows.filter((row) => administersFamilyBranch(actor, row.branch_id));
+    )).rows;
+    // Whom a private branch hides from this account is not listed; what is inside one of theirs is theirs to decide.
+    const behind = await branchHidden(this.db, actor.id);
+    const rows: Array<Row & { as: AuthenticatedUser }> = [];
+    for (const row of found) {
+      if (behind.persons.includes(row.target_person_id) || behind.accounts.includes(row.claimant_user_id)) continue;
+      const as = administersFamilyBranch(actor, row.branch_id) ? actor : await asBranchReviewer(this.db, actor, 'claim', row.id);
+      if (administersFamilyBranch(as, row.branch_id)) rows.push({ ...row, as });
+      if (rows.length === 50) break;
+    }
+    const named = async (id: string) => (behind.accounts.includes(id) ? null : (await this.claims.accountName(id)) ?? null);
     const photos = await this.photos.photoVersions(rows.map((row) => row.target_person_id), viewerOf(actor));
     return Promise.all(rows.map(async (row) => ({
       id: row.id,
@@ -58,10 +71,10 @@ export class ClaimReviewQueueService {
       photoVersion: photos.get(row.target_person_id) ?? null,
       said: row.relationship_description,
       firstYesBy: row.tier1_decision === 'VOUCHED' && row.tier1_reviewed_by
-        ? { name: (await this.claims.accountName(row.tier1_reviewed_by)) ?? null, you: row.tier1_reviewed_by === actor.id }
+        ? { name: await named(row.tier1_reviewed_by), you: row.tier1_reviewed_by === actor.id }
         : null,
       // What the review itself would refuse this viewer; absent when they may decide.
-      block: (await this.claims.reviewBlock(row, row.branch_id, actor)) ?? null,
+      block: (await this.claims.reviewBlock(row, row.branch_id, row.as)) ?? null,
       // Whether anybody else could decide it: without one, the second yes of a "this is me" never comes.
       otherReviewer: (await claimReviewers(this.db, row.id)).some((id) => id !== actor.id),
       warnings: [

@@ -1,3 +1,4 @@
+import { BranchReviewerGuard } from '../auth';
 import {
   BadRequestException,
   Controller,
@@ -94,7 +95,7 @@ export class ClaimsController {
 
   @Get(':id')
   @Header('Cache-Control', 'private, no-store')
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, BranchReviewerGuard)
   @Roles(Role.BRANCH_VERIFIER, Role.BRANCH_ADMIN, Role.SUPER_ADMIN, Role.VERIFIED_MEMBER, Role.REGISTERED_USER)
   async getClaim(
     @Param('id') id: string,
@@ -104,7 +105,7 @@ export class ClaimsController {
   }
 
   @Post(':id/correction-request')
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, BranchReviewerGuard)
   @Roles(Role.BRANCH_VERIFIER, Role.BRANCH_ADMIN, Role.SUPER_ADMIN)
   async requestCorrection(
     @Param('id') id: string,
@@ -125,7 +126,7 @@ export class ClaimsController {
   }
 
   @Post(':id/tier1-review')
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, BranchReviewerGuard)
   @Roles(Role.BRANCH_VERIFIER, Role.BRANCH_ADMIN, Role.SUPER_ADMIN)
   async tier1Review(
     @Param('id') id: string,
@@ -147,7 +148,7 @@ export class ClaimsController {
   }
 
   @Post(':id/tier2-review')
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, BranchReviewerGuard)
   @Roles(Role.SUPER_ADMIN)
   @FamilyAdmins()
   async tier2Review(

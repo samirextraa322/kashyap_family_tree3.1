@@ -55,7 +55,7 @@ export const FAMILY_ADD_NOT_RIGHT_MESSAGE =
   'तपाईंको थप अहिले थपिएको छैन। अब परिवारको व्यवस्थापकले हेर्नुहुनेछ। (Your addition is not added yet. A family admin will look at it next.)';
 export const FAMILY_ADD_CONFIRMED_MESSAGE = 'तपाईंको थप पुष्टि भयो। (Your addition was confirmed)';
 export const FAMILY_ADD_NOT_CHECKED_MESSAGE =
-  'तपाईंको थपाइ हेर्न सक्ने कोही नभएकाले थपिएन। (Nobody could check your addition, so it was not added.)';
+  'तपाईंको अनुरोध हेर्न सक्ने कोही नभएकाले राखिएन। (Nobody could check your request, so it was not kept.)';
 export const FAMILY_ADD_FOR_ADMIN_MESSAGE =
   'परिवारमा थप्ने एउटा अनुरोध व्यवस्थापकको जाँचको पर्खाइमा छ। (An addition is waiting for a family admin to check.)';
 

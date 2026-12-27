@@ -1,3 +1,5 @@
+import { anyPrivateBranch, asBranchReviewer, looksAfterPrivateBranch, requestBranch, seesRequest } from '../../database/repositories/branch-wall';
+import { assertSomebodyCanDecide } from '../../database/repositories/addition-reviewers';
 import { administeredFamilies, administersFamilyBranch } from '../../common/authority/may-administer';
 import { laterThrough } from '../../database/repositories/later-joins';
 import { tellMainAdmins } from '../../database/repositories/safety-notices';
@@ -344,6 +346,7 @@ export class ClaimsService {
          VALUES ('PROFILE_CLAIM', $1, 'DRAFT', 'PENDING_TIER1', $2, $3)`,
         [claim.id, claimantUserId, 'Initial claim submission'],
       );
+      await assertSomebodyCanDecide(client, 'claim', claim.id);
 
       // 8. Record audit intent
       await this.auditOutboxRepo.recordAuditIntent(
@@ -450,7 +453,7 @@ export class ClaimsService {
         });
       }
 
-      await this.validateBranchAuthority(client, actor, claim.target_person_id);
+      actor = await this.authorised(client, actor, claim);
       await this.validateFamilyRecusal(client, actor, claim);
 
       if (claim.status !== ClaimStatus.PENDING_TIER1 && claim.status !== ClaimStatus.PENDING_TIER2 && claim.status !== ClaimStatus.RESUBMITTED) {
@@ -459,6 +462,8 @@ export class ClaimsService {
           message: `Cannot request corrections for claim in state ${claim.status}`,
         });
       }
+
+      await this.assertClaimantCanAnswer(client, claim);
 
       const updatedRes = await client.query<ClaimRecord>(
         `UPDATE profile_claims 
@@ -588,6 +593,7 @@ export class ClaimsService {
          VALUES ('PROFILE_CLAIM', $1, 'CORRECTION_REQUESTED', 'PENDING_TIER1', $2, $3)`,
         [claimId, claimantUserId, 'Claimant resubmitted amended evidence'],
       );
+      await assertSomebodyCanDecide(client, 'claim', claimId);
 
       await this.auditOutboxRepo.recordAuditIntent(
         {
@@ -618,7 +624,7 @@ export class ClaimsService {
         throw new NotFoundException('Claim record not found');
       }
 
-      await this.validateBranchAuthority(client, actor, claim.target_person_id);
+      actor = await this.authorised(client, actor, claim);
       await this.validateFamilyRecusal(client, actor, claim);
 
       if (claim.claimant_user_id === actor.id) {
@@ -648,6 +654,7 @@ export class ClaimsService {
         throw new BadRequestException('Invalid Tier 1 review decision');
       }
 
+      if (dto.decision === 'CORRECTION_REQUESTED') await this.assertClaimantCanAnswer(client, claim);
       const correctionNotes = dto.decision === 'CORRECTION_REQUESTED' ? dto.notes : null;
       const updatedRes = await client.query<ClaimRecord>(
         `UPDATE profile_claims 
@@ -663,6 +670,8 @@ export class ClaimsService {
         [newStatus, actor.id, dto.decision, dto.notes, correctionNotes, claimId],
       );
       const updatedClaim = updatedRes.rows[0];
+      // A first yes or a passing on that leaves nobody to finish it is not kept (private branches).
+      if (dto.decision === 'VOUCHED' || dto.decision === 'ESCALATED') await assertSomebodyCanDecide(client, 'claim', claimId);
       if (dto.decision === 'REJECTED') {
         await this.endNewcomerFamilyCodes(client, claim.claimant_user_id);
       }
@@ -723,7 +732,8 @@ export class ClaimsService {
       errorCode: ErrorCode.FORBIDDEN,
       message: 'Tier 2 final approval requires Super Admin authority',
     });
-    if (!actor.roles.includes(Role.SUPER_ADMIN) && !administeredFamilies(actor).length) throw finalRefused();
+    if (!actor.roles.includes(Role.SUPER_ADMIN) && !administeredFamilies(actor).length &&
+        !(await looksAfterPrivateBranch(this.db, actor.id))) throw finalRefused();
 
     let linkedMetrics: { claimantUserId: string; daysSinceProfile: number } | null = null;
     const result = await this.db.transaction(async (client) => {
@@ -741,7 +751,13 @@ export class ClaimsService {
       }
 
       await this.validateFamilyRecusal(client, actor, claim);
-      await this.assertTopAuthority(client, actor, claim.target_person_id, finalRefused);
+      try {
+        await this.assertTopAuthority(client, actor, claim.target_person_id, finalRefused);
+      } catch (error) {
+        if (!(error instanceof ForbiddenException)) throw error;
+        actor = await asBranchReviewer(client, actor, 'claim', claimId);
+        await this.assertTopAuthority(client, actor, claim.target_person_id, finalRefused);
+      }
 
       if (claim.tier1_reviewed_by && claim.tier1_reviewed_by === actor.id) {
         throw new ForbiddenException({
@@ -889,6 +905,7 @@ export class ClaimsService {
         const mapped = await this.mapToDetailDto(updatedClaim, client, actor);
         return { claim: mapped, alreadyApproved: false };
       } else if (dto.decision === 'CORRECTION_REQUESTED') {
+        await this.assertClaimantCanAnswer(client, claim);
         const updatedRes = await client.query<ClaimRecord>(
           `UPDATE profile_claims 
            SET status = 'CORRECTION_REQUESTED',
@@ -1239,7 +1256,11 @@ export class ClaimsService {
       const person = await this.personRepo.findById(claim.target_person_id);
       const targetBranchId = person?.branch_id;
 
-      const hasAuthority = this.hasBranchAuthority(actor, targetBranchId);
+      let hasAuthority = this.hasBranchAuthority(actor, targetBranchId);
+      if (!hasAuthority) {
+        actor = await asBranchReviewer(this.db, actor, 'claim', claimId);
+        hasAuthority = this.hasBranchAuthority(actor, targetBranchId);
+      }
 
       if (!hasAuthority) {
         throw new ForbiddenException({
@@ -1555,6 +1576,33 @@ export class ClaimsService {
       (actor.roleAssignments || []).some(assignment =>
         (assignment.role === Role.BRANCH_ADMIN || assignment.role === Role.BRANCH_VERIFIER) &&
         actor.roles?.includes(assignment.role) && assignment.branchId === branchId);
+  }
+
+  /**
+   * Somebody who cannot see the record inside a private branch cannot send their claim again, so asking them
+   * for more would leave it waiting for ever: it is a yes or a no.
+   */
+  private async assertClaimantCanAnswer(client: PoolClient, claim: ClaimRecord): Promise<void> {
+    if (!(await anyPrivateBranch(client))) return;
+    if (await seesRequest(client, claim.claimant_user_id, { ...await requestBranch(client, 'claim', claim.id), asker: null })) return;
+    throw new ConflictException({
+      errorCode: ErrorCode.INVALID_CLAIM_STATE,
+      message: 'More cannot be asked about this one. Please answer yes or no.',
+      messageNepali: 'यसमा थप कुरा सोध्न मिल्दैन। कृपया हो वा होइन भन्नुहोस्।',
+    });
+  }
+
+  /** The review's branch rule, met also by an admin of the private branch the claim is inside. */
+  private async authorised(client: PoolClient, actor: AuthenticatedUser, claim: ClaimRecord): Promise<AuthenticatedUser> {
+    try {
+      await this.validateBranchAuthority(client, actor, claim.target_person_id);
+      return actor;
+    } catch (error) {
+      if (!(error instanceof ForbiddenException)) throw error;
+      const as = await asBranchReviewer(client, actor, 'claim', claim.id);
+      if (!as.forBranch) throw error;
+      return as;
+    }
   }
 
   private async validateBranchAuthority(client: PoolClient, actor: AuthenticatedUser, targetPersonId: string) {

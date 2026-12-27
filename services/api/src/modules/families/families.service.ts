@@ -6,7 +6,7 @@ import type { PoolClient } from 'pg';
 import {
   FamilyDetailDto, FamilyRole, FamilyStartRefusal, FamilySummaryDto, MyFamiliesDto, Role,
 } from '@kashyap/contracts';
-import { branchHidden } from '../../database/repositories/branch-wall';
+import { branchHidden, looksAfterPrivateBranch } from '../../database/repositories/branch-wall';
 import { allowedFields, uuid } from '../../common/validation/request-fields';
 import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
@@ -302,7 +302,12 @@ export class FamiliesService {
         ORDER BY active DESC, f.created_at, f.id`,
       [accountId, familyId, behind.accounts, behind.persons],
     )).rows;
+    const reviews = new Set<string>();
+    for (const r of rows) {
+      if (r.role === 'MEMBER' && await looksAfterPrivateBranch(tx, accountId, r.id)) reviews.add(r.id);
+    }
     return rows.map((r) => ({
+      ...(reviews.has(r.id) ? { reviewsRequests: true } : {}),
       familyId: r.id, nameNepali: r.name_nepali, nameEnglish: r.name_english, originPlace: r.origin_place, role: r.role,
       isActive: r.active, personId: r.person_id, memberCount: r.members, peopleCount: r.people, createdAt: new Date(r.created_at).toISOString(),
     }));

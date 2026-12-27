@@ -37,6 +37,7 @@ class Family {
         originPlace = json['originPlace'] as String?,
         role = '${json['role']}',
         isActive = json['isActive'] == true,
+        reviewsRequests = json['reviewsRequests'] == true,
         personId = json['personId'] as String?,
         members = (json['memberCount'] as num?)?.toInt() ?? 0,
         people = (json['peopleCount'] as num?)?.toInt() ?? 0,
@@ -54,6 +55,9 @@ class Family {
   final String id, role;
   final String? nameNepali, nameEnglish, originPlace, personId;
   final bool isActive, canManageAdmins, canEdit, additionsCountAtOnce;
+
+  /// A member who looks after a private branch here: "To review" is theirs too.
+  final bool reviewsRequests;
   final int members, people;
   final List<FamilyAdmin> admins;
 

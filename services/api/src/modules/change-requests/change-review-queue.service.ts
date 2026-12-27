@@ -1,3 +1,4 @@
+import { asBranchReviewer, branchHidden, hiddenChangeSql, looksAfterPrivateBranch } from '../../database/repositories/branch-wall';
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { administeredFamilies, administersFamilyBranch } from '../../common/authority/may-administer';
@@ -29,9 +30,12 @@ export class ChangeReviewQueueService {
   ) {}
 
   async toDecide(actor: AuthenticatedUser, familyId: unknown) {
-    if (typeof familyId !== 'string' || !isUuid(familyId) || !administeredFamilies(actor).includes(familyId.toLowerCase())) {
+    const runs = typeof familyId === 'string' && isUuid(familyId) && administeredFamilies(actor).includes(familyId.toLowerCase());
+    // An admin of a private branch of this family gets what waits inside it, and nothing else.
+    if (typeof familyId !== 'string' || !isUuid(familyId) || (!runs && !(await looksAfterPrivateBranch(this.db, actor.id, familyId)))) {
       throw new ForbiddenException({ errorCode: 'FAMILY_ADMIN_REQUIRED', message: 'Only a family admin can do this' });
     }
+    const behind = await branchHidden(this.db, actor.id);
     const items = await this.db.transaction(async (client) => {
       // One that still waits for a relative's yes is not yet an admin's job.
       const rows = (await client.query<ChangeRequestRecord>(
@@ -39,13 +43,16 @@ export class ChangeReviewQueueService {
           WHERE ${requestFamilySql('r')} = $1 AND r.requester_user_id <> $2
             AND r.status IN ('PENDING', 'RESUBMITTED', 'ESCALATED')
             AND NOT COALESCE(r.status = 'PENDING' AND r.relative_state = 'OPEN' AND r.relative_expires_at > NOW(), FALSE)
-          ORDER BY r.created_at, r.id LIMIT 50`,
-        [familyId, actor.id],
+            -- Whom a private branch hides from this account is not listed (branch-wall.ts).
+            AND NOT ${hiddenChangeSql('r', '$3::uuid[]', '$4::uuid[]')}
+          ORDER BY r.created_at, r.id LIMIT 500`,
+        [familyId, actor.id, behind.persons, behind.accounts],
       )).rows;
       const out = [];
       for (const row of rows) {
         const item = await this.card(client, actor, row);
         if (item) out.push(item);
+        if (out.length === 50) break;
       }
       return out;
     });
@@ -61,8 +68,11 @@ export class ChangeReviewQueueService {
       ? (await client.query<{ branch_id: string | null; child: boolean }>(
           'SELECT branch_id, is_minor_protected AS child FROM persons WHERE id = $1', [personId])).rows[0]
       : undefined;
-    // Only this family's branches: a request without one is the main admin's.
-    if (!administersFamilyBranch(actor, personId ? person?.branch_id : proposedBranchId(row))) return null;
+    // Only this family's branches: a request without one is the main admin's. An admin of the private branch it
+    // is inside holds, for it, what the branch's admin holds.
+    const records = personId ? person?.branch_id : proposedBranchId(row);
+    if (!administersFamilyBranch(actor, records)) actor = await asBranchReviewer(client, actor, 'change', row.id);
+    if (!administersFamilyBranch(actor, records)) return null;
 
     const type = row.request_type as string;
     const mayDecide = await this.requests.decides(client, actor, row);
