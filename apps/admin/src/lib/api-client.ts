@@ -36,6 +36,7 @@ import {
   NotificationPreferencesDto,
   IssuePersonInvitationDto,
   PersonInvitationReceiptDto,
+  MyFamiliesDto,
 } from '@kashyap/contracts';
 import { apiFetch, signedInToken } from './session';
 
@@ -112,6 +113,20 @@ export class ApiClient {
   static async applicationSettings<T>(path:string,token:string,method='GET',body?:unknown):Promise<T>{
     const response=await apiFetch(`${API_BASE}/admin/settings${path}`,{method,headers:this.getHeaders(token),credentials:'include',cache:'no-store',...(body===undefined?{}:{body:JSON.stringify(body)})});
     const data=await response.json();if(!response.ok)throw new SessionRefreshError(response.status,data.message||'Settings request failed');return data;
+  }
+
+  static async getMyFamilies(token: string, signal?: AbortSignal): Promise<MyFamiliesDto> {
+    const response = await apiFetch(`${API_BASE}/families/mine`, {
+      headers: this.getHeaders(token),
+      credentials: 'include',
+      cache: 'no-store',
+      signal,
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new ApiError(response.status, data.errorCode, data.message || 'Could not load family membership');
+    }
+    return data as MyFamiliesDto;
   }
 
   static async exactLookup(type:string,id:string,token:string):Promise<{type:string;id:string;result:Record<string,unknown>}>{

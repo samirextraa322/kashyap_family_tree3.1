@@ -5,6 +5,31 @@ import { AuthSessionDto, Role } from '@kashyap/contracts';
 import { purgeBrowserChatOutbox } from '../lib/chat-outbox';
 import { ApiClient, SessionRefreshError } from '../lib/api-client';
 import { apiFetch, latestToken, rememberToken, renewSession, setRenewer } from '../lib/session';
+import {
+  IDLE_FAMILY_ACCESS,
+  LOADING_FAMILY_ACCESS,
+  isFamilyOnlyAdmin as checkFamilyOnlyAdmin,
+  isFamilyRestricted as checkFamilyRestricted,
+  needsFamilyLookup,
+  pickFamilyAdmin,
+  type FamilyAccess,
+  type FamilyAdminInfo,
+  type FamilyLookupStatus,
+} from '../lib/family-admin';
+
+interface FamilyState {
+  ownerId: string | null;
+  rolesKey: string;
+  status: FamilyLookupStatus;
+  family: FamilyAdminInfo | null;
+}
+
+const EMPTY_FAMILY_STATE: FamilyState = {
+  ownerId: null,
+  rolesKey: '',
+  status: 'idle',
+  family: null,
+};
 
 interface AuthContextType {
   user: AuthSessionDto['user'] | null;
@@ -13,6 +38,10 @@ interface AuthContextType {
   reconnecting: boolean;
   /** The server ended a session that was open here, so the sign-in page can say why. */
   expired: boolean;
+  familyAccess: FamilyAccess;
+  familyAdmin: FamilyAdminInfo | null;
+  isFamilyOnlyAdmin: boolean;
+  isFamilyRestricted: boolean;
   login: (session: AuthSessionDto) => void;
   logout: () => Promise<void>;
   refreshSession: () => Promise<string | null>;
@@ -73,6 +102,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const [reconnecting, setReconnecting] = useState(false);
   const [expired, setExpired] = useState(false);
+  const [familyState, setFamilyState] = useState<FamilyState>(EMPTY_FAMILY_STATE);
+  const familySeqRef = useRef(0);
   const userRef = useRef(user);
   userRef.current = user;
   const accessTokenRef = useRef(accessToken);
@@ -81,6 +112,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   reconnectingRef.current = reconnecting;
   const mountedRef = useRef(true);
   const signedOutRef = useRef(false);
+
+  const clearFamilyState = useCallback(() => {
+    familySeqRef.current += 1;
+    setFamilyState(EMPTY_FAMILY_STATE);
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -182,6 +218,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             accessTokenRef.current = null;
             rememberToken(null);
             lastRefreshedAtRef.current = 0;
+            clearFamilyState();
             setAccessToken(null);
             setUser(null);
             if (window.location.pathname !== '/login') {
@@ -234,6 +271,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         accessTokenRef.current = null;
         rememberToken(null);
         lastRefreshedAtRef.current = 0;
+        clearFamilyState();
         setAccessToken(null);
         setUser(null);
         if (window.location.pathname !== '/login') {
@@ -243,12 +281,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (!e.newValue) {
           reconnectingRef.current = false;
           setReconnecting(false);
+          clearFamilyState();
           setUser(null);
           return;
         }
         try {
-          setUser(JSON.parse(e.newValue));
+          const parsed = JSON.parse(e.newValue);
+          if (parsed?.id !== userRef.current?.id) {
+            clearFamilyState();
+          }
+          setUser(parsed);
         } catch {
+          clearFamilyState();
           setUser(null);
         }
       }
@@ -262,7 +306,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         broadcastChannelRef.current = null;
       }
     };
-  }, [adopt, notifyTokenWaiters]);
+  }, [adopt, clearFamilyState, notifyTokenWaiters]);
 
   const refreshSession = useCallback(async (quiet = false): Promise<string | null> => {
     if (refreshPromiseRef.current) {
@@ -337,6 +381,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setExpired(hadSession);
           rememberToken(null);
           lastRefreshedAtRef.current = 0;
+          clearFamilyState();
           setAccessToken(null);
           setUser(null);
           try {
@@ -388,7 +433,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
 
     return refreshPromiseRef.current;
-  }, [adopt, requestTokenFromPeers]);
+  }, [adopt, clearFamilyState, requestTokenFromPeers]);
 
   useEffect(() => {
     setRenewer(() => refreshSession(true));
@@ -516,6 +561,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     lastRefreshedAtRef.current = refreshedAt;
     accessTokenRef.current = session.accessToken;
     rememberToken(session.accessToken, session.user.id);
+    clearFamilyState();
     setAccessToken(session.accessToken);
     setUser(session.user);
     try {
@@ -535,7 +581,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         generation,
       });
     }
-  }, []);
+  }, [clearFamilyState]);
 
   const logout = useCallback(async () => {
     const token = latestToken() || accessToken || undefined;
@@ -545,6 +591,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     accessTokenRef.current = null;
     rememberToken(null);
     lastRefreshedAtRef.current = 0;
+    clearFamilyState();
     // Keep route guards from offering a login form until cleanup/navigation finishes.
     setIsLoading(true);
     setAccessToken(null);
@@ -564,7 +611,58 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await purgeBrowserChatOutbox().catch(()=>{});
       await ApiClient.logout(undefined, token);
     } finally { window.location.href = '/login'; }
-  }, [accessToken]);
+  }, [accessToken, clearFamilyState]);
+
+  const userId = user?.id ?? null;
+  const userRolesKey = (user?.roles ?? []).slice().sort().join(',');
+
+  useEffect(() => {
+    const roles = userRef.current?.roles ?? [];
+    if (!userId || !accessToken || !needsFamilyLookup(roles)) {
+      if (familyState.ownerId !== null || familyState.status !== 'idle') {
+        familySeqRef.current += 1;
+        setFamilyState(EMPTY_FAMILY_STATE);
+      }
+      return;
+    }
+    if (
+      familyState.ownerId === userId &&
+      familyState.rolesKey === userRolesKey &&
+      (familyState.status === 'ready' || familyState.status === 'error')
+    ) {
+      return;
+    }
+    const controller = new AbortController();
+    const requestSeq = ++familySeqRef.current;
+    setFamilyState({ ownerId: userId, rolesKey: userRolesKey, status: 'loading', family: null });
+    ApiClient.getMyFamilies(accessToken, controller.signal)
+      .then((payload) => {
+        if (controller.signal.aborted || familySeqRef.current !== requestSeq || userRef.current?.id !== userId) {
+          return;
+        }
+        const family = pickFamilyAdmin(payload);
+        setFamilyState({ ownerId: userId, rolesKey: userRolesKey, status: 'ready', family });
+      })
+      .catch(() => {
+        if (controller.signal.aborted || familySeqRef.current !== requestSeq || userRef.current?.id !== userId) {
+          return;
+        }
+        setFamilyState({ ownerId: userId, rolesKey: userRolesKey, status: 'error', family: null });
+      });
+    return () => {
+      controller.abort();
+    };
+  }, [userId, accessToken, userRolesKey, familyState.ownerId, familyState.rolesKey, familyState.status]);
+
+  const currentRoles = user?.roles ?? [];
+  const familyAccess: FamilyAccess = !user || !needsFamilyLookup(currentRoles)
+    ? IDLE_FAMILY_ACCESS
+    : familyState.ownerId === user.id && familyState.rolesKey === userRolesKey
+    ? { status: familyState.status, family: familyState.family }
+    : LOADING_FAMILY_ACCESS;
+  const familyOnlyAdmin = checkFamilyOnlyAdmin(currentRoles, familyAccess);
+  const familyRestricted = checkFamilyRestricted(currentRoles, familyAccess);
+  const familyAdmin = familyOnlyAdmin ? familyAccess.family : null;
 
   const hasRole = useCallback(
     (role: Role): boolean => {
@@ -586,6 +684,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isLoading,
         reconnecting,
         expired,
+        familyAccess,
+        familyAdmin,
+        isFamilyOnlyAdmin: familyOnlyAdmin,
+        isFamilyRestricted: familyRestricted,
         login,
         logout,
         refreshSession,
