@@ -112,7 +112,8 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
     final connGen = ++_connectionsGen;
     try {
       final active = (await loadMyFamilies(widget.api)).active;
-      if (!_current ||
+      if (!mounted ||
+          !_current ||
           _busy ||
           _loading ||
           _dialogOpen ||
@@ -122,7 +123,8 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
       }
       final family =
           active == null ? null : await familyRequest(widget.api, active.id);
-      if (!_current ||
+      if (!mounted ||
+          !_current ||
           _busy ||
           _loading ||
           _dialogOpen ||
@@ -139,7 +141,8 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
       } catch (_) {
         // Keep previously known capabilities on a transient error.
       }
-      if (!_current ||
+      if (!mounted ||
+          !_current ||
           _busy ||
           _loading ||
           _dialogOpen ||
@@ -155,7 +158,8 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
           // Keep previously shown connections on a quiet-reload failure.
         }
       }
-      if (!_current ||
+      if (!mounted ||
+          !_current ||
           _busy ||
           _loading ||
           _dialogOpen ||

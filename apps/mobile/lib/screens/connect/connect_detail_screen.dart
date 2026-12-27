@@ -104,7 +104,8 @@ class _ConnectDetailScreenState extends State<ConnectDetailScreen>
     final gen = ++_generation;
     try {
       final list = await loadFamilyConnections(widget.api);
-      if (!_current ||
+      if (!mounted ||
+          !_current ||
           gen != _generation ||
           _busy ||
           _dialogOpen ||
@@ -313,7 +314,6 @@ class _ConnectDetailScreenState extends State<ConnectDetailScreen>
         ),
       );
     }
-    final nepali = context.usesNepali;
     final colors = context.colors;
     final theme = Theme.of(context);
     final title = connectTitle(context, c);
