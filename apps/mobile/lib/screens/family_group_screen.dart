@@ -45,6 +45,7 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
   String? _problem;
   bool _connectOn = false;
   bool _branchesOn = false;
+  bool _earlierOpen = false;
   List<FamilyConnection> _connections = const [];
   String? _connectionsProblem;
 
@@ -79,6 +80,7 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
         _family = null;
         _connectOn = false;
         _branchesOn = false;
+        _earlierOpen = false;
         _connections = const [];
       });
     }
@@ -832,7 +834,16 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
     List<FamilyConnection> connections,
   ) {
     final copy = context.launchText;
+    final nepali = context.usesNepali;
     final theme = Theme.of(context).textTheme;
+    final colors = context.colors;
+    final live = connections.where((c) => !connectionEnded(c)).toList();
+    final ended = connections.where(connectionEnded).toList();
+    final earlierCount = localDigits('${ended.length}', nepali: nepali);
+    final earlierLabel = copy(
+      ne: 'पुराना अनुरोध ($earlierCount)',
+      en: 'Earlier requests ($earlierCount)',
+    );
     return [
       const SizedBox(height: 24),
       Semantics(
@@ -881,13 +892,62 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
           ),
         ),
       ],
-      if (connections.isNotEmpty) ...[
+      if (live.isNotEmpty) ...[
         const SizedBox(height: 12),
-        for (final c in connections)
+        for (final c in live)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: _connectionRow(context, c),
           ),
+      ],
+      if (ended.isNotEmpty) ...[
+        SizedBox(height: live.isNotEmpty ? 4 : 12),
+        Semantics(
+          button: true,
+          expanded: _earlierOpen,
+          child: SoftCard(
+            margin: EdgeInsets.zero,
+            color: colors.field,
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              key: const Key('family-connect-earlier-toggle'),
+              onTap: () => setState(() => _earlierOpen = !_earlierOpen),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          earlierLabel,
+                          style: theme.bodyMedium?.copyWith(
+                            color: colors.muted,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Icon(
+                        _earlierOpen ? Icons.expand_less : Icons.expand_more,
+                        color: colors.muted,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (_earlierOpen) ...[
+          const SizedBox(height: 8),
+          for (final c in ended)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: _connectionRow(context, c),
+            ),
+        ],
       ],
     ];
   }

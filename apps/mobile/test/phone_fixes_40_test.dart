@@ -414,4 +414,139 @@ void main() {
       expect(find.text('Connected'), findsOneWidget);
     });
   });
+
+  group('Step 2: Earlier requests section', () {
+    GenealogyApiService listApi(List<Map<String, dynamic>> connections) =>
+        _makeApi((req) async {
+          final path = req.url.path;
+          if (path == '/capabilities') {
+            return jsonResponse({
+              'familiesStart': true,
+              'familiesConnect': true,
+            });
+          }
+          if (path == '/families/mine') {
+            return jsonResponse({
+              'families': [
+                family(
+                  ne: 'तामाङ परिवार',
+                  en: 'Tamang Family',
+                  place: 'Lamjung',
+                  members: 2,
+                  people: 5,
+                ),
+              ],
+            });
+          }
+          if (path.startsWith('/families/')) {
+            return jsonResponse(family(
+              ne: 'तामाङ परिवार',
+              en: 'Tamang Family',
+              place: 'Lamjung',
+              members: 2,
+              people: 5,
+            ));
+          }
+          if (path == '/family-connections' && req.method == 'GET') {
+            return jsonResponse({'connections': connections});
+          }
+          return jsonResponse({'items': []});
+        });
+
+    testWidgets('ended connections sit behind Earlier requests (closed default)',
+        (tester) async {
+      final api = listApi([
+        _connJson(id: 'live-1', state: 'OPEN', otherEn: 'Live Family'),
+        _connJson(id: 'end-1', state: 'DECLINED', otherEn: 'Old One'),
+        _connJson(id: 'end-2', state: 'UNDONE', otherEn: 'Old Two'),
+        _connJson(id: 'end-3', state: 'WITHDRAWN', otherEn: 'Old Three'),
+        _connJson(id: 'end-4', state: 'EXPIRED', otherEn: 'Old Four'),
+      ]);
+
+      await tester.pumpWidget(_app(FamilyGroupScreen(api: api)));
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('family-connect-earlier-toggle')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('family-connection-live-1')), findsOneWidget);
+      expect(find.text('Earlier requests (4)'), findsOneWidget);
+      expect(find.byKey(const Key('family-connection-end-1')), findsNothing);
+      expect(find.byKey(const Key('family-connection-end-2')), findsNothing);
+      expect(find.byKey(const Key('family-connection-end-3')), findsNothing);
+      expect(find.byKey(const Key('family-connection-end-4')), findsNothing);
+
+      // Open in place.
+      await tester.tap(find.byKey(const Key('family-connect-earlier-toggle')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('family-connection-end-1')), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('family-connection-end-4')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('family-connection-end-4')), findsOneWidget);
+
+      // Row still opens its detail page.
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('family-connection-end-1')),
+        -200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('family-connection-end-1')));
+      await tester.tap(find.byKey(const Key('family-connection-end-1')));
+      await tester.pumpAndSettle();
+      expect(find.byType(ConnectDetailScreen), findsOneWidget);
+      await tester.tap(find.byKey(const Key('connect-detail-back')));
+      await tester.pumpAndSettle();
+
+      // Close again.
+      await tester.ensureVisible(
+        find.byKey(const Key('family-connect-earlier-toggle')),
+      );
+      await tester.tap(find.byKey(const Key('family-connect-earlier-toggle')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('family-connection-end-1')), findsNothing);
+    });
+
+    testWidgets('Nepali label and 320px at 2x text work cleanly', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 700);
+      addTearDown(tester.view.reset);
+
+      final api = listApi([
+        _connJson(id: 'end-1', state: 'DECLINED'),
+        _connJson(id: 'end-2', state: 'UNDONE'),
+        _connJson(id: 'end-3', state: 'EXPIRED'),
+      ]);
+
+      await tester.pumpWidget(_app(
+        MediaQuery(
+          data: const MediaQueryData(
+            size: Size(320, 700),
+            textScaler: TextScaler.linear(2.0),
+          ),
+          child: FamilyGroupScreen(api: api),
+        ),
+        locale: 'ne',
+      ));
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('family-connect-earlier-toggle')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('पुराना अनुरोध (३)'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
 }

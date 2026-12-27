@@ -305,6 +305,13 @@ String connectStateSentence(BuildContext context, FamilyConnection c) {
   };
 }
 
+/// True when a connection has ended (declined, undone, withdrawn, or expired).
+bool connectionEnded(FamilyConnection c) =>
+    c.state == FamilyConnectionState.declined ||
+    c.state == FamilyConnectionState.undone ||
+    c.state == FamilyConnectionState.withdrawn ||
+    c.state == FamilyConnectionState.expired;
+
 /// True when this connection needs attention from the current viewer and
 /// should stand at the top of My family under "Needs your answer".
 bool connectionNeedsAction(FamilyConnection c) =>
