@@ -89,12 +89,13 @@ export async function familyFixture(dbName: string) {
     );
 
   /** A signed-in session for requests over HTTP. */
+  // Longer than the app's own 15 minutes: the files that read every address can take more than that.
   const token = async (userId: string): Promise<string> => {
     const session = await moduleRef.get(SessionRepository).createSession({
-      userId, refreshTokenHash: randomUUID(), devicePlatform: 'WEB', ipAddress: '127.0.0.1', userAgent: 'family-fixture', expiresAt: new Date(Date.now() + 3600000),
+      userId, refreshTokenHash: randomUUID(), devicePlatform: 'WEB', ipAddress: '127.0.0.1', userAgent: 'family-fixture', expiresAt: new Date(Date.now() + 2 * 3600000),
     });
     return moduleRef.get(JwtService).sign({ sub: userId, sid: session.id, tokenType: 'access' },
-      { secret: getJwtSecret(), issuer: JWT_ISSUER, audience: JWT_AUDIENCE, algorithm: JWT_ALGORITHM });
+      { secret: getJwtSecret(), issuer: JWT_ISSUER, audience: JWT_AUDIENCE, algorithm: JWT_ALGORITHM, expiresIn: '2h' });
   };
 
   const close = async () => {
