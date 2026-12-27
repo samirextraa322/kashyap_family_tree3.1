@@ -24,6 +24,9 @@ RelationToMe? relationToMe(PersonDetail person, String? myPersonId,
   if (children.contains(myPersonId)) return RelationToMe.parent;
   if (parents.contains(myPersonId)) return RelationToMe.child;
   if (spouses.contains(myPersonId)) return RelationToMe.spouse;
+  if (person.siblings.any((s) => s.targetPersonId == myPersonId)) {
+    return RelationToMe.parentsChild;
+  }
   if (mine == null || mine.id != myPersonId) return null;
   final myParents = {for (final p in mine.parents) p.targetPersonId};
   final myChildren = {for (final c in mine.children) c.targetPersonId};
@@ -31,6 +34,9 @@ RelationToMe? relationToMe(PersonDetail person, String? myPersonId,
   if (myChildren.contains(person.id)) return RelationToMe.child;
   if (mine.spouses.any((s) => s.targetPersonId == person.id)) {
     return RelationToMe.spouse;
+  }
+  if (mine.siblings.any((s) => s.targetPersonId == person.id)) {
+    return RelationToMe.parentsChild;
   }
   if (children.intersection(myParents).isNotEmpty) {
     return RelationToMe.parentsParent;
@@ -95,5 +101,7 @@ String? closeRoleLabel(RelationToMe? relation,
           (nepali ? parentWordNepali(gender) : 'Parent'),
       RelationToMe.child => nepali ? 'सन्तान' : 'Child',
       RelationToMe.spouse => nepali ? 'जीवनसाथी' : 'Spouse',
+      RelationToMe.parentsChild =>
+        nepali ? 'दाजुभाइ वा दिदीबहिनी' : 'Brother or sister',
       _ => null,
     };

@@ -218,6 +218,7 @@ class PersonDetail extends PersonSummary {
   final List<ParentRelation> parents;
   final List<SpouseRelation> spouses;
   final List<ChildRelation> children;
+  final List<ChildRelation> siblings;
   final String? canonicalPersonId;
   /// Verified phone number, present only when the server permits this viewer to see it.
   final String? contactPhone;
@@ -266,6 +267,7 @@ class PersonDetail extends PersonSummary {
     this.parents = const [],
     this.spouses = const [],
     this.children = const [],
+    this.siblings = const [],
     this.canonicalPersonId,
     this.contactPhone,
   });
@@ -282,6 +284,9 @@ class PersonDetail extends PersonSummary {
         .toList();
     var childrenList = (json['children'] as List? ?? [])
         .map((c) => ChildRelation.fromJson(c))
+        .toList();
+    var siblingsList = (json['siblings'] as List? ?? [])
+        .map((s) => ChildRelation.fromJson(s))
         .toList();
 
     return PersonDetail(
@@ -332,6 +337,7 @@ class PersonDetail extends PersonSummary {
       parents: parentsList,
       spouses: spousesList,
       children: childrenList,
+      siblings: siblingsList,
       canonicalPersonId: json['canonicalPersonId'],
       contactPhone: json['contactPhone'] is String &&
               (json['contactPhone'] as String).trim().isNotEmpty
