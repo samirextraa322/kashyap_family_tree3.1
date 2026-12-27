@@ -404,6 +404,14 @@ void main() {
       expect(find.byKey(const Key('person-invite-app')), findsNothing);
     });
 
+    testWidgets('the invite button keeps clear of the buttons above it', (tester) async {
+      await show(tester, page(Server(personId: 'hari')));
+      final invite = tester.getRect(find.byKey(const Key('person-invite-app')));
+      for (final above in ['person-action-tree', 'person-action-relationship']) {
+        expect(invite.top - tester.getRect(find.byKey(Key(above))).bottom, greaterThanOrEqualTo(8), reason: above);
+      }
+    });
+
     testWidgets('an open invitation can be cancelled', (tester) async {
       final server = Server(personId: 'hari')..invitation = {...waiting, 'status': 'OPEN'};
       await show(tester, page(server));

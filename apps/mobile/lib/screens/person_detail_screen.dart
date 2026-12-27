@@ -690,7 +690,8 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
           child: Text(related, textAlign: TextAlign.center),
         ),
       ]),
-      if (canInvite)
+      if (canInvite) ...[
+        const SizedBox(height: 12),
         InviteRelativeBox(
           api: _api,
           personId: p.id,
@@ -703,6 +704,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
             ),
           ),
         ),
+      ],
     ];
   }
 
