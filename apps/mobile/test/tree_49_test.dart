@@ -529,4 +529,185 @@ void main() {
       }
     });
   });
+
+  group('Second round regressions', () {
+    test('Truth of lines: recorded links are solid; only empty/waiting are dotted', () {
+      // Mohan (recorded) + Add mother (empty) -> Rina (recorded) + Add sibling (empty)
+      // Rina + Add spouse (empty) -> Add child (empty)
+      const root = TreeSpot(
+        'rina',
+        parents: [
+          TreeSpot('mohan'),
+          TreeSpot('add_mother', waiting: true),
+        ],
+        parentPair: true,
+        mates: [TreeMate('add_spouse', waiting: true)],
+        siblings: [
+          TreeSibling(TreeSpot('add_sib', waiting: true),
+              parentIndices: [0, 1], waiting: true),
+          TreeSibling(TreeSpot('real_sis'), parentIndices: [0]),
+        ],
+        kids: [
+          TreeKid(TreeSpot('add_child', waiting: true), mate: 0),
+        ],
+      );
+      final cells = {
+        for (final id in treeOrder(root)) id: const TreeCell(100, face: 64),
+      };
+      final plan = layoutTree(root, cells, width: 104, gap: 16, bandHead: 34);
+      final ring = plan.rings.singleWhere((r) => r.a == 'mohan' && r.b == 'add_mother');
+      expect(ring.waiting, isFalse);
+
+      // Mohan -> ring: SOLID
+      final mohanToRing = plan.lines.singleWhere((l) =>
+          l.kind == TreeLineKind.couple &&
+          l.from.single == 'mohan' &&
+          l.to == 'add_mother' &&
+          l.points.last == ring.center);
+      expect(mohanToRing.waiting, isFalse);
+
+      // ring -> Add mother: DOTTED
+      final ringToAddMother = plan.lines.singleWhere((l) =>
+          l.kind == TreeLineKind.couple &&
+          l.from.single == 'mohan' &&
+          l.to == 'add_mother' &&
+          l.points.first == ring.center);
+      expect(ringToAddMother.waiting, isTrue);
+
+      // ring -> Rina: SOLID
+      expect(plan.lines.singleWhere((l) => l.to == 'rina').waiting, isFalse);
+      // Mohan -> real sister: SOLID
+      expect(plan.lines.singleWhere((l) => l.to == 'real_sis').waiting, isFalse);
+      // ring -> Add brother or sister: DOTTED
+      expect(plan.lines.singleWhere((l) => l.to == 'add_sib').waiting, isTrue);
+      // Rina -> Add spouse: DOTTED
+      expect(plan.lines.singleWhere((l) => l.to == 'add_spouse').waiting, isTrue);
+      // ring -> Add child: DOTTED
+      expect(plan.lines.singleWhere((l) => l.to == 'add_child').waiting, isTrue);
+    });
+
+    test('Multi-row Children band covers Kid0 through Kid7', () {
+      final root = TreeSpot(
+        'bina',
+        mates: const [TreeMate('suresh')],
+        kids: [
+          for (var i = 0; i < 8; i++) TreeKid(TreeSpot('k$i'), mate: 0),
+        ],
+      );
+      final cells = {
+        for (final id in treeOrder(root)) id: const TreeCell(90, face: 60),
+      };
+      final plan = layoutTree(root, cells, width: 104, gap: 16, bandHead: 34);
+      final kidsBand = plan.bands.singleWhere((b) => b.delta == 1);
+      for (var i = 0; i < 8; i++) {
+        final r = plan.cards['k$i']!;
+        expect(r.top, greaterThanOrEqualTo(kidsBand.start + 8));
+        expect(r.bottom, lessThanOrEqualTo(kidsBand.end - 8));
+      }
+      final gen0Band = plan.bands.singleWhere((b) => b.delta == 0);
+      expect(kidsBand.start - gen0Band.end, greaterThanOrEqualTo(8));
+    });
+
+    test('Single grandparent line stays inside words-to-card range without gap', () {
+      const root = TreeSpot(
+        'bina',
+        parents: [
+          TreeSpot('hari', parents: [TreeSpot('dhan'), TreeSpot('maiti')], parentPair: true),
+          TreeSpot('kamala', parents: [TreeSpot('karna')]),
+        ],
+        parentPair: true,
+      );
+      final cells = {
+        'dhan': const TreeCell(126, face: 56), // has "In memory"
+        'maiti': const TreeCell(126, face: 56), // has "In memory"
+        'karna': const TreeCell(96, face: 56), // shorter — no "In memory"
+        'hari': const TreeCell(104, face: 68),
+        'kamala': const TreeCell(104, face: 68),
+        'bina': const TreeCell(120, face: 76),
+      };
+      final plan = layoutTree(root, cells, width: 104, gap: 16, bandHead: 34);
+      final karnaCard = plan.cards['karna']!;
+      final karnaLine = plan.lines.singleWhere(
+          (l) => l.from.length == 1 && l.from.single == 'karna' && l.to == 'kamala');
+      expect(karnaCard.height, 126);
+      expect(plan.cells['karna']!.card, 96);
+      // Verify the line starts straight down from Karna's bottom center.
+      expect(karnaLine.points.first.dx, karnaCard.center.dx);
+      // And that the gap between Grandparents and Parents is clear (>= 8 px).
+      final gpBand = plan.bands.singleWhere((b) => b.delta == -2);
+      final pBand = plan.bands.singleWhere((b) => b.delta == -1);
+      expect(pBand.start - gpBand.end, greaterThanOrEqualTo(8));
+    });
+
+    testWidgets('Find-me hides when I am in view and fades in when panned or zoomed away',
+        (tester) async {
+      final f = Family('bina')
+        ..add('bina', 'बिना गुरुङ', 'Bina Gurung', gender: 'FEMALE')
+        ..add('suresh', 'सुरेश थापा', 'Suresh Thapa', gender: 'MALE')
+        ..marry('bina', 'suresh');
+      final api = GenealogyApiService(
+        client: MockClient((req) => f.answer(req)),
+      )..setAuthToken(
+          'x.${base64Url.encode(utf8.encode(jsonEncode({'sub': 'u1'})))}.y');
+      addTearDown(api.dispose);
+      await pumpSmall(
+        tester,
+        ReadOnlyTreeScreen(
+          asTab: true,
+          rootPersonId: 'bina',
+          myPersonId: 'bina',
+          apiService: api,
+        ),
+        language: 'en',
+        dark: false,
+        width: 390,
+        height: 844,
+        scale: 1,
+      );
+      await tester.pumpAndSettle();
+
+      final findMe = find.byKey(const ValueKey('tree-find-me'));
+      double opacityOf() => tester
+          .widget<AnimatedOpacity>(
+              find.ancestor(of: findMe, matching: find.byType(AnimatedOpacity)))
+          .opacity;
+      bool excludedOf() => tester
+          .widget<ExcludeSemantics>(find
+              .ancestor(of: findMe, matching: find.byType(ExcludeSemantics))
+              .first)
+          .excluding;
+
+      // On opening, I am in view at readable scale -> hidden & excluded from SR.
+      expect(opacityOf(), 0);
+      expect(excludedOf(), isTrue);
+
+      // Zoom out below readable scale -> shown & reachable by SR.
+      final viewer =
+          tester.widget<InteractiveViewer>(find.byType(InteractiveViewer));
+      final controller = viewer.transformationController!;
+      controller.value = Matrix4.identity()..scaleByDouble(0.45, 0.45, 0.45, 1);
+      await tester.pumpAndSettle();
+      expect(opacityOf(), 1);
+      expect(excludedOf(), isFalse);
+
+      // Pan far away at readable scale -> still shown.
+      controller.value = Matrix4.identity()
+        ..translateByDouble(-600, -600, 0, 1)
+        ..scaleByDouble(1, 1, 1, 1);
+      await tester.pumpAndSettle();
+      expect(opacityOf(), 1);
+      expect(excludedOf(), isFalse);
+
+      // Tapping find-me brings me back into view -> hidden again.
+      await tester.tap(findMe);
+      await tester.pumpAndSettle();
+      expect(opacityOf(), 0);
+      expect(excludedOf(), isTrue);
+
+      // Extra pan room at bottom and right lets users move clear of +.
+      final margin = viewer.boundaryMargin;
+      expect(margin.right, greaterThan(margin.left));
+      expect(margin.bottom, greaterThan(margin.top));
+    });
+  });
 }

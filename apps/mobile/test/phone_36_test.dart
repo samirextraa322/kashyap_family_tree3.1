@@ -563,6 +563,11 @@ void main() {
       await picture(tester, '$_prefix-tree-sideways-dark');
 
       expect(find.byType(PageHeader), findsNothing);
+      final viewer =
+          tester.widget<InteractiveViewer>(find.byType(InteractiveViewer));
+      viewer.transformationController!.value = Matrix4.identity()
+        ..translateByDouble(-600, -600, 0, 1);
+      await _settle(tester, ticks: 6);
       final addBtn = find.byKey(const ValueKey('tree-add'));
       final findMeBtn = find.byKey(const ValueKey('tree-find-me'));
       expect(addBtn, findsOneWidget);
@@ -590,6 +595,11 @@ void main() {
       );
       await _settle(tester, ticks: 12);
       expect(find.byType(PageHeader), findsOneWidget);
+      final viewer =
+          tester.widget<InteractiveViewer>(find.byType(InteractiveViewer));
+      viewer.transformationController!.value = Matrix4.identity()
+        ..translateByDouble(-600, -600, 0, 1);
+      await _settle(tester, ticks: 6);
       final addRect = tester.getRect(find.byKey(const ValueKey('tree-add')));
       final findMeRect =
           tester.getRect(find.byKey(const ValueKey('tree-find-me')));

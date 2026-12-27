@@ -257,6 +257,12 @@ void main() {
       await _settle(tester, ticks: 12);
       expect(tester.takeException(), isNull);
 
+      // Pan away so "find me" appears, then tap it to bring close family back.
+      final viewer =
+          tester.widget<InteractiveViewer>(find.byType(InteractiveViewer));
+      viewer.transformationController!.value = Matrix4.identity()
+        ..translateByDouble(-600, -600, 0, 1);
+      await _settle(tester, ticks: 6);
       await tester.tap(find.byKey(const ValueKey('tree-find-me')));
       await _settle(tester, ticks: 10);
       expect(tester.takeException(), isNull);

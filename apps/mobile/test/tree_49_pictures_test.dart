@@ -5,8 +5,11 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kashyap_mobile/config/app_layout.dart';
+import 'package:kashyap_mobile/models/person.dart';
+import 'package:kashyap_mobile/models/tree_node.dart';
 import 'package:kashyap_mobile/screens/person_search_screen.dart';
 import 'package:kashyap_mobile/screens/read_only_tree_screen.dart';
 import 'package:kashyap_mobile/services/chat_connection.dart';
@@ -108,6 +111,93 @@ Family _largeFamily() {
       ..child('c$i', ['prakash', 'mina']);
   }
   return f;
+}
+
+Family _realTabFamily() => Family('bina')
+  ..add('hari', 'हरि गुरुङ', 'Hari Gurung', gender: 'MALE')
+  ..add('kamala', 'कमला गुरुङ', 'Kamala Gurung', gender: 'FEMALE')
+  ..add('sita', 'सीता गुरुङ', 'Sita Gurung', gender: 'FEMALE')
+  ..add('bina', 'बिना गुरुङ', 'Bina Gurung', gender: 'FEMALE')
+  ..add('suresh', 'सुरेश थापा', 'Suresh Thapa', gender: 'MALE')
+  ..add('rina', 'रिना थापा', 'Rina Thapa', gender: 'FEMALE')
+  ..add('nabin', 'नबिन थापा', 'Nabin Thapa', gender: 'MALE')
+  ..marry('hari', 'kamala')
+  ..marry('bina', 'suresh')
+  ..child('bina', ['hari', 'kamala'])
+  ..child('sita', ['hari', 'kamala'])
+  ..child('rina', ['bina', 'suresh'])
+  ..child('nabin', ['bina', 'suresh']);
+
+class _RealTabApi extends GalleryApi {
+  _RealTabApi(this.family, {required super.fixture}) : super(signedIn: true);
+
+  final Family family;
+
+  @override
+  Future<Map<String, dynamic>> getMyProfile() async {
+    final base = Map<String, dynamic>.from(await super.getMyProfile());
+    base['personId'] = family.me;
+    return base;
+  }
+
+  @override
+  Future<TreeNode> getTree(String personId,
+      {int ancestors = 2, int descendants = 2}) async {
+    final uri = Uri.parse(
+        'http://test/genealogy/people/$personId/tree?ancestorGenerations=$ancestors&descendantGenerations=$descendants');
+    final resp = await family.answer(http.Request('GET', uri));
+    return TreeNode.fromJson(
+        Map<String, dynamic>.from(jsonDecode(resp.body) as Map));
+  }
+
+  @override
+  Future<PersonDetail> getPerson(String personId) async {
+    final p = family.people[personId];
+    if (p == null) return super.getPerson(personId);
+    return PersonDetail.fromJson({
+      ...p,
+      'spouses': [
+        for (final (a, b) in family.couples)
+          if (a == personId)
+            {'spousePersonId': b}
+          else if (b == personId)
+            {'spousePersonId': a}
+      ],
+      'parents': <Object>[],
+      'children': <Object>[],
+      'siblings': <Object>[],
+    });
+  }
+
+  @override
+  Future<Set<String>> recordedChildren(String personId) async => {
+        for (final (parent, child) in family.parents)
+          if (parent == personId) child,
+      };
+
+  @override
+  Future<dynamic> requestJson(String path,
+      {String method = 'GET',
+      Map<String, dynamic>? data,
+      String? boundAccountId}) async {
+    if (path == '/families/mine') {
+      return {
+        'canStartFamily': false,
+        'families': [
+          {
+            'familyId': 'f1',
+            'nameEnglish': 'Gurung family',
+            'nameNepali': 'गुरुङ परिवार',
+            'role': 'OWNER',
+            'isActive': true,
+            'peopleCount': family.people.length,
+          }
+        ],
+      };
+    }
+    return super.requestJson(path,
+        method: method, data: data, boundAccountId: boundAccountId);
+  }
 }
 
 GenealogyApiService _treeApi(Family family,
@@ -344,4 +434,42 @@ void main() {
       debugDisableShadows = true;
     }
   });
+
+  for (final (name, lang, dark) in [
+    ('real-tab', 'en', false),
+    ('real-tab-ne-dark', 'ne', true),
+  ]) {
+    testWidgets('TREE-49 picture: $name', (tester) async {
+      debugDisableShadows = false;
+      try {
+        tester.view.padding = const FakeViewPadding(top: 32, bottom: 16);
+        tester.view.viewPadding = const FakeViewPadding(top: 32, bottom: 16);
+        addTearDown(tester.view.resetPadding);
+        addTearDown(tester.view.resetViewPadding);
+
+        final api = _RealTabApi(
+          _realTabFamily(),
+          fixture: GalleryFixture(nepali: lang == 'ne'),
+        );
+        addTearDown(api.dispose);
+        await pumpSmall(
+          tester,
+          PersonSearchScreen(apiService: api),
+          language: lang,
+          dark: dark,
+          width: 390,
+          height: 844,
+          scale: 1,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('tab-tree')));
+        await tester.pumpAndSettle();
+        await _decodeImages(tester);
+        await _savePic(tester, name);
+        expect(tester.takeException(), isNull);
+      } finally {
+        debugDisableShadows = true;
+      }
+    });
+  }
 }

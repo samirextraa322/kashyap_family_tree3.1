@@ -311,6 +311,14 @@ void main() {
       return addPlaces.any((rect) => rect.inflate(1).contains(at));
     }
 
+    bool isAddRing(Offset point) {
+      final at = box.localToGlobal(point);
+      return box.plan.lines.any((l) =>
+          l.kind == TreeLineKind.couple &&
+          isAddPoint(l.points.last) &&
+          (box.localToGlobal(l.points.first) - at).distance < 1);
+    }
+
     String who(Offset point) {
       final at = box.localToGlobal(point);
       final hit = [
@@ -323,7 +331,9 @@ void main() {
 
     final realLines = [
       for (final line in box.plan.lines)
-        if (!isAddPoint(line.points.last) && !isAddPoint(line.points.first))
+        if (!isAddPoint(line.points.last) &&
+            !isAddPoint(line.points.first) &&
+            !(line.kind == TreeLineKind.couple && isAddRing(line.points.last)))
           line,
     ];
     final realCouples = {
@@ -333,7 +343,14 @@ void main() {
     };
     final addCouples = {
       for (final line in box.plan.lines)
-        if (line.kind == TreeLineKind.couple && isAddPoint(line.points.last))
+        if (line.kind == TreeLineKind.couple &&
+            isAddRing(line.points.last) &&
+            !isAddPoint(line.points.first))
+          line.to: who(line.points.first),
+      for (final line in box.plan.lines)
+        if (line.kind == TreeLineKind.couple &&
+            isAddPoint(line.points.last) &&
+            !isAddRing(line.points.first))
           line.to: who(line.points.first),
     };
     return {
