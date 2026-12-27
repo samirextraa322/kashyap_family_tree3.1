@@ -425,6 +425,7 @@ class _ConnectAnswerFlowScreenState extends State<ConnectAnswerFlowScreen> {
                 decoration: InputDecoration(
                   labelText: copy(ne: 'कोड', en: 'Code'),
                   hintText: copy(ne: 'कोड यहाँ राख्नुहोस्', en: 'Paste the code'),
+                  hintMaxLines: 2,
                 ),
               ),
               const SizedBox(height: 10),

@@ -6,6 +6,8 @@ export interface FamilyAdminInfo {
   familyId: string;
   name: string;
   role: FamilyAdminRole;
+  /** Also has a task in the app itself: then nothing is hidden, the family's own tools are added. */
+  hasAppRole?: boolean;
 }
 
 export type FamilyLookupStatus = 'idle' | 'loading' | 'ready' | 'error';
@@ -16,11 +18,7 @@ export interface FamilyAccess {
 }
 
 /** Roles that always see the full admin portal, regardless of family membership. */
-export const GLOBAL_NON_FAMILY_ROLES: readonly Role[] = [
-  Role.SUPER_ADMIN,
-  Role.CENTRAL_ADMIN,
-  Role.CULTURAL_HISTORIAN,
-];
+export const GLOBAL_NON_FAMILY_ROLES: readonly Role[] = [Role.SUPER_ADMIN, Role.CENTRAL_ADMIN];
 
 /** Roles allowed by the server to archive a person record (POST /genealogy/people/:id/archive). */
 export const ARCHIVE_PERSON_ROLES: readonly Role[] = [Role.SUPER_ADMIN, Role.CENTRAL_ADMIN];
@@ -67,12 +65,13 @@ export function pickFamilyAdmin(payload: unknown): FamilyAdminInfo | null {
     familyId: chosen.familyId,
     name: nameEnglish || nameNepali,
     role: chosen.role as FamilyAdminRole,
+    ...((payload as MyFamiliesDto).hasAppRole === true ? { hasAppRole: true } : {}),
   };
 }
 
 /**
  * True only when GET /families/mine succeeded and returned OWNER/ADMIN for an account
- * without SUPER_ADMIN, CENTRAL_ADMIN, or CULTURAL_HISTORIAN.
+ * without SUPER_ADMIN or CENTRAL_ADMIN.
  * Safe to use for unlocking family-admin features (disputes, chat reports).
  */
 export function isFamilyOnlyAdmin(roles: readonly string[], access: FamilyAccess): boolean {
@@ -86,7 +85,9 @@ export function isFamilyOnlyAdmin(roles: readonly string[], access: FamilyAccess
  * Fails closed so forbidden menu items and pages never appear or flash.
  */
 export function isFamilyRestricted(roles: readonly string[], access: FamilyAccess): boolean {
-  return needsFamilyLookup(roles) && (access.status !== 'ready' || access.family !== null);
+  // A Culture editor's pages never depend on a family.
+  if (roles.includes(Role.CULTURAL_HISTORIAN)) return false;
+  return needsFamilyLookup(roles) && (access.status !== 'ready' || (access.family !== null && !access.family.hasAppRole));
 }
 
 export function familyAdminRoleLabel(family: FamilyAdminInfo | null): 'Family owner' | 'Family admin' | null {

@@ -305,7 +305,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                     if (personId == null)
                       Text(
                           copy(
-                              ne: 'वंशावलीमा जोडिन बाँकी',
+                              ne: 'वंशवृक्षमा जोडिन बाँकी',
                               en: 'Not in the family tree yet'),
                           textAlign: align,
                           style: theme.textTheme.bodySmall),

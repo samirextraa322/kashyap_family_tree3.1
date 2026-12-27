@@ -159,6 +159,7 @@ class _FamilyNameScreenState extends State<FamilyNameScreen> {
                             ne: 'जस्तै: तामाङ परिवार',
                             en: 'e.g. Tamang Family',
                           ),
+                          hintMaxLines: 2,
                         ),
                       ),
                       if (widget.problem != null && !_tooLong) ...[
