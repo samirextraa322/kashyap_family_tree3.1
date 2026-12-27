@@ -13,7 +13,7 @@ export const ALONE_UNDO_DAYS = 7;
 /** Written in the history of everything decided this way. */
 export const ALONE_NOTE = 'Applied without a second admin: nobody else could check it';
 
-type Query = { query(text: string, params?: unknown[]): Promise<{ rows: any[] }> };
+type Query = { query(text: string, params?: unknown[]): Promise<{ rows: unknown[] }> };
 
 const ABLE = `u.is_active = TRUE AND u.is_suspended = FALSE AND u.deleted_at IS NULL AND u.deletion_effective_at IS NULL`;
 
@@ -22,7 +22,7 @@ export async function ableAccounts(db: Query, ids: readonly string[]): Promise<s
   if (!ids.length) return [];
   return (await db.query(
     `SELECT u.id FROM user_accounts u WHERE u.id = ANY($1::uuid[]) AND ${ABLE} AND NOT ${onTrialSql('u.id')}`, [ids],
-  )).rows.map((row) => row.id as string);
+  )).rows.map((row) => (row as { id: string }).id);
 }
 
 /** An owner or admin of the family whose account works. The first family's main admins are its admins too. */
