@@ -107,6 +107,8 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(asked, contains('/family-code-join/admin/families/fam-1/requests'));
     expect(asked, contains('/claims/alone-decisions'));
+    // Shown already, though the slowest list has not answered.
+    expect(find.text('Laxmi wants to join'), findsOneWidget);
     await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();
   });
@@ -155,6 +157,44 @@ void main() {
       expect(find.byType(FamilyCodeChatScreen), findsNothing);
     });
   }
+
+  testWidgets('A notice opens its page before it is marked as read',
+      (tester) async {
+    final api = _api((request) async {
+      final path = request.url.path;
+      if (path == '/notifications') {
+        return jsonResponse({
+          'items': [
+            {
+              'id': 'n-1',
+              'message': 'A join notice',
+              'action': 'FAMILY_CODE_JOIN_WAITING',
+              'destination': '/family',
+              'createdAt': '2026-12-28T10:00:00.000Z',
+              'readAt': null,
+            }
+          ],
+          'nextCursor': null,
+        });
+      }
+      if (path == '/notifications/n-1/read') {
+        await Future<void>.delayed(const Duration(seconds: 5));
+        return jsonResponse({'message': 'slow and broken'}, 500);
+      }
+      return null;
+    });
+    await tester.pumpWidget(_app(NotificationInboxScreen(apiService: api)));
+    await tester.pumpAndSettle();
+    final notice = find.text('A join notice');
+    await tester.scrollUntilVisible(notice, 200,
+        scrollable: find.byType(Scrollable).first);
+    await tester.tap(notice);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.byType(FamilyGroupScreen), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+  });
 
   testWidgets('After "My family invited me" it is not asked again',
       (tester) async {

@@ -60,8 +60,8 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
   Future<void> _open(Map notice) async {
     setState((){_busy=true;_error=null;});
     try {
-      await widget.apiService.requestJson('/notifications/${notice['id']}/read',method:'POST');
-      if(!mounted)return;
+      // The page opens at once; marking it read must not hold it up or stop it.
+      final read=widget.apiService.requestJson('/notifications/${notice['id']}/read',method:'POST').then<void>((_){},onError:(Object _){});
       final target=notice['destination'];
       final remembered=notice['category']=='REMEMBRANCE'?notice['personId']:null;
       // Taken back or answered: the line says so, and there is no page to open.
@@ -110,6 +110,8 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
         // select an authorized person before opening a governed workflow.
         await Navigator.push(context,MaterialPageRoute(builder:(_)=>PersonSearchScreen(apiService:widget.apiService)));
       }
+      await read;
+      if(!mounted)return;
       await _load();
     } catch(_){if(mounted)setState(()=>_error='open');}
     finally{if(mounted)setState(()=>_busy=false);}

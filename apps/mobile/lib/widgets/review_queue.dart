@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../localization/launch_copy.dart';
@@ -92,11 +94,16 @@ class _ReviewSectionState extends State<ReviewSection>
       // All at once: one after the other left the page without its cards for
       // several seconds.
       // Only the queue itself can fail; the other three answer with nothing.
+      final joins = loadWaitingCodeJoins(widget.api, widget.familyId);
       final asked = (
         _loadSecondYes(),
-        loadWaitingCodeJoins(widget.api, widget.familyId),
+        joins,
         loadAloneDecisions(widget.api, widget.familyId),
       ).wait;
+      // People waiting to join are drawn as soon as they are known.
+      unawaited(joins.then((found) {
+        if (_current && found.isNotEmpty) setState(() => _codeJoins = found);
+      }));
       final items = await loadReviewQueue(widget.api, widget.familyId);
       final (secondYes, codeJoins, decided) = await asked;
       if (!_current) return;

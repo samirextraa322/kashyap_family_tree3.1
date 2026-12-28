@@ -432,6 +432,8 @@ class _HomeDashboardState extends State<HomeDashboard>
       widget.onMyPersonId?.call(id is String && id.isNotEmpty ? id : null);
       if (id is String && id.isNotEmpty) {
         setState(() => _claimStatus = null);
+        // Needs nothing from the person's own page, so it does not wait for it.
+        _loadSoloFamily();
         final me = await widget.api.getPerson(id);
         if (!_current) return;
         setState(() {
@@ -442,7 +444,6 @@ class _HomeDashboardState extends State<HomeDashboard>
           _profileStale = false;
         });
         _feed.loadFeed(linked: true, myPersonId: id);
-        _loadSoloFamily();
       } else {
         setState(() {
           _profileAt = DateTime.now();
