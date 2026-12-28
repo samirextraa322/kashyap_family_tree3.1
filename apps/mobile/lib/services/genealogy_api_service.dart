@@ -18,6 +18,7 @@ import 'event_rsvp_outbox.dart';
 import 'last_seen.dart';
 import 'photo_disk_cache.dart';
 import 'join_invitation.dart';
+import 'json_decode.dart';
 import 'sign_in_draft.dart';
 import 'qr_join.dart';
 import 'temp_sweep.dart';
@@ -611,7 +612,7 @@ class GenealogyApiService {
           await lastSeen.remove(path);
         }
       } else if (method == 'GET' && status == 200 && keepsLastSeen(path)) {
-        final copy = lastSeenCopy(path, json.decode(response.body));
+        final copy = lastSeenCopy(path, await decodeJsonMaybeCompute(response.body));
         if (path == '/profile/me' && copy is Map) {
           // Taken off a place in the tree, or moved to another one: what this
           // phone kept about the former family goes.
@@ -950,6 +951,18 @@ class GenealogyApiService {
     return _decodeJson(response);
   }
 
+  /// Like [requestJson] for GET responses, decoding payloads over 20 KB via
+  /// [compute] so large Home answers do not stall the opening animation.
+  Future<dynamic> requestJsonLarge(String path, {String? boundAccountId}) async {
+    final response = await _send('GET', Uri.parse('$baseUrl$path'),
+      boundAccountId: boundAccountId);
+    if (boundAccountId != null && chatAccountId != boundAccountId) {
+      throw StateError('Request session changed');
+    }
+    final decoded = await decodeJsonMaybeCompute(response.body);
+    return _unwrapDecoded(response, decoded);
+  }
+
   /// POST whose retries carry the same Idempotency-Key.
   Future<dynamic> postIdempotent(String path, {required String idempotencyKey, required Map<String, dynamic> data}) async =>
     _decodeJson(await _send('POST', Uri.parse('$baseUrl$path'),
@@ -957,6 +970,10 @@ class GenealogyApiService {
 
   dynamic _decodeJson(http.Response response) {
     final decoded = response.body.isEmpty ? null : json.decode(response.body);
+    return _unwrapDecoded(response, decoded);
+  }
+
+  dynamic _unwrapDecoded(http.Response response, dynamic decoded) {
     if (response.statusCode < 200 || response.statusCode >= 300) {
       final rawRetry = response.headers['retry-after'];
       final retryAfter = rawRetry == null ? null : int.tryParse(rawRetry.trim());
@@ -1448,7 +1465,7 @@ class GenealogyApiService {
     final response = await _send('GET', uri);
 
     if (response.statusCode == 200) {
-      final data = json.decode(response.body);
+      final data = await decodeJsonMaybeCompute(response.body);
       return PersonDetail.fromJson(data);
     } else {
       throw Exception('Could not load details');
@@ -1730,7 +1747,7 @@ class GenealogyApiService {
   Future<Map<String, dynamic>> getMyProfile() async {
     final response = await _send('GET', Uri.parse('$baseUrl/profile/me'));
     if (response.statusCode != 200) { throw Exception('Profile load failed (${response.statusCode})'); }
-    return json.decode(response.body) as Map<String, dynamic>;
+    return await decodeJsonMaybeCompute(response.body) as Map<String, dynamic>;
   }
 
   Future<Map<String, dynamic>> completePersonalProfile({

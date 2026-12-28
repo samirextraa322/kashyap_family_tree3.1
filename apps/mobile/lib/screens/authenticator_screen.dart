@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
+import '../services/home_preloader.dart';
 import '../theme/app_theme.dart';
 import '../widgets/look/quiet_loading.dart';
 
@@ -38,9 +39,9 @@ class _AuthenticatorScreenState extends State<AuthenticatorScreen> {
       if (saved != null && saved.value['required'] == false) {
         setState(() => _complete = true);
         try {
-          final value = await widget.apiService.requestJson('/auth/mfa/status');
+          final value = await HomePreloader.of(widget.apiService).mfaStatus();
           if (mounted && value is Map<String, dynamic> && value['required'] == true && value['verified'] != true) {
-            await _load();
+            await _load(refresh: true);
           }
         } catch (_) { /* Stays open on the saved answer. */ }
         return;
@@ -51,11 +52,12 @@ class _AuthenticatorScreenState extends State<AuthenticatorScreen> {
   @override
   void dispose() { _code.clear(); _code.dispose(); _secret = null; _recoveryCodes = null; super.dispose(); }
 
-  Future<void> _load() async {
+  Future<void> _load({bool refresh = false}) async {
     final request = ++_loadRequest;
     setState(() { _busy = true; _errorKey = null; _status = null; _complete = false; });
     try {
-      final value = await widget.apiService.requestJson('/auth/mfa/status');
+      final value = await HomePreloader.of(widget.apiService)
+          .mfaStatus(refresh: refresh || request > 1);
       if (request != _loadRequest) { return; }
       if (value is! Map<String, dynamic> || value['required'] is! bool || value['verified'] is! bool || value['enrolled'] is! bool) {
         throw const FormatException('Invalid security status');
@@ -112,7 +114,7 @@ class _AuthenticatorScreenState extends State<AuthenticatorScreen> {
     if (_complete) { return widget.child(); }
     // The first check runs at every sign-in; most people never need the rest.
     if (_status == null && _busy && !widget.manageCredentials) {
-      return StartPage(onRetry: _load);
+      return StartPage(onRetry: () => _load());
     }
     final setup = _status?['enrolled'] == false;
     final management = widget.manageCredentials && _status?['verified'] == true && _status?['enrolled'] == true && _secret == null;
@@ -146,7 +148,7 @@ class _AuthenticatorScreenState extends State<AuthenticatorScreen> {
                   ?.copyWith(color: context.colors.accent),
             ),
           ),
-        if (_status == null) ElevatedButton(onPressed: _busy ? null : _load, child: Text(copy(ne: 'सुरक्षा जाँच पुनः प्रयास गर्नुहोस्', en: 'Retry security check'))),
+        if (_status == null) ElevatedButton(onPressed: _busy ? null : () => _load(), child: Text(copy(ne: 'सुरक्षा जाँच पुनः प्रयास गर्नुहोस्', en: 'Retry security check'))),
         if (_recoveryCodes != null) ...[
           Text(copy(ne: 'यी रिकभरी कोडहरू सुरक्षित स्थानमा अफलाइन राख्नुहोस्। प्रत्येक कोड फोन साइन इनपछि एकपटक काम गर्छ। सबै प्रमाण हराएमा फोन साइन इन मात्रले पहुँच फिर्ता हुँदैन।', en: 'Save these recovery codes offline in a safe place. Each works once after phone sign-in. If all credentials are lost, phone sign-in alone cannot restore access.')),
           ..._recoveryCodes!.map((code) => Text(code)),

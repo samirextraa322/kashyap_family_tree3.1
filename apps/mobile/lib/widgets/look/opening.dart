@@ -179,12 +179,25 @@ class OpeningCurtain extends StatefulWidget {
       required this.child,
       required this.session,
       this.playing = true,
-      this.onDone});
+      this.onDone,
+      this.holdForHome,
+      this.onCanApplyWork});
   final Widget child;
   final OpeningSession session;
   final bool playing;
   final VoidCallback? onDone;
+
+  /// Optional reason to hold the still moment while Home's first view loads.
+  /// Always bounded by [homeWaitLimit] after the very first frame in total.
+  final bool Function()? holdForHome;
+
+  /// Called with `false` while the picture is actively moving and `true` at
+  /// the still moment or after the curtain finishes, so Home can avoid UI work
+  /// while frames move.
+  final ValueChanged<bool>? onCanApplyWork;
+
   static const length = Duration(milliseconds: 1800);
+  static const homeWaitLimit = Duration(milliseconds: 2500);
   @override
   OpeningCurtainState createState() => OpeningCurtainState();
 }
@@ -196,16 +209,25 @@ class OpeningCurtainState extends State<OpeningCurtain>
         ..addListener(_tick);
   late final Ticker _frames = createTicker(_frame);
   Timer? _deadline;
-  Duration? _firstFrame, _lastFrame;
+  Duration? _firstFrame, _lastFrame, _openingFirstFrame;
   bool _wasWaitingForHome = false;
+  bool _holdingForHome = false;
+  bool _canApplyNotified = true;
   int _quickFrames = 0;
   bool _ready = false;
   _OpeningStartTargetState? _startPage;
   double? _dissolveAt;
   late final _opacity = AnimationController(vsync: this, value: 1);
 
+  void _setCanApply(bool allowed) {
+    if (_canApplyNotified == allowed) return;
+    _canApplyNotified = allowed;
+    widget.onCanApplyWork?.call(allowed);
+  }
+
   void _frame(Duration elapsed) {
     if (_done) return;
+    _openingFirstFrame ??= elapsed;
     _firstFrame ??= elapsed;
     final delta = _lastFrame == null ? Duration.zero : elapsed - _lastFrame!;
     _lastFrame = elapsed;
@@ -213,6 +235,7 @@ class OpeningCurtainState extends State<OpeningCurtain>
       _dissolveAt ??= elapsed.inMicroseconds / 1e6;
     }
     if (_dissolveAt != null) {
+      _setCanApply(true);
       final fade = 1 - (elapsed.inMicroseconds / 1e6 - _dissolveAt!) / .2;
       _opacity.value = fade.clamp(0.0, 1.0);
       if (fade <= 0) dismiss();
@@ -237,12 +260,26 @@ class OpeningCurtainState extends State<OpeningCurtain>
     }
     final step = delta.inMicroseconds.clamp(0, 1000000 / 30) / 1e6;
     var next = _time.value * 1.8 + step;
-    if (_startPage != null) {
-      final hold = OpeningPainter.holdTime(widget.session.kind);
+    final hold = OpeningPainter.holdTime(widget.session.kind);
+    final withinHomeLimit =
+        elapsed - _openingFirstFrame! < OpeningCurtain.homeWaitLimit;
+    final homeWaiting =
+        widget.holdForHome?.call() == true && withinHomeLimit;
+    if (_startPage != null || homeWaiting) {
       if (next > hold) {
         next = hold;
-        _wasWaitingForHome = true;
+        if (_startPage != null) _wasWaitingForHome = true;
+        _holdingForHome = homeWaiting;
+        // Still moment reached: safe to decode pictures and apply results.
+        _setCanApply(true);
       }
+    } else if (next >= hold) {
+      _holdingForHome = false;
+      // Passing the still moment without waiting: apply any buffered results.
+      _setCanApply(true);
+    }
+    if (_holdingForHome && !homeWaiting && _startPage == null) {
+      _holdingForHome = false;
     }
     final value = (next / 1.8).clamp(0.0, 1.0);
     if (value != _time.value) _time.value = value;
@@ -274,6 +311,7 @@ class OpeningCurtainState extends State<OpeningCurtain>
     _time.stop();
     _frames.stop();
     _deadline?.cancel();
+    _setCanApply(true);
     setState(() {
       _done = true;
       // Reveal the real header immediately, including on a tap.
@@ -310,6 +348,7 @@ class OpeningCurtainState extends State<OpeningCurtain>
       _frames.stop();
       _deadline?.cancel();
       _time.value = 1;
+      _setCanApply(true);
       widget.onDone?.call();
     }
     if (_done) return;
@@ -333,6 +372,7 @@ class OpeningCurtainState extends State<OpeningCurtain>
     _started = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && !_done) {
+        _setCanApply(false);
         _deadline = Timer(const Duration(seconds: 6), dismiss);
         _frames.start();
       }

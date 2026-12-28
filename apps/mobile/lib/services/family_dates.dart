@@ -484,6 +484,8 @@ Future<FamilyDatesLoadResult> loadUpcomingFamilyDates(
   GenealogyApiService api, {
   int days = 30,
   DateTime? now,
+  Future<dynamic> Function()? fetchBirthdaysJson,
+  Future<List<dynamic>> Function()? fetchEventsJson,
 }) async {
   var birthdays = <FamilyDateItem>[];
   var birthdaysEnabled = false;
@@ -494,10 +496,12 @@ Future<FamilyDatesLoadResult> loadUpcomingFamilyDates(
   final birthdayPath = '/life/birthdays/upcoming?days=$days';
   Future<void> fetchBirthdays() async {
     try {
-      final raw = await api.requestJson(
-        birthdayPath,
-        boundAccountId: api.chatAccountId,
-      );
+      final raw = await (fetchBirthdaysJson != null
+          ? fetchBirthdaysJson()
+          : api.requestJson(
+              birthdayPath,
+              boundAccountId: api.chatAccountId,
+            ));
       final parsed = parseUpcomingBirthdays(raw, days: days, now: now);
       birthdaysEnabled = parsed.enabled;
       birthdays = parsed.items;
@@ -511,7 +515,9 @@ Future<FamilyDatesLoadResult> loadUpcomingFamilyDates(
 
   Future<void> fetchEvents() async {
     try {
-      final raw = await api.getCalendarEvents();
+      final raw = await (fetchEventsJson != null
+          ? fetchEventsJson()
+          : api.getCalendarEvents());
       events = parseUpcomingEvents(raw, days: _anyDay, now: now);
     } catch (_) {
       eventsFailed = true;
@@ -525,6 +531,43 @@ Future<FamilyDatesLoadResult> loadUpcomingFamilyDates(
     birthdaysFailed: birthdaysFailed,
     eventsFailed: eventsFailed,
   );
+}
+
+/// Synchronously reads cached upcoming dates already in memory for the very
+/// first frame, applying the same account and 1-day birthday freshness rules as
+/// [loadSavedFamilyDates].
+({FamilyDatesLoadResult result, DateTime at})? peekSavedFamilyDates(
+  GenealogyApiService api, {
+  int days = 30,
+  DateTime? now,
+}) {
+  final events = api.lastSeen.peek('/calendar/events');
+  if (events == null || events.value is! List) return null;
+  final birthdayPath = '/life/birthdays/upcoming?days=$days';
+  final birthdays = api.lastSeen.peek(birthdayPath);
+  final checkNow = (now ?? DateTime.now()).toUtc();
+  final freshBirthdays =
+      birthdays != null && _isFreshBirthdayCopy(birthdays.at, checkNow);
+  var people = (items: const <FamilyDateItem>[], enabled: false);
+  try {
+    if (freshBirthdays) {
+      people = parseUpcomingBirthdays(birthdays.value, days: days, now: now);
+    }
+    return (
+      result: FamilyDatesLoadResult(
+        items: mergeAndSortFamilyDates(people.items,
+            parseUpcomingEvents(events.value as List,
+                days: _anyDay, now: now)),
+        birthdaysEnabled: people.enabled,
+        birthdaysFailed: false,
+        eventsFailed: false,
+        birthdaysAt: freshBirthdays ? birthdays.at : null,
+      ),
+      at: events.at,
+    );
+  } on FormatException {
+    return null;
+  }
 }
 
 /// The upcoming list from the last-seen copy, or null when there is none.

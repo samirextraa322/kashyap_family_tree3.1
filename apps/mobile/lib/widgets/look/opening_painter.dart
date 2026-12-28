@@ -257,7 +257,7 @@ class OpeningPainter extends CustomPainter {
           Rect.fromLTWH(0, 0, _haloImages[2].width.toDouble(),
               _haloImages[2].height.toDouble()),
           const Rect.fromLTWH(40, 0, 60, 60),
-          p..color = Colors.white.withValues(alpha: .46));
+          p..color = _c(0xFFFFFF).withValues(alpha: .46));
     });
     for (final large in [true, false]) {
       final from = large
@@ -271,7 +271,7 @@ class OpeningPainter extends CustomPainter {
               _c(dark ? 0x4C282B : 0x8E4946),
               _c(dark ? 0x3B1D21 : 0x663038),
               _c(0x4A2228),
-              Colors.white
+              _c(0xFFFFFF)
             ];
       final to = large
           ? [
@@ -284,7 +284,7 @@ class OpeningPainter extends CustomPainter {
               _c(0xC87046),
               Color.lerp(from[1], _c(0xF6C65B), .65)!,
               _c(0xFFE5A0),
-              Colors.white
+              _c(0xFFFFFF)
             ];
       for (final tones in [from, to]) {
         _vesselImages.add(_record(_vesselRect.size, (c) {
@@ -322,7 +322,7 @@ class OpeningPainter extends CustomPainter {
         Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
         rect,
         _paint()
-          ..color = Colors.white.withValues(alpha: alpha.clamp(0.0, 1.0)));
+          ..color = _c(0xFFFFFF).withValues(alpha: alpha.clamp(0.0, 1.0)));
   }
 
   // One real gradient over the whole area: strips glued together show a seam.
@@ -490,7 +490,7 @@ class OpeningPainter extends CustomPainter {
       c.drawRect(
           const Rect.fromLTWH(0, 0, 1, 1),
           _paint()
-            ..color = Colors.white.withValues(alpha: alpha)
+            ..color = _c(0xFFFFFF).withValues(alpha: alpha)
             ..shader = _iconShader);
       _fill(c, _mid, _c(0xBC4458), alpha);
       _fill(c, _low, _c(0x842031), alpha);
@@ -539,7 +539,7 @@ class OpeningPainter extends CustomPainter {
         null,
         null,
         null,
-        _paint()..color = Colors.white.withValues(alpha: alpha));
+        _paint()..color = _c(0xFFFFFF).withValues(alpha: alpha));
   }
 
   void _vessel(Canvas c, _Lamp l, double drop, double lit, double a) {
@@ -908,7 +908,7 @@ class OpeningPainter extends CustomPainter {
           ..strokeCap = StrokeCap.round
           ..strokeWidth = thick
           ..shader = _cordShader
-          ..color = Colors.white.withValues(alpha: alpha)
+          ..color = _c(0xFFFFFF).withValues(alpha: alpha)
           ..colorFilter = ColorFilter.matrix([
             colorShift,
             0,

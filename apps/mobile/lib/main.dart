@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'services/launch_look.dart';
 import 'services/family_code_join.dart';
 import 'services/genealogy_api_service.dart';
+import 'services/home_preloader.dart';
 import 'services/api_endpoint_config.dart';
 import 'services/firebase_push_source.dart';
 import 'services/native_push_lifecycle.dart';
@@ -101,6 +102,7 @@ class KashyapApp extends StatefulWidget {
 
 class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
   late final GenealogyApiService _apiService;
+  late final HomePreloader _preloader;
   NativePushLifecycle? _push;
   NativePushInboxRouter? _pushInbox;
   bool _loading = true;
@@ -124,6 +126,7 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
     _themeMode = widget.initialThemeMode;
     if (_themeMode == null) { unawaited(_restoreTheme()); }
     _apiService = widget.apiService ?? GenealogyApiService();
+    _preloader = HomePreloader.of(_apiService);
     final firebaseSource = firebasePushConfigured ? FirebasePushSource() : null;
     if (firebaseSource != null) { _push = NativePushLifecycle(_apiService, firebaseSource); }
     final inboxSource = widget.pushInboxSource ?? firebaseSource;
@@ -139,6 +142,7 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
     };
     if (widget.initialToken != null) {
       _apiService.setAuthToken(widget.initialToken);
+      unawaited(_preloader.start());
       unawaited(_rememberSignedIn());
       _loading = false;
       _resumePush();
@@ -164,8 +168,19 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
       _startInboxEvents();
     }
     // A slow or sleeping server must not hold back, or sign out, someone who is signed in.
-    final patience = Timer(const Duration(milliseconds: 1500), () { if (_apiService.hasSession) { open(); } });
-    try { if (await _apiService.restoreSession()) { unawaited(_rememberSignedIn()); _resumePush(); } }
+    final patience = Timer(const Duration(milliseconds: 1500), () {
+      if (_apiService.hasSession) {
+        unawaited(_preloader.start());
+        open();
+      }
+    });
+    try {
+      if (await _apiService.restoreSession()) {
+        unawaited(_preloader.start());
+        unawaited(_rememberSignedIn());
+        _resumePush();
+      }
+    }
     catch (_) { if (!_apiService.hasSession) { _apiService.setAuthToken(null); } }
     finally { patience.cancel(); }
     open();
@@ -298,6 +313,8 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
                               key: _openingKey,
                               session: _openingSession,
                               playing: _openingAllowed,
+                              holdForHome: () => _preloader.shouldHoldOpening,
+                              onCanApplyWork: _preloader.setCanApplyResults,
                               onDone: () => _openingAllowed = false,
                               child: child!)
                           : child!)))),
@@ -311,6 +328,7 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
               onLanguageSelected: _selectLanguage,
               onSignedIn: () {
                 unawaited(_rememberSignedIn());
+                unawaited(_preloader.start());
                 setState(() { _accountDeleted = false; _sessionEpoch++; });
                 _resumePush();
               }),

@@ -34,13 +34,16 @@ abstract class ElderQuestionSource {
 
 /// This week's question from the family's list, which an admin keeps.
 class ServerElderQuestionSource implements ElderQuestionSource {
-  const ServerElderQuestionSource(this.api);
+  const ServerElderQuestionSource(this.api, {this.fetchThisWeek});
   final GenealogyApiService api;
+  final Future<dynamic> Function()? fetchThisWeek;
 
   @override
   Future<ElderQuestion?> fetchWeeklyQuestion() async {
     const path = '/cultural/content/questions/this-week';
-    var body = await api.requestJson(path);
+    var body = await (fetchThisWeek != null
+        ? fetchThisWeek!()
+        : api.requestJson(path));
     var question = body is Map ? body['question'] : null;
     if (question is! Map) return null;
     // Without an answer about who may be asked, nobody is suggested.
