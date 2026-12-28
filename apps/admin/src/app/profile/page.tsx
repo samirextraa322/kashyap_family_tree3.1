@@ -7,7 +7,7 @@ import { ProfilePhoto } from '../../components/ProfilePhoto';
 import { useAuth } from '../../context/auth-context';
 import { ApiClient } from '../../lib/api-client';
 import { latestToken } from '../../lib/session';
-import { formatEnumLabel, isUuid } from '../../lib/format';
+import { formatEnumLabel } from '../../lib/format';
 import {
   Alert,
   Badge,
@@ -166,9 +166,7 @@ export default function ProfileAdminPage() {
   const displayName =
     profile?.person?.primaryNameNepali ||
     profile?.person?.primaryNameEnglish ||
-    (profile?.email && !isUuid(profile.email) ? profile.email : '') ||
-    (profile?.phoneNumber || user?.phoneNumber || '') ||
-    'Administrator account';
+    'Signed-in account';
 
   const roleSummary = user?.roles?.length
     ? user.roles.map((r) => formatEnumLabel(String(r))).join(', ')

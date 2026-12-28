@@ -233,6 +233,9 @@ async function setupBase(
   await page.route('**/auth/mfa/status', (route) =>
     route.fulfill({ json: { required: false, eligible: false, enrolled: false, verified: false } }),
   );
+  await page.route('**/branch-ancestors', (route) =>
+    route.fulfill({ json: { ancestors: [] } }),
+  );
   await page.route('**/capabilities', (route) =>
     options.capabilitiesHandler
       ? options.capabilitiesHandler(route)

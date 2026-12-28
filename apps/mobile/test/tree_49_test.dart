@@ -515,9 +515,8 @@ void main() {
       await tester.tap(addMother);
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
-      // Opens directly to the second question ("Do they use the app?"), meaning
-      // the parent relation was already chosen.
-      expect(find.text('Do they use the app?'), findsOneWidget);
+      await picture(tester, 'tree-relative-context');
+      expect(find.text("Does Rina Rai's mother use the app?"), findsOneWidget);
     });
 
     testWidgets('nothing overlaps or throws at 320px with 2x text (en & ne)',

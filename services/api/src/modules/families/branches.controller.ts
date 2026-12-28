@@ -26,6 +26,12 @@ export class FamilyBranchesController {
     return this.branches.list(user.id, familyId);
   }
 
+  @Get('families/:familyId/branch-ancestors')
+  @Header('Cache-Control', 'private, no-store')
+  ancestors(@CurrentUser() user: AuthenticatedUser, @Param('familyId') familyId: string) {
+    return this.branches.ancestors(user.id, familyId);
+  }
+
   @Post('families/:familyId/branches')
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Header('Cache-Control', 'private, no-store')

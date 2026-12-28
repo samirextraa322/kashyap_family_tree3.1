@@ -92,7 +92,7 @@ export interface FamilyBranchPrivacyRequest {
   private: boolean;
 }
 
-export type FamilyBranchChangeKind = 'CREATE' | 'MOVE' | 'JOIN' | 'ARCHIVE';
+export type FamilyBranchChangeKind = 'CREATE' | 'MOVE' | 'JOIN' | 'ARCHIVE' | 'MADE_PRIVATE' | 'MADE_OPEN';
 
 export interface FamilyBranchChangeDto {
   changeId: string;

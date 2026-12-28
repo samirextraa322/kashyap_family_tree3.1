@@ -48,6 +48,20 @@ function MakeOrSplitBranchContent({ accessToken, family, isOwner }: BranchContex
   const [sourceLoading, setSourceLoading] = useState(Boolean(fromBranchId));
   const [sourceError, setSourceError] = useState<string | null>(null);
   const [memberFilter, setMemberFilter] = useState('');
+  const [suggestions, setSuggestions] = useState<FamilyBranchPersonDto[]>([]);
+  const [suggestionsFailed, setSuggestionsFailed] = useState(false);
+  const [suggestionsAttempt, setSuggestionsAttempt] = useState(0);
+
+  useEffect(() => {
+    if (!isOwner) return;
+    let active = true;
+    setSuggestions([]);
+    setSuggestionsFailed(false);
+    FamilyBranchesApi.ancestors(family.familyId, accessToken)
+      .then(result => { if (active) setSuggestions(result.ancestors); })
+      .catch(() => { if (active) setSuggestionsFailed(true); });
+    return () => { active = false; };
+  }, [accessToken, family.familyId, isOwner, suggestionsAttempt]);
 
   const [ancestor, setAncestor] = useState<PickedPerson | null>(
     presetPersonId
@@ -265,6 +279,27 @@ function MakeOrSplitBranchContent({ accessToken, family, isOwner }: BranchContex
               </span>
             )}
           </div>
+
+          {!ancestor && suggestions.length > 0 && (
+            <div className="space-y-2">
+              <p className="text-sm text-[#574D44]">Earlier generations first. You can also search for anyone else.</p>
+              <ul className="space-y-2">
+                {suggestions.map(person => (
+                  <li key={person.personId}>
+                    <Button variant="secondary" disabled={busy} onClick={() => {
+                      setAncestor({ personId: person.personId, nameEnglish: englishPersonName(person) });
+                      clearError();
+                    }}>{englishPersonName(person)}</Button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {!ancestor && suggestionsFailed && (
+            <Button variant="secondary" onClick={() => setSuggestionsAttempt(n => n + 1)}>
+              Suggestions unavailable. Try again.
+            </Button>
+          )}
 
           <EnglishPersonPicker
             id="branch-ancestor-search"

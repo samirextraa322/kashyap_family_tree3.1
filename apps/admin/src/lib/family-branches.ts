@@ -7,6 +7,7 @@ import type {
   FamilyBranchDetailDto,
   FamilyBranchDto,
   FamilyBranchPreviewDto,
+  FamilyBranchPersonDto,
   FamilyBranchesDto,
   JoinFamilyBranchRequest,
   MoveToFamilyBranchRequest,
@@ -160,17 +161,20 @@ export function englishPersonName(
   return en;
 }
 
-export function formatShortBranchDate(iso: string | null | undefined): string {
+export function formatShortBranchDate(iso: string | null | undefined, withTime = false): string {
   if (!iso) return 'Date unavailable';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return 'Date unavailable';
   try {
-    return new Intl.DateTimeFormat('en-GB', {
+    const formatted = new Intl.DateTimeFormat('en-GB', {
       timeZone: 'Asia/Kathmandu',
       day: 'numeric',
       month: 'short',
       year: 'numeric',
+      hour: withTime ? '2-digit' : undefined,
+      minute: withTime ? '2-digit' : undefined,
     }).format(d);
+    return withTime ? `${formatted} · Nepal time` : formatted;
   } catch {
     return d.toDateString();
   }
@@ -239,6 +243,14 @@ export function describeBranchChange(change: FamilyBranchChangeDto): {
     typeof change.peopleCount === 'number'
       ? `${change.peopleCount} ${change.peopleCount === 1 ? 'person' : 'people'}`
       : null;
+
+  if (change.kind === 'MADE_PRIVATE' || change.kind === 'MADE_OPEN') {
+    return {
+      title: `${branchName} made ${change.kind === 'MADE_PRIVATE' ? 'private' : 'open'}`,
+      detail: 'Branch privacy changed',
+      isPrivate,
+    };
+  }
 
   if (isPrivate) {
     return {
@@ -435,6 +447,12 @@ export const FamilyBranchesApi = {
       `/family-branches/${encodeURIComponent(branchId)}/admins/${encodeURIComponent(personId)}`,
       token,
       'DELETE',
+    );
+  },
+
+  ancestors(familyId: string, token: string): Promise<{ ancestors: FamilyBranchPersonDto[] }> {
+    return ApiClient.json<{ ancestors: FamilyBranchPersonDto[] }>(
+      `/families/${encodeURIComponent(familyId)}/branch-ancestors`, token,
     );
   },
 

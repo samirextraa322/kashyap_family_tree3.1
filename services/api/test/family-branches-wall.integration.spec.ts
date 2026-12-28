@@ -94,7 +94,11 @@ describe('A private branch: only its own people and connected households see ins
 
   it('the family owner sees only who looks after it, by name', async () => {
     const names = ['/families/:familyId/branches', '/family-branches/:id'];
-    expect(await sweep(t.who.Pokowner)).toEqual({ Prvadmin: names, Prvtwo: names });
+    // NEXT-53: the privacy history names the admin who changed visibility,
+    // while the other admin is still named only on the two branch views.
+    expect(await sweep(t.who.Pokowner)).toEqual({
+      Prvadmin: ['/families/:familyId/branch-changes', ...names], Prvtwo: names,
+    });
     const view = await t.must(t.who.Pokowner, 'get', `/family-branches/${dharan}`);
     expect(view).toMatchObject({ isPrivate: true, peopleCount: null, members: [], isMember: false });
     expect(view.admins.some((a: { personId?: string }) => a.personId)).toBe(false);

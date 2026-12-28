@@ -878,11 +878,14 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
                     const SizedBox(height: 4),
                     Text(
                       [
-                        branchPeopleLabel(context, change.peopleCount),
-                        if (branchDateText(context, change.madeAt)
+                        if (change.kind != FamilyBranchChangeKind.madePrivate &&
+                            change.kind != FamilyBranchChangeKind.madeOpen)
+                          branchPeopleLabel(context, change.peopleCount),
+                        if (branchDateText(context, change.madeAt, withTime: true)
                             case final made?)
                           made,
-                        if (change.byName(nepali) case final by?) by,
+                        change.byName(nepali) ??
+                            copy(ne: 'नाम उपलब्ध छैन', en: 'Name unavailable'),
                       ].join(' · '),
                       style: theme.textTheme.bodySmall,
                     ),

@@ -135,7 +135,7 @@ function MoveHistoryContent({ accessToken, family, isOwner }: BranchContextValue
       <PageHeader
         eyebrow={family.name}
         title="Move history"
-        description={`Every branch split, join, and move inside ${family.name}. Undo is open for 7 days.`}
+        description={`Branch moves and privacy changes inside ${family.name}. Moves can be undone for 7 days.`}
         actions={
           <Link
             href="/family-branches"
@@ -271,6 +271,7 @@ function MoveHistoryContent({ accessToken, family, isOwner }: BranchContextValue
                 {list.map((change) => {
                   const summary = describeBranchChange(change);
                   const undoInfo = getUndoWindowInfo(change);
+                  const privacyChange = change.kind === 'MADE_PRIVATE' || change.kind === 'MADE_OPEN';
                   const actorName =
                     change.byNameEnglish || change.byNameNepali
                       ? englishPersonName(
@@ -299,41 +300,47 @@ function MoveHistoryContent({ accessToken, family, isOwner }: BranchContextValue
                       <div className="min-w-0 text-xs">
                         <p className="font-semibold text-[#1F1A17]">{actorName}</p>
                         <p className="mt-0.5 text-[#6B5F54]">
-                          {formatShortBranchDate(change.madeAt)}
+                          {formatShortBranchDate(change.madeAt, true)}
                         </p>
                       </div>
 
                       <div className="min-w-0 space-y-1.5">
-                        <p
-                          className={`text-xs font-semibold ${
-                            undoInfo.state === 'undone'
-                              ? 'text-[#2B5930]'
-                              : undoInfo.isUrgent
-                              ? 'text-[#A8182D]'
-                              : undoInfo.state === 'closed'
-                              ? 'text-[#6B5F54]'
-                              : 'text-[#1F1A17]'
-                          }`}
-                        >
-                          {undoInfo.label}
-                        </p>
-                        {undoInfo.state !== 'undone' && (
-                          <div
-                            aria-hidden="true"
-                            className="h-1.5 w-full max-w-[160px] overflow-hidden rounded-full bg-[#EDE3CF]"
-                          >
-                            <div
-                              className={`h-full rounded-full ${
-                                undoInfo.isUrgent ? 'bg-[#A8182D]' : 'bg-[#C5A25D]'
+                        {privacyChange ? (
+                          <p className="text-xs text-[#6B5F54]">Privacy change</p>
+                        ) : (
+                          <>
+                            <p
+                              className={`text-xs font-semibold ${
+                                undoInfo.state === 'undone'
+                                  ? 'text-[#2B5930]'
+                                  : undoInfo.isUrgent
+                                  ? 'text-[#A8182D]'
+                                  : undoInfo.state === 'closed'
+                                  ? 'text-[#6B5F54]'
+                                  : 'text-[#1F1A17]'
                               }`}
-                              style={{ width: `${undoInfo.progressPercent}%` }}
-                            />
-                          </div>
+                            >
+                              {undoInfo.label}
+                            </p>
+                            {undoInfo.state !== 'undone' && (
+                              <div
+                                aria-hidden="true"
+                                className="h-1.5 w-full max-w-[160px] overflow-hidden rounded-full bg-[#EDE3CF]"
+                              >
+                                <div
+                                  className={`h-full rounded-full ${
+                                    undoInfo.isUrgent ? 'bg-[#A8182D]' : 'bg-[#C5A25D]'
+                                  }`}
+                                  style={{ width: `${undoInfo.progressPercent}%` }}
+                                />
+                              </div>
+                            )}
+                          </>
                         )}
                       </div>
 
                       <div className="flex flex-wrap items-center justify-start lg:justify-end">
-                        {change.canUndo ? (
+                        {privacyChange ? null : change.canUndo ? (
                           <Button
                             variant="outline"
                             size="sm"

@@ -2560,6 +2560,11 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
             personId: root.id,
             personName: _nodeName(context, root),
             type: place.addType,
+            relativeLabelEnglish: place.kind == MissingPlaceKind.parent
+                ? missingParentLabel(
+                    [for (final p in root.ancestors) p.gender], nepali: false)
+                    .replaceFirst('Add ', '')
+                : null,
           );
           if (mounted && !_expired) await _loadWaiting(refit: true);
         },

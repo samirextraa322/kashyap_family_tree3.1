@@ -52,7 +52,9 @@ class _NewBranchScreenState extends State<NewBranchScreen> {
   final _nameNe = TextEditingController();
   final _nameEn = TextEditingController();
 
-  PersonSummary? _ancestor;
+  FamilyBranchPerson? _ancestor;
+  List<FamilyBranchPerson> _suggestions = [];
+  bool _suggestionsFailed = false;
   bool _pickingAncestor = true;
   bool _previewLoading = false;
   FamilyBranchPreview? _preview;
@@ -76,10 +78,31 @@ class _NewBranchScreenState extends State<NewBranchScreen> {
     widget.api.sessionChanges.addListener(_changed);
     _nameNe.addListener(_onNameChanged);
     _nameEn.addListener(_onNameChanged);
+    _loadSuggestions();
     if (widget.initialAncestor != null) {
-      _selectAncestor(widget.initialAncestor!);
+      _selectAncestor(_branchPerson(widget.initialAncestor!));
     }
   }
+
+  Future<void> _loadSuggestions() async {
+    try {
+      final suggestions = await familyBranchAncestors(widget.api, widget.family.id);
+      if (!_current) return;
+      setState(() {
+        _suggestions = suggestions;
+        _suggestionsFailed = false;
+      });
+    } catch (_) {
+      if (!_current) return;
+      setState(() => _suggestionsFailed = true);
+    }
+  }
+
+  FamilyBranchPerson _branchPerson(PersonSummary person) => FamilyBranchPerson(
+        personId: person.id,
+        nameNepali: person.primaryNameNepali,
+        nameEnglish: person.primaryNameEnglish ?? '',
+      );
 
   @override
   void dispose() {
@@ -95,6 +118,8 @@ class _NewBranchScreenState extends State<NewBranchScreen> {
     if (mounted && !_current) {
       setState(() {
         _ancestor = null;
+        _suggestions = [];
+        _suggestionsFailed = false;
         _preview = null;
         _previewError = null;
         _admins.clear();
@@ -113,7 +138,7 @@ class _NewBranchScreenState extends State<NewBranchScreen> {
     }
   }
 
-  Future<void> _selectAncestor(PersonSummary person) async {
+  Future<void> _selectAncestor(FamilyBranchPerson person) async {
     if (!_current || _busy) return;
     final serial = ++_previewSerial;
     setState(() {
@@ -129,7 +154,7 @@ class _NewBranchScreenState extends State<NewBranchScreen> {
       final preview = await previewFamilyBranch(
         widget.api,
         widget.family.id,
-        personId: person.id,
+        personId: person.personId,
       );
       if (!_current || serial != _previewSerial) return;
       setState(() {
@@ -193,7 +218,7 @@ class _NewBranchScreenState extends State<NewBranchScreen> {
       final created = await createFamilyBranch(
         widget.api,
         widget.family.id,
-        personId: ancestor.id,
+        personId: ancestor.personId,
         nameNepali: _nameNe.text.trim(),
         nameEnglish: _nameEn.text.trim(),
         adminPersonIds: _admins.map((p) => p.id).toList(),
@@ -335,6 +360,26 @@ class _NewBranchScreenState extends State<NewBranchScreen> {
                                 style: theme.textTheme.bodySmall,
                               ),
                               const SizedBox(height: 12),
+                              if (_suggestions.isNotEmpty) ...[
+                                Text(copy(
+                                  ne: 'पहिलेका पुस्ताका पुर्खाहरू पहिले। अरू कसैलाई पनि खोजेर छान्न सक्नुहुन्छ।',
+                                  en: 'Earlier generations first. You can also search for anyone else.',
+                                )),
+                                for (final person in _suggestions)
+                                  ListTile(
+                                    key: Key('ancestor-suggestion-${person.personId}'),
+                                    title: Text(person.name(nepali)),
+                                    onTap: _busy ? null : () => _selectAncestor(person),
+                                  ),
+                              ],
+                              if (_suggestionsFailed)
+                                TextButton(
+                                  onPressed: _busy ? null : _loadSuggestions,
+                                  child: Text(copy(
+                                    ne: 'सुझावहरू उपलब्ध छैनन्। फेरि प्रयास गर्नुहोस्।',
+                                    en: 'Suggestions unavailable. Try again.',
+                                  )),
+                                ),
                               PersonFinder(
                                 api: widget.api,
                                 label: copy(
@@ -342,7 +387,7 @@ class _NewBranchScreenState extends State<NewBranchScreen> {
                                   en: 'Type ancestor name',
                                 ),
                                 enabled: !_busy,
-                                onTap: _selectAncestor,
+                                onTap: (person) => _selectAncestor(_branchPerson(person)),
                                 trailing: (_) => AppIcon(
                                   AppGlyph.next,
                                   size: 18,
@@ -388,8 +433,8 @@ class _NewBranchScreenState extends State<NewBranchScreen> {
                         FamilyErrorCard(
                           key: const Key('new-branch-no-descendants'),
                           message: copy(
-                            ne: '${ancestor.displayName(nepali)}भन्दा तल कोही पनि हुनुहुन्न। अर्को पुर्खा छान्नुहोस् वा पहिले सदस्य थप्नुहोस्।',
-                            en: 'No one is below ${ancestor.displayName(nepali)} yet. Choose another ancestor or add people first.',
+                            ne: '${ancestor.name(nepali)}भन्दा तल कोही पनि हुनुहुन्न। अर्को पुर्खा छान्नुहोस् वा पहिले सदस्य थप्नुहोस्।',
+                            en: 'No one is below ${ancestor.name(nepali)} yet. Choose another ancestor or add people first.',
                           ),
                         ),
                       ],
@@ -453,7 +498,7 @@ class _NewBranchScreenState extends State<NewBranchScreen> {
                       if (preview != null && preview.peopleCount > 0) ...[
                         const SizedBox(height: 20),
                         _MoveSummaryCard(
-                          ancestorName: ancestor.displayName(nepali),
+                          ancestorName: ancestor.name(nepali),
                           branchName: _typedDisplayName(nepali),
                           peopleCount: preview.peopleCount,
                         ),
@@ -648,7 +693,7 @@ class _AncestorPreviewCard extends StatelessWidget {
     required this.onChange,
   });
 
-  final PersonSummary ancestor;
+  final FamilyBranchPerson ancestor;
   final String familyName;
   final FamilyBranchPreview? preview;
   final bool loading;
@@ -662,7 +707,7 @@ class _AncestorPreviewCard extends StatelessWidget {
     final colors = context.colors;
     final theme = Theme.of(context);
     final large = usesLargeFamilyText(context);
-    final name = ancestor.displayName(nepali);
+    final name = ancestor.name(nepali);
 
     final avatar = CustomPaint(
       painter: FamilyRingPainter(color: colors.accent, strokeWidth: 2),

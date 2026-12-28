@@ -117,7 +117,7 @@ function getDisplayIdentity(user: {
   fullName?: string | null;
   displayName?: string | null;
 }): string {
-  const candidates = [user.fullName, user.displayName, user.email, user.phoneNumber];
+  const candidates = [user.fullName, user.displayName];
   for (const candidate of candidates) {
     if (candidate && candidate.trim() && !isUuid(candidate)) {
       return candidate.trim();

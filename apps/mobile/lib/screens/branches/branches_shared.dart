@@ -13,17 +13,19 @@ import '../new_family/family_page_parts.dart';
 
 /// Formats a server UTC ISO instant using BS dates in Nepali and AD dates in
 /// English, on Nepal wall clock. Returns null if unavailable.
-String? branchDateText(BuildContext context, String? iso) {
+String? branchDateText(BuildContext context, String? iso, {bool withTime = false}) {
   if (iso == null || iso.trim().isEmpty) return null;
   final instant = DateTime.tryParse(iso);
   if (instant == null) return null;
   final wall = instant.isUtc ? nepalWallClock(instant) : instant;
-  if (context.usesNepali) {
-    final bs = BsDay.fromAd(wall);
-    if (bs != null) return context.bsDate(bs);
-    return friendlyDate(wall, nepali: true);
-  }
-  return friendlyDate(wall, nepali: false);
+  final bs = context.usesNepali ? BsDay.fromAd(wall) : null;
+  final date = bs != null
+      ? context.bsDate(bs)
+      : friendlyDate(wall, nepali: context.usesNepali);
+  if (!withTime) return date;
+  final clock = friendlyClock(wall, nepali: context.usesNepali);
+  final zone = context.launchText(ne: 'नेपाल समय', en: 'Nepal time');
+  return '$date · $clock · $zone';
 }
 
 /// Formats a count with Nepali digits when the app is in Nepali.
@@ -192,6 +194,12 @@ String branchChangeHeadline(BuildContext context, FamilyBranchChange c) {
     FamilyBranchChangeKind.archive => copy(
         ne: '$branch हटाएर राखियो',
         en: '$branch archived',
+      ),
+    FamilyBranchChangeKind.madePrivate => copy(
+        ne: '$branch निजी बनाइयो', en: '$branch made private',
+      ),
+    FamilyBranchChangeKind.madeOpen => copy(
+        ne: '$branch खुला बनाइयो', en: '$branch made open',
       ),
     FamilyBranchChangeKind.unknown => copy(
         ne: '$branchमा परिवर्तन',

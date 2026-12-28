@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import { ForbiddenException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import type {
-  FamilyBranchAdminOffersDto, FamilyBranchChangesDto, FamilyBranchDetailDto, FamilyBranchDto, FamilyBranchesDto, FamilyBranchPreviewDto,
+  FamilyBranchAdminOffersDto, FamilyBranchChangeKind, FamilyBranchPersonDto, FamilyBranchChangesDto, FamilyBranchDetailDto, FamilyBranchDto, FamilyBranchesDto, FamilyBranchPreviewDto,
 } from '@kashyap/contracts';
 import { livingMinorSql } from '../../common/privacy/known-minor';
 import { allowedFields, uuid } from '../../common/validation/request-fields';
@@ -356,6 +356,27 @@ export class FamilyBranchesService {
     });
   }
 
+  /** Recorded earlier generations first; suggestions never constrain the normal picker. */
+  async ancestors(accountId: string, familyId: string): Promise<{ ancestors: FamilyBranchPersonDto[] }> {
+    const id = uuid(familyId, 'family');
+    return this.db.transaction(async (tx) => {
+      const me = await this.owner(tx, accountId, id);
+      const rows = (await tx.query<{ id: string }>(
+        `SELECT p.id FROM persons p
+          WHERE p.family_id = $1 AND NOT p.is_archived AND NOT (${livingMinorSql('p')})
+            AND EXISTS (SELECT 1 FROM parent_links l JOIN persons child ON child.id = l.child_id
+              WHERE l.parent_id = p.id AND l.confidence = 'VERIFIED'
+                AND l.parent_type IN ('BIOLOGICAL', 'ADOPTIVE')
+                AND child.family_id = $1 AND NOT child.is_archived)
+          ORDER BY p.generation ASC NULLS LAST, p.birth_date_ad ASC NULLS LAST, p.id`, [id])).rows;
+      const visible = (await this.visible(tx, me, rows.map((r) => r.id))).slice(0, 6);
+      const names = await this.names(tx, visible);
+      return { ancestors: visible.map((personId) => ({
+        personId, nameNepali: names.get(personId)!.ne, nameEnglish: names.get(personId)!.en,
+      })) };
+    });
+  }
+
   /** The owner sees every change of the family; a branch admin those of their own branch. */
   async changes(accountId: string, familyId: string): Promise<FamilyBranchChangesDto> {
     const id = uuid(familyId, 'family');
@@ -367,12 +388,26 @@ export class FamilyBranchesService {
         if ((await this.admins(tx, branchId, people)).some((a) => a.account_id === accountId)) mine.push(branchId);
       }
       if (me.role !== 'OWNER' && !mine.length) throw ownerOnly();
-      const rows = (await tx.query<ChangeRow & { ne: string | null; en: string | null; one_private: boolean; other_ne: string | null; other_en: string | null; other_private: boolean | null; actor_person: string | null }>(
-        `SELECT c.*, b.name_nepali AS ne, b.name_english AS en, b.is_private AS one_private, o.name_nepali AS other_ne, o.name_english AS other_en,
+      const rows = (await tx.query<Omit<ChangeRow, 'kind'> & { kind: FamilyBranchChangeKind; ne: string | null; en: string | null; one_private: boolean; other_ne: string | null; other_en: string | null; other_private: boolean | null; actor_person: string | null }>(
+        // Read the existing durable intents, including ones still awaiting audit delivery.
+        // Their IDs keep privacy changes separate from the undoable move records.
+        `WITH history AS (
+           SELECT id, family_id, kind::text, branch_id, other_branch_id, actor_id::text AS actor_id, made_at, moved, before, after, undone_at
+             FROM family_branch_changes WHERE family_id = $1
+           UNION ALL
+           SELECT a.id, b.family_id,
+                  CASE a.action WHEN 'FAMILY_BRANCH_MADE_PRIVATE' THEN 'MADE_PRIVATE' ELSE 'MADE_OPEN' END,
+                  b.id, NULL::uuid, a.actor_id, a.created_at, 0, '{}'::jsonb, '{}'::jsonb, NULL::timestamptz
+             FROM audit_outbox a JOIN family_branches b ON b.id::text = a.entity_id
+            WHERE a.entity_type = 'FAMILY_BRANCH'
+              AND a.action IN ('FAMILY_BRANCH_MADE_PRIVATE', 'FAMILY_BRANCH_MADE_OPEN')
+              AND b.family_id = $1
+         )
+         SELECT c.*, b.name_nepali AS ne, b.name_english AS en, b.is_private AS one_private, o.name_nepali AS other_ne, o.name_english AS other_en,
                 o.is_private AS other_private, m.person_id AS actor_person
-           FROM family_branch_changes c JOIN family_branches b ON b.id = c.branch_id
+           FROM history c JOIN family_branches b ON b.id = c.branch_id
            LEFT JOIN family_branches o ON o.id = c.other_branch_id
-           LEFT JOIN family_memberships m ON m.account_id = c.actor_id AND m.family_id = c.family_id AND m.status = 'ACTIVE'
+           LEFT JOIN family_memberships m ON m.account_id::text = c.actor_id AND m.family_id = c.family_id AND m.status = 'ACTIVE'
           WHERE c.family_id = $1 AND ($2::boolean OR c.branch_id = ANY($3::uuid[]) OR c.other_branch_id = ANY($3::uuid[]))
           ORDER BY c.made_at DESC, c.id LIMIT 100`, [id, me.role === 'OWNER', mine])).rows;
       const names = await this.names(tx, rows.flatMap((r) => (r.actor_person ? [r.actor_person] : [])));
@@ -381,15 +416,17 @@ export class FamilyBranchesService {
       const changes = [];
       for (const row of rows) {
         const private_ = shut(row.branch_id, row.one_private) || shut(row.other_branch_id, row.other_private);
-        const until = new Date(new Date(row.made_at).getTime() + UNDO_MS);
+        const privacyChange = row.kind === 'MADE_PRIVATE' || row.kind === 'MADE_OPEN';
+        const until = new Date(new Date(row.made_at).getTime() + (privacyChange ? 0 : UNDO_MS));
         changes.push({
           changeId: row.id, kind: row.kind, branchNameNepali: row.ne, branchNameEnglish: row.en,
-          otherBranchNameNepali: row.other_ne, otherBranchNameEnglish: row.other_en, peopleCount: private_ ? null : row.moved,
+          otherBranchNameNepali: row.other_ne, otherBranchNameEnglish: row.other_en, peopleCount: privacyChange || private_ ? null : row.moved,
           byNameNepali: row.actor_person ? names.get(row.actor_person)!.ne : null,
           byNameEnglish: row.actor_person ? names.get(row.actor_person)!.en : null,
           madeAt: new Date(row.made_at).toISOString(), undoUntil: until.toISOString(),
           undoneAt: row.undone_at ? new Date(row.undone_at).toISOString() : null,
-          canUndo: me.role === 'OWNER' && !row.undone_at && until.getTime() > Date.now() && await this.standsAsMade(tx, row),
+          canUndo: !privacyChange && me.role === 'OWNER' && !row.undone_at && until.getTime() > Date.now() &&
+            await this.standsAsMade(tx, row),
         });
       }
       return { changes };
@@ -461,7 +498,7 @@ export class FamilyBranchesService {
     };
   }
 
-  private async standsAsMade(tx: PoolClient, row: ChangeRow): Promise<boolean> {
+  private async standsAsMade(tx: PoolClient, row: Pick<ChangeRow, 'before' | 'after'>): Promise<boolean> {
     const now = await this.snapshot(tx, row.after.branches.map((b) => b.id));
     if (same(now) !== same(row.after)) return false;
     // Nothing starts again from a record that a merge has closed.

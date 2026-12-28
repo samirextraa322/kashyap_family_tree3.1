@@ -22,6 +22,8 @@ Future<void> showAddRelative(
   required String personId,
   required String personName,
   String? type,
+  // The English relation already shown by the tree, such as "mother".
+  String? relativeLabelEnglish,
   String? waitsForId,
   bool? usesApp,
 }) async {
@@ -37,6 +39,8 @@ Future<void> showAddRelative(
       useSafeArea: true,
       showDragHandle: true,
       builder: (_) => _AddRelativeSheet(
+          personName: personName,
+          relativeLabelEnglish: relativeLabelEnglish,
           type: type,
           usesApp: waitsForId == null ? usesApp : false,
           showSibling: type == null && waitsForId == null,
@@ -320,10 +324,14 @@ Future<void> _open(BuildContext context, Widget screen) =>
 
 class _AddRelativeSheet extends StatefulWidget {
   const _AddRelativeSheet(
-      {this.type,
+      {required this.personName,
+      this.relativeLabelEnglish,
+      this.type,
       this.usesApp,
       this.showSibling = false,
       this.closeFamily = false});
+  final String personName;
+  final String? relativeLabelEnglish;
   final String? type;
   final bool? usesApp;
 
@@ -355,6 +363,21 @@ class _AddRelativeSheetState extends State<_AddRelativeSheet> {
   Widget build(BuildContext context) {
     final copy = context.launchText;
     final title = Theme.of(context).textTheme.titleMedium;
+    final relationEnglish = widget.relativeLabelEnglish ?? switch (_type) {
+      'ADD_PARENT' => 'parent',
+      'ADD_CHILD' => 'child',
+      'ADD_SPOUSE' => 'spouse',
+      'ADD_SIBLING' => 'brother or sister',
+      _ => 'relative',
+    };
+    // The app's neutral possessive: do not infer gender or a kinship form.
+    final relationNepali = switch (_type) {
+      'ADD_PARENT' => 'आमाबुबा',
+      'ADD_CHILD' => 'सन्तान',
+      'ADD_SPOUSE' => 'जीवनसाथी',
+      'ADD_SIBLING' => 'दाजुभाइ वा दिदीबहिनी',
+      _ => 'नातेदार',
+    };
     Widget row(String key, IconData icon, String label, VoidCallback onTap) =>
         ListTile(
           key: ValueKey(key),
@@ -374,7 +397,9 @@ class _AddRelativeSheetState extends State<_AddRelativeSheet> {
               child: Text(
                   _type == null
                       ? copy(ne: 'उहाँ को हुनुहुन्छ?', en: 'Who are they?')
-                      : copy(ne: 'उहाँ एप चलाउनुहुन्छ?', en: 'Do they use the app?'),
+                      : copy(
+                          ne: '${widget.personName}को $relationNepali · उहाँ एप चलाउनुहुन्छ?',
+                          en: "Does ${widget.personName}'s $relationEnglish use the app?"),
                   style: title),
             ),
             if (_type == null) ...[

@@ -245,6 +245,8 @@ enum FamilyBranchChangeKind {
   move,
   join,
   archive,
+  madePrivate,
+  madeOpen,
   unknown;
 
   static FamilyBranchChangeKind parse(Object? raw) => switch (raw) {
@@ -252,6 +254,8 @@ enum FamilyBranchChangeKind {
         'MOVE' => move,
         'JOIN' => join,
         'ARCHIVE' => archive,
+        'MADE_PRIVATE' => madePrivate,
+        'MADE_OPEN' => madeOpen,
         _ => unknown,
       };
 }
@@ -689,4 +693,21 @@ String familyBranchError(Object error, {required bool nepali}) {
     };
   }
   return friendlyError(error, nepali: nepali);
+}
+
+/// Suggestions only: the member may still search for any other visible person.
+Future<List<FamilyBranchPerson>> familyBranchAncestors(
+  GenealogyApiService api, String familyId,
+) async {
+  final data = await api.requestJson(
+    '/families/${Uri.encodeComponent(familyId)}/branch-ancestors',
+    boundAccountId: api.chatAccountId,
+  );
+  if (data is! Map || data['ancestors'] is! List) {
+    throw const FormatException('Unexpected ancestors answer');
+  }
+  return [
+    for (final row in data['ancestors'] as List)
+      if (row is Map) FamilyBranchPerson.fromJson(row),
+  ];
 }
