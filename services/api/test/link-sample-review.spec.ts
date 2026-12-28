@@ -170,7 +170,7 @@ describe('E3-5 Link sample selection, independence, escalation & revert (unit)',
         if (sql.includes('FROM link_requests lr') && sql.includes('WHERE lr.id = $1')) {
           return { rows: [linkRequestRow] };
         }
-        if (sql.includes('SELECT person_id FROM user_accounts WHERE id = $1')) {
+        if (sql.includes('AS person_id FROM user_accounts reviewer WHERE id = $1')) {
           return { rows: [{ person_id: opts.callerPersonId === undefined ? verifierPersonId : opts.callerPersonId }] };
         }
         if (sql.includes('UPDATE link_samples') && sql.includes('RETURNING *')) {
