@@ -776,9 +776,17 @@ export class ClaimsService {
 
       const uId = claim.claimant_user_id;
       const pId = claim.target_person_id;
-      const locked = await lockAccountAndPerson(client,uId,pId);
-      const claimantUser = locked.user;
-      const targetPerson = locked.person;
+      let claimantUser: any;
+      let targetPerson: any;
+      if (familySqlScopeEnabled()) {
+        const locked = await lockAccountAndPerson(client, uId, pId);
+        claimantUser = locked.user;
+        targetPerson = locked.person;
+      } else {
+        const lockUser = async () => { claimantUser = (await client.query('SELECT * FROM user_accounts WHERE id = $1 FOR UPDATE', [uId])).rows[0]; };
+        const lockPerson = async () => { targetPerson = (await client.query('SELECT * FROM persons WHERE id = $1 FOR UPDATE', [pId])).rows[0]; };
+        if (uId < pId) { await lockUser(); await lockPerson(); } else { await lockPerson(); await lockUser(); }
+      }
       if (!claimantUser || !targetPerson) throw new NotFoundException('Claim not found');
 
       // GENUINE IDEMPOTENCY CHECK

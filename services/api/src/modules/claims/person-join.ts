@@ -63,12 +63,11 @@ export async function identityTransaction<T>(db: DatabaseService, run: (tx: Pool
 export async function lockAccountAndPerson(tx: PoolClient, accountId: string, personId: string): Promise<{ user?: JoiningAccount; person?: JoiningPerson }> {
   const found: { user?: JoiningAccount; person?: JoiningPerson } = {};
   const lockAccount = async () => {
-    found.user = (await tx.query<JoiningAccount>('SELECT * FROM user_accounts WHERE id = $1 FOR UPDATE', [accountId])).rows[0];
+    found.user = (await tx.query<JoiningAccount>('SELECT * FROM user_accounts WHERE id=$1 FOR UPDATE', [accountId])).rows[0];
   };
   const lockPerson = async () => {
-    found.person = (await tx.query<JoiningPerson>(familySqlScopeEnabled()
-      ? 'SELECT *,birth_date_ad::text AS birth_date_ad_text FROM persons WHERE id=$1 FOR UPDATE'
-      : 'SELECT * FROM persons WHERE id = $1 FOR UPDATE', [personId])).rows[0];
+    // Every caller's child check reads birth_date_ad_text: never leave it out.
+    found.person = (await tx.query<JoiningPerson>('SELECT *,birth_date_ad::text AS birth_date_ad_text FROM persons WHERE id=$1 FOR UPDATE', [personId])).rows[0];
   };
   if (accountId < personId) { await lockAccount(); await lockPerson(); } else { await lockPerson(); await lockAccount(); }
   if (familySqlScopeEnabled() && found.user && found.person) {
