@@ -80,3 +80,10 @@ export function selectedFamilyAdminSql(account: string): string {
     WHERE admin_place.account_id=${account} AND admin_place.family_id=${family}
       AND admin_place.status='ACTIVE' AND admin_place.role IN ('OWNER','ADMIN'))` : '';
 }
+
+/** Ownership safety checks must not miss a second place, even if its membership just ended. */
+export function accountOwnsPersonSql(account: string, person: string): string {
+  return familySqlScopeEnabled()
+    ? `(${account}.person_id=${person} OR EXISTS(SELECT 1 FROM family_memberships owned_place WHERE owned_place.account_id=${account}.id AND owned_place.person_id=${person}))`
+    : `${account}.person_id = ${person}`;
+}

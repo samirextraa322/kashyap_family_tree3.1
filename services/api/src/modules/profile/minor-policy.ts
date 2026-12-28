@@ -1,3 +1,4 @@
+import { accountPersonSql, familySqlScopeEnabled, requestPlace } from '../../common/family/request-place';
 import { ForbiddenException, Inject, Injectable, Optional } from '@nestjs/common';
 import { VisibilityScope } from '@kashyap/contracts';
 import { bsToAdApproved } from '@kashyap/localization';
@@ -99,7 +100,7 @@ function recordBsBirthDate(dateBs: unknown, yearBs: unknown): string | null {
 export async function loadAccountBirthDate(runner: Queryable, userId: string): Promise<{ birthDate: string | null; joinedDay: string | null; ackAt: Date | null; attestedAt: Date | null }> {
   const res = await runner.query(
     `SELECT p.birth_date_ad::text AS person_dob, p.birth_date_bs, p.birth_year_bs, u.unlinked_profile, u.created_at, u.min_age_attested_at, u.adult_privacy_prompt_ack_at
-       FROM user_accounts u LEFT JOIN persons p ON p.id = u.person_id WHERE u.id = $1`,
+       FROM user_accounts u LEFT JOIN persons p ON p.id = ${familySqlScopeEnabled() && !requestPlace() ? `(SELECT m.person_id FROM family_memberships m LEFT JOIN persons mp ON mp.id=m.person_id WHERE m.account_id=u.id AND m.status='ACTIVE' ORDER BY mp.is_minor_protected DESC NULLS FIRST,mp.birth_date_ad DESC NULLS FIRST LIMIT 1)` : accountPersonSql('u')} WHERE u.id = $1`,
     [userId],
   );
   const row = res.rows[0];

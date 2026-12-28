@@ -1,3 +1,5 @@
+import { accountPersonSql, familySqlScopeEnabled, selectedRoleSql } from '../../common/family/request-place';
+import { sharesFamilySql } from '../../database/repositories/families';
 import {Injectable,BadRequestException,ForbiddenException,NotFoundException} from '@nestjs/common';
 import {Role} from '@kashyap/contracts';
 import {DatabaseService} from '../../database/database.service';
@@ -20,9 +22,9 @@ export class AdminLookupService {
   let result:any;
   if(type==='USER'){
    if(!global)throw new ForbiddenException('Central account administration authority required');
-   const row=(await this.db.query('SELECT id,is_active,is_suspended,is_phone_verified,person_id,created_at FROM user_accounts WHERE id=$1 AND deleted_at IS NULL',[id])).rows[0];
+   const row=(await this.db.query(`SELECT u.id,u.is_active,u.is_suspended,u.is_phone_verified,${accountPersonSql('u')} AS person_id,u.created_at FROM user_accounts u WHERE u.id=$1 AND u.deleted_at IS NULL${familySqlScopeEnabled() ? ` AND ${sharesFamilySql('$2::uuid','u.id')}` : ''}`,familySqlScopeEnabled() ? [id,user.id] : [id])).rows[0];
    if(!row)throw new NotFoundException('Record not found');
-   const roles=(await this.db.query('SELECT role,branch_id FROM user_roles WHERE user_id=$1 ORDER BY role,branch_id',[id])).rows;
+   const roles=(await this.db.query(`SELECT role,branch_id FROM user_roles r WHERE user_id=$1${selectedRoleSql('r')} ORDER BY role,branch_id`,[id])).rows;
    result={id:row.id,isActive:row.is_active,isSuspended:row.is_suspended,isPhoneVerified:row.is_phone_verified,personId:row.person_id,createdAt:row.created_at,roles:roles.map(r=>({role:r.role,branchId:r.branch_id}))};
   }else{
    try{

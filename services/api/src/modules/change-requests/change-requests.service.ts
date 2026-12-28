@@ -1,3 +1,4 @@
+import { accountPersonSql } from '../../common/family/request-place';
 import { asBranchReviewer, branchHidden, namesHidden, type BranchReviewer } from '../../database/repositories/branch-wall';
 import { assertSomebodyCanDecide } from '../../database/repositories/addition-reviewers';
 import { inFamilySql, requestFamilySql } from '../../database/repositories/families';
@@ -197,7 +198,7 @@ export class ChangeRequestsService {
     // The same order of locks as an approval, which this then is.
     if (founding || ownEdit) await client.query("SELECT pg_advisory_xact_lock(hashtext('kashyap_lineage_graph'))");
     if (isAddRelativeType(dto.type)) {
-      const account = await client.query('SELECT person_id FROM user_accounts WHERE id = $1', [requesterUserId]);
+      const account = await client.query(`SELECT ${accountPersonSql('local_account')} AS person_id FROM user_accounts local_account WHERE id = $1`, [requesterUserId]);
       if (!account.rows[0]?.person_id) {
         throw new ForbiddenException({
           errorCode: 'REQUESTER_NOT_LINKED',
@@ -1387,7 +1388,7 @@ export class ChangeRequestsService {
     const about = [reviewPersonId(req), ...[...EXISTING_RELATIVE_KEYS, 'secondaryPersonId', 'mergedPersonId'].map((key) => changes[key])]
       .filter((id): id is string => typeof id === 'string' && isUuid(id));
     if (!about.length) return;
-    const actorUserRes = await client.query('SELECT person_id FROM user_accounts WHERE id = $1', [actor.id]);
+    const actorUserRes = await client.query(`SELECT ${accountPersonSql('local_account')} AS person_id FROM user_accounts local_account WHERE id = $1`, [actor.id]);
     const actorPersonId = actorUserRes.rows[0]?.person_id;
     if (!actorPersonId) return;
 

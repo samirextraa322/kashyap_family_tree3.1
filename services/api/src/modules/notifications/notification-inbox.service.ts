@@ -1,4 +1,6 @@
-import { familySqlScopeEnabled, selectedFamilySql } from '../../common/family/request-place';
+import { noticeFamilyAccessSql, noticeSelectedSql } from './notice-family';
+import { chatFamilySql } from '../chat';
+import { accountPersonSql, familySqlScopeEnabled, selectedFamilySql } from '../../common/family/request-place';
 import { FAMILY_NOTICES, isFamilyNotice } from '../../database/repositories/family-notices';
 import { BadRequestException, Injectable, NotFoundException, Optional, Inject, forwardRef } from '@nestjs/common';
 import { AnalyticsEventName } from '@kashyap/contracts';
@@ -158,7 +160,7 @@ export function inboxTexts(message: string): { messageNe: string; messageEn: str
 
 export type ReceiptAppState='foreground'|'background'|'opened';
 
-export type DeliveryTarget =
+export type DeliveryTarget = ({familyId?:string;familyName?:string|null} & (
   | { kind: 'chat'; id: string }
   | { kind: 'event'; id: string }
   | { kind: 'remembrance'; id: string }
@@ -170,7 +172,7 @@ export type DeliveryTarget =
   | { kind: 'toReview' }
   | { kind: 'secondYes' }
   | { kind: 'waitingForPlace' }
-  | { kind: 'inbox' };
+  | { kind: 'inbox' }));
 
 const UUID_PATTERN = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 const CALENDAR_NOTICE_ACTIONS = new Set([
@@ -285,7 +287,7 @@ export class NotificationInboxService {
         (SELECT now() FROM chat_messages m JOIN chat_participants p ON p.conversation_id=m.conversation_id AND p.user_id=u.id
           WHERE m.id=$7::uuid AND p.last_read_sequence>=m.sequence)${familySqlScopeEnabled() ? ',(SELECT family_id FROM audit_outbox WHERE id=$1)' : ''}
       FROM user_accounts u
-      WHERE u.id=$2 AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
+      WHERE u.id=$2${familySqlScopeEnabled() && ['WORKFLOW','BROADCAST'].includes(kind.category) ? ` AND ${noticeFamilyAccessSql('u.id','(SELECT family_id FROM audit_outbox WHERE id=$1)')}` : ''} AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
       ON CONFLICT (outbox_id,recipient_user_id) DO NOTHING`,
       [outbox.id,recipientId,kind.category,outbox.action,outbox.family_id ? `${outbox.family_name ?? ''}: ${kind.message}` : kind.message,kind.destination,
         kind.category === 'CHAT' ? outbox.entity_id : null]);
@@ -296,7 +298,7 @@ export class NotificationInboxService {
   // Likewise a line about answers goes when nobody is left to count.
   // And, as at sending time, nothing somebody did, hosts or wrote who is now behind a private branch's wall:
   // these lines carry names and titles without the account beside them.
-  private visible(directIdsParameter: string, answeredParameter: string, hiddenParameter: string) { return `(${selectedFamilySql() ? `(n.family_id IS NULL OR n.family_id=${selectedFamilySql()}) AND` : ''}
+  private visible(directIdsParameter: string, answeredParameter: string, hiddenParameter: string) { return `((n.category NOT IN ('WORKFLOW','BROADCAST') OR ${noticeFamilyAccessSql('n.recipient_user_id','n.family_id')}) AND ${selectedFamilySql() ? `(n.family_id IS NULL OR n.family_id=${selectedFamilySql()}) AND` : ''}
     (cardinality(${hiddenParameter}::uuid[])=0 OR n.action IN (${Object.keys(FAMILY_NOTICES).map((action) => `'${action}'`).join(',')})
       OR NOT EXISTS(SELECT 1 FROM audit_outbox w WHERE w.id=n.outbox_id AND (w.actor_id=ANY((${hiddenParameter}::uuid[])::text[])
         OR EXISTS(SELECT 1 FROM calendar_events we WHERE we.id::text=w.entity_id AND we.host_user_id=ANY(${hiddenParameter}::uuid[]))
@@ -321,7 +323,7 @@ export class NotificationInboxService {
       JOIN chat_participants p ON p.conversation_id=m.conversation_id
         AND p.user_id=n.recipient_user_id AND p.left_at IS NULL
       JOIN chat_conversations c ON c.id=m.conversation_id
-      WHERE m.id=n.chat_message_id AND m.deleted_at IS NULL AND m.sequence>p.history_from_sequence
+      WHERE m.id=n.chat_message_id${chatFamilySql('c','n.recipient_user_id')} AND m.deleted_at IS NULL AND m.sequence>p.history_from_sequence
         AND (c.conversation_type<>'DIRECT' OR c.id=ANY(${directIdsParameter}::uuid[]))
         AND EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id=n.recipient_user_id
           AND r.role NOT IN ('GUEST','REGISTERED_USER')
@@ -345,7 +347,7 @@ export class NotificationInboxService {
     // The calendar notices are caught up before anything is listed or counted.
     const [directIds, answers, hidden] = await Promise.all([eligibleDirectConversationIds(this.db,userId), postAnswers(this.db,this.circles,userId,'LINE'), this.behind(userId), syncLateClaimerCalendarInbox(this.db, userId)]);
     const answered = [...answers.keys()];
-    const [rows, count] = await Promise.all([this.db.query(`SELECT n.id,n.outbox_id,${familySqlScopeEnabled() ? 'n.family_id,' : ''}n.category,n.action,n.message,n.destination,n.created_at,n.read_at,
+    const [rows, count] = await Promise.all([this.db.query(`SELECT n.id,n.outbox_id,${familySqlScopeEnabled() ? `n.family_id,(SELECT COALESCE(f.name_english,f.name_nepali) FROM families f WHERE f.id=n.family_id) AS family_name,` : ''}n.category,n.action,n.message,n.destination,n.created_at,n.read_at,
       CASE WHEN n.category='BROADCAST' AND n.action='NOTIFICATION_BROADCAST_CREATED' THEN (
         SELECT b.id FROM audit_outbox o JOIN notification_broadcasts b ON b.id::text=o.entity_id
         JOIN notification_broadcast_recipients r ON r.broadcast_id=b.id AND r.user_id=n.recipient_user_id
@@ -440,7 +442,7 @@ export class NotificationInboxService {
         ?? (asked ? { message: `${asked.messageNe} (${asked.messageEn})`, messageNe: asked.messageNe, messageEn: asked.messageEn } : null)
         ?? (join ? { message: `${join.messageNe} (${join.messageEn})`, messageNe: join.messageNe, messageEn: join.messageEn } : null)
         ?? { message: r.message, ...inboxTexts(r.message) };
-      return {id:r.id,category:r.category,action:r.action,...(familySqlScopeEnabled() && r.family_id ? {familyId:r.family_id} : {}),
+      return {id:r.id,category:r.category,action:r.action,...(familySqlScopeEnabled() && r.family_id ? {familyId:r.family_id,familyName:r.family_name} : {}),
         message:texts.message,messageNe:texts.messageNe,messageEn:texts.messageEn,
         ...(ask?.settled ? {settled:true} : {}),
         ...(r.subject ? {subject:r.subject} : {}),...(answer ? {subject:answer.title,postId:answer.postId} : {}),destination:r.destination,createdAt:r.created_at,
@@ -468,7 +470,7 @@ export class NotificationInboxService {
   private async remembranceNames(userId: string, personIds: string[]) {
     const found = new Map<string, { personId: string; subject?: string; subjectNe?: string; subjectEn?: string }>();
     if (!personIds.length || !this.circles) return found;
-    const me = (await this.db.query<{ person_id: string | null }>('SELECT person_id FROM user_accounts WHERE id=$1', [userId])).rows[0]?.person_id;
+    const me = (await this.db.query<{ person_id: string | null }>(`SELECT ${accountPersonSql('u')} AS person_id FROM user_accounts u WHERE id=$1`, [userId])).rows[0]?.person_id;
     if (!me) return found;
     const seen = (await this.circles.forPerson(me, true)).seen;
     const hidden = new Set((await branchHidden(this.db, userId)).persons);
@@ -511,19 +513,25 @@ export class NotificationInboxService {
   }
 
   async resolveDeliveryTarget(userId: string, deliveryId: string): Promise<DeliveryTarget> {
+    return this.deliveryTarget(userId,deliveryId);
+  }
+
+  private async deliveryTarget(userId: string, deliveryId: string): Promise<DeliveryTarget> {
     if (!UUID_PATTERN.test(deliveryId)) throw new NotFoundException();
     const res = await this.db.query<{
       event_type: string;
       outbox_id: string | null;
       entity_id: string | null;
+      family_id?:string|null;family_name?:string|null;
     }>(
-      `SELECT d.event_type, d.outbox_id, o.entity_id
+      `SELECT d.event_type, d.outbox_id, o.entity_id${familySqlScopeEnabled() ? `,o.family_id,(SELECT COALESCE(f.name_english,f.name_nepali) FROM families f WHERE f.id=o.family_id) AS family_name` : ''}
        FROM notification_dispatches d
        JOIN user_accounts u ON u.id = d.recipient_user_id
        LEFT JOIN audit_outbox o ON o.id = d.outbox_id
        WHERE (d.id = $1 OR d.outbox_id = $1)
          AND d.recipient_user_id = $2
-         AND d.channel = 'PUSH'
+         AND d.channel = 'PUSH'${noticeSelectedSql('o.family_id')}
+         AND (${noticeFamilyAccessSql('u.id','o.family_id')} OR (o.family_id IS NULL AND d.event_type='CHAT_MESSAGE_CREATED'))
          AND u.is_active = TRUE
          AND u.is_suspended = FALSE
          AND u.deleted_at IS NULL
@@ -534,6 +542,7 @@ export class NotificationInboxService {
     const row = res.rows[0];
     if (!row) throw new NotFoundException();
     const action = row.event_type;
+    const choose=async():Promise<DeliveryTarget>=>{
     if (action === 'CHAT_MESSAGE_CREATED' || action === 'CHAT_VOICE_MESSAGE') {
       if (!row.entity_id || !UUID_PATTERN.test(row.entity_id)) return { kind: 'inbox' };
       const chatRes = await this.db.query<{ conversation_id: string; conversation_type: string }>(
@@ -542,7 +551,7 @@ export class NotificationInboxService {
          JOIN chat_conversations c ON c.id = m.conversation_id
          JOIN chat_participants p ON p.conversation_id = c.id
            AND p.user_id = $2 AND p.left_at IS NULL
-         WHERE m.id = $1
+         WHERE m.id = $1${chatFamilySql('c','$2')}
            AND m.deleted_at IS NULL
            AND m.sequence > p.history_from_sequence
            AND EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = $2
@@ -600,6 +609,9 @@ export class NotificationInboxService {
     if (action === 'UNPLACED_MEMBER_WAITING') return { kind: 'waitingForPlace' };
     if (isFamilyNotice(action)) return { kind: 'family' };
     return { kind: 'inbox' };
+    };
+    const target=await choose();
+    return familySqlScopeEnabled() && row.family_id ? {...target,familyId:row.family_id,familyName:row.family_name} : target;
   }
 
   async recordDeviceReceipt(userId:string,intentId:string,appState?:ReceiptAppState) {

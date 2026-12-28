@@ -1,3 +1,4 @@
+import { familySqlScopeEnabled, selectedContentFamilySql, selectedFamilySql } from '../../common/family/request-place';
 import { branchHidden } from '../../database/repositories/branch-wall';
 import {
   Injectable,
@@ -9,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { highestRole } from '../auth';
 import { DatabaseService } from '../../database/database.service';
-import { startMembership } from '../../database/repositories/families';
+import { FIRST_FAMILY_ID, startMembership } from '../../database/repositories/families';
 import {
   mergedPersonColumns, moveRecordsForMerge, OPEN_CLAIM_STATUSES, writeMergedColumns,
 } from '../../database/repositories/person-merge';
@@ -565,7 +566,7 @@ export class DuplicateService {
       // 2. Lock both records in deterministic ID order to prevent deadlocks
       const [firstId, secondId] = [survivingPersonId, mergedPersonId].sort();
       const lockRes = await client.query(
-        'SELECT * FROM persons WHERE id IN ($1, $2) ORDER BY id FOR UPDATE',
+        `SELECT * FROM persons WHERE id IN ($1, $2)${selectedContentFamilySql('family_id')} ORDER BY id FOR UPDATE`,
         [firstId, secondId],
       );
 
@@ -584,6 +585,20 @@ export class DuplicateService {
           errorCode: ErrorCode.PERSON_NOT_FOUND,
           message: 'One or both person records not found',
         });
+      }
+
+      if (familySqlScopeEnabled()) {
+        // Hold current place and role rows until the merge commits; authentication is not lasting authority.
+        const place=await client.query(`SELECT m.id FROM family_memberships m JOIN user_accounts u ON u.id=m.account_id
+          WHERE m.account_id=$1 AND m.family_id=${selectedFamilySql()} AND m.status='ACTIVE'
+            AND u.is_active AND NOT u.is_suspended AND u.deleted_at IS NULL FOR SHARE OF m,u`,[actor.id]);
+        await client.query('SELECT 1 FROM user_roles WHERE user_id=$1 FOR SHARE',[actor.id]);
+        const authority=(await client.query<{allowed:boolean}>(`SELECT bool_and(
+          EXISTS(SELECT 1 FROM family_memberships m WHERE m.account_id=$1 AND m.family_id=p.family_id AND m.status='ACTIVE' AND m.role IN ('OWNER','ADMIN'))
+          OR EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=$1 AND (r.role='BRANCH_ADMIN' AND r.branch_id=p.branch_id
+            OR r.role IN ('SUPER_ADMIN','CENTRAL_ADMIN') AND p.family_id=$3))) AS allowed
+          FROM persons p WHERE p.id=ANY($2::uuid[])`,[actor.id,[survivingPersonId,mergedPersonId],FIRST_FAMILY_ID])).rows[0];
+        if (!place.rows.length || !authority?.allowed) throw new ForbiddenException('Merge authority required');
       }
 
       // Dual-branch authorization check, before any answer that says something about either record
@@ -655,7 +670,7 @@ export class DuplicateService {
       // 4. One account at most (DUP-FR-005 / DUP_5005). An account is joined to a record by
       // user_accounts.person_id, by the record's claimed_user_id, or by both.
       const linked = await client.query(
-        'SELECT id, person_id FROM user_accounts WHERE person_id IN ($1, $2) ORDER BY id FOR UPDATE',
+        familySqlScopeEnabled() ? `SELECT u.id,u.person_id FROM user_accounts u WHERE u.person_id IN ($1,$2) OR EXISTS(SELECT 1 FROM family_memberships m WHERE m.account_id=u.id AND m.person_id IN ($1,$2)) ORDER BY u.id FOR UPDATE` : 'SELECT id, person_id FROM user_accounts WHERE person_id IN ($1, $2) ORDER BY id FOR UPDATE',
         [survivingPersonId, mergedPersonId],
       );
       const accounts = new Set<string>(
@@ -747,6 +762,8 @@ export class DuplicateService {
       // Transfer account linkage in user_accounts table
       const moved = await client.query('UPDATE user_accounts SET person_id = $1 WHERE person_id = $2 RETURNING id', [survivingPersonId, mergedPersonId]);
       for (const account of moved.rows) await startMembership(client, account.id, survivingPersonId);
+
+      if (familySqlScopeEnabled()) await client.query('UPDATE family_memberships SET person_id=$1,updated_at=NOW() WHERE person_id=$2', [survivingPersonId,mergedPersonId]);
 
       // 7. Migrate relationships (parents, children, spouses)
       const linkMigration = await this.linkRepo.migrateLinksForMerge(mergedPersonId, survivingPersonId, client);

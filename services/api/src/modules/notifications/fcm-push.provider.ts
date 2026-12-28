@@ -1,3 +1,4 @@
+import type { PushFamilySource } from './push-provider.interface';
 import { Injectable } from '@nestjs/common';
 import { createHash, createPrivateKey, sign } from 'crypto';
 import { CalendarPushDeferred, PushBatchItem, PushBatchOutcome, PushNotificationProvider, PushProviderOutcome } from './push-provider.interface';
@@ -68,7 +69,7 @@ export class FcmPushProvider implements PushNotificationProvider {
     return value.access_token;
   }
 
-  async send(token: string, deliveryId: string, authorize: () => Promise<boolean>, eventType?: string, language?: string | null): Promise<PushProviderOutcome> {
+  async send(token: string, deliveryId: string, authorize: () => Promise<boolean>, eventType?: string, language?: string | null, family?:PushFamilySource): Promise<PushProviderOutcome> {
     let credentials: ReturnType<FcmPushProvider['credentials']>, access: string;
     try {
       if (deliveryId.length!==36 || !uuid.test(deliveryId) || typeof token!=='string' || token.length<16 || token.length>500 || /\s|[\x00-\x1f\x7f]/.test(token)) throw new Error();
@@ -79,8 +80,8 @@ export class FcmPushProvider implements PushNotificationProvider {
     try {
       const result=await this.request(`https://fcm.googleapis.com/v1/projects/${credentials.project}/messages:send`,{
         method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+access},
-        body:JSON.stringify({message:{token,notification:pushText(eventType,language),
-          data:{deliveryId}}}),
+        body:JSON.stringify({message:{token,notification:family ? {...pushText(eventType,language),title:family.familyName} : pushText(eventType,language),
+          data:{deliveryId,...(family ? {familyId:family.familyId} : {})}}}),
       });
       if (result.ok) {
         const prefix=`projects/${credentials.project}/messages/`, name=result.body?.name;
@@ -118,9 +119,10 @@ export class FcmPushProvider implements PushNotificationProvider {
     const {token,deliveryId}=item;
     if (deliveryId.length!==36 || !uuid.test(deliveryId) || typeof token!=='string' || token.length<16 || token.length>500 || /\s|[\x00-\x1f\x7f]/.test(token)) return {status:'REJECTED'};
     try {
+      if (item.authorize && !await item.authorize()) return {status:'SKIPPED'};
       const result=await this.request(`https://fcm.googleapis.com/v1/projects/${credentials.project}/messages:send`,{
         method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+access},
-        body:JSON.stringify({message:{token,notification:pushText(item.eventType,item.language),data:{deliveryId}}}),
+        body:JSON.stringify({message:{token,notification:item.family ? {...pushText(item.eventType,item.language),title:item.family.familyName} : pushText(item.eventType,item.language),data:{deliveryId,...(item.family ? {familyId:item.family.familyId} : {})}}}),
       });
       if (result.ok) {
         const prefix=`projects/${credentials.project}/messages/`, name=result.body?.name;

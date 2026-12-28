@@ -1,3 +1,4 @@
+import { accountPersonSql } from '../../common/family/request-place';
 import { ForbiddenException } from '@nestjs/common';
 import type { PoolClient, QueryResult, QueryResultRow } from 'pg';
 import type { KinshipReadPort } from './privacy/kinship-read';
@@ -44,7 +45,7 @@ export async function assertReviewerIndependence(
   }
 
   const accountRes = await tx.query<{ person_id: string | null }>(
-    'SELECT person_id FROM user_accounts WHERE id = $1',
+    `SELECT ${accountPersonSql('reviewer')} AS person_id FROM user_accounts reviewer WHERE id = $1`,
     [actorId],
   );
   const reviewerPersonId = accountRes.rows[0]?.person_id ?? null;

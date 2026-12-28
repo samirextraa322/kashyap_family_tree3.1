@@ -1,4 +1,4 @@
-import { selectedContentFamilySql } from '../../common/family/request-place';
+import { familySqlScopeEnabled, selectedContentFamilySql } from '../../common/family/request-place';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { DatabaseService } from '../../database/database.service';
@@ -39,7 +39,7 @@ const REASONS: Record<Exclude<Decision, 'SEND' | 'STALE'>, string> = {
   REVOKED: 'Event access or revision revoked', ELAPSED: 'Event day has elapsed', COALESCED: 'Coalesced with publication push',
 };
 interface Registration { attempt_id: string; id: string; user_id: string; session_family_id: string; platform: string; generation: string; token_envelope: string; language: string | null }
-interface Claimed { id: string; dispatch_id: string; claim_id: string; event_type?: string }
+interface Claimed { family?:{familyId:string;familyName:string}; id: string; dispatch_id: string; claim_id: string; event_type?: string }
 interface Result { attempt: string; claim: string; outcome: string; hash: string | null }
 interface QueryExecutor { query<T = Record<string, unknown>>(text: string, params?: unknown[]): Promise<{ rows: T[]; rowCount: number | null }> }
 
@@ -268,7 +268,7 @@ export class PushBatchService {
       lease_expires_at=clock_timestamp()+${ATTEMPT_LEASE},completed_at=NULL
       WHERE id=ANY($1::uuid[]) AND (status='PLANNED' OR (status='RETRY' AND next_attempt_at<=clock_timestamp()))
         AND dispatch_id IN (SELECT id FROM notification_dispatches WHERE worker_id=$2 AND delivery_status='PROCESSING')
-      RETURNING id,dispatch_id,claim_id,(SELECT d.event_type FROM notification_dispatches d WHERE d.id=dispatch_id) AS event_type`, [go, owner])).rows;
+      RETURNING id,dispatch_id,claim_id,(SELECT d.event_type FROM notification_dispatches d WHERE d.id=dispatch_id) AS event_type${familySqlScopeEnabled() ? `,(SELECT jsonb_build_object('familyId',o.family_id,'familyName',COALESCE(f.name_english,f.name_nepali,'')) FROM notification_dispatches d JOIN audit_outbox o ON o.id=d.outbox_id JOIN families f ON f.id=o.family_id WHERE d.id=dispatch_id) AS family` : ''}`, [go, owner])).rows;
     if (!claimed.length) return { sent: 0, deferred: chunkCheck.deferred };
 
     const results: Result[] = [];
@@ -278,7 +278,15 @@ export class PushBatchService {
       if (!reg) { results.push({ attempt: claim.id, claim: claim.claim_id, outcome: 'SKIPPED', hash: null }); continue; }
       try {
         const token = openPushToken(reg.token_envelope, JSON.stringify([reg.id, reg.user_id, reg.session_family_id, reg.platform, reg.generation]));
-        items.push({ token, deliveryId: claim.dispatch_id, eventType: claim.event_type, language: reg.language });
+        items.push({ token, deliveryId: claim.dispatch_id, eventType: claim.event_type, language: reg.language,...(familySqlScopeEnabled() ? {authorize:async()=>{
+          const device=(await this.db.query(`SELECT 1 FROM push_delivery_attempts a
+            JOIN notification_dispatches d ON d.id=a.dispatch_id JOIN push_token_registrations r ON r.id=a.registration_id AND r.generation=a.token_generation
+            JOIN user_accounts u ON u.id=r.user_id LEFT JOIN notification_preferences p ON p.user_id=u.id
+            WHERE a.id=$1 AND a.claim_id=$2 AND a.status='SENDING' AND a.lease_expires_at>clock_timestamp()
+              AND d.worker_id=$3 AND d.delivery_status='PROCESSING' AND ${ELIGIBLE_REGISTRATION}`,[claim.id,claim.claim_id,owner])).rows.length>0;
+          const decision=(await this.decide([claim.dispatch_id],policy)).get(claim.dispatch_id);
+          return device && decision?.decision==='SEND' && !policy.resumeAt(decision.timeZone);
+        }} : {}),...(claim.family ? {family:claim.family} : {}) });
         itemClaims.push(claim);
       } catch { results.push({ attempt: claim.id, claim: claim.claim_id, outcome: 'REJECTED', hash: null }); }
     }

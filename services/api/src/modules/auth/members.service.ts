@@ -1,3 +1,4 @@
+import { accountPersonSql, selectedFamilySql } from '../../common/family/request-place';
 import { sharesFamilySql } from '../../database/repositories/families';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { MemberDetailDto, MemberPageDto, MemberSummaryDto, Role } from '@kashyap/contracts';
@@ -11,14 +12,14 @@ import { UserRepository } from '../../database/repositories/user.repository';
 const PAGE_SIZE = 25;
 
 /** Accounts with the name they gave themselves, or else the one on their linked family record. */
-const ACCOUNTS = `
-  SELECT u.id, u.is_active, u.is_suspended, u.suspension_reason, u.created_at, u.person_id,
+const accountsSql = () => `
+  SELECT u.id, u.is_active, u.is_suspended, u.suspension_reason, u.created_at, ${accountPersonSql('u')} AS person_id,
          u.phone_number, e.email, pn.full_name AS person_name,
-         COALESCE(NULLIF(BTRIM(u.unlinked_profile->'personalProfile'->>'fullName'), ''), pn.full_name) AS name,
+         ${selectedFamilySql() ? 'pn.full_name' : `COALESCE(NULLIF(BTRIM(u.unlinked_profile->'personalProfile'->>'fullName'), ''), pn.full_name)`} AS name,
          (SELECT max(s.created_at) FROM user_sessions s WHERE s.user_id = u.id) AS last_seen_at
   FROM user_accounts u
   LEFT JOIN account_email_identities e ON e.user_id = u.id
-  LEFT JOIN LATERAL (SELECT n.full_name FROM person_names n WHERE n.person_id = u.person_id
+  LEFT JOIN LATERAL (SELECT n.full_name FROM person_names n WHERE n.person_id = ${accountPersonSql('u')}
                      ORDER BY (n.language = 'en') DESC, n.full_name LIMIT 1) pn ON TRUE
   WHERE u.deleted_at IS NULL`;
 
@@ -71,7 +72,7 @@ export class MembersService {
     return this.db.transaction(async (tx) => {
       await requireCurrentSuperAdmin(tx, actorId);
       const found = await tx.query<AccountRow & { total: number }>(
-        `SELECT m.*, count(*) OVER()::int AS total FROM (${ACCOUNTS}) m
+        `SELECT m.*, count(*) OVER()::int AS total FROM (${accountsSql()}) m
          WHERE ($1::text IS NULL OR m.name ILIKE $1 OR m.person_name ILIKE $1 OR m.email ILIKE $1 OR m.phone_number LIKE $1)
            AND ${sharesFamilySql('$3::uuid', 'm.id')}
          ORDER BY lower(COALESCE(m.name, m.email, m.phone_number)), m.id
@@ -143,7 +144,7 @@ export class MembersService {
   }
 
   private async detail(tx: PoolClient, id: string): Promise<MemberDetailDto> {
-    const found = await tx.query<AccountRow>(`SELECT m.* FROM (${ACCOUNTS}) m WHERE m.id = $1`, [id]);
+    const found = await tx.query<AccountRow>(`SELECT m.* FROM (${accountsSql()}) m WHERE m.id = $1`, [id]);
     const row = found.rows[0];
     if (!row) throw new NotFoundException('Account not found');
     const [summary] = await this.summaries(tx, [row]);

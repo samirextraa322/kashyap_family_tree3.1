@@ -1,3 +1,4 @@
+import { SEVERAL_OWNER_DEFAULTS } from '../../common/family/several-owner-defaults';
 import { runFamilyRequest, setRequestPlace, requestPlace, familySqlScopeEnabled } from '../../common/family/request-place';
 import { endMembership, forgetBranchPlaces } from '../../database/repositories/families';
 import { onTrialSql } from '../../database/repositories/qr-trial';
@@ -327,7 +328,7 @@ export class FamiliesService {
         "SELECT person_id,role FROM family_memberships WHERE account_id=$1 AND family_id=$2 AND status='ACTIVE' FOR UPDATE", [target,id])).rows[0];
       const waiting = (await tx.query("SELECT id FROM family_code_join_requests WHERE account_id=$1 AND family_id=$2 AND status='WAITING' FOR UPDATE", [target,id])).rows;
       if (!member && !waiting.length) throw notFound();
-      if (member?.role === 'OWNER') throw new ConflictException({ errorCode: 'FAMILY_HAND_OVER_FIRST', message: 'Make somebody else the owner first.' });
+      if (SEVERAL_OWNER_DEFAULTS.ownerMustHandOverBeforeLeaving && member?.role === 'OWNER') throw new ConflictException({ errorCode: 'FAMILY_HAND_OVER_FIRST', message: 'Make somebody else the owner first.' });
       if (member?.person_id) {
         await tx.query('SELECT 1 FROM persons WHERE id=$1 FOR UPDATE', [member.person_id]);
         await endMembership(tx,target,member.person_id);

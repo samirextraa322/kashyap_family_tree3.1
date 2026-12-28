@@ -1,3 +1,4 @@
+import { accountPersonSql } from '../../common/family/request-place';
 /**
  * "Remind them": a newcomer's request that a relative has not answered. Who may be reminded is decided here,
  * both when it is asked and again when the notice goes out.
@@ -27,7 +28,7 @@ export async function reminderTarget(
   const found = kind === 'LINK'
     ? await db.query(
       `SELECT lr.created_at AS since, NULL::uuid AS person_id, CASE WHEN ${usable('u')} AND p.is_archived = FALSE
-                AND p.claimed_user_id = u.id AND u.person_id = p.id AND NOT ${blocked('u.id', '$1')}
+                AND p.claimed_user_id = u.id AND ${accountPersonSql('u')} = p.id AND NOT ${blocked('u.id', '$1')}
                 AND NOT EXISTS (SELECT 1 FROM link_requests no WHERE no.child_account_id = $1
                       AND no.parent_account_id = lr.parent_account_id AND no.status = 'declined')
               THEN u.id END AS recipient
@@ -37,7 +38,7 @@ export async function reminderTarget(
       [accountId, id])
     : await db.query(
       `SELECT r.opened_at AS since, r.target_person_id AS person_id, CASE WHEN ${usable('u')} AND p.is_archived = FALSE
-                AND u.person_id = r.inviter_person_id AND t.is_archived = FALSE AND t.claimed_user_id IS NULL
+                AND ${accountPersonSql('u')} = r.inviter_person_id AND t.is_archived = FALSE AND t.claimed_user_id IS NULL
                 AND NOT ${blocked('u.id', '$1')}
                 AND NOT EXISTS (SELECT 1 FROM relative_invitations no WHERE no.opened_by = $1
                       AND no.inviter_user_id = r.inviter_user_id AND no.status = 'DECLINED')

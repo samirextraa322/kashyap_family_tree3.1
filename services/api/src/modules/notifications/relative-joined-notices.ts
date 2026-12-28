@@ -1,3 +1,4 @@
+import { accountPersonSql } from '../../common/family/request-place';
 import type { DatabaseService } from '../../database/database.service';
 import { branchHidden } from '../../database/repositories/branch-wall';
 import type { FamilyCirclesService } from '../genealogy';
@@ -18,11 +19,11 @@ export async function relativeJoinedTexts(db: DatabaseService, noticeIds: string
   const name = (person: string, first: string, second: string) =>
     `(SELECT n.full_name FROM person_names n WHERE n.person_id = ${person} ORDER BY n.language = '${first}' DESC, n.language = '${second}' DESC, n.is_primary DESC, n.id LIMIT 1)`;
   const parentChildOrSpouse = `(EXISTS (SELECT 1 FROM parent_links l WHERE l.confidence = 'VERIFIED'
-               AND ((l.parent_id = me.person_id AND l.child_id = p.id) OR (l.child_id = me.person_id AND l.parent_id = p.id)))
+               AND ((l.parent_id = ${accountPersonSql('me')} AND l.child_id = p.id) OR (l.child_id = ${accountPersonSql('me')} AND l.parent_id = p.id)))
           OR EXISTS (SELECT 1 FROM spouse_links s WHERE s.confidence = 'VERIFIED' AND s.status = 'CURRENT'
-               AND ((s.person_id = me.person_id AND s.spouse_id = p.id) OR (s.spouse_id = me.person_id AND s.person_id = p.id))))`;
+               AND ((s.person_id = ${accountPersonSql('me')} AND s.spouse_id = p.id) OR (s.spouse_id = ${accountPersonSql('me')} AND s.person_id = p.id))))`;
   const rows = (await db.query<{ id: string; person_id: string; invited: boolean; reader_person_id: string; inviter_id: string | null; near: boolean; person_ne: string | null; person_en: string | null; inviter_ne: string | null; inviter_en: string | null }>(
-    `SELECT n.id, p.id AS person_id, (r.id IS NOT NULL OR q.id IS NOT NULL) AS invited, me.person_id AS reader_person_id,
+    `SELECT n.id, p.id AS person_id, (r.id IS NOT NULL OR q.id IS NOT NULL) AS invited, ${accountPersonSql('me')} AS reader_person_id,
             COALESCE(r.inviter_person_id, q.inviter_person_id, lr.parent_person_id) AS inviter_id, ${parentChildOrSpouse} AS near,
             ${name('p.id', 'ne', 'en')} AS person_ne, ${name('p.id', 'en', 'ne')} AS person_en,
             ${name('COALESCE(r.inviter_person_id, q.inviter_person_id, lr.parent_person_id)', 'ne', 'en')} AS inviter_ne,
@@ -37,7 +38,7 @@ export async function relativeJoinedTexts(db: DatabaseService, noticeIds: string
         AND (${parentChildOrSpouse}
           OR EXISTS (SELECT 1 FROM parent_links mine JOIN parent_links theirs ON theirs.parent_id = mine.parent_id AND theirs.confidence = 'VERIFIED'
                JOIN persons shared ON shared.id = mine.parent_id AND shared.is_archived = FALSE
-              WHERE mine.child_id = me.person_id AND mine.confidence = 'VERIFIED' AND theirs.child_id = p.id))`,
+              WHERE mine.child_id = ${accountPersonSql('me')} AND mine.confidence = 'VERIFIED' AND theirs.child_id = p.id))`,
     [noticeIds, readerId])).rows;
   const siblingRow = rows.find((row) => !row.near);
   const seen = siblingRow && circles ? (await circles.forPerson(siblingRow.reader_person_id, true)).seen : undefined;

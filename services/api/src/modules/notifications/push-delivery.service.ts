@@ -1,3 +1,4 @@
+import { familySqlScopeEnabled } from '../../common/family/request-place';
 import { Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { DatabaseService } from '../../database/database.service';
@@ -82,7 +83,7 @@ export class PushDeliveryService {
           lease_expires_at=clock_timestamp()+INTERVAL '2 minutes'
           WHERE id=$1 AND (status='PLANNED' OR (status='RETRY' AND (next_attempt_at IS NULL OR next_attempt_at<=clock_timestamp())))
           RETURNING *,(SELECT CASE WHEN o.new_value->>'voice'='true' THEN 'CHAT_VOICE_MESSAGE' ELSE d.event_type END
-            FROM notification_dispatches d LEFT JOIN audit_outbox o ON o.id=d.outbox_id WHERE d.id=dispatch_id) AS event_type`,[attempt.id,claim])).rows[0];
+            FROM notification_dispatches d LEFT JOIN audit_outbox o ON o.id=d.outbox_id WHERE d.id=dispatch_id) AS event_type${familySqlScopeEnabled() ? `,(SELECT jsonb_build_object('familyId',o.family_id,'familyName',COALESCE(f.name_english,f.name_nepali,'')) FROM notification_dispatches d JOIN audit_outbox o ON o.id=d.outbox_id JOIN families f ON f.id=o.family_id WHERE d.id=dispatch_id) AS family` : ''}`,[attempt.id,claim])).rows[0];
         if (!row) continue;
         let outcome: PushProviderOutcome={status:'REJECTED'};
         // Definite pre-send failures and ambiguous provider failures stay distinct.
@@ -93,7 +94,7 @@ export class PushDeliveryService {
           else {
             token=openPushToken(registration.token_envelope,JSON.stringify([registration.id,userId,registration.session_family_id,registration.platform,registration.generation]));
             try {
-              outcome=await this.provider.send(token,dispatchId,async()=>!!await this.registration(userId,row) && await authorize(),row.event_type,registration.language);
+              outcome=await this.provider.send(token,dispatchId,async()=>!!await this.registration(userId,row) && await authorize(),row.event_type,registration.language,...(familySqlScopeEnabled() ? [row.family??undefined] : []));
               if (!outcome || !['ACCEPTED','INVALID_TOKEN','REJECTED','UNKNOWN','SKIPPED'].includes(outcome.status) ||
                 (outcome.status==='ACCEPTED' && !/^[a-f0-9]{64}$/.test(outcome.receiptHash))) outcome={status:'UNKNOWN'};
             } catch (err) {

@@ -1,3 +1,4 @@
+import { accountPersonSql, accountOwnsPersonSql } from '../../common/family/request-place';
 import { assertNotOnTrial } from '../../database/repositories/qr-trial';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { PoolClient } from 'pg';
@@ -61,13 +62,13 @@ export class GuardianService {
   /** Ends an active row when its basis no longer holds. Returns the reason if it ended (never widens anything). */
   private async lazyEnd(client: PoolClient, row: Row, actor: ActorContext): Promise<string | null> {
     if (row.status !== 'active') return null;
-    const acct = await client.query<{ person_id: string | null }>('SELECT person_id FROM user_accounts WHERE id=$1', [row.guardian_account_id]);
+    const acct = await client.query<{ person_id: string | null }>(`SELECT ${accountPersonSql('u')} AS person_id FROM user_accounts u WHERE id=$1`, [row.guardian_account_id]);
     const guardianPerson = acct.rows[0]?.person_id ?? null;
     const edge = guardianPerson ? await client.query(`SELECT 1 FROM parent_links WHERE ${PARENT_EDGE}`, [guardianPerson, row.minor_person_id]) : { rows: [] };
     // Locked, so a claim or an archive cannot slip in between this check and a guardian's write.
     const minor = (await client.query<{ d: string | null; claimed: boolean; is_archived: boolean }>(
       `SELECT p.birth_date_ad::text AS d, p.is_archived,
-              (p.is_claimed OR p.claimed_user_id IS NOT NULL OR EXISTS(SELECT 1 FROM user_accounts u WHERE u.person_id = p.id)) AS claimed
+              (p.is_claimed OR p.claimed_user_id IS NOT NULL OR EXISTS(SELECT 1 FROM user_accounts u WHERE ${accountOwnsPersonSql('u','p.id')})) AS claimed
          FROM persons p WHERE p.id=$1 FOR UPDATE`, [row.minor_person_id])).rows[0];
     const reason = guardianEndReason({ edgeStillVerified: edge.rows.length > 0, minorBirthDateAd: isoDay(minor?.d ?? null),
       minorClaimed: minor?.claimed, minorArchived: minor?.is_archived });
@@ -81,7 +82,7 @@ export class GuardianService {
         'SELECT id, birth_date_ad::text, claimed_user_id, is_claimed, is_archived FROM persons WHERE id=$1 FOR UPDATE', [minorId])).rows[0];
       if (!person || person.is_archived) throw new NotFoundException({ errorCode: 'PERSON_NOT_FOUND', message: 'Person not found' });
       const acct = (await client.query<{ person_id: string | null; usable: boolean }>(
-        `SELECT u.person_id,
+        `SELECT ${accountPersonSql('u')} AS person_id,
                 (u.is_active AND NOT u.is_suspended AND u.deleted_at IS NULL
                  AND (u.is_phone_verified OR u.created_by_qr_at IS NOT NULL OR EXISTS(SELECT 1 FROM account_email_identities e WHERE e.user_id=u.id AND e.verified_at IS NOT NULL))) AS usable
            FROM user_accounts u WHERE u.id=$1`, [actor.id])).rows[0];
@@ -92,7 +93,7 @@ export class GuardianService {
       const guardianDob = (await loadAccountBirthDate(client, actor.id)).birthDate;
       const guardianMarked = guardianPersonId ? (await client.query<{ is_minor_protected: boolean }>('SELECT is_minor_protected FROM persons WHERE id=$1', [guardianPersonId])).rows[0]?.is_minor_protected : false;
       const claimedByAccount = person.is_claimed || person.claimed_user_id !== null
-        || (await client.query('SELECT 1 FROM user_accounts WHERE person_id=$1', [minorId])).rows.length > 0;
+        || (await client.query(`SELECT 1 FROM user_accounts u WHERE ${accountOwnsPersonSql('u','$1')}`, [minorId])).rows.length > 0;
       const refusal = guardianEligibility({
         minorBirthDateAd: isoDay(person.birth_date_ad), minorClaimedByAccount: claimedByAccount, hasVerifiedParentEdge: !!edge,
         guardianBirthDateAd: isoDay(guardianDob), guardianMarkedMinor: !!guardianMarked, guardianAccountUsable: !!acct?.usable,

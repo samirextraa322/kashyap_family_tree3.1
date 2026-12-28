@@ -1,3 +1,4 @@
+import { accountOwnsPersonSql, familySqlScopeEnabled } from '../../common/family/request-place';
 /**
  * One person can hold several accounts, so some pairs of accounts never count as a second opinion for each other.
  * This is that rule, in one place. A join that was undone no longer counts, and time alone changes nothing.
@@ -27,7 +28,7 @@ export function notIndependentSql(a: string, b: string): string {
 
 /** The inviter is the account that sent it, or whichever account holds the inviter's place now. */
 function oneStep(inviter: string, newcomer: string): string {
-  const same = (alias: string) => `(${alias}.inviter_user_id = ${inviter} OR ${alias}.inviter_person_id = (SELECT person_id FROM user_accounts WHERE id = ${inviter}))`;
+  const same = (alias: string) => familySqlScopeEnabled() ? `(${alias}.inviter_user_id = ${inviter} OR EXISTS(SELECT 1 FROM user_accounts holder WHERE holder.id=${inviter} AND ${accountOwnsPersonSql('holder',`${alias}.inviter_person_id`)}))` : `(${alias}.inviter_user_id = ${inviter} OR ${alias}.inviter_person_id = (SELECT person_id FROM user_accounts WHERE id = ${inviter}))`;
   // The aliases must differ from the callers' own: `newcomer` may be a column of the caller's qr_join_codes row.
   return `(EXISTS (SELECT 1 FROM relative_invitations ind_i WHERE ind_i.status = 'JOINED' AND ind_i.opened_by = ${newcomer} AND ${same('ind_i')})
     OR EXISTS (SELECT 1 FROM qr_join_codes ind_c WHERE ind_c.status = 'USED' AND ind_c.used_by = ${newcomer} AND ${same('ind_c')}))`;
@@ -48,6 +49,6 @@ function line(name: string, account: string): string {
     ) came CROSS JOIN LATERAL (
       SELECT came.inviter_user_id AS id
       UNION ALL
-      SELECT holder.id FROM user_accounts holder WHERE holder.person_id = came.inviter_person_id
+      SELECT holder.id FROM user_accounts holder WHERE ${accountOwnsPersonSql('holder','came.inviter_person_id')}
     ) up)`;
 }

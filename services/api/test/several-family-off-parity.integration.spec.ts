@@ -84,6 +84,11 @@ describe('T15 switch-off responses and database calls match 85c854a9', () => {
     await measure('chat-blocks-off','get','/chat/blocks');
     await measure('birthdays-off','get','/life/birthdays/upcoming');
     await measure('shraddha-off','get','/life/shraddha/upcoming');
+    await measure('notice-inbox-off','get','/notifications');
+    await measure('notice-follows-off','get','/notifications/follows');
+    await measure('notice-broadcasts-off','get','/notifications/broadcasts');
+    await measure('notice-follow-create-off','post','/notifications/follows',{targetType:'IMMEDIATE_FAMILY'});
+    await measure('account-export-off','get','/me/export');
     if(process.env.KFT_CAPTURE_OFF_BASELINE==='1')writeFileSync(baseline,JSON.stringify(measurements,null,2)+'\n');
     else expect(measurements).toEqual(JSON.parse(readFileSync(baseline,'utf8')));
   });

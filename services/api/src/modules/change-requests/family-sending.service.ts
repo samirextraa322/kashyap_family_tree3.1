@@ -1,3 +1,4 @@
+import { accountPersonSql } from '../../common/family/request-place';
 import { BadRequestException, ForbiddenException, HttpException, Injectable } from '@nestjs/common';
 import { createHash } from 'crypto';
 import type { PoolClient } from 'pg';
@@ -151,7 +152,7 @@ export class FamilySendingService {
     return this.db.transaction(async (client) => {
       // Before anything is read, so the same sending arriving twice at once waits and then finds itself.
       await this.familyAdd.lockRequester(client, userId);
-      const account = (await client.query('SELECT person_id FROM user_accounts WHERE id = $1', [userId])).rows[0];
+      const account = (await client.query(`SELECT ${accountPersonSql('local_account')} AS person_id FROM user_accounts local_account WHERE id = $1`, [userId])).rows[0];
       if (!account?.person_id) {
         throw new ForbiddenException({
           errorCode: 'REQUESTER_NOT_LINKED', message: 'Join the family tree before adding a relative',

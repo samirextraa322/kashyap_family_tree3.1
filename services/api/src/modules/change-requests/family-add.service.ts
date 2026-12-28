@@ -1,3 +1,4 @@
+import { accountPersonSql } from '../../common/family/request-place';
 import { branchHidden } from '../../database/repositories/branch-wall';
 import {
   BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, forwardRef,
@@ -381,7 +382,7 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
       // The same order of locks as a confirmation, so the two cannot deadlock.
       await client.query("SELECT pg_advisory_xact_lock(hashtext('kashyap_lineage_graph'))");
       const user = (await client.query(
-        `SELECT person_id, unlinked_profile FROM user_accounts
+        `SELECT ${accountPersonSql('local_account')} AS person_id, unlinked_profile FROM user_accounts local_account
           WHERE id = $1 AND is_active = TRUE AND is_suspended = FALSE AND deleted_at IS NULL FOR UPDATE`,
         [userId],
       )).rows[0];
@@ -463,7 +464,7 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
     return this.db.transaction(async (client) => {
       await client.query("SELECT pg_advisory_xact_lock(hashtext('kashyap_lineage_graph'))");
       const user = (await client.query(
-        `SELECT person_id FROM user_accounts
+        `SELECT ${accountPersonSql('local_account')} AS person_id FROM user_accounts local_account
           WHERE id = $1 AND is_active = TRUE AND is_suspended = FALSE AND deleted_at IS NULL FOR UPDATE`, [userId])).rows[0];
       const person = user?.person_id ? (await client.query(
         `SELECT id, version, gender FROM persons
@@ -568,7 +569,7 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
     )).rows;
     if (!held.length) return;
     const requester = (await client.query(
-      `SELECT 1 FROM user_accounts WHERE id = $1 AND person_id IS NOT NULL
+      `SELECT 1 FROM user_accounts local_account WHERE id = $1 AND ${accountPersonSql('local_account')} IS NOT NULL
           AND is_active = TRUE AND is_suspended = FALSE AND deleted_at IS NULL`,
       [first.requester_user_id],
     )).rowCount;
@@ -651,7 +652,7 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
       let chosen = older ? await this.couldAsk(client, proposal) : await this.confirmers(client, proposal, NOTICE_LIMIT);
       if (older && !chosen.length) throw unknownRequest();
       if (personId !== undefined) {
-        const account = (await client.query('SELECT id FROM user_accounts WHERE person_id = $1 AND id = ANY($2::uuid[])',
+        const account = (await client.query(`SELECT id FROM user_accounts local_account WHERE ${accountPersonSql('local_account')} = $1 AND id = ANY($2::uuid[])`,
           [personId, chosen])).rows[0]?.id as string | undefined;
         if (!account || !(await this.links.canSeePerson(client, userId, personId as string))) throw unknownRequest();
         chosen = [account];
@@ -704,7 +705,7 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
   async remindAfter(client: Query, requestId: string, now = new Date()): Promise<Map<string, string>> {
     const told = await this.toldToday(client, requestId, now);
     if (!told.size) return new Map();
-    const people = (await client.query('SELECT id, person_id FROM user_accounts WHERE id::text = ANY($1::text[])', [[...told.keys()]])).rows;
+    const people = (await client.query(`SELECT id, ${accountPersonSql('local_account')} AS person_id FROM user_accounts local_account WHERE id::text = ANY($1::text[])`, [[...told.keys()]])).rows;
     return new Map(people.map((row) => [row.person_id as string, new Date(told.get(row.id)!.getTime() + DAY_MS).toISOString()]));
   }
 
@@ -712,7 +713,7 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
   async visibleNames(client: PoolClient, accounts: string[], requesterUserId: string, limit: number) {
     if (!accounts.length) return [];
     const people = (await client.query<{ person_id: string }>(
-      `SELECT person_id FROM user_accounts WHERE id = ANY($1::uuid[]) ORDER BY array_position($1::uuid[], id)`, [accounts],
+      `SELECT ${accountPersonSql('local_account')} AS person_id FROM user_accounts local_account WHERE id = ANY($1::uuid[]) ORDER BY array_position($1::uuid[], id)`, [accounts],
     )).rows.map((row) => row.person_id);
     const seen = await this.links.visiblePeople(client, requesterUserId, people);
     const found = [];
@@ -930,7 +931,7 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
     const row = (await client.query(
       `SELECT u.id, u.unlinked_profile, p.id AS person_id, p.birth_date_ad::text AS birth_date_ad_text, p.birth_year_bs, p.birth_date_bs
          FROM user_accounts u
-         JOIN persons p ON p.id = u.person_id AND p.claimed_user_id = u.id
+         JOIN persons p ON p.id = ${accountPersonSql('u')} AND p.claimed_user_id = u.id
         WHERE u.id = $1 AND u.is_active = TRUE AND u.is_suspended = FALSE AND u.deleted_at IS NULL
           AND (u.is_phone_verified OR u.created_by_qr_at IS NOT NULL OR EXISTS (SELECT 1 FROM account_email_identities e
                                            WHERE e.user_id = u.id AND e.verified_at IS NOT NULL))
@@ -997,7 +998,7 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
         WHERE lr.status = 'committed' AND lr.created_person_id IS NOT NULL
           AND ((lr.parent_account_id = $1 AND lr.child_account_id = $2) OR (lr.parent_account_id = $2 AND lr.child_account_id = $1))
           AND lr.updated_at > NOW() - make_interval(days => $3)
-          AND lr.created_person_id IS DISTINCT FROM (SELECT person_id FROM user_accounts WHERE id = $1)
+          AND lr.created_person_id IS DISTINCT FROM (SELECT ${accountPersonSql('local_account')} FROM user_accounts local_account WHERE id = $1)
           AND NOT EXISTS (SELECT 1 FROM link_samples s WHERE s.link_request_id = lr.id AND s.status = 'kept')
        UNION ALL
        SELECT 1 WHERE ${notIndependentSql('$1::uuid', '$2::uuid')} OR ${onTrialSql('$2::uuid')}
@@ -1018,7 +1019,7 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
               UNION ALL SELECT e.b, 2 FROM edges e JOIN near n ON e.a = n.id)
        SELECT u.id FROM (SELECT id, min(d) AS d FROM all_near GROUP BY id) x
          JOIN persons p ON p.id = x.id AND p.claimed_user_id IS NOT NULL
-         JOIN user_accounts u ON u.id = p.claimed_user_id AND u.person_id = p.id
+         JOIN user_accounts u ON u.id = p.claimed_user_id AND ${accountPersonSql('u')} = p.id
         WHERE u.id <> $2
         ORDER BY x.d, u.id`,
       [p.targetPersonId, p.requesterUserId],

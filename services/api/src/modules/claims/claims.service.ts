@@ -1,3 +1,4 @@
+import { accountPersonSql } from '../../common/family/request-place';
 import { familySqlScopeEnabled } from '../../common/family/request-place';
 import { accountPersonInFamily } from './person-join';
 import { saveJoinProfile, applyRequestJoinProfile } from '../../database/repositories/join-profile';
@@ -1650,7 +1651,7 @@ export class ClaimsService {
   }
 
   private async validateFamilyRecusal(client: PoolClient, actor: AuthenticatedUser, claim: ClaimRecord) {
-    const actorUserRes = await client.query('SELECT person_id FROM user_accounts WHERE id = $1', [actor.id]);
+    const actorUserRes = await client.query(`SELECT ${accountPersonSql('local_account')} AS person_id FROM user_accounts local_account WHERE id = $1`, [actor.id]);
     const actorPersonId = actorUserRes.rows[0]?.person_id;
     if (!actorPersonId) return;
 

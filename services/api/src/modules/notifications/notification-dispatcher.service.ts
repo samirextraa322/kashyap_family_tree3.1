@@ -1,3 +1,4 @@
+import { noticeFamilyAccessSql } from './notice-family';
 import { eachFamilyJob, runFamilyJob } from '../../common/family/family-job';
 import { familySqlScopeEnabled, requestPlace } from '../../common/family/request-place';
 import { chatFamilySql } from '../chat';
@@ -646,7 +647,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
       p.workflow_enabled,p.chat_enabled,p.family_events_enabled,p.community_posts_enabled,p.birthdays_enabled,p.post_answers_enabled,
       p.quiet_hours_use_device_tz,p.quiet_hours_timezone
       FROM user_accounts u LEFT JOIN notification_preferences p ON p.user_id=u.id
-      WHERE u.id=$1 AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL`, [userId])).rows[0];
+      WHERE u.id=$1${familySqlScopeEnabled() && !['CALENDAR_','BIRTHDAY_','SHRADDHA_','CHAT_','COMMUNITY_'].some(prefix=>payload.action?.startsWith(prefix)) ? ` AND ${noticeFamilyAccessSql('u.id', '(SELECT family_id FROM audit_outbox WHERE id=$2::uuid)')}` : ''} AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL`, familySqlScopeEnabled() && !['CALENDAR_','BIRTHDAY_','SHRADDHA_','CHAT_','COMMUNITY_'].some(prefix=>payload.action?.startsWith(prefix)) ? [userId,payload.outboxId??null] : [userId])).rows[0];
     if (!current) return { status: 'SKIPPED', reason: 'Account is no longer active' };
     if (!notificationCategoryEnabled(payload.action, current)) return { status: 'SKIPPED', reason: 'Notification category disabled' };
     const enabled = channel === 'PUSH' ? current.push_enabled !== false
@@ -759,6 +760,17 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
         WHERE r.broadcast_id=$1 AND r.user_id=$2 AND ${broadcastEligibility()}`,
         [payload.entityId, userId]);
       if (!eligible.rows.length) return { status: 'SKIPPED', reason: 'Audience membership revoked' };
+    }
+    if (familySqlScopeEnabled() && payload.action===CLAIM_FOR_ADMIN
+      && !(await claimReviewers(this.db,payload.entityId)).includes(userId)) return {status:'SKIPPED',reason:'Review authority revoked'};
+    if (familySqlScopeEnabled() && [ADDITION_FOR_ADMIN,ADDITION_FOR_BRANCH].includes(payload.action)
+      && !(await additionReviewers(this.db,payload.entityId)).includes(userId)) return {status:'SKIPPED',reason:'Review authority revoked'};
+    if (familySqlScopeEnabled() && payload.action==='CHANGE_REQUEST_APPROVED_AND_MERGED') {
+      const currentRequest=(await this.db.query(`SELECT r.requester_user_id,r.target_person_id,o.actor_id
+        FROM genealogy_change_requests r JOIN audit_outbox o ON o.entity_id=r.id::text WHERE o.id=$1`,[payload.outboxId])).rows[0];
+      if (!currentRequest || (userId!==currentRequest.requester_user_id && userId!==currentRequest.actor_id
+        && (!currentRequest.target_person_id || !(await this.follows?.recipientsForPerson(currentRequest.target_person_id))?.includes(userId))))
+        return {status:'SKIPPED',reason:'Follow or visibility revoked'};
     }
     await this.requireDeliveryLease(dispatchId, leaseOwner);
     if (eligibilityOnly) return {status:'ELIGIBLE'};

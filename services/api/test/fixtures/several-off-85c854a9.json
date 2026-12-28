@@ -648,5 +648,118 @@
       "enabled": false,
       "items": []
     }
+  },
+  "notice-inbox-off": {
+    "calls": 11,
+    "status": 200,
+    "body": {
+      "items": [],
+      "unreadCount": 0,
+      "nextCursor": null
+    }
+  },
+  "notice-follows-off": {
+    "calls": 6,
+    "status": 200,
+    "body": []
+  },
+  "notice-broadcasts-off": {
+    "calls": 6,
+    "status": 200,
+    "body": []
+  },
+  "notice-follow-create-off": {
+    "calls": 7,
+    "status": 201,
+    "body": {
+      "id": "UUID_19",
+      "targetType": "IMMEDIATE_FAMILY",
+      "personId": "UUID_2",
+      "branchId": null,
+      "generation": null,
+      "relationshipGroup": null,
+      "createdAt": "TIME"
+    }
+  },
+  "account-export-off": {
+    "calls": 27,
+    "status": 200,
+    "body": {
+      "format": "kashyap-account-export",
+      "version": 1,
+      "generatedAt": "TIME",
+      "account": {
+        "id": "UUID_17",
+        "phoneNumber": "+9779800000001",
+        "email": null,
+        "emailVerifiedAt": null,
+        "preferredLanguage": "ne",
+        "consentGiven": false,
+        "consentVersion": null,
+        "consentTimestamp": null,
+        "createdAt": "TIME"
+      },
+      "person": {
+        "id": "UUID_2",
+        "gender": "MALE",
+        "livingStatus": "LIVING",
+        "generation": 1,
+        "birthYearBs": null,
+        "birthDateBs": null,
+        "birthDateAd": "1980-01-01",
+        "birthPlace": null,
+        "gotra": null,
+        "kuldevata": null,
+        "moolGhar": null,
+        "currentAddress": null,
+        "occupation": null,
+        "education": null,
+        "biography": null,
+        "phoneVisibility": "IMMEDIATE_FAMILY",
+        "addressVisibility": "IMMEDIATE_FAMILY",
+        "dobVisibility": "VERIFIED_COMMUNITY",
+        "createdAt": "TIME",
+        "updatedAt": "TIME"
+      },
+      "personNames": [
+        {
+          "language": "en",
+          "firstName": "Fictional",
+          "middleName": null,
+          "lastName": "Parity",
+          "fullName": "Fictional Parity",
+          "isPrimary": true
+        }
+      ],
+      "claims": [],
+      "rsvps": [],
+      "messages": [],
+      "communityPosts": [
+        {
+          "id": "UUID_16",
+          "title": "Fictional parity post",
+          "content": "Fictional parity words",
+          "category": "DISCUSSION",
+          "status": "PENDING",
+          "createdAt": "TIME",
+          "updatedAt": "TIME"
+        }
+      ],
+      "communityComments": [],
+      "familyTexts": [],
+      "mediaUploads": [],
+      "unplacedMemberships": [],
+      "relationPathDrafts": [],
+      "distantJoins": [],
+      "familyCodeJoinRequests": [],
+      "aloneDecisions": [],
+      "notificationPreferences": null,
+      "truncated": [],
+      "notes": [
+        "Contains only data about you or written by you. Other members' details are not included.",
+        "Media files are listed by name; download them from the app while signed in.",
+        "Family-tree records you did not write are kept under the family genealogy policy; ask an administrator to correct them."
+      ]
+    }
   }
 }

@@ -1,3 +1,5 @@
+import { selectedContentFamilySql } from '../../common/family/request-place';
+import { codeIssuerOwnsPersonSql } from '../../database/repositories/family-code-waiting';
 import {
   ConflictException,
   ForbiddenException,
@@ -141,8 +143,8 @@ export class FamilyCodesService {
     const res = await this.db.query<CodeRow>(
       `SELECT c.id, c.created_at, c.expires_at, c.use_count, c.max_uses
          FROM family_codes c
-         JOIN user_accounts u ON u.id = c.issuer_account_id AND u.person_id = c.issuer_person_id
-        WHERE c.issuer_account_id = $1 AND c.revoked_at IS NULL AND c.expires_at > CURRENT_TIMESTAMP
+         JOIN user_accounts u ON u.id = c.issuer_account_id AND ${codeIssuerOwnsPersonSql('u')}
+        WHERE c.issuer_account_id = $1${selectedContentFamilySql('(SELECT family_id FROM persons WHERE id=c.issuer_person_id)')} AND c.revoked_at IS NULL AND c.expires_at > CURRENT_TIMESTAMP
         ORDER BY c.created_at DESC, c.id`,
       [actor.id],
     );

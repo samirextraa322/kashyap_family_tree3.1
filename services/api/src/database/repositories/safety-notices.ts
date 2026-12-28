@@ -1,3 +1,5 @@
+import { accountPersonSql, familySqlScopeEnabled } from '../../common/family/request-place';
+import { runFamilyJob } from '../../common/family/family-job';
 import type { PoolClient } from 'pg';
 import type { AuditOutboxRepository } from './audit-outbox.repository';
 import { CLOSE_RELATIVES_SQL } from './close-relatives-sql';
@@ -27,9 +29,14 @@ export const isSafetyNotice = (action: string): action is SafetyNotice => Object
 type Notice = { action: SafetyNotice; entityType: string; entityId: string; actorId: string };
 
 /** The one who showed the code, and the close family who may see this person. Never the account itself. */
-export async function tellAccountKeepers(tx: PoolClient, audit: AuditOutboxRepository, accountId: string, notice: Omit<Notice, 'actorId'>): Promise<void> {
+export async function tellAccountKeepers(tx: PoolClient, audit: AuditOutboxRepository, accountId: string, notice: Omit<Notice, 'actorId'>, scoped=false): Promise<void> {
+  if (familySqlScopeEnabled() && !scoped) {
+    const places=(await tx.query<{family_id:string}>("SELECT family_id FROM family_memberships WHERE account_id=$1 AND status='ACTIVE' ORDER BY family_id",[accountId])).rows;
+    for(const place of places)await runFamilyJob(place.family_id,()=>tellAccountKeepers(tx,audit,accountId,notice,true));
+    return;
+  }
   const own = (await tx.query<{ person_id: string | null; hidden: boolean }>(
-    "SELECT u.person_id, p.profile_visibility = 'PRIVATE' AS hidden FROM user_accounts u LEFT JOIN persons p ON p.id = u.person_id WHERE u.id = $1", [accountId])).rows[0];
+    `SELECT ${accountPersonSql('u')} AS person_id, p.profile_visibility = 'PRIVATE' AS hidden FROM user_accounts u LEFT JOIN persons p ON p.id = ${accountPersonSql('u')} WHERE u.id = $1`, [accountId])).rows[0];
   if (!own?.person_id) return;
   const near = (await tx.query<{ person_id: string; relation: string }>(CLOSE_RELATIVES_SQL, [own.person_id, null])).rows
     // Someone who keeps their page to themselves is not announced to their brothers and sisters.

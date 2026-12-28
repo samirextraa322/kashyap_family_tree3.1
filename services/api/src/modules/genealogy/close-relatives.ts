@@ -1,3 +1,4 @@
+import { accountPersonSql, familySqlScopeEnabled } from '../../common/family/request-place';
 import type { QueryResultRow } from 'pg';
 import type { CloseRelation } from '@kashyap/contracts';
 import { CLOSE_RELATIVES_SQL } from '../../database/repositories/close-relatives-sql';
@@ -30,9 +31,9 @@ export async function tellCloseFamily(tx: Runner, outboxId: string, personId: st
   const hidden = (await tx.query<{ profile_visibility: string }>('SELECT profile_visibility FROM persons WHERE id = $1', [personId])).rows[0]?.profile_visibility === 'PRIVATE';
   const near = (await closeRelatives(tx, personId)).filter((relative) => !hidden || relative.relation !== 'SIBLING').map((relative) => relative.personId);
   await tx.query(
-    `INSERT INTO notification_inbox (outbox_id, recipient_user_id, category, action, message, destination)
-     SELECT $1, u.id, 'WORKFLOW', 'RELATIVE_JOINED', $4, '/link-requests'
-       FROM persons p JOIN user_accounts u ON u.id = p.claimed_user_id AND u.person_id = p.id
+    `INSERT INTO notification_inbox (outbox_id, recipient_user_id, category, action, message, destination${familySqlScopeEnabled() ? ",family_id" : ""})
+     SELECT $1, u.id, 'WORKFLOW', 'RELATIVE_JOINED', $4, '/link-requests'${familySqlScopeEnabled() ? ',(SELECT family_id FROM audit_outbox WHERE id=$1)' : ''}
+       FROM persons p JOIN user_accounts u ON u.id = p.claimed_user_id AND ${accountPersonSql('u')} = p.id
        LEFT JOIN notification_preferences np ON np.user_id = u.id
       WHERE p.id = ANY($2::uuid[]) AND u.id <> ALL($3::uuid[]) AND u.is_active AND NOT u.is_suspended AND u.deleted_at IS NULL
         AND COALESCE(np.in_app_enabled, TRUE) AND COALESCE(np.workflow_enabled, TRUE)

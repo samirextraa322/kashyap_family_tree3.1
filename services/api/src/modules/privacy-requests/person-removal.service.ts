@@ -1,3 +1,4 @@
+import { accountOwnsPersonSql } from '../../common/family/request-place';
 import { inFamilySql, FIRST_FAMILY_ID } from '../../database/repositories/families';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Role } from '@kashyap/contracts';
@@ -169,7 +170,7 @@ export class PersonRemovalService {
   private async assertRedactable(client: { query: DatabaseService['query'] }, personId: string): Promise<void> {
     const p = (await client.query<{ is_claimed: boolean; claimed_user_id: string | null; living_status: string; privacy_redacted_at: Date | null; has_account: boolean }>(
       `SELECT p.is_claimed, p.claimed_user_id, p.living_status, p.privacy_redacted_at,
-              EXISTS (SELECT 1 FROM user_accounts a WHERE a.person_id = p.id) AS has_account
+              EXISTS (SELECT 1 FROM user_accounts a WHERE ${accountOwnsPersonSql('a','p.id')}) AS has_account
          FROM persons p WHERE p.id = $1 FOR UPDATE`, [personId])).rows[0];
     if (!p) throw new NotFoundException('Person not found');
     if (p.privacy_redacted_at) throw new ConflictException({ code: 'PERSON_ALREADY_REDACTED', message: 'This record is already redacted' });

@@ -1,3 +1,4 @@
+import { accountPersonSql, accountOwnsPersonSql } from '../common/family/request-place';
 import {ForbiddenException} from '@nestjs/common';
 import {Role} from '@kashyap/contracts';
 
@@ -18,7 +19,7 @@ function hasReviewAuthority(context: EvidenceContext, viewer: Viewer): boolean {
 }
 
 async function actorPerson(db: Queryable, viewer: Viewer): Promise<string | null> {
-  return (await db.query('SELECT person_id FROM user_accounts WHERE id=$1', [viewer.id])).rows[0]?.person_id || null;
+  return (await db.query(`SELECT ${accountPersonSql('u')} AS person_id FROM user_accounts u WHERE id=$1`, [viewer.id])).rows[0]?.person_id || null;
 }
 
 async function independent(db: Queryable, context: EvidenceContext, person: string | null): Promise<boolean> {

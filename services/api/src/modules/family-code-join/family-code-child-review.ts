@@ -1,3 +1,4 @@
+import { accountPersonSql } from '../../common/family/request-place';
 import { ConflictException } from '@nestjs/common';
 import { createHash } from 'crypto';
 import type { PoolClient } from 'pg';
@@ -10,7 +11,7 @@ export async function childConfirmers(tx: PoolClient, req: JoinRequestRow, targe
   const admins = await activeFamilyAdmins(tx, req.family_id, { targetPersonId: targetId, excludeAccountId: req.account_id });
   const parents = (await tx.query<{ id: string }>(
     `SELECT u.id FROM parent_links l JOIN persons p ON p.id = l.parent_id AND p.is_archived = FALSE
-       JOIN user_accounts u ON u.person_id = p.id AND p.claimed_user_id = u.id AND p.is_claimed = TRUE
+       JOIN user_accounts u ON ${accountPersonSql('u')} = p.id AND p.claimed_user_id = u.id AND p.is_claimed = TRUE
       WHERE l.child_id = $1 AND l.family_id = $2 AND p.family_id = $2 AND l.confidence = 'VERIFIED'
         AND u.id <> $3 FOR SHARE OF l, p, u`, [targetId, req.family_id, req.account_id],
   )).rows.map((r) => r.id);

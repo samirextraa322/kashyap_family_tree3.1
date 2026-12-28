@@ -1,3 +1,4 @@
+import { familySqlScopeEnabled } from '../../common/family/request-place';
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { DatabaseService } from '../../database/database.service';
@@ -22,8 +23,9 @@ export const DATA_EXPORT_AUDIT_ACTION = 'ACCOUNT_DATA_EXPORTED';
 type Row = Record<string, unknown>;
 
 export interface AccountDataExport {
+  families?: Array<{[section:string]:unknown;familyId:string; membershipStatus:string; person:Row|null; personNames:Row[]; communityPosts:Row[]; communityComments:Row[]; rsvps:Row[]; messages:Row[]}>;
   format: 'kashyap-account-export';
-  version: 1;
+  version: 1 | 2;
   generatedAt: string;
   account: Row | null;
   person: Row | null;
@@ -76,6 +78,8 @@ export class ProfileExportService {
       [DATA_EXPORT_AUDIT_ACTION, userId, now.toISOString(), DATA_EXPORT_RATE_LIMIT_MINUTES],
     );
     if (recent.rows.length) throw exportRateLimited();
+
+    if (familySqlScopeEnabled()) return this.buildSeveralExport(userId,now,tx);
 
     const cap = DATA_EXPORT_SECTION_CAP;
     const truncated: string[] = [];
@@ -237,4 +241,80 @@ export class ProfileExportService {
     }, tx);
     return result;
   }
+  /** Account-only route: never borrows the selected family's identity or reads relatives' fields. */
+  private async buildSeveralExport(userId:string,now:Date,tx:PoolClient):Promise<AccountDataExport> {
+    const account=(await tx.query(`SELECT a.id,a.preferred_language AS "preferredLanguage",e.email,
+      a.phone_number AS "phoneNumber",a.unlinked_profile AS "personalProfile",a.privacy_settings AS "privacySettings",a.created_at AS "createdAt" FROM user_accounts a
+      LEFT JOIN account_email_identities e ON e.user_id=a.id WHERE a.id=$1 FOR SHARE OF a`,[userId])).rows[0]??null;
+    const places=(await tx.query<{family_id:string;status:string;person_id:string|null}>(
+      `SELECT own.family_id,COALESCE(m.status,'REQUESTED') AS status,m.person_id FROM (
+        SELECT family_id FROM family_memberships WHERE account_id=$1
+        UNION SELECT family_id FROM unplaced_memberships WHERE account_id=$1
+        UNION SELECT family_id FROM family_code_join_requests WHERE account_id=$1
+        UNION SELECT family_id FROM distant_relative_joins WHERE opened_by=$1
+        UNION SELECT family_id FROM relation_path_drafts WHERE author_user_id=$1
+        UNION SELECT family_id FROM community_posts WHERE author_user_id=$1
+      ) own LEFT JOIN family_memberships m ON m.family_id=own.family_id AND m.account_id=$1 ORDER BY own.family_id`,[userId])).rows;
+    const truncated:string[]=[];
+    const rows=async(section:string,sql:string,params:unknown[]):Promise<Row[]>=>{
+      const found=(await tx.query(sql,params)).rows;
+      if(found.length>DATA_EXPORT_SECTION_CAP)truncated.push(section);
+      return found.slice(0,DATA_EXPORT_SECTION_CAP);
+    };
+    const families:NonNullable<AccountDataExport['families']>=[];
+    for(const place of places){
+      const familyId=place.family_id,active=place.status==='ACTIVE';
+      const person=active?(await tx.query(`SELECT id,gender,living_status AS "livingStatus",birth_date_ad::text AS "birthDateAd",
+        birth_date_bs AS "birthDateBs",birth_place AS "birthPlace",biography,occupation,education,
+        phone_visibility AS "phoneVisibility",address_visibility AS "addressVisibility",dob_visibility AS "dobVisibility"
+        FROM persons WHERE id=$1 AND family_id=$2 AND claimed_user_id=$3`,[place.person_id,familyId,userId])).rows[0]??null:null;
+      const personNames=person?(await tx.query(`SELECT language,full_name AS "fullName",is_primary AS "isPrimary"
+        FROM person_names WHERE person_id=$1 ORDER BY id`,[person.id])).rows:[];
+      const params=[userId,familyId,DATA_EXPORT_SECTION_CAP+1];
+      const communityPosts=await rows(familyId+':posts',`SELECT id,title,content,category,status FROM community_posts
+        WHERE author_user_id=$1 AND family_id=$2 AND deleted_at IS NULL ORDER BY id LIMIT $3`,params);
+      const communityComments=await rows(familyId+':comments',`SELECT c.id,c.content,c.post_id AS "postId" FROM community_comments c
+        JOIN community_posts p ON p.id=c.post_id WHERE c.author_user_id=$1 AND p.family_id=$2 AND c.deleted_at IS NULL ORDER BY c.id LIMIT $3`,params);
+      // An answer belongs to the account; event names and dates belong to the host and are omitted.
+      const rsvps=await rows(familyId+':rsvps',`SELECT i.event_id AS "eventId",i.rsvp_status AS "rsvpStatus",i.notes
+        FROM event_invitations i JOIN calendar_events e ON e.id=i.event_id
+        WHERE i.invited_user_id=$1 AND e.family_id=$2 ORDER BY i.id LIMIT $3`,params);
+      const messages=await rows(familyId+':messages',`SELECT m.id,m.message_text AS text,m.conversation_id AS "conversationId"
+        FROM chat_messages m JOIN chat_conversations c ON c.id=m.conversation_id
+        WHERE m.sender_id=$1 AND c.family_id=$2 AND m.deleted_at IS NULL ORDER BY m.id LIMIT $3`,params);
+      const claims=await rows(familyId+':claims',`SELECT c.id,c.status,c.relationship_description AS "relationshipDescription",
+        c.statement_of_truth AS "statementOfTruth",c.created_at AS "createdAt" FROM profile_claims c JOIN persons p ON p.id=c.target_person_id
+        WHERE c.claimant_user_id=$1 AND p.family_id=$2 ORDER BY c.id LIMIT $3`,params);
+      const familyTexts=await rows(familyId+':familyTexts',`SELECT d.family_topic AS topic,r.state,r.content_nepali AS text,r.told_by AS "toldBy"
+        FROM cultural_revisions r JOIN cultural_documents d ON d.id=r.document_id WHERE r.author_id=$1 AND d.family_id=$2
+        AND d.family_topic IS NOT NULL ORDER BY r.created_at LIMIT $3`,params);
+      const unplacedMemberships=await rows(familyId+':unplacedMemberships',`SELECT id,status,note,created_at AS "createdAt",ended_at AS "endedAt"
+        FROM unplaced_memberships WHERE account_id=$1 AND family_id=$2 ORDER BY id LIMIT $3`,params);
+      const relationPathDrafts=await rows(familyId+':relationPathDrafts',`SELECT id,target_name AS "targetName",status,created_at AS "createdAt"
+        FROM relation_path_drafts WHERE author_user_id=$1 AND family_id=$2 ORDER BY id LIMIT $3`,params);
+      const distantJoins=await rows(familyId+':distantJoins',`SELECT id,way,status,created_at AS "createdAt" FROM distant_relative_joins
+        WHERE opened_by=$1 AND family_id=$2 ORDER BY id LIMIT $3`,params);
+      const familyCodeJoinRequests=await rows(familyId+':familyCodeJoinRequests',`SELECT id,kind,status,note,proposed_name AS "proposedName",
+        created_at AS "createdAt" FROM family_code_join_requests WHERE account_id=$1 AND family_id=$2 ORDER BY id LIMIT $3`,params);
+      const aloneDecisions=await rows(familyId+':aloneDecisions',`SELECT id,decided_at AS "decidedAt",undone_at AS "undoneAt" FROM sole_admin_decisions
+        WHERE account_id=$1 AND family_id=$2 ORDER BY id LIMIT $3`,params);
+      families.push({familyId,membershipStatus:place.status,person,personNames,communityPosts,communityComments,rsvps,messages,
+        claims,familyTexts,unplacedMemberships,relationPathDrafts,distantJoins,familyCodeJoinRequests,aloneDecisions});
+    }
+    const messages=await rows('personalMessages',`SELECT m.id,m.message_text AS text,m.conversation_id AS "conversationId"
+      FROM chat_messages m JOIN chat_conversations c ON c.id=m.conversation_id WHERE m.sender_id=$1 AND c.family_id IS NULL
+      AND c.conversation_type='DIRECT' AND m.deleted_at IS NULL ORDER BY m.id LIMIT $2`,[userId,DATA_EXPORT_SECTION_CAP+1]);
+    const mediaUploads=await rows('mediaUploads',`SELECT id,file_name AS "fileName",mime_type AS "mimeType",byte_size AS "byteSize"
+      FROM media_assets WHERE uploader_user_id=$1 ORDER BY id LIMIT $2`,[userId,DATA_EXPORT_SECTION_CAP+1]);
+    const notificationPreferences=(await tx.query(`SELECT push_enabled AS "pushEnabled",sms_enabled AS "smsEnabled"
+      FROM notification_preferences WHERE user_id=$1`,[userId])).rows[0]??null;
+    const result:AccountDataExport={format:'kashyap-account-export',version:2,generatedAt:now.toISOString(),account,families,
+      person:null,personNames:[],claims:[],rsvps:[],messages,communityPosts:[],communityComments:[],familyTexts:[],mediaUploads,
+      unplacedMemberships:[],relationPathDrafts:[],distantJoins:[],familyCodeJoinRequests:[],aloneDecisions:[],notificationPreferences,truncated,
+      notes:['Family records are grouped by source. Only your own records and writing are included; event details and other people are omitted.']};
+    await this.auditOutboxRepo.recordAuditIntent({action:DATA_EXPORT_AUDIT_ACTION,entityType:'USER_ACCOUNT',entityId:userId,
+      actorId:userId,actorRole:'MEMBER',newValue:{familyCount:families.length,truncated}},tx);
+    return result;
+  }
+
 }

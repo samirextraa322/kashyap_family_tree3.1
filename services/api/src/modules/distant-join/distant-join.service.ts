@@ -1,3 +1,4 @@
+import { accountPersonSql } from '../../common/family/request-place';
 import { additionReviewers } from '../../database/repositories/addition-reviewers';
 import { ALONE_NOTE, holdFamilyAdmins, mayDecideAlone, recordAloneDecision, runsFamily } from '../../database/repositories/second-person';
 import {
@@ -2329,14 +2330,14 @@ export class DistantJoinService {
     const candidates = (await tx.query<{ account_id: string; person_id: string | null }>(
       `WITH RECURSIVE
          ${branchMembershipCtes('$1::uuid')}
-       SELECT fm.account_id, u.person_id
+       SELECT fm.account_id, ${accountPersonSql('u')} AS person_id
          FROM family_memberships fm
          JOIN user_accounts u ON u.id = fm.account_id
         WHERE fm.family_id = $1 AND fm.status = 'ACTIVE' AND fm.role IN ('OWNER', 'ADMIN')
           AND fm.account_id <> $2
           AND u.is_active = TRUE AND NOT u.is_suspended AND u.deleted_at IS NULL
-          AND (u.person_id IS NULL OR NOT EXISTS (
-                SELECT 1 FROM bmembers m WHERE m.person_id = u.person_id AND m.private = TRUE))
+          AND (${accountPersonSql('u')} IS NULL OR NOT EXISTS (
+                SELECT 1 FROM bmembers m WHERE m.person_id = ${accountPersonSql('u')} AND m.private = TRUE))
         ORDER BY (fm.role = 'OWNER') DESC, fm.created_at ASC, fm.account_id ASC`,
       [row.family_id, row.account_id],
     )).rows;

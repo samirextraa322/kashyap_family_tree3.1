@@ -1,3 +1,4 @@
+import { accountPersonSql } from '../../common/family/request-place';
 import type { DatabaseService } from '../../database/database.service';
 
 interface Said { ne: string; en: string }
@@ -112,7 +113,7 @@ export async function requestNotices(
     changes: Record<string, string> | null; reader_person_id: string | null; status: string | null;
   }>(
     `SELECT n.id, n.action, o.actor_id, r.request_type, r.requester_user_id AS requester, r.target_person_id, c.claimant_user_id AS claimant,
-            r.proposed_changes AS changes, r.status, (SELECT person_id FROM user_accounts WHERE id = $2) AS reader_person_id
+            r.proposed_changes AS changes, r.status, (SELECT ${accountPersonSql('reader')} FROM user_accounts reader WHERE id = $2) AS reader_person_id
        FROM notification_inbox n JOIN audit_outbox o ON o.id = n.outbox_id
        LEFT JOIN genealogy_change_requests r ON o.entity_type IN ('CHANGE_REQUEST','GENEALOGY_CHANGE_REQUEST') AND r.id::text = o.entity_id
        LEFT JOIN profile_claims c ON o.entity_type = 'PROFILE_CLAIM' AND c.id::text = o.entity_id

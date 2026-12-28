@@ -1,11 +1,12 @@
+import { accountPersonSql, selectedContentFamilySql, selectedFamilySql, selectedAccountRolesSql, selectedRoleSql } from '../../common/family/request-place';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Role } from '@kashyap/contracts';
 import { DatabaseService } from '../../database/database.service';
 import { GenealogyService } from '../genealogy/genealogy.service';
 import type { ViewerContext } from '../genealogy';
-import { AuthenticatedUser } from '../auth/decorators/current-user.decorator';
+import { AuthenticatedUser } from '../auth';
 import { uuid, allowedFields } from '../../common/validation/request-fields';
-import { member } from '../auth/membership.policy';
+import { member } from '../auth';
 
 type TargetType='PERSON'|'IMMEDIATE_FAMILY'|'BRANCH'|'GENERATION'|'RELATIONSHIP_GROUP';
 const groups=['PARENTS','CHILDREN','SPOUSES','SIBLINGS'] as const;
@@ -16,7 +17,7 @@ export class NotificationFollowsService {
   constructor(private readonly db:DatabaseService,private readonly genealogy:GenealogyService){}
   private async ownedPerson(user:AuthenticatedUser):Promise<string>{
     member(user);
-    const row=(await this.db.query(`SELECT person_id FROM user_accounts
+    const row=(await this.db.query(`SELECT ${accountPersonSql('u')} AS person_id FROM user_accounts u
       WHERE id=$1 AND is_active=TRUE AND is_suspended=FALSE AND deleted_at IS NULL`,[user.id])).rows[0];
     if(!row?.person_id)throw new ForbiddenException('A verified, linked person is required for family follows');
     return row.person_id;
@@ -28,15 +29,16 @@ export class NotificationFollowsService {
   }
   private async visiblePerson(id:string,viewer:ViewerContext|undefined){
     if(!viewer)throw new NotFoundException('Person not found');
+    if(selectedFamilySql() && !(await this.db.query(`SELECT 1 FROM persons WHERE id=$1${selectedContentFamilySql('family_id')}`,[id])).rows.length)throw new NotFoundException('Person not found');
     await this.genealogy.getOpenPerson(id,viewer);
   }
   private async accessibleBranch(id:string,user:AuthenticatedUser){
     member(user);
-    const branch=await this.db.query('SELECT id FROM branches WHERE id=$1',[id]);
+    const branch=await this.db.query(`SELECT id FROM branches WHERE id=$1${selectedContentFamilySql('family_id')}`,[id]);
     if(!branch.rows.length)throw new NotFoundException('Branch not found');
     if(!user.roles.some(r=>globalRoles.includes(r))&&
       !user.roleAssignments.some(r=>r.branchId===id && ![Role.GUEST,Role.REGISTERED_USER].includes(r.role))&&
-      !(await this.db.query('SELECT 1 FROM user_accounts u JOIN persons p ON p.id=u.person_id WHERE u.id=$1 AND p.branch_id=$2',[user.id,id])).rows.length)
+      !(await this.db.query(`SELECT 1 FROM user_accounts u JOIN persons p ON p.id=${accountPersonSql('u')} WHERE u.id=$1 AND p.branch_id=$2`,[user.id,id])).rows.length)
       throw new ForbiddenException('Branch membership is required for this follow');
   }
   async create(user:AuthenticatedUser,body:any){
@@ -65,8 +67,8 @@ export class NotificationFollowsService {
       }else if(body.generation!==undefined)throw new BadRequestException('Invalid branch follow fields');
     }
     const key=[person??branch,generation,group].filter(x=>x!==null).join(':');
-    return (await this.db.query(`INSERT INTO notification_follows(user_id,target_type,target_key,person_id,branch_id,generation,relationship_group)
-      VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(user_id,target_type,target_key)
+    return (await this.db.query(`INSERT INTO notification_follows(user_id,target_type,target_key,person_id,branch_id,generation,relationship_group${selectedFamilySql() ? ",family_id" : ""})
+      VALUES($1,$2,$3,$4,$5,$6,$7${selectedFamilySql() ? `,${selectedFamilySql()}` : ""}) ON CONFLICT(user_id,target_type,target_key)
       DO UPDATE SET target_key=EXCLUDED.target_key
       RETURNING id,target_type AS "targetType",person_id AS "personId",branch_id AS "branchId",
         generation,relationship_group AS "relationshipGroup",created_at AS "createdAt"`,
@@ -76,7 +78,7 @@ export class NotificationFollowsService {
     member(user);
     const rows=(await this.db.query(`SELECT id,target_type AS "targetType",person_id AS "personId",branch_id AS "branchId",
       generation,relationship_group AS "relationshipGroup",created_at AS "createdAt"
-      FROM notification_follows WHERE user_id=$1 ORDER BY created_at DESC,id DESC LIMIT 200`,[user.id])).rows;
+      FROM notification_follows WHERE user_id=$1${selectedContentFamilySql('family_id')} ORDER BY created_at DESC,id DESC LIMIT 200`,[user.id])).rows;
     const viewer=known??(rows.some(r=>r.targetType==='PERSON')?await this.viewer(user):undefined);
     const result=[];
     for(const row of rows){
@@ -92,7 +94,7 @@ export class NotificationFollowsService {
   }
   async remove(user:AuthenticatedUser,id:string){
     member(user);uuid(id,'follow');
-    const row=await this.db.query('DELETE FROM notification_follows WHERE id=$1 AND user_id=$2 RETURNING id',[id,user.id]);
+    const row=await this.db.query(`DELETE FROM notification_follows WHERE id=$1 AND user_id=$2${selectedContentFamilySql('family_id')} RETURNING id`,[id,user.id]);
     if(!row.rows.length)throw new NotFoundException('Follow not found');
     return {removed:true};
   }
@@ -103,7 +105,7 @@ export class NotificationFollowsService {
     if(!target)return [];
     const results=await this.db.query(`SELECT DISTINCT f.user_id,f.id AS follow_id FROM notification_follows f
       JOIN user_accounts u ON u.id=f.user_id AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
-      WHERE (f.target_type='PERSON' AND f.person_id=$1)
+      WHERE ${selectedFamilySql() ? `f.family_id=${selectedFamilySql()} AND` : ''} ((f.target_type='PERSON' AND f.person_id=$1)
       OR (f.target_type='BRANCH' AND f.branch_id=$2)
       OR (f.target_type='GENERATION' AND f.branch_id=$2 AND f.generation=$3)
       OR (f.target_type IN ('IMMEDIATE_FAMILY','RELATIONSHIP_GROUP') AND (
@@ -117,16 +119,16 @@ export class NotificationFollowsService {
         OR (f.relationship_group='SIBLINGS' AND EXISTS(SELECT 1 FROM parent_links a
           JOIN parent_links b ON a.parent_id=b.parent_id WHERE a.child_id=f.person_id AND b.child_id=$1
           AND f.person_id<>$1 AND a.confidence='VERIFIED' AND b.confidence='VERIFIED'))
-      ))`,[personId,target.branch_id,target.generation]);
+      )))`,[personId,target.branch_id,target.generation]);
     const permitted:string[]=[];
     for(const row of results.rows){
-      const u=(await this.db.query(`SELECT u.id,u.person_id,array_agg(DISTINCT r.role) FILTER(WHERE r.role IS NOT NULL) AS roles,
+      const u=(await this.db.query(`SELECT u.id,${accountPersonSql('u')} AS person_id,${selectedAccountRolesSql('u.id') ? selectedAccountRolesSql('u.id') + ' AS roles, ARRAY[]::uuid[] AS branches FROM user_accounts u WHERE u.id=$1' : `array_agg(DISTINCT r.role) FILTER(WHERE r.role IS NOT NULL) AS roles,
         array_agg(DISTINCT r.branch_id) FILTER(WHERE r.branch_id IS NOT NULL) AS branches
         FROM user_accounts u LEFT JOIN user_roles r ON r.user_id=u.id WHERE u.id=$1
-        GROUP BY u.id,u.person_id`,[row.user_id])).rows[0];
+        GROUP BY u.id,u.person_id`}`,[row.user_id])).rows[0];
       if(!u||!u.roles?.some((r:Role)=>r!==Role.GUEST&&r!==Role.REGISTERED_USER))continue;
       const context={id:u.id,personId:u.person_id,roles:u.roles as Role[],branchIds:(u.branches??[]) as string[],
-        roleAssignments:(await this.db.query('SELECT role,branch_id AS "branchId" FROM user_roles WHERE user_id=$1',[u.id])).rows};
+        roleAssignments:(await this.db.query(`SELECT role,branch_id AS "branchId" FROM user_roles r WHERE user_id=$1${selectedRoleSql('r')}`,[u.id])).rows};
       const viewer=await this.viewer(context as AuthenticatedUser);
       const follows=await this.list(context as AuthenticatedUser,viewer);
       if(!follows.some(f=>f.id===row.follow_id))continue;

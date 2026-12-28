@@ -124,7 +124,7 @@ export async function handOverGroup(client: PoolClient, conversationId: string):
     `UPDATE chat_participants SET group_role = 'OWNER' WHERE conversation_id = $1 AND user_id = (
        SELECT p.user_id FROM chat_participants p JOIN user_accounts u ON u.id = p.user_id
         WHERE p.conversation_id = $1 AND p.left_at IS NULL AND p.removed_at IS NULL
-          AND u.is_active AND NOT u.is_suspended AND u.deleted_at IS NULL AND u.person_id IS NOT NULL
+          AND u.is_active AND NOT u.is_suspended AND u.deleted_at IS NULL AND ${familySqlScopeEnabled() ? `EXISTS(SELECT 1 FROM family_memberships owner_place JOIN chat_conversations owner_chat ON owner_chat.id=p.conversation_id WHERE owner_place.account_id=u.id AND owner_place.status='ACTIVE' AND owner_place.person_id IS NOT NULL AND (owner_chat.family_id IS NULL OR owner_place.family_id=owner_chat.family_id))` : 'u.person_id IS NOT NULL'}
         ORDER BY (p.group_role = 'ADMIN') DESC, p.joined_at, p.user_id LIMIT 1)`,
     [conversationId],
   );

@@ -1,3 +1,4 @@
+import { accountPersonSql } from '../../common/family/request-place';
 import { ConflictException } from '@nestjs/common';
 import { anyPrivateBranch, type RequestBranch, requestBranch, seesRequest } from './branch-wall';
 import { inFamilySql, requestFamilySql } from './families';
@@ -44,15 +45,15 @@ export async function additionReviewers(db: Query, requestId: string): Promise<s
         AND (u.id = ANY($2::uuid[]) OR EXISTS (SELECT 1 FROM user_roles a WHERE a.user_id = u.id
               AND (a.role = 'SUPER_ADMIN' OR (r.status <> 'ESCALATED' AND a.role IN ('BRANCH_ADMIN', 'BRANCH_VERIFIER')
                     AND a.branch_id = t.branch_id))))
-        AND (u.person_id IS NULL OR u.person_id IS DISTINCT FROM r.decides_id)
+        AND (${accountPersonSql('u')} IS NULL OR ${accountPersonSql('u')} IS DISTINCT FROM r.decides_id)
         AND NOT EXISTS (SELECT 1 FROM parent_links l
-              WHERE (l.parent_id = u.person_id AND l.child_id = r.decides_id)
-                 OR (l.parent_id = r.decides_id AND l.child_id = u.person_id))
+              WHERE (l.parent_id = ${accountPersonSql('u')} AND l.child_id = r.decides_id)
+                 OR (l.parent_id = r.decides_id AND l.child_id = ${accountPersonSql('u')}))
         AND NOT EXISTS (SELECT 1 FROM spouse_links s
-              WHERE (s.person_id = u.person_id AND s.spouse_id = r.decides_id)
-                 OR (s.person_id = r.decides_id AND s.spouse_id = u.person_id))
+              WHERE (s.person_id = ${accountPersonSql('u')} AND s.spouse_id = r.decides_id)
+                 OR (s.person_id = r.decides_id AND s.spouse_id = ${accountPersonSql('u')}))
         AND NOT (r.request_type = 'ADD_ME' AND EXISTS (SELECT 1 FROM parent_links a JOIN parent_links b ON a.parent_id = b.parent_id
-              WHERE a.child_id = u.person_id AND b.child_id = r.decides_id))
+              WHERE a.child_id = ${accountPersonSql('u')} AND b.child_id = r.decides_id))
       ORDER BY u.id`,
     [requestId, branchAdmins],
   );
@@ -86,13 +87,13 @@ export async function claimReviewers(db: Query, claimId: string): Promise<string
         AND ${inFamilySql('u.id', 't.family_id')}
         AND (u.id = ANY($2::uuid[]) OR EXISTS (SELECT 1 FROM user_roles a WHERE a.user_id = u.id
               AND (a.role = 'SUPER_ADMIN' OR (a.role IN ('BRANCH_ADMIN', 'BRANCH_VERIFIER') AND a.branch_id = t.branch_id))))
-        AND u.person_id IS DISTINCT FROM c.target_person_id
+        AND ${accountPersonSql('u')} IS DISTINCT FROM c.target_person_id
         AND NOT EXISTS (SELECT 1 FROM parent_links l
-              WHERE (l.parent_id = u.person_id AND l.child_id = t.id) OR (l.parent_id = t.id AND l.child_id = u.person_id))
+              WHERE (l.parent_id = ${accountPersonSql('u')} AND l.child_id = t.id) OR (l.parent_id = t.id AND l.child_id = ${accountPersonSql('u')}))
         AND NOT EXISTS (SELECT 1 FROM spouse_links s
-              WHERE (s.person_id = u.person_id AND s.spouse_id = t.id) OR (s.person_id = t.id AND s.spouse_id = u.person_id))
+              WHERE (s.person_id = ${accountPersonSql('u')} AND s.spouse_id = t.id) OR (s.person_id = t.id AND s.spouse_id = ${accountPersonSql('u')}))
         AND NOT EXISTS (SELECT 1 FROM parent_links a JOIN parent_links b ON a.parent_id = b.parent_id
-              WHERE a.child_id = u.person_id AND b.child_id = t.id)
+              WHERE a.child_id = ${accountPersonSql('u')} AND b.child_id = t.id)
       ORDER BY u.id`,
     [claimId, request?.admins ?? []],
   );

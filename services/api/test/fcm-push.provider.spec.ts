@@ -36,6 +36,18 @@ describe('FCM HTTP v1 provider boundary',()=>{
     expect(sendInit.redirect).toBe('error');
     expect(JSON.parse(sendInit.body)).toEqual({message:{token,notification:{title:'Bansaj',body:'नयाँ जानकारी / You have a new update'},data:{deliveryId:id}}});
   });
+  it('T09 push names its source family and carries that exact family in the link',async()=>{
+    fetchSpy.mockResolvedValueOnce(oauth()).mockResolvedValueOnce(response({name:receipt}));
+    const family={familyId:'90000000-0000-4000-8000-000000000001',familyName:'Fictional Amber Family'};
+    await Reflect.apply(provider.send,provider,[token,id,async()=>true,undefined,'en',family]);
+    expect(JSON.parse(fetchSpy.mock.calls[1][1].body).message).toMatchObject({notification:{title:family.familyName},data:{deliveryId:id,familyId:family.familyId}});
+  });
+  it('T09 a batched recipient revoked during OAuth is checked immediately before sending',async()=>{
+    fetchSpy.mockResolvedValueOnce(oauth());
+    const item={token,deliveryId:id,authorize:async()=>false};
+    expect(await provider.sendBatch([item])).toEqual([{status:'SKIPPED'}]);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
   it('does not contact FCM when authorization changes during OAuth',async()=>{
     fetchSpy.mockResolvedValueOnce(oauth());
     expect(await provider.send(token,id,async()=>false)).toEqual({status:'SKIPPED'});expect(fetchSpy).toHaveBeenCalledTimes(1);

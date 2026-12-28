@@ -1,3 +1,4 @@
+import { accountPersonSql, selectedContentFamilySql, selectedFamilySql, requestPlace } from '../../common/family/request-place';
 import { branchHidden } from '../../database/repositories/branch-wall';
 import { familyForWrite, FIRST_FAMILY_ID, inFamilySql } from '../../database/repositories/families';
 import type { PoolClient } from 'pg';
@@ -81,8 +82,8 @@ export class NotificationBroadcastsService {
     return family;
   }
 
-  private readonly audienceSql = `FROM user_accounts u JOIN notification_broadcasts b ON b.id=$1
-    WHERE ${broadcastEligibility()}`;
+  private get audienceSql() { return `FROM user_accounts u JOIN notification_broadcasts b ON b.id=$1
+    WHERE ${broadcastEligibility()}`; }
 
   async preview(user: AuthenticatedUser, body: any) {
     const input = this.parse(body, false);
@@ -112,7 +113,7 @@ export class NotificationBroadcastsService {
       AND ($2::uuid IS NULL OR
         EXISTS(SELECT 1 FROM user_roles role WHERE role.user_id=u.id AND role.branch_id=$2
           AND role.role NOT IN ('GUEST','REGISTERED_USER')) OR
-        EXISTS(SELECT 1 FROM persons p WHERE p.id=u.person_id AND p.branch_id=$2 AND p.is_archived=FALSE))
+        EXISTS(SELECT 1 FROM persons p WHERE p.id=${accountPersonSql('u')} AND p.branch_id=$2 AND p.is_archived=FALSE))
       AND ${inFamilySql('u.id', '$3::uuid')}
       ORDER BY u.id LIMIT 20`,[query,branchId,family]);
     return rows.rows.map(row=>({id:row.id,label:row.label}));
@@ -156,7 +157,7 @@ export class NotificationBroadcastsService {
     });
   }
 
-  private readonly visibleSql = `FROM notification_broadcasts b
+  private get visibleSql() { return `FROM notification_broadcasts b
     JOIN user_accounts u ON u.id=$1
     WHERE u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL AND (
       (${broadcastEligibility()} AND EXISTS(SELECT 1 FROM notification_broadcast_recipients r
@@ -166,23 +167,23 @@ export class NotificationBroadcastsService {
         OR (b.branch_id IS NULL AND EXISTS(SELECT 1 FROM user_roles role JOIN branches own ON own.id=role.branch_id
           WHERE role.user_id=u.id AND role.family_grant AND own.family_id=b.family_id))
         OR (b.branch_id IS NOT NULL AND EXISTS(SELECT 1 FROM user_roles role WHERE role.user_id=u.id
-          AND role.role='BRANCH_ADMIN' AND role.branch_id=b.branch_id)))))`;
+          AND role.role='BRANCH_ADMIN' AND role.branch_id=b.branch_id)))))${selectedContentFamilySql('b.family_id')}`; }
 
   async list(user: AuthenticatedUser) {
     member(user);
-    const rows = await this.db.query(`SELECT b.id,b.title,b.scope,b.branch_id,b.generation,b.created_at
+    const rows = await this.db.query(`SELECT b.id,b.title,b.scope,b.branch_id,b.generation,b.created_at${selectedFamilySql() ? `,b.family_id,(SELECT COALESCE(f.name_english,f.name_nepali) FROM families f WHERE f.id=b.family_id) AS family_name` : ''}
       ${this.visibleSql} ORDER BY b.created_at DESC,b.id DESC LIMIT 50`, [user.id]);
     return rows.rows.map(row => ({ id: row.id, title: row.title, scope: row.scope,
-      branchId: row.branch_id, generation: row.generation, createdAt: row.created_at }));
+      branchId: row.branch_id, generation: row.generation, ...(selectedFamilySql() ? {familyId:row.family_id,familyName:row.family_name} : {}), createdAt: row.created_at }));
   }
 
   async detail(user: AuthenticatedUser, id: string) {
     member(user);
-    const rows = await this.db.query(`SELECT b.id,b.title,b.body,b.scope,b.branch_id,b.generation,b.created_at
+    const rows = await this.db.query(`SELECT b.id,b.title,b.body,b.scope,b.branch_id,b.generation,b.created_at${selectedFamilySql() ? `,b.family_id,(SELECT COALESCE(f.name_english,f.name_nepali) FROM families f WHERE f.id=b.family_id) AS family_name` : ''}
       ${this.visibleSql} AND b.id=$2`, [user.id, uuid(id)]);
     if (!rows.rows.length) throw new NotFoundException('Notice not found');
     const b = rows.rows[0];
     return { id: b.id, title: b.title, body: b.body, scope: b.scope, branchId: b.branch_id,
-      generation: b.generation, createdAt: b.created_at };
+      generation: b.generation, ...(requestPlace() ? {familyId:b.family_id,familyName:b.family_name} : {}), createdAt: b.created_at };
   }
 }
