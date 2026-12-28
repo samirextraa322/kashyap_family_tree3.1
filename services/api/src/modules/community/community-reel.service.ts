@@ -1,3 +1,4 @@
+import { selectedContentFamilySql, contentSourceColumnsSql, contentSourceValueSql } from '../../common/family/request-place';
 import { familyForWrite } from '../../database/repositories/families';
 import type { PoolClient } from 'pg';
 import { CapabilityCohortService, communityReelsEnabled } from '../capabilities';
@@ -46,7 +47,7 @@ export class CommunityReelService {
     const replay = async (client?: PoolClient) => {
       const row = (await this.db.query(`SELECT p.*,m.asset_id,m.reel_status,m.reel_duration_seconds,a.sha256_checksum
         FROM community_posts p LEFT JOIN community_post_media m ON m.post_id=p.id AND m.removed_at IS NULL
-        LEFT JOIN media_assets a ON a.id=m.asset_id WHERE p.id=$1`, [id], client)).rows[0];
+        LEFT JOIN media_assets a ON a.id=m.asset_id WHERE p.id=$1${selectedContentFamilySql('p.family_id')}`, [id], client)).rows[0];
       if (!row) return null;
       if (row.author_user_id !== user.id || row.deleted_at || row.branch_id !== branch ||
           row.content !== caption || row.comments_enabled !== comments || row.sha256_checksum !== checksum ||
@@ -81,8 +82,8 @@ export class CommunityReelService {
         if (previous) return previous;
         const family = await familyForWrite(client, user.id, { branchId: branch });
         const post = (await client.query(`INSERT INTO community_posts
-          (id,author_user_id,branch_id,title,content,category,status,comments_enabled,family_id)
-          VALUES($1,$2,$3,$4,$5,'DISCUSSION','PENDING',$6,$7) RETURNING *`,
+          (id,author_user_id,branch_id,title,content,category,status,comments_enabled,family_id${contentSourceColumnsSql()})
+          VALUES($1,$2,$3,$4,$5,'DISCUSSION','PENDING',$6,$7${contentSourceValueSql('$2')}) RETURNING *`,
           [id,user.id,branch,caption.slice(0, 160),caption,comments,family])).rows[0];
         await client.query(`INSERT INTO media_assets
           (id,uploader_user_id,storage_key,bucket,file_name,mime_type,byte_size,sha256_checksum,is_private,

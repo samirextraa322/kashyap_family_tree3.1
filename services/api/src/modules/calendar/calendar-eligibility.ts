@@ -1,3 +1,4 @@
+import { accountPersonSql, selectedContentFamilySql, selectedFamilyAdminSql } from '../../common/family/request-place';
 import { hiddenEventHostsSql } from '../../database/repositories/branch-wall';
 import { firstFamilySql, inFamilySql } from '../../database/repositories/families';
 import {
@@ -12,8 +13,8 @@ export function recurrenceVisibility(e = 'e', u = 'u'): string {
 }
 /** Apply the branch wall before counts, pages and delivery rosters are built. */
 function eventBranchVisible(e: string, u: string, viewer?: string, event?: string): string {
-  return `(${e}.host_user_id=${u}.id OR CASE WHEN EXISTS(SELECT 1 FROM family_branches WHERE status='ACTIVE' AND is_private)
-    THEN (${u}.id,${e}.host_user_id) NOT IN (${hiddenEventHostsSql(viewer,event)}) ELSE TRUE END)`;
+  return `((TRUE${selectedContentFamilySql(`${e}.family_id`)}) AND (${e}.host_user_id=${u}.id OR CASE WHEN EXISTS(SELECT 1 FROM family_branches WHERE status='ACTIVE' AND is_private)
+    THEN (${u}.id,${e}.host_user_id) NOT IN (${hiddenEventHostsSql(viewer,event)}) ELSE TRUE END))`;
 }
 
 // Alias arguments are internal SQL identifiers, never request values.
@@ -29,13 +30,13 @@ function eventAudienceVisibility(e: string, u: string): string {
       AND br.branch_id=${e}.branch_id AND br.role NOT IN ('GUEST','REGISTERED_USER')))
     OR (${e}.audience_scope IN ('PRIVATE','INVITED_ONLY','FAMILY','IMMEDIATE_FAMILY','COMMUNITY') AND EXISTS(
       SELECT 1 FROM event_invitations i WHERE i.event_id=${e}.id AND i.revoked_at IS NULL
-        AND (i.invited_user_id=${u}.id OR i.invited_person_id=${u}.person_id)))
+        AND (i.invited_user_id=${u}.id OR i.invited_person_id=${accountPersonSql(u)})))
     OR (${e}.audience_scope IN ('FAMILY','IMMEDIATE_FAMILY') AND EXISTS(
       SELECT 1 FROM user_accounts host WHERE host.id=${e}.host_user_id AND (
         EXISTS(SELECT 1 FROM parent_links pl WHERE pl.confidence='VERIFIED' AND
-          ((pl.parent_id=host.person_id AND pl.child_id=${u}.person_id) OR (pl.child_id=host.person_id AND pl.parent_id=${u}.person_id)))
+          ((pl.parent_id=${accountPersonSql('host')} AND pl.child_id=${accountPersonSql(u)}) OR (pl.child_id=${accountPersonSql('host')} AND pl.parent_id=${accountPersonSql(u)})))
         OR EXISTS(SELECT 1 FROM spouse_links sl WHERE sl.confidence='VERIFIED' AND sl.status='CURRENT' AND
-          ((sl.person_id=host.person_id AND sl.spouse_id=${u}.person_id) OR (sl.spouse_id=host.person_id AND sl.person_id=${u}.person_id)))
+          ((sl.person_id=${accountPersonSql('host')} AND sl.spouse_id=${accountPersonSql(u)}) OR (sl.spouse_id=${accountPersonSql('host')} AND sl.person_id=${accountPersonSql(u)})))
       ))))
   )`;
 }
@@ -62,7 +63,7 @@ export function eventViewableOrSuperAdmin(e = 'e', u = 'u'): string {
 /** SQL predicate matching organizers and calendar-recognized event managers for non-recurring events. */
 export function eventManageability(e = 'e', u = 'u'): string {
   return `(${e}.recurrence_rule_id IS NULL AND ${u}.is_active=TRUE AND ${u}.is_suspended=FALSE AND ${u}.deleted_at IS NULL AND (
-    ${e}.host_user_id=${u}.id
+    ${e}.host_user_id=${u}.id${selectedFamilyAdminSql(`${u}.id`)}
     OR EXISTS(SELECT 1 FROM user_roles mr WHERE mr.user_id=${u}.id AND (
       (mr.role='SUPER_ADMIN' AND ${firstFamilySql(`${e}.family_id`)})
       OR (${e}.branch_id IS NOT NULL AND mr.role='BRANCH_ADMIN' AND mr.branch_id=${e}.branch_id)
@@ -75,16 +76,16 @@ export function calendarNoticeEligibility(nr = 'nr', o = 'o', e = 'e', u = 'u'):
     AND (${o}.action<>'CALENDAR_EVENT_RSVP_CHANGED' OR ${u}.id=${e}.host_user_id)
     AND (${o}.action<>'CALENDAR_EVENT_RSVP_REMINDER' OR NOT EXISTS(SELECT 1 FROM event_invitations answered
       WHERE answered.event_id=${e}.id AND answered.revoked_at IS NULL AND answered.rsvp_status<>'INVITED'
-        AND (answered.invited_user_id=${u}.id OR answered.invited_person_id=${u}.person_id)))
+        AND (answered.invited_user_id=${u}.id OR answered.invited_person_id=${accountPersonSql(u)})))
     AND (${u}.id=${e}.host_user_id OR EXISTS(SELECT 1 FROM event_invitations ci
       WHERE ci.event_id=${e}.id AND ci.revoked_at IS NULL
-        AND (ci.invited_user_id=${u}.id OR ci.invited_person_id=${u}.person_id)))
+        AND (ci.invited_user_id=${u}.id OR ci.invited_person_id=${accountPersonSql(u)})))
     AND ((${o}.action='CALENDAR_EVENT_CANCELLED' AND ${e}.lifecycle_state='CANCELLED')
       OR (${o}.action<>'CALENDAR_EVENT_CANCELLED' AND ${e}.lifecycle_state='ACTIVE'))
     AND (${o}.action NOT IN ('CALENDAR_EVENT_REMINDER_DUE','CALENDAR_EVENT_DAY_REMINDER') OR
       ((${o}.action<>'CALENDAR_EVENT_REMINDER_DUE' OR ${e}.starts_at>NOW()) AND NOT EXISTS(
       SELECT 1 FROM event_invitations declined WHERE declined.event_id=${e}.id
-        AND (declined.invited_user_id=${u}.id OR declined.invited_person_id=${u}.person_id)
+        AND (declined.invited_user_id=${u}.id OR declined.invited_person_id=${accountPersonSql(u)})
         AND declined.rsvp_status='DECLINED' AND declined.revoked_at IS NULL)))`;
 }
 export function verifiedCalendarIdentity(alias = 'u'): string {

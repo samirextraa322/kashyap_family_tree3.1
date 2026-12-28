@@ -1,3 +1,4 @@
+import { accountPersonSql } from '../../common/family/request-place';
 import { BadRequestException } from '@nestjs/common';
 import { inFamilySql } from '../../database/repositories/families';
 
@@ -33,7 +34,7 @@ export const awaitsModeratorSql = (p: string) => `(${p}.status <> 'PUBLISHED'
  * to decide. An author who no longer has a place in the tree has no relatives, so then only the author sees it.
  */
 export const inAudienceSql = (p: string, r: AudienceReader) => `${inFamilySql(r.me, `${p}.family_id`)} AND (${p}.audience = 'EVERYONE' OR ${p}.author_user_id = ${r.me}
-  OR EXISTS (SELECT 1 FROM user_accounts au JOIN persons ap ON ap.id = au.person_id AND ap.claimed_user_id = au.id AND ap.is_archived = FALSE
+  OR EXISTS (SELECT 1 FROM user_accounts au JOIN persons ap ON ap.id = ${accountPersonSql('au')} AND ap.claimed_user_id = au.id AND ap.is_archived = FALSE
               WHERE au.id = ${p}.author_user_id AND ap.id = ANY(${r.near}::uuid[]))
   OR (${moderates(p, r)} AND ${awaitsModeratorSql(p)}))`;
 

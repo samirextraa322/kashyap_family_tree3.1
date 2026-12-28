@@ -1,3 +1,4 @@
+import { accountPersonSql } from '../../common/family/request-place';
 import type { PoolClient } from 'pg';
 import { gotraConfirmedSql } from '../genealogy';
 import { isMemberRole, standings } from './cultural-people';
@@ -38,7 +39,7 @@ export async function familyPlace(client: PoolClient, userId: string, lock = fal
     `SELECT p.id AS "personId", p.branch_id AS "branchId", b.name_nepali AS "branchNepali", b.name_english AS "branchEnglish",
             nullif(btrim(p.gotra), '') AS gotra, p.generation,
             coalesce(${gotraConfirmedSql('p')}, FALSE) AS "gotraConfirmed"
-       FROM user_accounts u JOIN persons p ON p.id = u.person_id AND p.is_archived = FALSE
+       FROM user_accounts u JOIN persons p ON p.id = ${accountPersonSql('u')} AND p.is_archived = FALSE
        LEFT JOIN branches b ON b.id = p.branch_id
       WHERE u.id = $1 ${lock ? 'FOR SHARE OF p' : ''}`, [userId])).rows[0];
   return row ? { ...row, member: me.ready && isMemberRole(me.roles) } : null;

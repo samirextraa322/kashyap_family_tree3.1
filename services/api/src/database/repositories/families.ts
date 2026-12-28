@@ -153,6 +153,7 @@ export const firstFamilySql = (family: string): string => `${family} = '${FIRST_
 export async function familyForWrite(
   db: Queryable, accountId: string, chosen: { familyId?: string | null; branchId?: string | null } = {},
 ): Promise<string> {
+  const selected = selectedFamilySql();
   const rows = async <T>(sql: string, params: unknown[]) => ((await db.query(sql, params)) as { rows: T[] }).rows;
   const [viewer] = await rows<{ families: string[]; own: string | null; of_branch: string | null }>(
     `SELECT ARRAY(${accountFamiliesSql('$1::uuid')}) AS families,
@@ -160,7 +161,8 @@ export async function familyForWrite(
             (SELECT family_id FROM branches WHERE id = $2::uuid) AS of_branch`,
     [accountId, chosen.branchId || null],
   );
-  if (chosen.familyId && !viewer.families.includes(chosen.familyId)) {
+  if ((chosen.familyId && !viewer.families.includes(chosen.familyId))
+    || (selected && chosen.branchId && (!viewer.of_branch || !viewer.families.includes(viewer.of_branch)))) {
     throw new NotFoundException({ errorCode: 'FAMILY_NOT_FOUND', message: 'Family not found' });
   }
   if (viewer.of_branch && chosen.familyId && chosen.familyId !== viewer.of_branch) {

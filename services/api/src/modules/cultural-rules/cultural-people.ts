@@ -1,3 +1,4 @@
+import { selectedRoleSql } from '../../common/family/request-place';
 import { ForbiddenException } from '@nestjs/common';
 import { PoolClient } from 'pg';
 import { Role } from '@kashyap/contracts';
@@ -33,7 +34,7 @@ export async function standings(client: PoolClient, ids: string[]): Promise<Map<
     [unique],
   );
   const roles = await client.query<{ user_id: string; role: string }>(
-    'SELECT user_id, role FROM user_roles WHERE user_id = ANY($1::uuid[]) ORDER BY user_id, role FOR SHARE',
+    `SELECT user_id, role FROM user_roles WHERE user_id = ANY($1::uuid[])${selectedRoleSql('user_roles')} ORDER BY user_id, role FOR SHARE`,
     [unique],
   );
   return new Map(

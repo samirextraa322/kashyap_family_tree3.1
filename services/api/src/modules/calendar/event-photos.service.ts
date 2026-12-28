@@ -1,3 +1,4 @@
+import { lockContentActor } from '../../common/family/content-actor';
 import {
   BadRequestException,
   ConflictException,
@@ -197,6 +198,7 @@ export class EventPhotosService {
     client: PoolClient,
     lock = false,
   ): Promise<EventAccessRow> {
+    await lockContentActor(client);
     const suffix = lock ? ' FOR NO KEY UPDATE OF e' : '';
     const result = await client.query<EventAccessRow>(
       `SELECT e.id, e.lifecycle_state, (${eventManageability('e', 'u')}) AS can_manage

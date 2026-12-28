@@ -1,3 +1,4 @@
+import { accountPersonSql } from '../../common/family/request-place';
 import { branchHidden } from '../../database/repositories/branch-wall';
 import { inFamilySql } from '../../database/repositories/families';
 import type { PoolClient } from 'pg';
@@ -48,7 +49,7 @@ export async function postAnswers(
     : `JOIN user_accounts who ON EXISTS(SELECT 1 FROM community_comments c WHERE c.post_id=p.id AND c.author_user_id=who.id
          AND c.deleted_at IS NULL AND c.created_at>=n.created_at)`;
   let rows = (await db.query<AnswerRow>(`SELECT EXISTS(SELECT 1 FROM family_branches WHERE is_private) AS walled,n.outbox_id,p.id AS post_id,p.title,p.audience,who.id AS user_id,
-      (SELECT wp.id FROM persons wp WHERE wp.id=who.person_id AND wp.claimed_user_id=who.id AND wp.is_archived=FALSE) AS person_id
+      (SELECT wp.id FROM persons wp WHERE wp.id=${accountPersonSql('who')} AND wp.claimed_user_id=who.id AND wp.is_archived=FALSE) AS person_id
     FROM community_post_answer_notices n JOIN community_posts p ON p.id=n.post_id AND p.deleted_at IS NULL
     JOIN user_accounts u ON u.id=p.author_user_id ${answered}
     WHERE p.author_user_id=$1 AND n.kind=$2 AND ($3::uuid IS NULL OR n.outbox_id=$3) AND who.id<>u.id
@@ -68,7 +69,7 @@ export async function postAnswers(
   let near = new Set<string>();
   if (forRelatives.length && circles) {
     const me = (await db.query<{ id: string }>(
-      'SELECT p.id FROM user_accounts u JOIN persons p ON p.id=u.person_id AND p.claimed_user_id=u.id AND p.is_archived=FALSE WHERE u.id=$1',
+      `SELECT p.id FROM user_accounts u JOIN persons p ON p.id=${accountPersonSql('u')} AND p.claimed_user_id=u.id AND p.is_archived=FALSE WHERE u.id=$1`,
       [authorId], client)).rows[0]?.id;
     if (me) near = new Set((await circles.viewersOf(me, [...new Set(forRelatives.flatMap((row) => row.person_id ?? []))], client)).keys());
   }

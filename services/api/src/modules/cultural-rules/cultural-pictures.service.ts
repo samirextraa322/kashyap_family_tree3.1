@@ -1,3 +1,4 @@
+import { selectedFamilySql, selectedContentFamilySql } from '../../common/family/request-place';
 import { Injectable, BadRequestException, ForbiddenException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { createHash, randomUUID } from 'crypto';
 import { DatabaseService } from '../../database/database.service';
@@ -41,7 +42,7 @@ export class CulturalPicturesService {
     if (!buffer.length || buffer.length > MAX_BYTES) throw new BadRequestException(CHOOSE);
     const previous = await this.db.transaction(async (c) => {
       await requireWriter(c, u.id);
-      return (await c.query<{ asset_id: string }>('SELECT asset_id FROM cultural_pictures WHERE uploaded_by=$1 AND client_upload_id=$2', [u.id, clientUploadId])).rows[0];
+      return (await c.query<{ asset_id: string }>(`SELECT asset_id FROM cultural_pictures WHERE uploaded_by=$1 AND client_upload_id=$2${selectedContentFamilySql('family_id')}`, [u.id, clientUploadId])).rows[0];
     });
     if (previous) return { assetId: previous.asset_id };
     const assetId = randomUUID();
@@ -61,7 +62,7 @@ export class CulturalPicturesService {
            VALUES($1,$2,$3,'private-community',$3,$4,$5,$6,TRUE,'CLEAN','ACTIVE',$7,$8)`,
           [assetId, u.id, fileName, mimeType, buffer.length, createHash('sha256').update(buffer).digest('hex'), location, JSON.stringify(scan.evidence)],
         );
-        await c.query('INSERT INTO cultural_pictures(asset_id,client_upload_id,uploaded_by) VALUES($1,$2,$3)', [assetId, clientUploadId, u.id]);
+        await c.query(`INSERT INTO cultural_pictures(asset_id,client_upload_id,uploaded_by${selectedFamilySql() ? ',family_id' : ''}) VALUES($1,$2,$3${selectedFamilySql() ? `,${selectedFamilySql()}` : ''})`, [assetId, clientUploadId, u.id]);
         await this.images.enqueue(c, assetId);
         await this.audit.recordAuditIntent({ action: 'CULTURAL_PICTURE_ADDED', entityType: 'MEDIA_ASSET', entityId: assetId, actorId: u.id, newValue: { byteSize: buffer.length } }, c);
       });
@@ -96,7 +97,7 @@ export class CulturalPicturesService {
       `SELECT a.* FROM cultural_documents d
        JOIN cultural_revisions r ON r.document_id=d.id AND r.revision=d.published_revision AND r.state='PUBLISHED'
        JOIN media_assets a ON a.id=r.picture_asset_id
-       WHERE d.id=$1 AND a.quarantine_status='CLEAN' AND a.retention_status IN ('ACTIVE','LEGAL_HOLD')`,
+       WHERE d.id=$1${selectedFamilySql() ? ` AND (d.family_id IS NULL OR d.family_id=${selectedFamilySql()})` : ''} AND a.quarantine_status='CLEAN' AND a.retention_status IN ('ACTIVE','LEGAL_HOLD')`,
       [uuid(documentId)],
     )).rows[0];
     if (!asset) throw new NotFoundException('Picture not found');

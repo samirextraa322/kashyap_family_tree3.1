@@ -1,3 +1,5 @@
+import { lockContentActor } from '../../common/family/content-actor';
+import { accountPersonSql, selectedContentFamilySql, requestPlace, contentSourceColumnsSql, contentSourceValueSql } from '../../common/family/request-place';
 import { administeredFamilies, administersFamily } from '../../common/authority/may-administer';
 import { familyForWrite } from '../../database/repositories/families';
 import { FamilyCirclesService, PersonPhotoService, type MemberPhoto, type ViewerContext } from '../genealogy';
@@ -57,7 +59,7 @@ export class CommunityService {
   /** Why this member cannot post to their relatives, or null when they can. */
   private async noRelatives(user: AuthenticatedUser, client?: PoolClient): Promise<NoRelativesReason | null> {
     const page = (await this.db.query<{ profile_visibility: string }>(
-      `SELECT p.profile_visibility FROM user_accounts u JOIN persons p ON p.id=u.person_id AND p.claimed_user_id=u.id AND p.is_archived=FALSE WHERE u.id=$1`,
+      `SELECT p.profile_visibility FROM user_accounts u JOIN persons p ON p.id=${accountPersonSql('u')} AND p.claimed_user_id=u.id AND p.is_archived=FALSE WHERE u.id=$1`,
       [user.id], client)).rows[0];
     return !page ? 'NOT_IN_TREE' : page.profile_visibility === 'PRIVATE' ? 'PAGE_HIDDEN' : null;
   }
@@ -134,8 +136,9 @@ export class CommunityService {
    */
   async visiblePost(id: string, user: AuthenticatedUser, client?: PoolClient, options: { reporterToo?: boolean } = {}) {
     member(user);
+    if(client)await lockContentActor(client);
     const result = await this.db.query(`SELECT p.*, ${hiddenForReporterSql('p', '$2')} AS reported_by_me
-      FROM community_posts p WHERE p.id = $1 AND p.deleted_at IS NULL` + (client ? ' FOR UPDATE OF p' : ''), [uuid(id), user.id], client);
+      FROM community_posts p WHERE p.id = $1 AND p.deleted_at IS NULL${selectedContentFamilySql('p.family_id')}` + (client ? ' FOR UPDATE OF p' : ''), [uuid(id), user.id], client);
     const row = result.rows[0];
     if (!row) throw new NotFoundException('Post not found');
     if (row.audience === 'RELATIVES') {
@@ -212,7 +215,7 @@ export class CommunityService {
          EXISTS(SELECT 1 FROM community_escalations e WHERE e.post_id=p.id AND e.status='OPEN') AS escalated,
          (SELECT count(*)::int FROM community_reports r WHERE r.post_id = p.id AND r.status = 'OPEN') AS report_count,
          EXISTS(SELECT 1 FROM family_branches WHERE is_private) AS walled
-       FROM community_posts p LEFT JOIN user_accounts u ON u.id=p.author_user_id LEFT JOIN persons person ON person.id=u.person_id WHERE p.deleted_at IS NULL
+       FROM community_posts p LEFT JOIN user_accounts u ON u.id=p.author_user_id LEFT JOIN persons person ON person.id=${accountPersonSql('u')} WHERE p.deleted_at IS NULL
          AND ($2 OR p.branch_id IS NULL OR p.branch_id = ANY($3::uuid[]))
          AND ($4::uuid IS NULL OR p.branch_id = $4)
          AND ${inAudienceSql('p', { me: '$1', near: '$16', moderatesAll: '$6', moderatedBranches: '$7' })}
@@ -309,7 +312,7 @@ export class CommunityService {
     return { locality:privileged||localityAllowed?row.locality:undefined,
       contactPhone:phoneAllowed?row.author_phone:undefined,
       sharing:privileged?{localityVisibility:row.locality_visibility,contactVisibility:row.contact_visibility,contactConsent:row.contact_consent}:undefined,
-      id: row.id, title: row.title, content: row.content, category: row.category, branchId: row.branch_id,
+      ...(requestPlace() ? { familyId: row.family_id } : {}), id: row.id, title: row.title, content: row.content, category: row.category, branchId: row.branch_id,
       authorUserId: row.author_user_id, ...authorFields(names, row.author_user_id), moderationStatus: row.status,
       media:row.media, commentsEnabled: row.comments_enabled !== false,
       reel: !row.reel_info ? undefined : {
@@ -355,7 +358,7 @@ export class CommunityService {
     const replayExisting = async (client: PoolClient) => {
       if (!clientPostId) return null;
       const existing = (await client.query(
-        'SELECT * FROM community_posts WHERE author_user_id=$1 AND client_post_id=$2 AND deleted_at IS NULL',
+        `SELECT * FROM community_posts WHERE author_user_id=$1 AND client_post_id=$2 AND deleted_at IS NULL${selectedContentFamilySql('family_id')}`,
         [user.id, clientPostId],
       )).rows[0];
       if (!existing) return null;
@@ -364,13 +367,14 @@ export class CommunityService {
     };
     try {
       return await this.db.transaction(async client => {
+        await lockContentActor(client);
         const replayed = await replayExisting(client);
         if (replayed) return replayed;
         if (audience === 'RELATIVES') await this.assertRelatives(user, client);
         const family = await familyForWrite(client, user.id, { familyId, branchId });
         if (body.category === 'ANNOUNCEMENT' && !canModerate(user, branchId, family)) throw new ForbiddenException('Announcements require moderator authority');
-        const row = (await client.query(`INSERT INTO community_posts (author_user_id, branch_id, title, content, category, status, client_post_id, audience, family_id, full_members_only)
-          VALUES ($1,$2,$3,$4,$5,'PENDING',$6,$7,$8,$9) RETURNING *`, [user.id, branchId, title, content, body.category, clientPostId, audience, family, fullMembersOnly])).rows[0];
+        const row = (await client.query(`INSERT INTO community_posts (author_user_id, branch_id, title, content, category, status, client_post_id, audience, family_id, full_members_only${contentSourceColumnsSql()})
+          VALUES ($1,$2,$3,$4,$5,'PENDING',$6,$7,$8,$9${contentSourceValueSql('$1')}) RETURNING *`, [user.id, branchId, title, content, body.category, clientPostId, audience, family, fullMembersOnly])).rows[0];
         await this.saveRevision(row, user.id, 'Initial submission', client);
         await this.audit.recordAuditIntent({ action: 'COMMUNITY_POST_SUBMITTED', entityType: 'community_post', entityId: row.id, actorId: user.id, newValue: { status: 'PENDING', branchId, audience } }, client);
         const names = await memberNames(this.db, [user.id], user.id, client, () => false);
@@ -390,7 +394,7 @@ export class CommunityService {
 
   async saveRevision(post: any, editorId: string, reason: string, client: PoolClient) {
     await client.query(`INSERT INTO community_post_revisions
-      (post_id,version,editor_user_id,title,content,category,reason,locality,locality_visibility,contact_visibility,contact_consent) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+      (post_id,version,editor_user_id,title,content,category,reason,locality,locality_visibility,contact_visibility,contact_consent${contentSourceColumnsSql()}) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11${contentSourceValueSql('$3')})`,
       [post.id,post.version,editorId,post.title,post.content,post.category,reason,post.locality?JSON.stringify(post.locality):null,post.locality_visibility||'PRIVATE',post.contact_visibility||'PRIVATE',post.contact_consent||false]);
     await client.query(`INSERT INTO community_revision_media(post_id,version,asset_id)
       SELECT post_id,$2,asset_id FROM community_post_media WHERE post_id=$1 AND removed_at IS NULL`,[post.id,post.version]);
@@ -588,7 +592,7 @@ export class CommunityService {
         const seesAll = globalAdmin(user) || canModerate(user,post.branch_id,post.family_id);
         if (parent && !(await client.query(`SELECT id FROM community_comments WHERE id=$1 AND post_id=$2 AND deleted_at IS NULL
           AND ($4 OR ${notBlockedSql('$3', 'author_user_id')})`, [parent, id, user.id, seesAll])).rows.length) throw new BadRequestException('Reply must belong to this post');
-        const row = (await client.query('INSERT INTO community_comments(post_id,author_user_id,parent_comment_id,content,client_comment_id) VALUES($1,$2,$3,$4,$5) RETURNING id', [id, user.id, parent, content, clientCommentId])).rows[0];
+        const row = (await client.query(`INSERT INTO community_comments(post_id,author_user_id,parent_comment_id,content,client_comment_id${contentSourceColumnsSql()}) VALUES($1,$2,$3,$4,$5${contentSourceValueSql('$2')}) RETURNING id`, [id, user.id, parent, content, clientCommentId])).rows[0];
         await this.audit.recordAuditIntent({ action: 'COMMUNITY_COMMENT_CREATED', entityType: 'community_comment', entityId: row.id, actorId: user.id, newValue: { postId: id } }, client);
         await this.answers?.answered(post, user.id, 'COMMENT', client);
         const names = await memberNames(this.db, [user.id], user.id, client, () => false);

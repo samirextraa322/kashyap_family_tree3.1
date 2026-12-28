@@ -1,3 +1,4 @@
+import { lockContentActor } from '../../common/family/content-actor';
 import { administeredFamilies } from '../../common/authority/may-administer';
 import { inFamilySql } from '../../database/repositories/families';
 import {
@@ -87,6 +88,7 @@ export class ContentReportsService {
     userId: string,
     client: PoolClient,
   ): Promise<void> {
+    await lockContentActor(client);
     const found = await client.query<{ id: string }>(
       `SELECT e.id
        FROM calendar_events e

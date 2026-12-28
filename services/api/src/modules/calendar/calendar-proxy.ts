@@ -1,3 +1,4 @@
+import { accountPersonSql, selectedRoleSql, selectedAccountRolesSql } from '../../common/family/request-place';
 import type { PoolClient } from 'pg';
 import {
   CalendarRosterResponseStatus,
@@ -109,7 +110,7 @@ export function canProxyForInviteeSql(opts: {
 export function activeAccountExistsSql(personAlias: string): string {
   return `EXISTS(SELECT 1 FROM user_accounts ua
     WHERE ua.is_active=TRUE AND ua.is_suspended=FALSE AND ua.deleted_at IS NULL
-      AND (ua.person_id=${personAlias}.id OR (${personAlias}.is_claimed=TRUE AND ${personAlias}.claimed_user_id=ua.id)))`;
+      AND (${accountPersonSql('ua')}=${personAlias}.id OR (${personAlias}.is_claimed=TRUE AND ${personAlias}.claimed_user_id=ua.id)))`;
 }
 
 /** True when a Person has no deceased status or death date recorded. */
@@ -246,9 +247,9 @@ export async function loadProxyViewerContext(
       roles: string[];
       assignments: Array<{ role: Role; branchId: string | null }>;
     }>(
-      `SELECT u.person_id,
-         COALESCE(ARRAY(SELECT role FROM user_roles WHERE user_id=u.id), ARRAY[]::text[]) AS roles,
-         COALESCE(ARRAY(SELECT jsonb_build_object('role', role, 'branchId', branch_id) FROM user_roles WHERE user_id=u.id), ARRAY[]::jsonb[]) AS assignments
+      `SELECT ${accountPersonSql('u')} AS person_id,
+         ${selectedAccountRolesSql('u.id') ?? 'COALESCE(ARRAY(SELECT role FROM user_roles WHERE user_id=u.id), ARRAY[]::text[])'} AS roles,
+         COALESCE(ARRAY(SELECT jsonb_build_object('role', role, 'branchId', branch_id) FROM user_roles WHERE user_id=u.id${selectedRoleSql('user_roles')}), ARRAY[]::jsonb[]) AS assignments
        FROM user_accounts u
        WHERE u.id=$1 AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL`,
       [userId],
@@ -332,7 +333,7 @@ export async function loadProxyTargetsForEvents(params: {
          p.claimed_user_id,
          i.rsvp_status AS "response",
          i.proxy_by AS "proxyBy",
-         pu.person_id AS "proxyByPersonId",
+         ${accountPersonSql('pu')} AS "proxyByPersonId",
          pp.id AS "pp_id",
          pp.branch_id AS "pp_branch_id",
          pp.living_status AS "pp_living_status",
@@ -343,24 +344,24 @@ export async function loadProxyTargetsForEvents(params: {
          pp.is_archived AS "pp_is_archived",
          pp.profile_visibility AS "pp_profile_visibility",
          pp.claimed_user_id AS "pp_claimed_user_id",
-         (u.person_id IS NOT NULL AND u.person_id <> p.id AND ${proxyRelationshipSql('p.id', 'u.person_id')}) AS "isCloseRelative"
+         (${accountPersonSql('u')} IS NOT NULL AND ${accountPersonSql('u')} <> p.id AND ${proxyRelationshipSql('p.id', accountPersonSql('u'))}) AS "isCloseRelative"
        FROM calendar_events e
        JOIN user_accounts u ON u.id = $2
        JOIN event_invitations i ON i.event_id = e.id AND i.revoked_at IS NULL
        LEFT JOIN user_accounts iu ON iu.id = i.invited_user_id
-       JOIN persons p ON p.id = COALESCE(i.invited_person_id, iu.person_id)
+       JOIN persons p ON p.id = COALESCE(i.invited_person_id, ${accountPersonSql('iu')})
        LEFT JOIN user_accounts pu ON pu.id = i.proxy_by
-       LEFT JOIN persons pp ON pp.id = pu.person_id
+       LEFT JOIN persons pp ON pp.id = ${accountPersonSql('pu')}
        WHERE e.id = ANY($1::uuid[])
          AND u.is_active = TRUE AND u.is_suspended = FALSE AND u.deleted_at IS NULL
          AND p.is_archived = FALSE
-         AND (u.person_id IS NULL OR p.id <> u.person_id)
+         AND (${accountPersonSql('u')} IS NULL OR p.id <> ${accountPersonSql('u')})
          AND ${notDeceasedSql('p')}
          AND NOT ${activeAccountExistsSql('p')}
          AND ${canProxyForInviteeSql({
            eventAlias: 'e',
            actorIdParam: 'u.id',
-           actorPersonParam: 'u.person_id',
+           actorPersonParam: accountPersonSql('u'),
            personExpr: 'p.id',
          })}
        ORDER BY e.id, p.id, (i.invited_person_id = p.id) DESC, i.updated_at DESC`,

@@ -1,3 +1,5 @@
+import { lockContentActor } from '../../common/family/content-actor';
+import { accountPersonSql, selectedContentFamilySql, selectedRoleSql, requestPlace, contentSourceColumnsSql, contentSourceValueSql, selectedAccountRolesSql } from '../../common/family/request-place';
 import { branchHidden } from '../../database/repositories/branch-wall';
 import { familyForWrite, inFamilySql } from '../../database/repositories/families';
 import { searchPattern } from '../../common/search/feed-search';
@@ -106,14 +108,15 @@ export class CalendarService {
     return {...date,offsets};
   }
   private async actor(userId:string,client?:any){
-    const u=(await this.db.query(`SELECT u.*,
-      ARRAY(SELECT role FROM user_roles r WHERE r.user_id=u.id) roles,
+    if(client)await lockContentActor(client);
+    const u=(await this.db.query(`SELECT u.*,${requestPlace() ? `${accountPersonSql('u')} AS person_id,` : ''}
+      ${selectedAccountRolesSql('u.id') ?? 'ARRAY(SELECT role FROM user_roles r WHERE r.user_id=u.id)'} roles,
       p.id AS linked_person_id,
       p.is_archived AS linked_person_archived,
       p.is_claimed AS linked_person_claimed,
       p.claimed_user_id AS linked_person_claimed_user_id
       FROM user_accounts u
-      LEFT JOIN persons p ON p.id=u.person_id
+      LEFT JOIN persons p ON p.id=${accountPersonSql('u')}
       WHERE u.id=$1 AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL`,[userId],client)).rows[0];
     if(!u)throw new ForbiddenException('Active account required');return u;
   }
@@ -167,7 +170,7 @@ export class CalendarService {
       if(!actor.roles.some((r:string)=>!['GUEST','REGISTERED_USER'].includes(r)))throw new ForbiddenException('Verified membership required to send invitations');
       const found:InviteeRow[]=(await tx.query(`SELECT u.id AS "userId",p.id AS "personId",COALESCE(n.full_name,'Member') AS name,
           p.id,p.branch_id,p.profile_visibility,p.claimed_user_id,p.living_status,p.birth_date_ad,p.birth_date_bs,p.birth_year_bs,EXISTS(SELECT 1 FROM event_invitations i WHERE i.event_id=$5::uuid AND i.invited_user_id=u.id AND i.revoked_at IS NULL) AS invited
-        FROM user_accounts u JOIN persons p ON p.id=u.person_id
+        FROM user_accounts u JOIN persons p ON p.id=${accountPersonSql('u')}
         LEFT JOIN LATERAL(SELECT full_name FROM person_names WHERE person_id=p.id ORDER BY is_primary DESC,id LIMIT 1)n ON TRUE
         WHERE u.id=ANY($1::uuid[]) AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
           AND p.is_archived=FALSE AND p.is_minor_protected=FALSE
@@ -196,7 +199,7 @@ export class CalendarService {
       const policy=await this.settings.calendarPolicy(client);
       const params:unknown[]=['%'+q.replace(/[\\%_]/g,'\\$&')+'%',body.audienceScope,body.branchId??null,Math.min(20,policy.maxInvitees)];
       const seen=await this.audiences.invitableSql({userId,personId:organizer.linked_person_id??null,roles:organizer.roles},params,client);
-      const candidates=(await client.query(`SELECT DISTINCT u.id FROM user_accounts u JOIN persons p ON p.id=u.person_id
+      const candidates=(await client.query(`SELECT DISTINCT u.id FROM user_accounts u JOIN persons p ON p.id=${accountPersonSql('u')}
         JOIN person_names n ON n.person_id=p.id WHERE n.full_name ILIKE $1
         AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL AND p.is_archived=FALSE AND p.is_minor_protected=FALSE
         AND p.profile_visibility IN ('PUBLIC','VERIFIED_COMMUNITY','RELATIVES','IMMEDIATE_FAMILY') AND ${seen}
@@ -294,7 +297,7 @@ export class CalendarService {
   }
   private async revision(event:any,action:string,actorId:string,client:any,knownInvitedUserIds?:string[],isNewEvent=false){
     const ids=knownInvitedUserIds??(await client.query('SELECT invited_user_id FROM event_invitations WHERE event_id=$1 AND revoked_at IS NULL AND invited_user_id IS NOT NULL ORDER BY invited_user_id',[event.id])).rows.map((x:any)=>x.invited_user_id);
-    await client.query('INSERT INTO calendar_event_revisions(event_id,version,actor_id,action,snapshot) VALUES($1,$2,$3,$4,$5)',
+    await client.query(`INSERT INTO calendar_event_revisions(event_id,version,actor_id,action,snapshot${contentSourceColumnsSql()}) VALUES($1,$2,$3,$4,$5${contentSourceValueSql('$3')})`,
       [event.id,event.version,actorId,action,JSON.stringify({...event,invitedUserIds:ids})]);
     const notice=await this.delivery.recordNotice(event,action,actorId,client,undefined,undefined,true);
     await this.delivery.reschedule(event,client,action==='CALENDAR_EVENT_CREATED'?notice:undefined,undefined,isNewEvent);
@@ -328,7 +331,7 @@ export class CalendarService {
             WHERE account_id=$1 AND operation='CREATE_EVENT' AND creation_key=$2`,[userId,creationKey])).rows[0];
           if(!saved||saved.payload_hash!==fingerprint)throw new ConflictException('Creation key already used with another payload');
           if(saved.abandoned)throw new ConflictException('Creation attempt is permanently closed');
-          const event=(await client.query('SELECT * FROM calendar_events WHERE id=$1 AND host_user_id=$2',[saved.event_id,userId])).rows[0];
+          const event=(await client.query(`SELECT * FROM calendar_events WHERE id=$1 AND host_user_id=$2${selectedContentFamilySql('family_id')}`,[saved.event_id,userId])).rows[0];
           if(!event)throw new ConflictException('Creation receipt unavailable');
           return this.detail(event,userId,client);
         }
@@ -342,8 +345,8 @@ export class CalendarService {
       const preview=confirmed??await this.previewInvitations(userId,{invitedUserIds:dto.invitedUserIds??[],audienceScope:dto.audienceScope,branchId:dto.branchId},client,authorizedActor);
       const family=await familyForWrite(client,userId,{familyId:dto.familyId?uuid(dto.familyId,'family'):null,branchId:dto.branchId});
       const e=(await client.query(`INSERT INTO calendar_events(host_user_id,title,description,event_type,audience_scope,branch_id,location,
-        date_bs,tithi_year_bs,tithi_month_bs,tithi_paksha,tithi_number,is_public,provenance,starts_at,reminder_offsets,audience_preview_id,ask_party_size,family_id)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING *`,
+        date_bs,tithi_year_bs,tithi_month_bs,tithi_paksha,tithi_number,is_public,provenance,starts_at,reminder_offsets,audience_preview_id,ask_party_size,family_id${contentSourceColumnsSql()})
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19${contentSourceValueSql('$1')}) RETURNING *`,
         [userId,dto.title.trim(),dto.description??null,dto.eventType,dto.audienceScope,dto.branchId??null,dto.location??null,date.dateBs,
           dto.tithiYearBs??null,dto.tithiMonthBs??null,dto.tithiPaksha?.toUpperCase()??null,dto.tithiNumber??null,dto.audienceScope==='PUBLIC',JSON.stringify(date.provenance),date.startsAt,date.offsets,confirmed?.id??null,Boolean(dto.askPartySize),family])).rows[0];
       const unclaimedPersonIds=confirmed?.unclaimedPersonIds??[];
@@ -413,7 +416,7 @@ export class CalendarService {
         // no-event outcome remains recoverable with the original full intent.
         if(receipt.abandoned)return {outcome:'ABANDONED'} as const;
         if(!keyOnly&&receipt.payload_hash!==fingerprint)throw new ConflictException('Creation key already used with another payload');
-        const owned=(await client.query('SELECT id FROM calendar_events WHERE id=$1 AND host_user_id=$2',[receipt.event_id,userId])).rows[0];
+        const owned=(await client.query(`SELECT id FROM calendar_events WHERE id=$1 AND host_user_id=$2${selectedContentFamilySql('family_id')}`,[receipt.event_id,userId])).rows[0];
         if(!owned)throw new ConflictException('Creation receipt unavailable');
         return {outcome:'CREATED',eventId:owned.id} as const;
       });}catch(error:any){
@@ -424,12 +427,16 @@ export class CalendarService {
   }
   private async manageable(e:any,userId:string,client?:any){
     if(e.host_user_id===userId)return true;
-    return !!(await this.db.query(`SELECT 1 FROM user_roles r WHERE r.user_id=$1 AND
+    if(requestPlace())return !!(await this.db.query(`SELECT 1 FROM family_memberships m
+      WHERE m.account_id=$1 AND m.family_id=$3 AND m.status='ACTIVE'
+        AND (m.role IN ('OWNER','ADMIN') OR EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=m.account_id
+          AND r.role='BRANCH_ADMIN' AND r.branch_id=$2))`,[userId,e.branch_id,e.family_id],client)).rows.length;
+    return !!(await this.db.query(`SELECT 1 FROM user_roles r WHERE r.user_id=$1${selectedRoleSql('r')} AND
       (r.role='SUPER_ADMIN' OR (r.role='BRANCH_ADMIN' AND r.branch_id=$2)
         OR (r.family_grant AND EXISTS(SELECT 1 FROM branches fb WHERE fb.id=r.branch_id AND fb.family_id=$3)))`,[userId,e.branch_id,e.family_id],client)).rows.length;
   }
   private async locked(eventId:string,actor:AuthenticatedUser,client:any,version?:number){
-    const e=(await client.query('SELECT * FROM calendar_events WHERE id=$1 FOR UPDATE',[uuid(eventId)])).rows[0];
+    const e=(await client.query(`SELECT * FROM calendar_events WHERE id=$1${selectedContentFamilySql('family_id')} FOR UPDATE`,[uuid(eventId)])).rows[0];
     if(!e)throw new NotFoundException('Calendar event not found');
     await this.actor(actor.id,client);
     // An admin who may not see this event gets the same answer as for one that does not exist.
@@ -498,7 +505,7 @@ export class CalendarService {
       const confirmed=adding?await this.audiences.confirm(actor.id,{audienceSelection:body.audienceSelection,audiencePreviewId:body.audiencePreviewId,audienceScope:e.audience_scope},client):null;
       const removed=removeIds.length?(await client.query(`UPDATE event_invitations i SET revoked_at=NOW(),updated_at=NOW()
         WHERE i.event_id=$1 AND i.revoked_at IS NULL AND i.invited_user_id IS DISTINCT FROM $3::uuid
-          AND COALESCE(i.invited_person_id,(SELECT u.person_id FROM user_accounts u WHERE u.id=i.invited_user_id))=ANY($2::uuid[])
+          AND COALESCE(i.invited_person_id,(SELECT ${accountPersonSql('u')} FROM user_accounts u WHERE u.id=i.invited_user_id))=ANY($2::uuid[])
         RETURNING i.invited_user_id,i.invited_person_id`,[e.id,removeIds,e.host_user_id])).rows as InvitationIds[]:[];
       if(removed.length){
         const gone=(await client.query(`SELECT id FROM user_accounts WHERE id<>$3 AND (id=ANY($1::uuid[]) OR person_id=ANY($2::uuid[]))`,
@@ -508,7 +515,7 @@ export class CalendarService {
       }
       let addedUsers:string[]=[];let addedPeople=0;
       if(confirmed){
-        const current=(await client.query(`SELECT i.invited_user_id AS "userId",COALESCE(i.invited_person_id,u.person_id) AS "personId"
+        const current=(await client.query(`SELECT i.invited_user_id AS "userId",COALESCE(i.invited_person_id,${accountPersonSql('u')}) AS "personId"
           FROM event_invitations i LEFT JOIN user_accounts u ON u.id=i.invited_user_id WHERE i.event_id=$1 AND i.revoked_at IS NULL`,[e.id])).rows as Array<{userId:string|null;personId:string|null}>;
         const hasUser=new Set(current.map(r=>r.userId)),hasPerson=new Set(current.map(r=>r.personId));
         const users=confirmed.recipients.filter((r:{userId:string;personId:string})=>!hasUser.has(r.userId)&&!hasPerson.has(r.personId));
@@ -536,7 +543,7 @@ export class CalendarService {
    * checked against them and neither drops a guest added by hand nor counts a removed one again.
    */
   private async rememberGuests(e:GuestEvent,client:PoolClient){
-    const ids=(await client.query(`SELECT DISTINCT COALESCE(i.invited_person_id,u.person_id) AS id FROM event_invitations i
+    const ids=(await client.query(`SELECT DISTINCT COALESCE(i.invited_person_id,${accountPersonSql('u')}) AS id FROM event_invitations i
       LEFT JOIN user_accounts u ON u.id=i.invited_user_id WHERE i.event_id=$1 AND i.revoked_at IS NULL AND i.invited_user_id IS DISTINCT FROM $2`,
       [e.id,e.host_user_id])).rows.map((r:{id:string|null})=>r.id).filter(Boolean) as string[];
     const previewId=ids.length?await this.audiences.rememberPeople(e,ids.sort(),client):null;
@@ -547,7 +554,8 @@ export class CalendarService {
   async remindUnanswered(eventId:string,actor:AuthenticatedUser):Promise<{sent:number}>{
     const id=uuid(eventId,'event');
     return this.db.transaction(async client=>{
-      const e=(await client.query('SELECT * FROM calendar_events WHERE id=$1 FOR UPDATE',[id])).rows[0];
+      await lockContentActor(client);
+      const e=(await client.query(`SELECT * FROM calendar_events WHERE id=$1${selectedContentFamilySql('family_id')} FOR UPDATE`,[id])).rows[0];
       if(!e||e.recurrence_rule_id||!await this.canViewEvent(e,actor,client))throw new NotFoundException('Calendar event not found');
       await this.actor(actor.id,client);
       if(e.host_user_id!==actor.id)throw new ForbiddenException({errorCode:ErrorCode.FORBIDDEN,message:'Only the organizer may send a reminder'});
@@ -569,7 +577,8 @@ export class CalendarService {
   }
   async history(id:string,actor:AuthenticatedUser){
     return this.db.transaction(async client=>{
-      const e=(await client.query('SELECT * FROM calendar_events WHERE id=$1',[uuid(id)])).rows[0];
+      await lockContentActor(client);
+      const e=(await client.query(`SELECT * FROM calendar_events WHERE id=$1${selectedContentFamilySql('family_id')}`,[uuid(id)])).rows[0];
       if(!e||!await this.canViewEvent(e,actor,client)||!await this.manageable(e,actor.id,client))throw new NotFoundException('Event history unavailable');
       const account=await this.actor(actor.id,client);
       const rows=(await client.query(`SELECT r.version,r.action,r.actor_id AS "actorId",r.actor_kind AS "actorKind",r.reason,r.snapshot,r.created_at AS "createdAt",
@@ -615,7 +624,7 @@ export class CalendarService {
               p.living_status, p.birth_date_ad, p.birth_date_bs, p.birth_year_bs,
               (p.living_status IS DISTINCT FROM 'DECEASED' AND ${accountMinorSql('a')}) AS account_minor
          FROM user_accounts u
-         JOIN persons p ON p.id = u.person_id
+         JOIN persons p ON p.id = ${accountPersonSql('u')}
          LEFT JOIN user_accounts a ON a.id = p.claimed_user_id
         WHERE u.id = ANY($1::uuid[])
           AND u.deleted_at IS NULL
@@ -672,7 +681,8 @@ export class CalendarService {
   async getEventRoster(id:string,actor:AuthenticatedUser):Promise<CalendarEventRosterDto>{
     const eventId=uuid(id,'event');
     return this.db.transaction(async client=>{
-      const e=(await client.query('SELECT * FROM calendar_events WHERE id=$1',[eventId])).rows[0];
+      await lockContentActor(client);
+      const e=(await client.query(`SELECT * FROM calendar_events WHERE id=$1${selectedContentFamilySql('family_id')}`,[eventId])).rows[0];
       if(!e||e.recurrence_rule_id||!await this.canViewEvent(e,actor,client)||!await this.manageable(e,actor.id,client))throw new NotFoundException('Event roster unavailable');
       await this.actor(actor.id,client);
       interface RosterQueryRow extends CalendarRosterRow {
@@ -704,14 +714,14 @@ export class CalendarService {
       let rows=(await client.query<RosterQueryRow>(
         `SELECT
            i.id AS "invitationId",
-           COALESCE(i.invited_person_id,iu.person_id) AS "personId",
+           COALESCE(i.invited_person_id,${accountPersonSql('iu')}) AS "personId",
            au.id AS "userId",
            COALESCE(NULLIF(BTRIM(pn.full_name),''),'Member') AS "displayName",
            i.rsvp_status AS "response",
            i.party_size AS "partySize",
            (au.id IS NOT NULL) AS "hasApp",
            i.proxy_by AS "proxyBy",
-           pu.person_id AS "proxyByPersonId",
+           ${accountPersonSql('pu')} AS "proxyByPersonId",
            CASE WHEN i.proxy_by IS NOT NULL THEN COALESCE(NULLIF(BTRIM(ppn.full_name),''),'Member') END AS "proxyByName",
            i.responded_at AS "respondedAt",
            p.id AS "p_id",
@@ -737,7 +747,7 @@ export class CalendarService {
            (p.id IS NOT NULL AND ${canProxyForInviteeSql({
              eventAlias: 'e',
              actorIdParam: 'actor_u.id',
-             actorPersonParam: 'actor_u.person_id',
+             actorPersonParam: accountPersonSql('actor_u'),
              personExpr: 'p.id',
            })}) AS "proxyRuleAllowed",
            (p.id IS NOT NULL AND ${notDeceasedSql('p')}) AS "notDeceased"
@@ -745,7 +755,7 @@ export class CalendarService {
          JOIN user_accounts actor_u ON actor_u.id=$2
          JOIN event_invitations i ON i.event_id=e.id AND i.revoked_at IS NULL
          LEFT JOIN user_accounts iu ON iu.id=i.invited_user_id
-         LEFT JOIN persons p ON p.id=COALESCE(i.invited_person_id,iu.person_id)
+         LEFT JOIN persons p ON p.id=COALESCE(i.invited_person_id,${accountPersonSql('iu')})
          LEFT JOIN LATERAL(
            SELECT u.id
            FROM user_accounts u
@@ -753,7 +763,7 @@ export class CalendarService {
              AND u.is_suspended=FALSE
              AND u.deleted_at IS NULL
              AND (
-               (p.id IS NOT NULL AND (u.person_id=p.id OR (p.is_claimed=TRUE AND p.claimed_user_id=u.id)))
+               (p.id IS NOT NULL AND (${accountPersonSql('u')}=p.id OR (p.is_claimed=TRUE AND p.claimed_user_id=u.id)))
                OR (p.id IS NULL AND u.id=i.invited_user_id)
              )
            ORDER BY (u.id=i.invited_user_id) DESC,u.id
@@ -767,7 +777,7 @@ export class CalendarService {
            LIMIT 1
          ) pn ON TRUE
          LEFT JOIN user_accounts pu ON pu.id=i.proxy_by
-         LEFT JOIN persons pp ON pp.id=pu.person_id
+         LEFT JOIN persons pp ON pp.id=${accountPersonSql('pu')}
          LEFT JOIN LATERAL(
            SELECT full_name
            FROM person_names
@@ -983,8 +993,8 @@ export class CalendarService {
   private async withInviters(events:CalendarEventDetailDto[],actor:AuthenticatedUser):Promise<CalendarEventDetailDto[]>{
     const others=[...new Set(events.filter(e=>e.createdByUserId!==actor.id).map(e=>e.createdByUserId))];
     if(!others.length)return events;
-    const hosts=(await this.db.query(`SELECT id,person_id FROM user_accounts WHERE id=ANY($1::uuid[]) AND person_id IS NOT NULL AND deleted_at IS NULL`,[others])).rows as Array<{id:string;person_id:string}>;
-    const mine=(await this.db.query('SELECT person_id FROM user_accounts WHERE id=$1',[actor.id])).rows[0]?.person_id??null;
+    const hosts=(await this.db.query(`SELECT u.id,${accountPersonSql('u')} AS person_id FROM user_accounts u WHERE u.id=ANY($1::uuid[]) AND ${accountPersonSql('u')} IS NOT NULL AND u.deleted_at IS NULL`,[others])).rows as Array<{id:string;person_id:string}>;
+    const mine=(await this.db.query(`SELECT ${accountPersonSql('u')} AS person_id FROM user_accounts u WHERE id=$1`,[actor.id])).rows[0]?.person_id??null;
     const shown=await this.audiences.namesShownTo({userId:actor.id,personId:mine,roles:actor.roles},hosts.map(h=>h.person_id),this.db);
     const names=await namesByPerson(this.db,[...shown]);
     const byHost=new Map(hosts.map(h=>[h.id,names.get(h.person_id)]));
@@ -999,7 +1009,7 @@ export class CalendarService {
     // How many a cancellation reaches: the same people the notice goes to.
     const noticeCount=event.canManage?(await this.db.query(`SELECT count(*)::int AS count FROM calendar_events e JOIN user_accounts u ON
         (u.id=e.host_user_id OR EXISTS(SELECT 1 FROM event_invitations i WHERE i.event_id=e.id AND i.revoked_at IS NULL
-          AND (i.invited_user_id=u.id OR i.invited_person_id=u.person_id)))
+          AND (i.invited_user_id=u.id OR i.invited_person_id=${accountPersonSql('u')})))
       WHERE e.id=$1 AND u.id<>$2 AND ${eventVisibility()} AND NOT (u.id=ANY($3::uuid[]))`,[event.id,userId,(await branchHidden(this.db,userId)).accounts])).rows[0].count:undefined;
     return {
       ...(changes.startsAt||changes.location?{changes}:{}),
@@ -1011,7 +1021,7 @@ export class CalendarService {
     const eventId=uuid(id);
     await syncLateClaimerCalendarInbox(this.db,actor.id);
     await syncLateClaimerReminders(this.db,actor.id);
-    const e=(await this.db.query('SELECT * FROM calendar_events WHERE id=$1',[eventId])).rows[0];
+    const e=(await this.db.query(`SELECT * FROM calendar_events WHERE id=$1${selectedContentFamilySql('family_id')}`,[eventId])).rows[0];
     if(!e)throw new NotFoundException('Calendar event not found');
     if(!await this.canViewEvent(e,actor))throw new NotFoundException('Calendar event not found');
     return this.detail(e,actor.id);
@@ -1030,10 +1040,11 @@ export class CalendarService {
     let rsvpMeta: { via: AnalyticsRsvpVia; first_or_change: AnalyticsRsvpFirstOrChange } | null = null;
     let lateClaimerSyncNeeded = false;
     const result = await this.db.transaction(async client=>{
-      const e=(await client.query('SELECT * FROM calendar_events WHERE id=$1 FOR UPDATE',[uuid(id)])).rows[0];
+      await lockContentActor(client);
+      const e=(await client.query(`SELECT * FROM calendar_events WHERE id=$1${selectedContentFamilySql('family_id')} FOR UPDATE`,[uuid(id)])).rows[0];
       if(!e)throw new NotFoundException('Event not found');
       // Combine visibility check and active actor lookup in one query under the event lock.
-      const actorRow=(await client.query(`SELECT u.id,u.person_id,(${eventVisibility()}) AS can_view
+      const actorRow=(await client.query(`SELECT u.id,${accountPersonSql('u')} AS person_id,(${eventVisibility()}) AS can_view
         FROM calendar_events e JOIN user_accounts u ON u.id=$2
         WHERE e.id=$1 AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL`,[e.id,userId])).rows[0];
       if(!actorRow)throw new ForbiddenException('Active account required');
@@ -1053,7 +1064,7 @@ export class CalendarService {
         const target=(await client.query(
           `SELECT i.id,i.rsvp_status,i.notes,i.proxy_by FROM event_invitations i
            LEFT JOIN user_accounts iu ON iu.id=i.invited_user_id
-           WHERE i.event_id=$1 AND i.revoked_at IS NULL AND (i.invited_person_id=$2 OR iu.person_id=$2)
+           WHERE i.event_id=$1 AND i.revoked_at IS NULL AND (i.invited_person_id=$2 OR ${accountPersonSql('iu')}=$2)
            ORDER BY (i.invited_person_id=$2) DESC,i.updated_at DESC LIMIT 1`,[e.id,onBehalf])).rows[0];
         if(!target)throw new ForbiddenException({errorCode:ErrorCode.FORBIDDEN,message:'Person is not invited to this event'});
         // EVT-12 covers invitees without the app. Someone with an active account answers for themselves;
@@ -1177,15 +1188,15 @@ export class CalendarService {
   private async detail(e:any,userId:string,client?:any,existingProxyContext?:LoadedEventProxyContext):Promise<CalendarEventDetailDto>{
     const invitation=(await this.db.query(
       `SELECT i.rsvp_status,i.party_size,i.proxy_by,
-         pu.person_id AS pp_id,pp.branch_id AS pp_branch_id,pp.living_status AS pp_living_status,
+         ${accountPersonSql('pu')} AS pp_id,pp.branch_id AS pp_branch_id,pp.living_status AS pp_living_status,
          pp.birth_date_ad AS pp_birth_date_ad,pp.birth_date_bs AS pp_birth_date_bs,pp.birth_year_bs AS pp_birth_year_bs,
          pp.is_minor_protected AS pp_is_minor_protected,pp.is_archived AS pp_is_archived,
          pp.profile_visibility AS pp_profile_visibility,pp.claimed_user_id AS pp_claimed_user_id
        FROM event_invitations i
        LEFT JOIN user_accounts pu ON pu.id=i.proxy_by
-       LEFT JOIN persons pp ON pp.id=pu.person_id
+       LEFT JOIN persons pp ON pp.id=${accountPersonSql('pu')}
        WHERE i.event_id=$1 AND i.revoked_at IS NULL
-         AND (i.invited_user_id=$2 OR i.invited_person_id=(SELECT person_id FROM user_accounts WHERE id=$2))
+         AND (i.invited_user_id=$2 OR i.invited_person_id=(SELECT ${accountPersonSql('self')} FROM user_accounts self WHERE self.id=$2))
        ORDER BY (i.invited_user_id=$2) DESC,i.updated_at DESC LIMIT 1`,[e.id,userId],client)).rows[0];
     const proxyContext=existingProxyContext??await loadProxyTargetsForEvents({
       executor:this.db,events:[e],userId,privacy:this.privacy,circles:this.circles,client,
@@ -1222,18 +1233,18 @@ export class CalendarService {
         AND NOT COALESCE(invited_person_id=ANY($3::uuid[]),FALSE)`,[e.id,behind.accounts,behind.persons],client)).rows[0];
     const rsvpProxies=canManage?(await this.db.query(
       `SELECT i.invited_person_id AS "personId",i.invited_user_id AS "userId",i.rsvp_status AS "response",i.proxy_by AS "proxyBy",
-        COALESCE(pn.full_name,'Member') AS "proxyByName",pu.person_id AS "byPersonId"
+        COALESCE(pn.full_name,'Member') AS "proxyByName",${accountPersonSql('pu')} AS "byPersonId"
        FROM event_invitations i JOIN user_accounts pu ON pu.id=i.proxy_by
-       LEFT JOIN LATERAL(SELECT full_name FROM person_names WHERE person_id=pu.person_id ORDER BY is_primary DESC,id LIMIT 1)pn ON TRUE
+       LEFT JOIN LATERAL(SELECT full_name FROM person_names WHERE person_id=${accountPersonSql('pu')} ORDER BY is_primary DESC,id LIMIT 1)pn ON TRUE
        WHERE i.event_id=$1 AND i.revoked_at IS NULL AND i.proxy_by IS NOT NULL ORDER BY i.updated_at,i.id`,[e.id],client)).rows:undefined;
     if(rsvpProxies?.length){
       // The same name rule as the guest list: who answered is named only to somebody who may see that person.
-      const viewer=(await this.db.query(`SELECT u.person_id,ARRAY(SELECT r.role FROM user_roles r WHERE r.user_id=u.id) AS roles FROM user_accounts u WHERE u.id=$1`,[userId],client)).rows[0];
+      const viewer=(await this.db.query(`SELECT ${accountPersonSql('u')} AS person_id,ARRAY(SELECT r.role FROM user_roles r WHERE r.user_id=u.id${selectedRoleSql('r')}) AS roles FROM user_accounts u WHERE u.id=$1`,[userId],client)).rows[0];
       const shown=await this.audiences.namesShownTo({userId,personId:viewer?.person_id??null,roles:viewer?.roles??[]},
         [...new Set(rsvpProxies.flatMap(r=>r.byPersonId?[r.byPersonId as string]:[]))],client??this.db);
       for(const r of rsvpProxies){if(r.proxyBy!==userId&&!(r.byPersonId&&shown.has(r.byPersonId)))r.proxyByName='Member';delete r.byPersonId;}
     }
-    return {recurrenceRuleId:e.recurrence_rule_id??null,recurrenceYear:e.recurrence_year??null,audienceSelection:selection,id:e.id,createdByUserId:e.host_user_id,title:e.title,description:e.description??undefined,eventType:e.event_type,
+    return {...(requestPlace() ? {familyId:e.family_id} : {}),recurrenceRuleId:e.recurrence_rule_id??null,recurrenceYear:e.recurrence_year??null,audienceSelection:selection,id:e.id,createdByUserId:e.host_user_id,title:e.title,description:e.description??undefined,eventType:e.event_type,
       audienceScope:e.audience_scope,branchId:e.branch_id,location:e.location,isAllDay:!e.starts_at||e.provenance?.source==='SOLAR_BS',solarDate:e.date_bs,
       tithiYearBs:e.tithi_year_bs,tithiMonthBs:e.tithi_month_bs,tithiPaksha:e.tithi_paksha,tithiNumber:e.tithi_number,
       startsAt:e.starts_at?new Date(e.starts_at).toISOString():null,reminderOffsets:e.reminder_offsets,version:e.version,lifecycleState:e.lifecycle_state,

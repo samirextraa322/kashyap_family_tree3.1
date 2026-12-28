@@ -1,3 +1,4 @@
+import { accountPersonSql, selectedContentFamilySql } from '../../common/family/request-place';
 import { branchHidden } from '../../database/repositories/branch-wall';
 import { familyForWrite, familyOfPersonSql, inFamilySql } from '../../database/repositories/families';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
@@ -118,7 +119,7 @@ export class OurRootsService {
            FROM cultural_documents d
            JOIN cultural_revisions r ON r.document_id = d.id AND r.revision = d.published_revision AND r.state = 'FAMILY_PUBLISHED'
            JOIN user_accounts a ON a.id = r.author_id
-           LEFT JOIN persons ap ON ap.id = a.person_id AND ap.is_archived = FALSE
+           LEFT JOIN persons ap ON ap.id = ${accountPersonSql('a')} AND ap.is_archived = FALSE
           WHERE d.family_topic IS NOT NULL
             AND (d.family_branch_id = $1::uuid OR lower(d.family_gotra) = lower($2))
             AND d.family_id = ${familyOfPersonSql('$3')}) t
@@ -195,7 +196,7 @@ export class OurRootsService {
   /** Locked. Only the person who wrote a text can touch it; anybody else is told it is not there. */
   private async own(c: PoolClient, id: string, userId: string): Promise<DocumentRow & { family_topic: FamilyTopic }> {
     const d = (await c.query<DocumentRow & { family_topic: FamilyTopic }>(
-      `SELECT * FROM cultural_documents d WHERE d.id = $1 AND d.family_topic IS NOT NULL AND EXISTS(
+      `SELECT * FROM cultural_documents d WHERE d.id = $1${selectedContentFamilySql('d.family_id')} AND d.family_topic IS NOT NULL AND EXISTS(
          SELECT 1 FROM cultural_revisions r WHERE r.document_id = d.id AND r.author_id = $2
            AND r.state IN ('DRAFT','REVIEW','FAMILY_PUBLISHED')) FOR UPDATE`, [uuid(id), userId])).rows[0];
     if (!d) throw new NotFoundException('This text was not found');

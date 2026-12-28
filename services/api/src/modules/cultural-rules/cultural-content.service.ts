@@ -1,3 +1,5 @@
+import { lockContentActor } from '../../common/family/content-actor';
+import { accountPersonSql, selectedContentFamilySql, contentSourceColumnsSql, contentSourceValueSql } from '../../common/family/request-place';
 import { familyForWrite, inFamilySql } from '../../database/repositories/families';
 import { Injectable, BadRequestException, ForbiddenException, NotFoundException, ConflictException } from '@nestjs/common';
 import { randomUUID } from 'crypto';
@@ -135,7 +137,8 @@ export class CulturalContentService {
 
   /** The row, locked. Anyone who is neither a writer nor its chosen checker is told it does not exist. */
   async document(c: PoolClient, id: string, u: AuthenticatedUser, version?: number): Promise<DocumentRow> {
-    const d = (await c.query<DocumentRow>('SELECT * FROM cultural_documents WHERE id=$1 FOR UPDATE', [uuid(id)])).rows[0];
+    await lockContentActor(c);
+    const d = (await c.query<DocumentRow>(`SELECT * FROM cultural_documents WHERE id=$1${selectedContentFamilySql('family_id')} FOR UPDATE`, [uuid(id)])).rows[0];
     if (!d || (!isWriter(u.roles) && d.designated_approver_id !== u.id)) throw new NotFoundException('Story not found');
     if (version !== undefined && d.version !== version) throw new ConflictException('Someone else changed this story. Open it again.');
     return d;
@@ -144,7 +147,7 @@ export class CulturalContentService {
   /** The picture must be a story picture for this story, or one this person just uploaded. */
   private async attachPicture(c: PoolClient, documentId: string, assetId: string, userId: string) {
     const picture = await c.query(
-      `UPDATE cultural_pictures p SET document_id=$2 WHERE p.asset_id=$1
+      `UPDATE cultural_pictures p SET document_id=$2 WHERE p.asset_id=$1${selectedContentFamilySql('p.family_id')}
         AND (p.document_id=$2 OR (p.document_id IS NULL AND p.uploaded_by=$3))
         AND EXISTS(SELECT 1 FROM media_assets a WHERE a.id=p.asset_id AND a.quarantine_status='CLEAN'
           AND a.retention_status IN ('ACTIVE','LEGAL_HOLD'))`,
@@ -156,8 +159,8 @@ export class CulturalContentService {
   async insert(c: PoolClient, id: string, revision: number, author: string, values: unknown[], state: 'DRAFT' | 'REVIEW' = 'DRAFT') {
     await c.query(
       `INSERT INTO cultural_revisions(document_id,revision,state,author_id,title_nepali,title_english,content_nepali,
-        content_english,category,keywords,provenance,told_by,picture_asset_id,picture_description,picture_credit)
-       VALUES($1,$2,$15,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+        content_english,category,keywords,provenance,told_by,picture_asset_id,picture_description,picture_credit${contentSourceColumnsSql()})
+       VALUES($1,$2,$15,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14${contentSourceValueSql('$3')})`,
       [id, revision, author, ...values, state],
     );
   }
@@ -354,7 +357,7 @@ export class CulturalContentService {
     const unsuitable = 'That person cannot be chosen. They need a verified, active account in the family.';
     return this.db.transaction(async (c) => {
       const d = await this.document(c, id, u, version);
-      const account = (await c.query<{ id: string }>(`SELECT id FROM user_accounts WHERE ${byPerson ? 'person_id' : 'id'}=$1`, [chosen])).rows[0];
+      const account = (await c.query<{ id: string }>(`SELECT id FROM user_accounts WHERE ${byPerson ? accountPersonSql('user_accounts') : 'id'}=$1`, [chosen])).rows[0];
       const standing = account && (await standings(c, [account.id])).get(account.id);
       if (!account || !standing?.ready || standing.onTrial || !isMemberRole(standing.roles)) throw new BadRequestException(unsuitable);
       const pending = await this.pending(c, id);
@@ -471,7 +474,7 @@ export class CulturalContentService {
         `SELECT action, reason FROM cultural_revision_events WHERE document_id=$1 AND action IN ('RETURN','SUBMIT')
          ORDER BY sequence DESC LIMIT 1`, [id])).rows[0];
       const chosen = d.designated_approver_id ? (await c.query<{ name: string | null }>(
-        `SELECT n.full_name AS name FROM user_accounts u JOIN person_names n ON n.person_id=u.person_id
+        `SELECT n.full_name AS name FROM user_accounts u JOIN person_names n ON n.person_id=${accountPersonSql('u')}
          WHERE u.id=$1 ORDER BY (n.language='ne') DESC, n.is_primary DESC, n.id LIMIT 1`,
         [d.designated_approver_id])).rows[0] : undefined;
       const branch = d.family_branch_id

@@ -1,3 +1,4 @@
+import { accountPersonSql, selectedRoleSql, selectedAccountRolesSql } from '../../common/family/request-place';
 import { branchHidden } from '../../database/repositories/branch-wall';
 import { ApplicationSettingsService } from '../application-settings/application-settings.service';
 import { Injectable, BadRequestException, ForbiddenException, ConflictException } from '@nestjs/common';
@@ -65,11 +66,11 @@ export class CalendarAudienceService {
   throw new BadRequestException('Choose branch, generation or verified descendants; authority-defined groups are unavailable');
  }
  private async member(userId:string,tx:any,audienceScope?:string){
-  const u=(await tx.query(`SELECT u.id,u.person_id,p.id AS linked_person_id,p.is_archived AS linked_person_archived,
+  const u=(await tx.query(`SELECT u.id,${accountPersonSql('u')} AS person_id,p.id AS linked_person_id,p.is_archived AS linked_person_archived,
    p.is_claimed AS linked_person_claimed,p.claimed_user_id AS linked_person_claimed_user_id,
-   ARRAY(SELECT role FROM user_roles WHERE user_id=u.id ORDER BY role,branch_id) roles,
-   ARRAY(SELECT role||':'||COALESCE(branch_id::text,'') FROM user_roles WHERE user_id=u.id ORDER BY role,branch_id) role_assignments
-   FROM user_accounts u LEFT JOIN persons p ON p.id=u.person_id
+   ${selectedAccountRolesSql('u.id') ?? 'ARRAY(SELECT role FROM user_roles WHERE user_id=u.id ORDER BY role,branch_id)'} roles,
+   ARRAY(SELECT role||':'||COALESCE(branch_id::text,'') FROM user_roles WHERE user_id=u.id${selectedRoleSql('user_roles')} ORDER BY role,branch_id) role_assignments
+   FROM user_accounts u LEFT JOIN persons p ON p.id=${accountPersonSql('u')}
    WHERE u.id=$1 AND u.is_active=TRUE AND ${verifiedCalendarIdentity()} AND u.is_suspended=FALSE AND u.deleted_at IS NULL`,[userId])).rows[0];
   if(!u)throw new ForbiddenException('Verified membership required');
   if(audienceScope!==undefined){
@@ -82,7 +83,7 @@ export class CalendarAudienceService {
  }
  private async hasScope(userId:string,branchId:string|null,tx:PresetQueryExecutor):Promise<boolean>{
   if(branchId&&!(await tx.query('SELECT 1 FROM branches WHERE id=$1',[branchId])).rows.length)return false;
-  return (await tx.query(`SELECT 1 FROM user_roles r WHERE r.user_id=$1 AND
+  return (await tx.query(`SELECT 1 FROM user_roles r WHERE r.user_id=$1${selectedRoleSql('r')} AND
    (r.role IN ('SUPER_ADMIN','CENTRAL_ADMIN') OR (r.branch_id=$2 AND r.role NOT IN ('GUEST','REGISTERED_USER'))) LIMIT 1`,[userId,branchId])).rows.length>0;
  }
  private async scope(userId:string,branchId:string|null,tx:any){
@@ -183,7 +184,7 @@ export class CalendarAudienceService {
   const recipientNodes=nodes.filter(p=>selection.type!=='DESCENDANTS'||p.id!==selection.ancestorPersonId).map(p=>p.id);
   const recipients=(await tx.query(`SELECT u.id AS "userId",p.id AS "personId",COALESCE(n.full_name,'Member') AS name,
    ARRAY(SELECT r.role||':'||COALESCE(r.branch_id::text,'') FROM user_roles r WHERE r.user_id=u.id ORDER BY r.role,r.branch_id) AS roles
-   FROM user_accounts u JOIN persons p ON p.id=u.person_id
+   FROM user_accounts u JOIN persons p ON p.id=${accountPersonSql('u')}
    LEFT JOIN LATERAL(SELECT full_name FROM person_names WHERE person_id=p.id ORDER BY is_primary DESC,id LIMIT 1)n ON TRUE
    WHERE p.id=ANY($1::uuid[]) AND ${visible()} AND p.is_claimed=TRUE AND p.claimed_user_id=u.id
     AND u.is_active=TRUE AND ${verifiedCalendarIdentity()} AND u.is_suspended=FALSE AND u.deleted_at IS NULL
@@ -196,7 +197,7 @@ export class CalendarAudienceService {
    `SELECT p.id FROM persons p
     WHERE p.id=ANY($1::uuid[]) AND ${visible()} AND p.living_status<>'DECEASED'
      AND p.is_claimed=FALSE AND p.claimed_user_id IS NULL
-     AND NOT EXISTS(SELECT 1 FROM user_accounts ua WHERE ua.person_id=p.id)
+     AND NOT EXISTS(SELECT 1 FROM user_accounts ua WHERE ${accountPersonSql('ua')}=p.id)
     ORDER BY p.id`,
    [recipientNodes],
   )).rows.map((r:{id:string})=>r.id);
@@ -266,7 +267,7 @@ export class CalendarAudienceService {
    ?(await tx.query<PresetRecipientRow>(
     `SELECT u.id AS "userId",p.id AS "personId",COALESCE(n.full_name,'Member') AS name,
       ARRAY(SELECT r.role||':'||COALESCE(r.branch_id::text,'') FROM user_roles r WHERE r.user_id=u.id ORDER BY r.role,r.branch_id) AS roles
-     FROM user_accounts u JOIN persons p ON p.id=u.person_id
+     FROM user_accounts u JOIN persons p ON p.id=${accountPersonSql('u')}
      LEFT JOIN LATERAL(SELECT full_name FROM person_names WHERE person_id=p.id ORDER BY is_primary DESC,id LIMIT 1)n ON TRUE
      WHERE p.id=ANY($1::uuid[]) AND ${visible()} AND p.living_status<>'DECEASED' AND p.is_claimed=TRUE AND p.claimed_user_id=u.id
       AND u.is_active=TRUE AND ${verifiedCalendarIdentity('u')} AND u.is_suspended=FALSE AND u.deleted_at IS NULL
@@ -281,16 +282,16 @@ export class CalendarAudienceService {
   }
   const includedUserRows=includeUserIds.length>0
    ?(await tx.query<IncludedUserRow>(
-    `SELECT u.id AS "userId",u.person_id AS "personId",COALESCE(n.full_name,'Member') AS name,
+    `SELECT u.id AS "userId",${accountPersonSql('u')} AS "personId",COALESCE(n.full_name,'Member') AS name,
       ARRAY(SELECT r.role||':'||COALESCE(r.branch_id::text,'') FROM user_roles r WHERE r.user_id=u.id ORDER BY r.role,r.branch_id) AS roles,
       p.id AS p_id,p.branch_id AS p_branch_id,p.profile_visibility AS p_profile_visibility,p.is_archived AS p_is_archived,p.claimed_user_id AS p_claimed_user_id
-     FROM user_accounts u LEFT JOIN persons p ON p.id=u.person_id
+     FROM user_accounts u LEFT JOIN persons p ON p.id=${accountPersonSql('u')}
      LEFT JOIN LATERAL(SELECT full_name FROM person_names WHERE person_id=p.id ORDER BY is_primary DESC,id LIMIT 1)n ON TRUE
      WHERE u.id=ANY($1::uuid[]) AND u.is_active=TRUE AND ${verifiedCalendarIdentity('u')} AND u.is_suspended=FALSE AND u.deleted_at IS NULL
       AND (
-       (u.person_id IS NOT NULL AND ${visible()} AND p.living_status<>'DECEASED' AND p.is_claimed=TRUE AND p.claimed_user_id=u.id
+       (${accountPersonSql('u')} IS NOT NULL AND ${visible()} AND p.living_status<>'DECEASED' AND p.is_claimed=TRUE AND p.claimed_user_id=u.id
         AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role NOT IN ('GUEST','REGISTERED_USER')))
-       OR (u.person_id IS NULL AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role<>'GUEST'))
+       OR (${accountPersonSql('u')} IS NULL AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role<>'GUEST'))
       )
       AND ($2::text<>'BRANCH' OR EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.branch_id=$3 AND r.role NOT IN ('GUEST','REGISTERED_USER')))
      ORDER BY u.id`,[includeUserIds,audienceScope,branchId])).rows
@@ -315,7 +316,7 @@ export class CalendarAudienceService {
     `SELECT p.id FROM persons p
      WHERE p.id=ANY($1::uuid[]) AND ${visible()} AND p.living_status<>'DECEASED'
       AND p.is_claimed=FALSE AND p.claimed_user_id IS NULL
-      AND NOT EXISTS(SELECT 1 FROM user_accounts ua WHERE ua.person_id=p.id)
+      AND NOT EXISTS(SELECT 1 FROM user_accounts ua WHERE ${accountPersonSql('ua')}=p.id)
      ORDER BY p.id`,[recipientPersonIdList])).rows.map(r=>r.id)
    :[];
 
