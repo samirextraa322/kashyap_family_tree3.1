@@ -53,8 +53,11 @@ class OpeningPainter extends CustomPainter {
       required this.nepali,
       this.landing,
       this.headerBottom,
-      this.safeArea = EdgeInsets.zero})
-      : super(repaint: time) {
+      this.safeArea = EdgeInsets.zero,
+      this.devicePixelRatio = 1,
+      this.opacity})
+      : super(repaint: Listenable.merge([time, if (opacity != null) opacity])) {
+    _prepareImages();
     // Dart static fields are lazy: force geometry before the first paint.
     for (final path in [
       _mid,
@@ -83,11 +86,11 @@ class OpeningPainter extends CustomPainter {
         ..layout();
       _letters.add(text);
       final recorder = ui.PictureRecorder();
-      final glyphCanvas = Canvas(recorder)..scale(2);
+      final glyphCanvas = Canvas(recorder)..scale(_glyphScale);
       text.paint(glyphCanvas, Offset.zero);
       final picture = recorder.endRecording();
-      _glyphImages.add(picture.toImageSync(
-          (text.width * 2).ceil(), (text.height * 2).ceil()));
+      _glyphImages.add(picture.toImageSync((text.width * _glyphScale).ceil(),
+          (text.height * _glyphScale).ceil()));
       picture.dispose();
     }
   }
@@ -102,6 +105,237 @@ class OpeningPainter extends CustomPainter {
   final Rect? Function()? landing;
   final double? Function()? headerBottom;
   final EdgeInsets safeArea;
+  final double devicePixelRatio;
+  final Animation<double>? opacity;
+  ui.Image? logo;
+  final _alphaCanvas = _OpeningAlphaCanvas();
+  double get _glyphScale => math.max(2, devicePixelRatio);
+  final _paints = List.generate(160, (_) => Paint());
+  int _paintCursor = 0;
+  Paint _paint() {
+    final p = _paints[_paintCursor++];
+    p
+      ..color = const Color(0xffffffff)
+      ..shader = null
+      ..colorFilter = null
+      ..style = PaintingStyle.fill
+      ..strokeWidth = 0
+      ..strokeCap = StrokeCap.butt
+      ..filterQuality = FilterQuality.low;
+    return p;
+  }
+
+  final _wisp = Path(), _cordPath = Path(), _cordShadow = Path();
+  late final ui.Shader _iconShader;
+  late final ui.Shader _cordShader;
+  final List<ui.Image> _hillImages = [];
+  late final ui.Image _starsImage, _flameImage, _coreImage, _fireAtlas;
+  final List<ui.Image> _vesselImages = [];
+  static const _vesselRect = Rect.fromLTWH(-18, -7, 36, 24);
+
+  final List<ui.Image> _haloImages = [];
+  ui.Image _record(Size size, void Function(Canvas) draw) {
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder)..scale(devicePixelRatio);
+    draw(canvas);
+    final picture = recorder.endRecording();
+    final image = picture.toImageSync((size.width * devicePixelRatio).ceil(),
+        (size.height * devicePixelRatio).ceil());
+    picture.dispose();
+    return image;
+  }
+
+  void _prepareImages() {
+    _cordShader = LinearGradient(
+            colors: [0xA8182D, 0xBE2836, 0xD9863B, 0xBE2836, 0xA8182D]
+                .map(_c)
+                .toList(),
+            stops: const [0, .28, .5, .72, 1])
+        .createShader(const Rect.fromLTWH(0, 0, 390, 1));
+    _iconShader = LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            stops: const [0, .55, 1],
+            colors: [_c(0xC82C45), _c(0xB3223A), _c(0x7F1E2F)])
+        .createShader(const Rect.fromLTWH(0, 0, 1, 1));
+    for (var i = 0; i < 3; i++) {
+      _hillImages.add(_record(const Size(410, 440), (c) {
+        c.translate(10, -444);
+        c.drawPath(
+            _ridges[i],
+            Paint()
+              ..color = _c((dark
+                  ? [0x3B2231, 0x2A1825, 0x1D1119]
+                  : [0x7E4453, 0x643241, 0x4E2634])[i]));
+      }));
+    }
+    _starsImage = _record(const Size(390, 280), (c) {
+      const positions = [
+        Offset(46, 118),
+        Offset(118, 84),
+        Offset(184, 152),
+        Offset(272, 76),
+        Offset(336, 126),
+        Offset(74, 234),
+        Offset(312, 218),
+        Offset(154, 264),
+        Offset(244, 198)
+      ];
+      final p = Paint()..color = _c(0xFFF4E0);
+      for (final (i, at) in positions.indexed) {
+        c.drawCircle(at, i % 3 == 0 ? 1.4 : 1, p);
+      }
+    });
+    _flameImage = _record(const Size(20, 28), (c) {
+      c.translate(10, 24);
+      c.drawPath(_flame, Paint()..color = _c(0xF6B84B));
+    });
+    _coreImage = _record(const Size(20, 28), (c) {
+      c.translate(10, 24);
+      c.drawPath(_core, Paint()..color = _c(0xFFF4C8));
+    });
+    for (final (colors, stops) in [
+      (
+        [
+          _c(0xF8C072),
+          _c(0xDA6844).withValues(alpha: .52),
+          _c(0xCE6145).withValues(alpha: 0)
+        ],
+        [0.0, .55, 1.0]
+      ),
+      ([_c(0xF7C65E), _c(0xF7C65E).withValues(alpha: 0)], [0.0, 1.0]),
+      (
+        [
+          _c(0xF8CE6C),
+          _c(0xE87D3A).withValues(alpha: .18 / .46),
+          _c(0xE87D3A).withValues(alpha: 0)
+        ],
+        [0.0, .45, 1.0]
+      ),
+      (
+        [
+          _c(0xFFF4CA),
+          _c(0xF6C65B).withValues(alpha: .56 / .88),
+          _c(0xF09A60).withValues(alpha: .20 / .88),
+          _c(0xF09A60).withValues(alpha: 0)
+        ],
+        [0.0, .32, .68, 1.0]
+      ),
+    ]) {
+      // The largest halo is 620 logical pixels across. Small fire glows use
+      // their own native-sized image so their texture samples stay local.
+      final side = _haloImages.isEmpty
+          ? 620.0
+          : _haloImages.length == 2
+              ? 60.0
+              : 160.0;
+      _haloImages.add(_record(Size.square(side), (c) {
+        c.drawCircle(
+            Offset(side / 2, side / 2),
+            side / 2,
+            Paint()
+              ..shader = RadialGradient(colors: colors, stops: stops)
+                  .createShader(Rect.fromLTWH(0, 0, side, side)));
+      }));
+    }
+    _fireAtlas = _record(const Size(100, 60), (c) {
+      final p = Paint();
+      c.drawImageRect(
+          _flameImage,
+          Rect.fromLTWH(0, 0, _flameImage.width.toDouble(),
+              _flameImage.height.toDouble()),
+          const Rect.fromLTWH(0, 0, 20, 28),
+          p);
+      c.drawImageRect(
+          _coreImage,
+          Rect.fromLTWH(
+              0, 0, _coreImage.width.toDouble(), _coreImage.height.toDouble()),
+          const Rect.fromLTWH(20, 0, 20, 28),
+          p);
+      c.drawImageRect(
+          _haloImages[2],
+          Rect.fromLTWH(0, 0, _haloImages[2].width.toDouble(),
+              _haloImages[2].height.toDouble()),
+          const Rect.fromLTWH(40, 0, 60, 60),
+          p..color = Colors.white.withValues(alpha: .46));
+    });
+    for (final large in [true, false]) {
+      final from = large
+          ? [
+              _c(dark ? 0x6D3C36 : 0xA8574E),
+              _c(dark ? 0x351B1C : 0x6A3034),
+              _c(dark ? 0x49221F : 0x6F3438),
+              _c(0x3E2024)
+            ]
+          : [
+              _c(dark ? 0x4C282B : 0x8E4946),
+              _c(dark ? 0x3B1D21 : 0x663038),
+              _c(0x4A2228),
+              Colors.white
+            ];
+      final to = large
+          ? [
+              _c(0xD17448),
+              _c(0x7C3528),
+              Color.lerp(from[2], _c(0xF6C65B), .72)!,
+              _c(0xFFE5A0)
+            ]
+          : [
+              _c(0xC87046),
+              Color.lerp(from[1], _c(0xF6C65B), .65)!,
+              _c(0xFFE5A0),
+              Colors.white
+            ];
+      for (final tones in [from, to]) {
+        _vesselImages.add(_record(_vesselRect.size, (c) {
+          c.translate(-_vesselRect.left, -_vesselRect.top);
+          final p = Paint()..color = tones[0];
+          if (large) {
+            p.shader = LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: tones.take(2).toList())
+                .createShader(const Rect.fromLTWH(-17, -2, 34, 13));
+          }
+          c.drawPath(large ? _bowl : _saucer, p);
+          p
+            ..shader = null
+            ..color = tones[large ? 2 : 1];
+          final rx = large ? 13.5 : 8.5, ry = large ? 3.2 : 2.2;
+          c.drawOval(Rect.fromLTRB(-rx, -ry, rx, ry), p);
+          c.drawLine(
+              Offset(0, large ? .5 : .2),
+              Offset(0, large ? -5.5 : -4.2),
+              p
+                ..color = tones[large ? 3 : 2]
+                ..strokeWidth = large ? 2 : 1.6
+                ..strokeCap = StrokeCap.round);
+        }));
+      }
+    }
+  }
+
+  void _image(Canvas c, ui.Image image, Rect rect, double alpha) {
+    if (alpha <= .002) return;
+    c.drawImageRect(
+        image,
+        Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+        rect,
+        _paint()
+          ..color = Colors.white.withValues(alpha: alpha.clamp(0.0, 1.0)));
+  }
+
+  // One real gradient over the whole area: strips glued together show a seam.
+  void _gradient(
+      Canvas c, Rect bounds, List<Color> colors, List<double> stops, Rect rect,
+      {bool horizontal = false}) {
+    c.drawRect(
+        bounds,
+        _paint()
+          ..shader = ui.Gradient.linear(rect.topLeft,
+              horizontal ? rect.topRight : rect.bottomLeft, colors, stops));
+  }
+
   final List<TextPainter> _letters = [];
   final List<ui.Image> _glyphImages = [];
   static final _mid = _polygon(const [
@@ -216,26 +450,29 @@ class OpeningPainter extends CustomPainter {
   void _fill(Canvas c, Path path, Color color, [double a = 1]) {
     if (a > .002) {
       c.drawPath(
-          path, Paint()..color = color.withValues(alpha: a.clamp(0.0, 1.0)));
+          path, _paint()..color = color.withValues(alpha: a.clamp(0.0, 1.0)));
     }
   }
 
   void _dot(Canvas c, Offset at, double r, Color color, [double a = 1]) {
     if (a > .002 && r > 0) {
       c.drawCircle(
-          at, r, Paint()..color = color.withValues(alpha: a.clamp(0.0, 1.0)));
+          at, r, _paint()..color = color.withValues(alpha: a.clamp(0.0, 1.0)));
     }
   }
 
   void _halo(
       Canvas c, Offset at, double r, List<Color> colors, List<double> stops) {
     if (r <= 0) return;
-    c.drawCircle(
-        at,
-        r,
-        Paint()
-          ..shader = RadialGradient(colors: colors, stops: stops)
-              .createShader(Rect.fromCircle(center: at, radius: r)));
+    final index = colors.length == 4
+        ? 3
+        : colors.length == 2
+            ? 1
+            : (colors.first.toARGB32() & 0xffffff) == 0xF8C072
+                ? 0
+                : 2;
+    _image(c, _haloImages[index], Rect.fromCircle(center: at, radius: r),
+        colors.first.a);
   }
 
   void _icon(Canvas c, Rect rect, double alpha,
@@ -252,15 +489,9 @@ class OpeningPainter extends CustomPainter {
     if (ground) {
       c.drawRect(
           const Rect.fromLTWH(0, 0, 1, 1),
-          Paint()
-            ..shader = LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    stops: const [0, .55, 1],
-                    colors: [_c(0xC82C45), _c(0xB3223A), _c(0x7F1E2F)]
-                        .map((v) => v.withValues(alpha: alpha))
-                        .toList())
-                .createShader(const Rect.fromLTWH(0, 0, 1, 1)));
+          _paint()
+            ..color = Colors.white.withValues(alpha: alpha)
+            ..shader = _iconShader);
       _fill(c, _mid, _c(0xBC4458), alpha);
       _fill(c, _low, _c(0x842031), alpha);
     }
@@ -270,12 +501,12 @@ class OpeningPainter extends CustomPainter {
     c.drawRRect(
         RRect.fromRectAndRadius(const Rect.fromLTWH(.580, .359, .0977, .498),
             const Radius.circular(.0488)),
-        Paint()..color = white);
+        _paint()..color = white);
     if (bar) {
       c.drawRRect(
           RRect.fromRectAndRadius(const Rect.fromLTWH(.205, .309, .588, .0996),
               const Radius.circular(.0498)),
-          Paint()..color = white);
+          _paint()..color = white);
     }
     if (dot) _dot(c, const Offset(.6291, .2005), .0659, _c(0xF7C65E), alpha);
     c.restore();
@@ -284,73 +515,58 @@ class OpeningPainter extends CustomPainter {
   void _fire(Canvas c, Offset at, double sz, double tilt, double alpha,
       [double boost = 1]) {
     if (sz <= .01 || alpha <= .002) return;
-    c.save();
-    c.translate(at.dx, at.dy);
-    c.rotate(tilt);
-    c.scale(sz);
-    _halo(c, const Offset(0, -9.66), 30 * boost, [
-      _c(0xF8CE6C).withValues(alpha: .46 * alpha),
-      _c(0xE87D3A).withValues(alpha: .18 * alpha),
-      _c(0xE87D3A).withValues(alpha: 0)
-    ], const [
-      0,
-      .45,
-      1
-    ]);
-    _fill(c, _flame, _c(0xF6B84B), alpha);
-    _fill(c, _core, _c(0xFFF4C8), alpha);
-    c.restore();
+    ui.RSTransform transform(double x, double y, double scale) =>
+        ui.RSTransform.fromComponents(
+            rotation: tilt,
+            scale: scale,
+            anchorX: x * devicePixelRatio,
+            anchorY: y * devicePixelRatio,
+            translateX: at.dx,
+            translateY: at.dy);
+    final ratio = devicePixelRatio;
+    c.drawAtlas(
+        _fireAtlas,
+        [
+          transform(30, 30 + 9.66 / boost, sz * boost / ratio),
+          transform(10, 24, sz / ratio),
+          transform(10, 24, sz / ratio)
+        ],
+        [
+          Rect.fromLTWH(40 * ratio, 0, 60 * ratio, 60 * ratio),
+          Rect.fromLTWH(0, 0, 20 * ratio, 28 * ratio),
+          Rect.fromLTWH(20 * ratio, 0, 20 * ratio, 28 * ratio)
+        ],
+        null,
+        null,
+        null,
+        _paint()..color = Colors.white.withValues(alpha: alpha));
   }
 
   void _vessel(Canvas c, _Lamp l, double drop, double lit, double a) {
+    if (a <= .002) return;
     c.save();
     c.translate(l.x, l.y + drop);
     c.scale(l.sz);
     if (l.gen == 1) {
       c.drawOval(
           const Rect.fromLTWH(-16, 6.5, 32, 8),
-          Paint()
+          _paint()
             ..color = _c(dark ? 0x0C060C : 0x361820)
                 .withValues(alpha: a * (dark ? .42 : .34)));
-      c.drawPath(
-          _bowl,
-          Paint()
-            ..shader = LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  _lerp(dark ? 0x6D3C36 : 0xA8574E, 0xD17448, lit)
-                      .withValues(alpha: a),
-                  _lerp(dark ? 0x351B1C : 0x6A3034, 0x7C3528, lit)
-                      .withValues(alpha: a)
-                ]).createShader(const Rect.fromLTWH(-17, -2, 34, 13)));
-    } else {
-      _fill(c, _saucer, _lerp(dark ? 0x4C282B : 0x8E4946, 0xC87046, lit), a);
     }
-    final rx = l.gen == 1 ? 13.5 : 8.5, ry = l.gen == 1 ? 3.2 : 2.2;
-    c.drawOval(
-        Rect.fromLTRB(-rx, -ry, rx, ry),
-        Paint()
-          ..color = _lerp(
-                  l.gen == 1
-                      ? (dark ? 0x49221F : 0x6F3438)
-                      : (dark ? 0x3B1D21 : 0x663038),
-                  0xF6C65B,
-                  lit * (l.gen == 1 ? .72 : .65))
-              .withValues(alpha: a));
-    c.drawLine(
-        Offset(0, l.gen == 1 ? .5 : .2),
-        Offset(0, l.gen == 1 ? -5.5 : -4.2),
-        Paint()
-          ..color = _lerp(l.gen == 1 ? 0x3E2024 : 0x4A2228, 0xFFE5A0, lit)
-              .withValues(alpha: a)
-          ..strokeWidth = l.gen == 1 ? 2 : 1.6
-          ..strokeCap = StrokeCap.round);
+    // The lit bowl comes up over the unlit one.
+    final index = l.gen == 1 ? 0 : 2;
+    if (lit < 1) _image(c, _vesselImages[index], _vesselRect, a);
+    _image(c, _vesselImages[index + 1], _vesselRect, a * lit);
     c.restore();
   }
 
   @override
-  void paint(Canvas canvas, Size size) {
+  void paint(Canvas destination, Size size) {
+    _alphaCanvas.canvas = destination;
+    _alphaCanvas.alpha = opacity?.value ?? 1;
+    final Canvas canvas = _alphaCanvas;
+    _paintCursor = 0;
     final t = time.value * 1.8;
     final scale = math.min(size.width / 390, size.height / 844);
     final origin =
@@ -384,27 +600,31 @@ class OpeningPainter extends CustomPainter {
         ? _out(_p(t, 1.02, 1.38))
         : 0.0;
     if (reveal > 0) {
-      canvas.drawRect(
+      _gradient(
+          canvas,
           bounds,
-          Paint()
-            ..shader = LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  bg.withValues(alpha: base * (1 - reveal)),
-                  bg.withValues(alpha: base)
-                ],
-                stops: const [
-                  0,
-                  1
-                ]).createShader(Rect.fromLTWH(0, 0, 390, header)));
+          [
+            bg.withValues(alpha: base * (1 - reveal)),
+            bg.withValues(alpha: base)
+          ],
+          const [0, 1],
+          Rect.fromLTWH(0, 0, 390, header));
     } else {
-      canvas.drawRect(bounds, Paint()..color = bg.withValues(alpha: base));
+      canvas.drawRect(bounds, _paint()..color = bg.withValues(alpha: base));
     }
     if (kind == OpeningKind.lamps) {
       _light(canvas, t, bounds, icon, target, bg, header);
     } else {
       _line(canvas, t, bounds, icon, target, header);
+    }
+    final image = logo;
+    final logoAlpha = (1 - t / .06).clamp(0.0, 1.0);
+    if (image != null && logoAlpha > 0) {
+      canvas.save();
+      canvas.clipRRect(
+          RRect.fromRectAndRadius(icon, Radius.circular(44 / scale)));
+      _image(canvas, image, icon, logoAlpha);
+      canvas.restore();
     }
     canvas.restore();
   }
@@ -435,32 +655,22 @@ class OpeningPainter extends CustomPainter {
       c.save();
       c.clipRRect(RRect.fromRectAndRadius(Rect.lerp(icon, bounds, spread)!,
           Radius.circular(_mix(44 * icon.width / 150, 0, spread))));
-      c.drawRect(
+      _gradient(
+          c,
           bounds,
-          Paint()
-            ..shader = LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: target == null
-                        ? colors
-                        : [
-                            colors[0].withValues(
-                                alpha: skyFade * (1 - _out(_p(t, 1.02, 1.38)))),
-                            Color.lerp(colors[0], colors[1],
-                                (header / 844 / .30).clamp(0.0, 1.0))!,
-                            ...colors.skip(1),
-                          ],
-                    stops: target == null
-                        ? const [0, .30, .56, .76, 1]
-                        : [
-                            0,
-                            (header / 844).clamp(.001, .299),
-                            .30,
-                            .56,
-                            .76,
-                            1
-                          ])
-                .createShader(const Rect.fromLTWH(0, 0, 390, 844)));
+          target == null
+              ? colors
+              : [
+                  colors[0].withValues(
+                      alpha: skyFade * (1 - _out(_p(t, 1.02, 1.38)))),
+                  Color.lerp(colors[0], colors[1],
+                      (header / 844 / .30).clamp(0.0, 1.0))!,
+                  ...colors.skip(1)
+                ],
+          target == null
+              ? const [0, .30, .56, .76, 1]
+              : [0, (header / 844).clamp(.001, .299), .30, .56, .76, 1],
+          const Rect.fromLTWH(0, 0, 390, 844));
       final hor =
           math.sin(_p(t, .16, 1.32) * math.pi) * (dark ? .28 : .42) * skyFade;
       _halo(c, const Offset(195, 498), 310, [
@@ -493,29 +703,11 @@ class OpeningPainter extends CustomPainter {
           (1 - _io(_p(t, .92, 1.20))) *
           (dark ? .52 : .34) *
           skyFade;
-      const positions = [
-        Offset(46, 118),
-        Offset(118, 84),
-        Offset(184, 152),
-        Offset(272, 76),
-        Offset(336, 126),
-        Offset(74, 234),
-        Offset(312, 218),
-        Offset(154, 264),
-        Offset(244, 198)
-      ];
-      for (final (i, at) in positions.indexed) {
-        _dot(c, at, i % 3 == 0 ? 1.4 : 1, _c(0xFFF4E0), stars);
-      }
+      _image(c, _starsImage, const Rect.fromLTWH(0, 0, 390, 280), stars);
       c.save();
       c.translate(0, drop);
       for (var i = 0; i < 3; i++) {
-        _fill(
-            c,
-            _ridges[i],
-            _c((dark
-                ? [0x3B2231, 0x2A1825, 0x1D1119]
-                : [0x7E4453, 0x643241, 0x4E2634])[i]),
+        _image(c, _hillImages[i], const Rect.fromLTWH(-10, 444, 410, 440),
             skyFade * rise * [.92, .96, 1][i]);
       }
       c.restore();
@@ -566,7 +758,7 @@ class OpeningPainter extends CustomPainter {
             b = Offset((src.x + l.x) / 2,
                 math.min(src.y, l.y) - (l.gen == src.gen ? 28 : 22)),
             end = Offset(l.x, l.y - 5.5 * l.sz);
-        final path = Path();
+        final path = _wisp..reset();
         for (var k = 0; k <= 8; k++) {
           final at = _q(a, b, end, math.max(0, u - .36 * k / 8));
           if (k == 0) {
@@ -577,7 +769,7 @@ class OpeningPainter extends CustomPainter {
         }
         c.drawPath(
             path,
-            Paint()
+            _paint()
               ..color =
                   _c(0xF6C65B).withValues(alpha: .55 * math.sin(sp * math.pi))
               ..style = PaintingStyle.stroke
@@ -648,23 +840,17 @@ class OpeningPainter extends CustomPainter {
   void _line(
       Canvas c, double t, Rect bounds, Rect icon, Rect? target, double header) {
     final glow = math.sin(_p(t, .08, 1.32) * math.pi) * (dark ? .22 : .56);
-    c.drawRect(
+    _gradient(
+        c,
         bounds,
-        Paint()
-          ..shader = LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                _c(dark ? 0x48262C : 0xF6DFCD).withValues(alpha: glow),
-                _c(dark ? 0x221716 : 0xFBF2E8)
-                    .withValues(alpha: glow * (dark ? .4 : .55)),
-                _c(0xFBF7F2).withValues(alpha: 0)
-              ],
-              stops: const [
-                0,
-                .55,
-                1
-              ]).createShader(bounds));
+        [
+          _c(dark ? 0x48262C : 0xF6DFCD).withValues(alpha: glow),
+          _c(dark ? 0x221716 : 0xFBF2E8)
+              .withValues(alpha: glow * (dark ? .4 : .55)),
+          _c(0xFBF7F2).withValues(alpha: 0)
+        ],
+        const [0, .55, 1],
+        bounds);
     final shootP = _p(t, .08, .44);
     final shoot = shootP == 1 ? 1.0 : 1 - math.pow(2, -10 * shootP).toDouble();
     final lift = _io(_p(t, 1.02, 1.38));
@@ -693,7 +879,7 @@ class OpeningPainter extends CustomPainter {
         dot: false,
         bodyAlpha: 1 - _p(t, .04, .14));
     Path cord(double dy) {
-      final p = Path();
+      final p = (dy == 0 ? _cordPath : _cordShadow)..reset();
       for (var i = 0; i <= 48; i++) {
         final x = _mix(left, right, i / 48), cy = _cord(x, y, sag, t) + dy;
         if (i == 0) {
@@ -708,7 +894,7 @@ class OpeningPainter extends CustomPainter {
     if (sag > .5) {
       c.drawPath(
           cord(7),
-          Paint()
+          _paint()
             ..style = PaintingStyle.stroke
             ..strokeCap = StrokeCap.round
             ..strokeWidth = thick + 3
@@ -717,17 +903,34 @@ class OpeningPainter extends CustomPainter {
     }
     c.drawPath(
         cord(0),
-        Paint()
+        _paint()
           ..style = PaintingStyle.stroke
           ..strokeCap = StrokeCap.round
           ..strokeWidth = thick
-          ..shader = LinearGradient(
-                  colors: [0xA8182D, 0xBE2836, 0xD9863B, 0xBE2836, 0xA8182D]
-                      .map((v) => Color.lerp(_c(0xFFFFFF), _c(v), colorShift)!
-                          .withValues(alpha: alpha))
-                      .toList(),
-                  stops: const [0, .28, .5, .72, 1])
-              .createShader(const Rect.fromLTWH(0, 0, 390, 1)));
+          ..shader = _cordShader
+          ..color = Colors.white.withValues(alpha: alpha)
+          ..colorFilter = ColorFilter.matrix([
+            colorShift,
+            0,
+            0,
+            0,
+            (1 - colorShift) * 255,
+            0,
+            colorShift,
+            0,
+            0,
+            (1 - colorShift) * 255,
+            0,
+            0,
+            colorShift,
+            0,
+            (1 - colorShift) * 255,
+            0,
+            0,
+            0,
+            1,
+            0
+          ]));
     final beads = _out(_p(t, .32, .54)) * (1 - _out(_p(t, .96, 1.22))) * .9;
     for (final x in [42.0, 348.0]) {
       _dot(c, Offset(x, _cord(x, y, sag, t)), 3.8, _c(0xF6C65B), beads);
@@ -774,7 +977,7 @@ class OpeningPainter extends CustomPainter {
         c.drawLine(
             const Offset(0, 2),
             const Offset(0, 17),
-            Paint()
+            _paint()
               ..strokeWidth = 2
               ..strokeCap = StrokeCap.round
               ..color = _c(0xD9863B).withValues(
@@ -834,8 +1037,8 @@ class OpeningPainter extends CustomPainter {
     c.drawImageRect(
         image,
         Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
-        at & Size(image.width / 2, image.height / 2),
-        Paint()..color = _c(0xFFFFFF).withValues(alpha: opacity));
+        at & Size(image.width / _glyphScale, image.height / _glyphScale),
+        _paint()..color = _c(0xFFFFFF).withValues(alpha: opacity));
   }
 
   @override
@@ -848,6 +1051,19 @@ class OpeningPainter extends CustomPainter {
       old.headerBottom != headerBottom ||
       old.safeArea != safeArea;
   void dispose() {
+    logo?.dispose();
+    _iconShader.dispose();
+    _cordShader.dispose();
+    _starsImage.dispose();
+    _flameImage.dispose();
+    _coreImage.dispose();
+    _fireAtlas.dispose();
+    for (final image in _vesselImages) {
+      image.dispose();
+    }
+    for (final image in [..._hillImages, ..._haloImages]) {
+      image.dispose();
+    }
     for (final p in _letters) {
       p.dispose();
     }
@@ -855,4 +1071,71 @@ class OpeningPainter extends CustomPainter {
       image.dispose();
     }
   }
+}
+
+/// Direct primitive alpha, never a composited opacity layer. Paint instances
+/// belong to the painter and are restored before returning to the caller.
+class _OpeningAlphaCanvas implements Canvas {
+  late Canvas canvas;
+  double alpha = 1;
+  void _with(Paint paint, void Function() draw) {
+    final color = paint.color;
+    paint.color = color.withValues(alpha: color.a * alpha);
+    draw();
+    paint.color = color;
+  }
+
+  @override
+  void drawRect(Rect rect, Paint paint) =>
+      _with(paint, () => canvas.drawRect(rect, paint));
+  @override
+  void drawRRect(RRect rect, Paint paint) =>
+      _with(paint, () => canvas.drawRRect(rect, paint));
+  @override
+  void drawOval(Rect rect, Paint paint) =>
+      _with(paint, () => canvas.drawOval(rect, paint));
+  @override
+  void drawCircle(Offset center, double radius, Paint paint) =>
+      _with(paint, () => canvas.drawCircle(center, radius, paint));
+  @override
+  void drawPath(Path path, Paint paint) =>
+      _with(paint, () => canvas.drawPath(path, paint));
+  @override
+  void drawLine(Offset a, Offset b, Paint paint) =>
+      _with(paint, () => canvas.drawLine(a, b, paint));
+  @override
+  void drawImageRect(ui.Image image, Rect src, Rect dst, Paint paint) =>
+      _with(paint, () => canvas.drawImageRect(image, src, dst, paint));
+  @override
+  void drawAtlas(
+          ui.Image atlas,
+          List<ui.RSTransform> transforms,
+          List<Rect> rects,
+          List<Color>? colors,
+          BlendMode? blendMode,
+          Rect? cullRect,
+          Paint paint) =>
+      _with(
+          paint,
+          () => canvas.drawAtlas(
+              atlas, transforms, rects, colors, blendMode, cullRect, paint));
+  @override
+  void save() => canvas.save();
+  @override
+  void restore() => canvas.restore();
+  @override
+  void translate(double dx, double dy) => canvas.translate(dx, dy);
+  @override
+  void scale(double sx, [double? sy]) => canvas.scale(sx, sy);
+  @override
+  void rotate(double radians) => canvas.rotate(radians);
+  @override
+  void clipRRect(RRect rect, {bool doAntiAlias = true}) =>
+      canvas.clipRRect(rect, doAntiAlias: doAntiAlias);
+  @override
+  void clipPath(Path path, {bool doAntiAlias = true}) =>
+      canvas.clipPath(path, doAntiAlias: doAntiAlias);
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw UnsupportedError(
+      'Unsupported opening canvas operation: ${invocation.memberName}');
 }

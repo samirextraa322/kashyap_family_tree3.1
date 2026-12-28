@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/rendering.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../localization/launch_copy.dart';
@@ -196,6 +197,7 @@ class OpeningCurtainState extends State<OpeningCurtain>
   late final Ticker _frames = createTicker(_frame);
   Timer? _deadline;
   Duration? _firstFrame, _lastFrame;
+  bool _wasWaitingForHome = false;
   int _quickFrames = 0;
   bool _ready = false;
   _OpeningStartTargetState? _startPage;
@@ -216,19 +218,31 @@ class OpeningCurtainState extends State<OpeningCurtain>
       if (fade <= 0) dismiss();
       return;
     }
+    // The Home build/layout belongs to the still picture. Do not charge that
+    // frame to the picture clock; require fresh quick frames before continuing.
+    if (_wasWaitingForHome && _startPage == null) {
+      _wasWaitingForHome = false;
+      _ready = false;
+      _quickFrames = 0;
+      _firstFrame = elapsed;
+      return;
+    }
     if (!_ready) {
       _quickFrames = delta > Duration.zero && delta.inMicroseconds <= 50000
           ? _quickFrames + 1
           : 0;
       _ready = _quickFrames >= 2 ||
-          elapsed - _firstFrame! >= const Duration(milliseconds: 600);
+          elapsed - _firstFrame! >= const Duration(milliseconds: 400);
       if (!_ready) return;
     }
     final step = delta.inMicroseconds.clamp(0, 1000000 / 30) / 1e6;
     var next = _time.value * 1.8 + step;
     if (_startPage != null) {
       final hold = OpeningPainter.holdTime(widget.session.kind);
-      if (next > hold) next = hold;
+      if (next > hold) {
+        next = hold;
+        _wasWaitingForHome = true;
+      }
     }
     final value = (next / 1.8).clamp(0.0, 1.0);
     if (value != _time.value) _time.value = value;
@@ -238,6 +252,16 @@ class OpeningCurtainState extends State<OpeningCurtain>
   _OpeningHomeTargetState? _target;
   bool _started = false, _done = false;
   OpeningPainter? _painter;
+  ImageStream? _logoStream;
+  late final _logoListener = ImageStreamListener((info, synchronous) {
+    _painter?.logo?.dispose();
+    _painter?.logo = info.image.clone();
+    info.dispose();
+    if (!synchronous && mounted) {
+      final object = _canvasKey.currentContext?.findRenderObject();
+      object?.markNeedsPaint();
+    }
+  });
   void _tick() {
     if (_done) return;
     if (_time.value * 1.8 >= .42) widget.session.lampsStarted();
@@ -289,17 +313,22 @@ class OpeningCurtainState extends State<OpeningCurtain>
       widget.onDone?.call();
     }
     if (_done) return;
-    unawaited(precacheImage(
-        const AssetImage('assets/heritage/app_icon.png'), context));
+
     _painter?.dispose();
     _painter = OpeningPainter(
         time: _time,
+        opacity: _opacity,
         kind: widget.session.kind,
         dark: Theme.of(context).brightness == Brightness.dark,
         nepali: context.usesNepali,
         landing: _landing,
         headerBottom: _headerBottom,
-        safeArea: MediaQuery.paddingOf(context));
+        safeArea: MediaQuery.paddingOf(context),
+        devicePixelRatio: MediaQuery.devicePixelRatioOf(context));
+    _logoStream?.removeListener(_logoListener);
+    _logoStream = const AssetImage('assets/heritage/app_icon.png')
+        .resolve(createLocalImageConfiguration(context));
+    _logoStream!.addListener(_logoListener);
     if (_started || _done) return;
     _started = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -327,13 +356,25 @@ class OpeningCurtainState extends State<OpeningCurtain>
     _frames.dispose();
     _opacity.dispose();
     _time.dispose();
+    _logoStream?.removeListener(_logoListener);
     _painter?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) => Stack(fit: StackFit.expand, children: [
-        widget.child,
+        OpeningPagePaintGate(
+            animation: Listenable.merge([_time, _opacity]),
+            visible: () =>
+                _done ||
+                _opacity.value < 1 ||
+                _time.value * 1.8 >
+                    (widget.session.kind == OpeningKind.lamps && _target != null
+                        ? 1.02
+                        : widget.session.kind == OpeningKind.lamps
+                            ? 1.08
+                            : 1.02),
+            child: widget.child),
         if (!_done)
           Positioned.fill(
               child: ExcludeSemantics(
@@ -342,32 +383,7 @@ class OpeningCurtainState extends State<OpeningCurtain>
             behavior: HitTestBehavior.opaque,
             onTap: dismiss,
             child: RepaintBoundary(
-                child: FadeTransition(
-                    opacity: _opacity,
-                    child: CustomPaint(
-                      key: _canvasKey,
-                      painter: _painter,
-                      child: AnimatedBuilder(
-                          animation: _time,
-                          builder: (context, _) {
-                            // The raster asset is exact on frame zero, before the vector handoff.
-                            final a =
-                                (1 - _time.value * 1.8 / .06).clamp(0.0, 1.0);
-                            return a == 0
-                                ? const SizedBox.expand()
-                                : Center(
-                                    child: Opacity(
-                                        opacity: a,
-                                        child: ClipRRect(
-                                            borderRadius:
-                                                BorderRadius.circular(44),
-                                            child: Image.asset(
-                                                'assets/heritage/app_icon.png',
-                                                width: 150,
-                                                height: 150,
-                                                excludeFromSemantics: true))));
-                          }),
-                    ))),
+                child: CustomPaint(key: _canvasKey, painter: _painter)),
           ))),
       ]);
 }
@@ -384,4 +400,60 @@ class OpeningNavigationObserver extends NavigatorObserver {
   @override
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) =>
       dismiss();
+}
+
+/// Suppresses only paint: layout, image resolution, hit testing, semantics and
+/// the child's Element/State lifetime are exactly those of RenderProxyBox.
+class OpeningPagePaintGate extends SingleChildRenderObjectWidget {
+  const OpeningPagePaintGate(
+      {super.key,
+      required this.animation,
+      required this.visible,
+      required super.child});
+  final Listenable animation;
+  final bool Function() visible;
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _OpeningPagePaintGate(animation, visible);
+  @override
+  void updateRenderObject(
+      BuildContext context, covariant RenderProxyBox renderObject) {
+    (renderObject as _OpeningPagePaintGate).update(animation, visible);
+  }
+}
+
+class _OpeningPagePaintGate extends RenderProxyBox {
+  _OpeningPagePaintGate(this._animation, this._visible);
+  Listenable _animation;
+  bool Function() _visible;
+  bool _painted = false;
+  void update(Listenable animation, bool Function() visible) {
+    if (attached) _animation.removeListener(_changed);
+    _animation = animation;
+    _visible = visible;
+    if (attached) _animation.addListener(_changed);
+    _changed();
+  }
+
+  void _changed() {
+    if (_visible() != _painted) markNeedsPaint();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _animation.addListener(_changed);
+  }
+
+  @override
+  void detach() {
+    _animation.removeListener(_changed);
+    super.detach();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    _painted = _visible();
+    if (_painted) super.paint(context, offset);
+  }
 }

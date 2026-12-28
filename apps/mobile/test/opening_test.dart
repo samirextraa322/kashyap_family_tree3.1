@@ -127,6 +127,60 @@ Widget _startup(ValueNotifier<bool> ready, OpeningKind kind,
 
 void main() {
   setUpAll(loadFonts);
+  testWidgets('opening stage paint cost and recording budget', (tester) async {
+    for (final kind in OpeningKind.values) {
+      for (final dark in [false, true]) {
+        for (final nepali in [false, true]) {
+          final clock = AnimationController(vsync: tester);
+          final painter = OpeningPainter(
+              time: clock,
+              kind: kind,
+              dark: dark,
+              nepali: nepali,
+              landing: () => const Rect.fromLTWH(20, 42, 36, 36),
+              headerBottom: () => 166);
+          for (final stage in [
+            0.0,
+            .1,
+            .3,
+            .42,
+            .6,
+            .8,
+            .94,
+            1.1,
+            1.3,
+            1.5,
+            1.7
+          ]) {
+            clock.value = stage / 1.8;
+            final canvas = _BudgetCanvas();
+            painter.paint(canvas, const Size(390, 844));
+            canvas.check();
+            expect(canvas.layers, 0);
+            expect(canvas.blurs, 0);
+            expect(canvas.draws, lessThanOrEqualTo(160));
+            var total = 0, worst = 0;
+            for (var i = 0; i < 30; i++) {
+              final recorder = ui.PictureRecorder();
+              final real = Canvas(recorder);
+              final watch = Stopwatch()..start();
+              painter.paint(real, const Size(390, 844));
+              watch.stop();
+              total += watch.elapsedMicroseconds;
+              if (watch.elapsedMicroseconds > worst) {
+                worst = watch.elapsedMicroseconds;
+              }
+              recorder.endRecording().dispose();
+            }
+            debugPrint('PAINT ${kind.name} dark=$dark ne=$nepali t=$stage '
+                'draws=${canvas.draws} avg=${(total / 30).toStringAsFixed(1)}us worst=${worst}us');
+          }
+          painter.dispose();
+          clock.dispose();
+        }
+      }
+    }
+  });
   for (final enabled in [false, true]) {
     testWidgets(
         'KashyapApp opt-in=$enabled and session replacement never replays',
@@ -211,12 +265,12 @@ void main() {
         _painter(tester).time.value * 1.8 - before, closeTo(1 / 30, .000001));
     await tester.pumpAndSettle();
   });
-  testWidgets('600ms fallback begins picture even without quick frames',
+  testWidgets('400ms fallback begins picture even without quick frames',
       (tester) async {
     await tester
         .pumpWidget(_app(session: OpeningSession(kind: OpeningKind.line)));
     await tester.pump();
-    for (var i = 0; i < 5; i++) {
+    for (var i = 0; i < 3; i++) {
       await tester.pump(const Duration(milliseconds: 100));
       expect(_painter(tester).time.value, 0);
     }
@@ -245,8 +299,13 @@ void main() {
       await tester.pump();
       expect(
           painter.landing!(), tester.getRect(find.byType(OpeningHomeTarget)));
-      await tester.pump(const Duration(milliseconds: 16));
+      // Building Home is a long frame: the picture stands still until two
+      // quick frames came in a row, then goes on by one frame, never a jump.
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(painter.time.value, held);
+      await _frames(tester, 64);
       expect(painter.time.value, greaterThan(held));
+      expect((painter.time.value - held) * 1.8, lessThan(.07));
       expect(find.byType(StartPage), findsNothing);
       await _frames(tester, 1100);
       expect(_curtain, findsNothing);
@@ -515,4 +574,28 @@ class _SlowStore implements OpeningStore {
   Future<String?> readDate() => Completer<String?>().future;
   @override
   Future<void> writeDate(String date) async {}
+}
+
+class _BudgetCanvas extends TestRecordingCanvas {
+  int draws = 0, layers = 0, blurs = 0;
+  @override
+  void saveLayer(Rect? bounds, Paint paint) {
+    layers++;
+    super.saveLayer(bounds, paint);
+  }
+
+  void check() {
+    for (final recorded in invocations) {
+      final invocation = recorded.invocation;
+      if (invocation.memberName.toString().contains('draw')) {
+        draws++;
+        for (final argument in invocation.positionalArguments) {
+          if (argument is Paint &&
+              (argument.maskFilter != null || argument.imageFilter != null)) {
+            blurs++;
+          }
+        }
+      }
+    }
+  }
 }
