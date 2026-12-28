@@ -303,6 +303,7 @@ class FamilyCodeJoinRequest {
     this.firstApprovalPlacement,
     this.targetPersonId,
     this.targetPersonName,
+    this.applicantName,
     this.relativePersonId,
     this.relativePersonName,
     this.relationToRelative,
@@ -333,6 +334,9 @@ class FamilyCodeJoinRequest {
   final FamilyCodeJoinFirstPlacement? firstApprovalPlacement;
   final String? targetPersonId;
   final String? targetPersonName;
+
+  /// The name given at sign-up; only sent to an admin who decides.
+  final String? applicantName;
   final String? relativePersonId;
   final String? relativePersonName;
   final FamilyCodeJoinRelation? relationToRelative;
@@ -367,6 +371,9 @@ class FamilyCodeJoinRequest {
   String requesterDisplayName({required bool nepali}) {
     final p = proposedName?.trim();
     if (p != null && p.isNotEmpty) return p;
+    // Who is asking, not whom they say they are.
+    final a = applicantName?.trim();
+    if (a != null && a.isNotEmpty) return a;
     final t = targetPersonName?.trim();
     if (t != null && t.isNotEmpty) return t;
     return nepali ? 'नयाँ सदस्य' : 'New member';
@@ -394,6 +401,7 @@ class FamilyCodeJoinRequest {
             : null,
         targetPersonId: json['targetPersonId'] as String?,
         targetPersonName: json['targetPersonName'] as String?,
+        applicantName: json['applicantName'] as String?,
         relativePersonId: json['relativePersonId'] as String?,
         relativePersonName: json['relativePersonName'] as String?,
         relationToRelative:
@@ -1048,4 +1056,19 @@ String faceInitials(String name) {
   final first = String.fromCharCodes(parts.first.runes.take(1));
   final last = String.fromCharCodes(parts.last.runes.take(1));
   return '$first$last'.toUpperCase();
+}
+
+/// The people waiting after using a family code. Empty when this server has no
+/// such list or it cannot be read just now, so the page around it still works.
+Future<List<FamilyCodeJoinRequest>> loadWaitingCodeJoins(
+    GenealogyApiService api, String familyId) async {
+  try {
+    if (!(await api.capabilities()).familyCodeJoin) return const [];
+    return [
+      for (final item in await loadAdminFamilyCodeJoinRequests(api, familyId))
+        if (item.status.isWaiting) item
+    ];
+  } catch (_) {
+    return const [];
+  }
 }

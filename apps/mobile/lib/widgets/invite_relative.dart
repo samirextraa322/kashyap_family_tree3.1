@@ -599,9 +599,11 @@ class _InviteListState extends State<InviteList> {
           for (final relative in _relatives)
             Padding(
                 padding: const EdgeInsets.only(top: 8),
-                // Name above its button, so large words keep the width.
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                // Side by side; the button moves below when words are large.
+                child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 12,
                     children: [
                       Text(relative.name(context.usesNepali),
                           style: Theme.of(context).textTheme.titleMedium),

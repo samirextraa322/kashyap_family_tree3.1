@@ -28,7 +28,7 @@ export const FAMILY_NOTICES: Record<string, { ne: string; en: string }> = {
   FAMILY_CODE_JOIN_APPROVED: { ne: 'स्वागत छ! तपाईंको अनुरोध स्वीकृत भएको छ।', en: 'Welcome! Your request to join has been approved.' },
   FAMILY_CODE_JOIN_DECLINED: { ne: 'परिवारमा जोडिने तपाईंको अनुरोध स्वीकृत भएन।', en: 'Your request to join was not approved.' },
   FAMILY_CODE_JOIN_ENDED: { ne: 'परिवारमा जोडिने तपाईंको अनुरोध समाप्त भएको छ।', en: 'Your request to join has ended.' },
-  FAMILY_CODE_JOIN_CHAT_MESSAGE: { ne: 'परिवारमा जोडिने अनुरोधबारे नयाँ सन्देश आएको छ।', en: 'There is a new message about your join request.' },
+  FAMILY_CODE_JOIN_CHAT_MESSAGE: { ne: 'परिवारमा जोडिने अनुरोधबारे नयाँ सन्देश आएको छ।', en: 'There is a new message about a request to join.' },
 };
 
 export const isFamilyNotice = (action: string): boolean => action in FAMILY_NOTICES;

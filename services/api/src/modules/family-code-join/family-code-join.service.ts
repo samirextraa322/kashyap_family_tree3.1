@@ -1747,8 +1747,11 @@ export class FamilyCodeJoinService {
       family_name_nepali: string | null;
       family_name_english: string | null;
       issuer_first_name: string | null;
+      applicant_name: string | null;
     }>(
       `SELECT r.*,
+              (SELECT NULLIF(BTRIM(a.unlinked_profile->'personalProfile'->>'fullName'), '')
+                 FROM user_accounts a WHERE a.id = r.account_id) AS applicant_name,
               f.name_nepali AS family_name_nepali,
               f.name_english AS family_name_english,
               (SELECT NULLIF(BTRIM(n.first_name), '')
@@ -1787,6 +1790,8 @@ export class FamilyCodeJoinService {
       familyNameEnglish: live ? row.family_name_english : null,
       codeId: row.code_id,
       accountId: row.account_id,
+      // An admin must see who is asking, not only whom they say they are.
+      ...(viewerId ? { applicantName: live ? row.applicant_name : null } : {}),
       kind: row.kind,
       status: !live && row.status === 'WAITING' ? 'ENDED_CODE_REVOKED' : row.status,
       targetPersonId: targetId,

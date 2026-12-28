@@ -21,6 +21,8 @@ import 'our_roots_screen.dart';
 import 'person_detail_screen.dart';
 import 'new_family/distant_join_flows.dart';
 import 'official_notices_screen.dart';
+import 'push_destination.dart';
+import '../services/native_push_inbox_router.dart' show PushKind;
 import 'link_requests_screen.dart';
 import 'member_disputes_screen.dart';
 import '../widgets/pull_to_refresh.dart';
@@ -90,6 +92,18 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
         apiService:widget.apiService, initialNoticeId:notice['broadcastId'] is String?notice['broadcastId'] as String:null)));}
       else if(target=='/change-requests'){await Navigator.push(context,MaterialPageRoute(builder:(_)=>MyChangeRequestsScreen(api:widget.apiService)));}
       else if(target=='/family'||target=='/distant-join'){await Navigator.push(context,MaterialPageRoute(builder:(_)=>FamilyGroupScreen(api:widget.apiService)));}
+      // The same page as the phone's own notice opens: the chat, the waiting
+      // page of the person who asked, or My family for an admin.
+      else if(target=='/family-code-join'){
+        final page=await pushDestination(widget.apiService,switch(notice['action']){
+          'FAMILY_CODE_JOIN_CHAT_MESSAGE'=>PushKind.familyCodeJoinChat,
+          'FAMILY_CODE_JOIN_UNDONE'=>PushKind.familyCodeJoinUndone,
+          'FAMILY_CODE_JOIN_ENDED'||'FAMILY_CODE_JOIN_DECLINED'=>PushKind.familyCodeJoinEnded,
+          _=>PushKind.familyCodeJoin,
+        });
+        if(!mounted)return;
+        if(page!=null){await Navigator.push(context,MaterialPageRoute(builder:page));}
+      }
       else if(target=='/link-requests'){await Navigator.push(context,MaterialPageRoute(builder:(_)=>LinkRequestsScreen(api:widget.apiService)));}
       else if(target=='/claims'){
         // Notifications intentionally omit private person IDs. Let the member

@@ -128,6 +128,14 @@ String missingParentLabel(
   return nepali ? 'आमाबुबा थप्नुहोस्' : 'Add parent';
 }
 
+/// The gender [missingParentLabel] already says, or null for a plain "parent".
+String? missingParentGender(List<Gender> knownParentGenders) =>
+    switch (knownParentGenders) {
+      [Gender.male] => 'FEMALE',
+      [Gender.female] => 'MALE',
+      _ => null,
+    };
+
 enum MissingPlaceKind { parent, spouse, sibling, child }
 
 class MissingPlace {

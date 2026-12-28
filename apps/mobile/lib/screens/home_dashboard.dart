@@ -15,6 +15,7 @@ import '../services/bs_calendar.dart';
 import '../services/family_dates.dart';
 import '../services/families.dart';
 import '../services/friendly_time.dart';
+import '../services/family_code_join.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
@@ -148,6 +149,7 @@ class _HomeDashboardState extends State<HomeDashboard>
   bool _familyKnown = false;
   Family? _activeFamily;
   List<ReviewItem> _reviewItems = const [];
+  int _codeJoinCount = 0;
   String? _reviewFamilyId;
   bool _alertsOn = false;
   bool _alertsBusy = false;
@@ -224,6 +226,7 @@ class _HomeDashboardState extends State<HomeDashboard>
         _familyKnown = false;
         _activeFamily = null;
         _reviewItems = const [];
+        _codeJoinCount = 0;
         _reviewFamilyId = null;
         _alertsOn = false;
         _alertsBusy = false;
@@ -512,9 +515,12 @@ class _HomeDashboardState extends State<HomeDashboard>
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (_current) unawaited(_loadReviewCount(active!.id));
         });
-      } else if (_reviewItems.isNotEmpty || _reviewFamilyId != null) {
+      } else if (_reviewItems.isNotEmpty ||
+          _codeJoinCount > 0 ||
+          _reviewFamilyId != null) {
         setState(() {
           _reviewItems = const [];
+          _codeJoinCount = 0;
           _reviewFamilyId = null;
         });
       }
@@ -526,10 +532,13 @@ class _HomeDashboardState extends State<HomeDashboard>
   Future<void> _loadReviewCount(String familyId) async {
     if (!_current || widget.api.authToken == null) return;
     try {
+      final joins = loadWaitingCodeJoins(widget.api, familyId);
       final items = await loadReviewQueue(widget.api, familyId);
+      final waiting = (await joins).length;
       if (!_current) return;
       setState(() {
         _reviewItems = items;
+        _codeJoinCount = waiting;
         _reviewFamilyId = familyId;
       });
     } catch (_) {
@@ -1171,11 +1180,13 @@ class _HomeDashboardState extends State<HomeDashboard>
     } else {
       // Approved Home order:
       // 1. To review (admins only, when something is waiting)
-      if (_isFamilyAdmin(_activeFamily) && _reviewItems.isNotEmpty) {
+      if (_isFamilyAdmin(_activeFamily) &&
+          (_reviewItems.isNotEmpty || _codeJoinCount > 0)) {
         topBlocks.add(Padding(
           padding: const EdgeInsets.only(bottom: 10),
           child: HomeToReviewCard(
             items: _reviewItems,
+            codeJoins: _codeJoinCount,
             onTap: _openToReview,
           ),
         ));

@@ -57,6 +57,9 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
   /// What comes before the family step for a newcomer, when starting a family
   /// is on: asked, then offered. Null is the family step as it always was.
   _Choice? _choice;
+
+  /// They chose "My family invited me", so the next page has a way back.
+  bool _saidInvited = false;
   String? _error;
   /// The link last put on screen, so closing it does not open it again.
   int _offeredLink = 0;
@@ -285,7 +288,10 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
             if (!didPop) _leaveFamilyStep();
           },
           child: StartChoiceScreen(
-              onInvited: () => setState(() => _choice = null),
+              onInvited: () => setState(() {
+                    _choice = null;
+                    _saidInvited = true;
+                  }),
               onStartNew: _startFamily,
               onLater: _leaveFamilyStep,
               onChangeLanguage: language == null
@@ -296,6 +302,15 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
       return FamilyStep(
           api: widget.api,
           canAddChild: !_canFindFamily,
+          onBack: _saidInvited && _canFindFamily
+              ? () {
+                  if (!_current) return;
+                  setState(() {
+                    _saidInvited = false;
+                    _choice = _Choice.offered;
+                  });
+                }
+              : null,
           onFind: () {
             if (_current) {
               setState(() {

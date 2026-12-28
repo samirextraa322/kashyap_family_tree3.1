@@ -22,6 +22,7 @@ class InvitedQuestion extends StatefulWidget {
       required this.onLater,
       this.onFind,
       this.centred = false,
+      this.alreadyInvited = false,
       this.showLater = true});
 
   final GenealogyApiService api;
@@ -30,6 +31,9 @@ class InvitedQuestion extends StatefulWidget {
 
   /// The heading of its own page, rather than of a card on Home.
   final bool centred;
+
+  /// They have just said the family invited them, so it is not asked again.
+  final bool alreadyInvited;
 
   /// False when the caller places "Later" lower down on the page.
   final bool showLater;
@@ -95,7 +99,11 @@ class _InvitedQuestionState extends State<InvitedQuestion> {
             Semantics(
                 header: true,
                 child: Text(
-                    ask
+                    widget.alreadyInvited
+                        ? copy(
+                            ne: 'परिवारमा कसरी जोडिनुहुन्छ?',
+                            en: 'How would you like to join?')
+                        : ask
                         ? copy(
                             ne: 'परिवारमा कसैले तपाईंलाई बोलाउनुभएको हो?',
                             en: 'Did someone in your family invite you?')

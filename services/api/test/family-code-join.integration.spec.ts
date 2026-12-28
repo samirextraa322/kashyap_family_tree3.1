@@ -1,3 +1,4 @@
+import { NotificationDispatcherService } from '../src/modules/notifications/notification-dispatcher.service';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { randomUUID } from 'crypto';
@@ -441,6 +442,22 @@ describe('CODE-50 family code join + half-approved stage (integration)', () => {
       decision: 'APPROVE',
     });
     expect(nonAdminDecide.status).toBe(404);
+
+    // The admin reads who is asking, not only whom they say they are. Nobody else does.
+    const adminList = await bf.call(bf.who.Pokowner, 'get', `/family-code-join/admin/families/${bf.family}/requests`);
+    const asked = adminList.body.items.find((r: { id: string }) => r.id === reqId);
+    const signUpName = (await bf.db.query<{ n: string }>(
+      `SELECT unlinked_profile->'personalProfile'->>'fullName' AS n FROM user_accounts WHERE id = $1`, [newcomer.userId])).rows[0].n;
+    expect(signUpName).toBeTruthy();
+    expect(asked.applicantName).toBe(signUpName);
+    // The bell notice leads the admin to My family, where the request is answered.
+    const asking = (await bf.db.query(
+      `SELECT * FROM audit_outbox WHERE action = 'FAMILY_CODE_JOIN_WAITING' AND entity_id = $1`, [reqId])).rows[0];
+    await bf.f.moduleRef.get(NotificationDispatcherService, { strict: false }).processRecord(asking as never);
+    const bell = await bf.call(bf.who.Pokowner, 'get', '/notifications');
+    expect(bell.body.items.find((n: { action?: string }) => n.action === 'FAMILY_CODE_JOIN_WAITING')).toMatchObject({ destination: '/family' });
+    const own = (await bf.call(newcomer, 'get', '/family-code-join/me')).body.items;
+    expect(own.every((r: object) => !('applicantName' in r))).toBe(true);
 
     // Admin APPROVES -> full member via existing joinAccountToPerson()
     const approve = await bf.call(bf.who.Pokowner, 'post', `/family-code-join/admin/requests/${reqId}/decide`, {

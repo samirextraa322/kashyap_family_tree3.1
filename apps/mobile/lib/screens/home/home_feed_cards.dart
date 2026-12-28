@@ -1442,20 +1442,25 @@ class HomeToReviewCard extends StatelessWidget {
     super.key,
     required this.items,
     required this.onTap,
+    this.codeJoins = 0,
   });
 
   final List<ReviewItem> items;
   final VoidCallback onTap;
 
+  /// People waiting after using a family code.
+  final int codeJoins;
+
   @override
   Widget build(BuildContext context) {
-    if (items.isEmpty) return const SizedBox.shrink();
+    if (items.isEmpty && codeJoins == 0) return const SizedBox.shrink();
     final copy = context.launchText;
     final ne = context.usesNepali;
     final theme = Theme.of(context);
     final colors = context.colors;
-    final total = items.length;
-    final claims = items.where((item) => item.isClaim).length;
+    final total = items.length + codeJoins;
+    final claims =
+        items.where((item) => item.isClaim).length + codeJoins;
     final changes = total - claims;
     final parts = <String>[
       if (claims > 0)
