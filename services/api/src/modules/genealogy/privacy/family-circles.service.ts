@@ -15,17 +15,17 @@ const MAX_GENERATIONS_UP = 40;
 const LINE_PEOPLE_CAP = 20000;
 
 /** VERIFIED links between Persons that are not archived, and marriages that stand. */
-const linksSql = () => `
+const linksSql = (family = selectedFamilySql()) => `
   links AS NOT MATERIALIZED (
     SELECT l.parent_id, l.child_id FROM parent_links l
       JOIN persons a ON a.id = l.parent_id AND a.is_archived = FALSE
       JOIN persons b ON b.id = l.child_id AND b.is_archived = FALSE
-     WHERE l.confidence = 'VERIFIED' AND l.parent_type IN ('BIOLOGICAL', 'ADOPTIVE')${selectedFamilySql() ? ` AND l.family_id = ${selectedFamilySql()}` : ''}),
+     WHERE l.confidence = 'VERIFIED' AND l.parent_type IN ('BIOLOGICAL', 'ADOPTIVE')${family ? ` AND l.family_id = ${family}` : ''}),
   marriages AS NOT MATERIALIZED (
     SELECT s.person_id, s.spouse_id FROM spouse_links s
       JOIN persons a ON a.id = s.person_id AND a.is_archived = FALSE
       JOIN persons b ON b.id = s.spouse_id AND b.is_archived = FALSE
-     WHERE s.confidence = 'VERIFIED' AND (s.status IS NULL OR s.status IN ('CURRENT', 'WIDOWED'))${selectedFamilySql() ? ` AND s.family_id = ${selectedFamilySql()}` : ''}),
+     WHERE s.confidence = 'VERIFIED' AND (s.status IS NULL OR s.status IN ('CURRENT', 'WIDOWED'))${family ? ` AND s.family_id = ${family}` : ''}),
   couples AS NOT MATERIALIZED (
     SELECT person_id AS a, spouse_id AS b FROM marriages UNION ALL SELECT spouse_id, person_id FROM marriages)`;
 
@@ -33,7 +33,7 @@ const linksSql = () => `
  * Everything {@link classifyCircles} needs for the viewer $1: blood relatives (up at most $2 generations; the
  * near ones by N = $3), their spouses, and the few links behind the viewer's own and the children's spouses.
  */
-const viewerLinksSql = () => `WITH RECURSIVE ${linksSql()},
+const viewerLinksSql = (family = selectedFamilySql()) => `WITH RECURSIVE ${linksSql(family)},
   up(id, depth) AS (
     SELECT p.id, 0 FROM persons p WHERE p.id = $1 AND p.is_archived = FALSE
     UNION SELECT l.parent_id, up.depth + 1 FROM up JOIN links l ON l.child_id = up.id WHERE up.depth < $2),
@@ -62,7 +62,7 @@ const viewerLinksSql = () => `WITH RECURSIVE ${linksSql()},
  * The links that can connect the Person $1 to anyone whose near circles hold them: everyone within $2 steps,
  * and all ancestors of the Person and of their spouses (whose own descendants they and their spouses are).
  */
-const aroundPersonSql = () => `WITH RECURSIVE ${linksSql()},
+const aroundPersonSql = (family = selectedFamilySql()) => `WITH RECURSIVE ${linksSql(family)},
   steps(a, b) AS NOT MATERIALIZED (
     SELECT parent_id, child_id FROM links UNION ALL SELECT child_id, parent_id FROM links UNION ALL SELECT a, b FROM couples),
   walk(id, depth) AS (
@@ -118,14 +118,7 @@ export class FamilyCirclesService {
     if (!verified) for (const [id, circle] of circles) if (circle !== 'CLOSE') circles.delete(id);
 
     const subjects = await this.subjects([...circles.keys()], client);
-    const seen = new Map<string, FamilyCircle>();
-    for (const [id, circle] of circles) {
-      const subject = subjects.get(id);
-      const shown = id === personId ? circle : subject && circleSeen(circle, subject);
-      if (shown) seen.set(id, shown);
-    }
-    const immediate = [...graph.parentsOf(personId), ...graph.childrenOf(personId), ...graph.spousesOf(personId)];
-    return { seen, immediate: new Set(immediate.filter((id) => seen.has(id))) };
+    return projectCircles(personId,graph,circles,subjects);
   }
 
   /**
@@ -162,4 +155,60 @@ export class FamilyCirclesService {
       profileVisibility: r.profile_visibility, deceased: r.deceased, livingMinor: r.living_minor, showInFamilyLine: r.show_in_family_line,
     }]));
   }
+}
+
+/** R13: the same bounded viewer walk, projected for all live places in one statement.
+ * Identifiers are fixed by this module; no request text is interpolated. */
+export function severalCircleDataSql(): string {
+  const walk = viewerLinksSql('m.family_id')
+    .replaceAll('$1', 'm.person_id').replaceAll('$2', 'GREATEST(COALESCE(reach.line_generations,40),reach.relatives_generations+1)')
+    .replaceAll('$3', 'reach.relatives_generations').replaceAll('$4', 'TRUE');
+  const around=aroundPersonSql('m.family_id').replaceAll('$1','m.person_id').replaceAll('$2','2*reach.relatives_generations+2');
+  return `WITH graph AS MATERIALIZED (${walk}), around_graph AS MATERIALIZED (${around}),
+    ids AS (SELECT a AS id FROM graph UNION SELECT b FROM graph UNION SELECT m.person_id)
+    SELECT COALESCE((SELECT jsonb_agg(g) FROM graph g),'[]'::jsonb) AS links,
+      COALESCE((SELECT jsonb_agg(g) FROM around_graph g),'[]'::jsonb) AS around_links,
+      COALESCE((SELECT jsonb_agg(s) FROM (
+        SELECT p.id,p.profile_visibility,p.living_status='DECEASED' AS deceased,p.show_in_family_line,
+          (${livingMinorSql('p')} OR (p.living_status<>'DECEASED' AND ${accountMinorSql('a')})) AS living_minor
+        FROM persons p LEFT JOIN user_accounts a ON a.id=p.claimed_user_id
+        WHERE p.id IN (SELECT id FROM ids) AND p.is_archived=FALSE) s),'[]'::jsonb) AS subjects`;
+}
+export interface SeveralCircleData {
+  links: LinkRow[]; around_links: LinkRow[]; subjects: SubjectRow[];
+  relatives_generations: number; line_generations: number | null;
+}
+/** Uses the canonical classification and subject-consent rules, without another read. */
+export function severalCircles(personId: string, data: SeveralCircleData): FamilyCircles {
+  const graph = graphOf(data.links);
+  const classified = classifyCircles(personId, graph, {
+    relativesGenerations: data.relatives_generations, lineGenerations: data.line_generations,
+  }, {withLine:true});
+  const subjects = new Map<string,CircleSubject>(data.subjects.map(subject=>[subject.id,{
+    profileVisibility:subject.profile_visibility,deceased:subject.deceased,livingMinor:subject.living_minor,showInFamilyLine:subject.show_in_family_line,
+  }]));
+  return projectCircles(personId,graph,classified,subjects);
+}
+
+/** Same reverse near-circle decision as viewersOf (used by reply-count notices). */
+export function severalMaySeeAuthor(authorId:string,viewerId:string,data:SeveralCircleData):boolean {
+  const subject=data.subjects.find(s=>s.id===authorId);
+  if(!subject)return false;
+  return Boolean(circleSeen(classifyCircles(viewerId,graphOf(data.around_links),{
+    relativesGenerations:data.relatives_generations,lineGenerations:data.line_generations,
+  },{withLine:false}).get(authorId),{
+    profileVisibility:subject.profile_visibility,deceased:subject.deceased,livingMinor:subject.living_minor,showInFamilyLine:subject.show_in_family_line,
+  }));
+}
+
+/** The subject projection is shared by single-place and batched circle reads. */
+function projectCircles(personId:string,graph:FamilyGraph,circles:ReadonlyMap<string,FamilyCircle>,subjects:ReadonlyMap<string,CircleSubject>):FamilyCircles {
+    const seen = new Map<string, FamilyCircle>();
+    for (const [id, circle] of circles) {
+      const subject = subjects.get(id);
+      const shown = id === personId ? circle : subject && circleSeen(circle, subject);
+      if (shown) seen.set(id, shown);
+    }
+    const immediate = [...graph.parentsOf(personId), ...graph.childrenOf(personId), ...graph.spousesOf(personId)];
+    return { seen, immediate: new Set(immediate.filter((id) => seen.has(id))) };
 }

@@ -1,0 +1,46 @@
+/** R13, dormant account-only reads. Never send these results to another member. */
+export interface SeveralFamilyDto {
+  id: string;
+  nameEnglish: string | null;
+  nameNepali: string | null;
+  pictureUrl: string | null;
+  letter: string;
+  personId: string;
+  ownName: string | null;
+  rights: { membershipRole: 'OWNER' | 'ADMIN' | 'MEMBER'; roles: string[]; branchIds: string[] };
+}
+export interface SeveralItemDto {
+  id: string;
+  familyId: string;
+  familyName: string;
+  kind: 'EVENT' | 'BIRTHDAY' | 'REMEMBRANCE' | 'POST' | 'LINK_REQUEST' | 'RELATIVE_INVITATION';
+  /** UTC instant for events; civil YYYY-MM-DD for birthdays/remembrances. Null means unavailable. */
+  date: string | null;
+  title: string | null;
+  location?: string | null;
+  content?: string;
+  authorName?: string | null;
+  authorNameNepali?: string | null;
+  authorNameEnglish?: string | null;
+  dateBs?: string | null;
+  lifecycleState?: string;
+}
+export type SeveralPageDto =
+  | { status: 'available'; items: SeveralItemDto[]; nextCursor: string | null }
+  | { status: 'unavailable'; items: []; nextCursor: null };
+export type SeveralUnreadDto =
+  | { status: 'available'; families: Array<{ familyId: string; notifications: number; chat: number }>; notifications: number; chat: number }
+  | { status: 'unavailable'; families: []; notifications: null; chat: null };
+export interface SeveralHomeDto {
+  families: SeveralFamilyDto[];
+  comingDates: SeveralPageDto;
+  news: SeveralPageDto;
+  openRequests: SeveralPageDto;
+  unread: SeveralUnreadDto;
+  unavailable: Array<'families' | 'comingDates' | 'news' | 'openRequests' | 'unread'>;
+}
+export interface SeveralEventsDto {
+  families: SeveralFamilyDto[];
+  events: SeveralPageDto;
+  unavailable: Array<'families' | 'events'>;
+}

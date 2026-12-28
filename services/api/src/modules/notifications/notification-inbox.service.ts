@@ -299,40 +299,9 @@ export class NotificationInboxService {
   // Likewise a line about answers goes when nobody is left to count.
   // And, as at sending time, nothing somebody did, hosts or wrote who is now behind a private branch's wall:
   // these lines carry names and titles without the account beside them.
-  private visible(directIdsParameter: string, answeredParameter: string, hiddenParameter: string) { return `((n.category NOT IN ('WORKFLOW','BROADCAST') OR ${noticeFamilyAccessSql('n.recipient_user_id','n.family_id')}) AND ${selectedFamilySql() ? `(n.family_id IS NULL OR n.family_id=${selectedFamilySql()}) AND` : ''}
-    (cardinality(${hiddenParameter}::uuid[])=0 OR n.action IN (${Object.keys(FAMILY_NOTICES).map((action) => `'${action}'`).join(',')})
-      OR NOT EXISTS(SELECT 1 FROM audit_outbox w WHERE w.id=n.outbox_id AND (w.actor_id=ANY((${hiddenParameter}::uuid[])::text[])
-        OR EXISTS(SELECT 1 FROM calendar_events we WHERE we.id::text=w.entity_id AND we.host_user_id=ANY(${hiddenParameter}::uuid[]))
-        OR EXISTS(SELECT 1 FROM community_posts wp WHERE wp.id::text=w.entity_id AND wp.author_user_id=ANY(${hiddenParameter}::uuid[]))))) AND
-    (n.action <> '${POST_ANSWERED_ACTION}' OR n.outbox_id=ANY(${answeredParameter}::uuid[])) AND
-    (n.action <> 'COMMUNITY_POST_MODERATED' OR EXISTS(SELECT 1 FROM audit_outbox o
-      JOIN community_posts p ON p.id::text=o.entity_id JOIN user_accounts u ON u.id=n.recipient_user_id
-      WHERE o.id=n.outbox_id AND ${communityNoticeEligibility()})) AND
-    (n.category <> 'REMEMBRANCE' OR ${remembranceNoticeStillValid('n.outbox_id', 'n.recipient_user_id')}) AND
-    (n.category <> 'BIRTHDAY' OR ${birthdayNoticeStillValid('n.outbox_id', 'n.recipient_user_id')}) AND
-    (n.category <> 'EVENT' OR EXISTS(
-      SELECT 1 FROM calendar_notification_recipients nr JOIN audit_outbox o ON o.id=nr.outbox_id
-      JOIN calendar_events e ON e.id=nr.event_id JOIN user_accounts u ON u.id=nr.user_id
-      WHERE nr.outbox_id=n.outbox_id AND nr.user_id=n.recipient_user_id AND ${calendarNoticeEligibility()}
-    )) AND (n.category <> 'BROADCAST' OR EXISTS (
-      SELECT 1 FROM audit_outbox o JOIN notification_broadcasts b ON o.entity_id=b.id::text
-      JOIN notification_broadcast_recipients r ON r.broadcast_id=b.id AND r.user_id=n.recipient_user_id
-      JOIN user_accounts u ON u.id=r.user_id
-      WHERE o.id=n.outbox_id AND ${broadcastEligibility()}
-    )) AND (n.category <> 'CHAT' OR EXISTS (
-      SELECT 1 FROM chat_messages m
-      JOIN chat_participants p ON p.conversation_id=m.conversation_id
-        AND p.user_id=n.recipient_user_id AND p.left_at IS NULL
-      JOIN chat_conversations c ON c.id=m.conversation_id
-      WHERE m.id=n.chat_message_id${chatFamilySql('c','n.recipient_user_id')} AND m.deleted_at IS NULL AND m.sequence>p.history_from_sequence
-        AND (c.conversation_type<>'DIRECT' OR c.id=ANY(${directIdsParameter}::uuid[]))
-        AND EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id=n.recipient_user_id
-          AND r.role NOT IN ('GUEST','REGISTERED_USER')
-          AND (c.branch_id IS NULL OR r.branch_id=c.branch_id OR r.role IN ('SUPER_ADMIN','CENTRAL_ADMIN')))
-        AND NOT EXISTS (SELECT 1 FROM chat_blocks b WHERE
-          (b.blocker_id=n.recipient_user_id AND b.blocked_id=m.sender_id)
-          OR (b.blocker_id=m.sender_id AND b.blocked_id=n.recipient_user_id))
-    )))`; }
+  private visible(directIdsParameter: string, answeredParameter: string, hiddenParameter: string) {
+    return notificationVisibleSql(directIdsParameter,answeredParameter,hiddenParameter);
+  }
 
   async list(userId: string, limitRaw?: string, cursor?: string) {
     const number = limitRaw === undefined ? 30 : Number(limitRaw);
@@ -707,3 +676,38 @@ export class NotificationInboxService {
     return this.preferences(userId);
   }
 }
+
+export function notificationVisibleSql(directIdsParameter: string, answeredParameter: string, hiddenParameter: string) { return `((n.category NOT IN ('WORKFLOW','BROADCAST') OR ${noticeFamilyAccessSql('n.recipient_user_id','n.family_id')}) AND ${selectedFamilySql() ? `(n.family_id IS NULL OR n.family_id=${selectedFamilySql()}) AND` : ''}
+    (cardinality(${hiddenParameter}::uuid[])=0 OR n.action IN (${Object.keys(FAMILY_NOTICES).map((action) => `'${action}'`).join(',')})
+      OR NOT EXISTS(SELECT 1 FROM audit_outbox w WHERE w.id=n.outbox_id AND (w.actor_id=ANY((${hiddenParameter}::uuid[])::text[])
+        OR EXISTS(SELECT 1 FROM calendar_events we WHERE we.id::text=w.entity_id AND we.host_user_id=ANY(${hiddenParameter}::uuid[]))
+        OR EXISTS(SELECT 1 FROM community_posts wp WHERE wp.id::text=w.entity_id AND wp.author_user_id=ANY(${hiddenParameter}::uuid[]))))) AND
+    (n.action <> '${POST_ANSWERED_ACTION}' OR n.outbox_id=ANY(${answeredParameter}::uuid[])) AND
+    (n.action <> 'COMMUNITY_POST_MODERATED' OR EXISTS(SELECT 1 FROM audit_outbox o
+      JOIN community_posts p ON p.id::text=o.entity_id JOIN user_accounts u ON u.id=n.recipient_user_id
+      WHERE o.id=n.outbox_id AND ${communityNoticeEligibility()})) AND
+    (n.category <> 'REMEMBRANCE' OR ${remembranceNoticeStillValid('n.outbox_id', 'n.recipient_user_id')}) AND
+    (n.category <> 'BIRTHDAY' OR ${birthdayNoticeStillValid('n.outbox_id', 'n.recipient_user_id')}) AND
+    (n.category <> 'EVENT' OR EXISTS(
+      SELECT 1 FROM calendar_notification_recipients nr JOIN audit_outbox o ON o.id=nr.outbox_id
+      JOIN calendar_events e ON e.id=nr.event_id JOIN user_accounts u ON u.id=nr.user_id
+      WHERE nr.outbox_id=n.outbox_id AND nr.user_id=n.recipient_user_id AND ${calendarNoticeEligibility()}
+    )) AND (n.category <> 'BROADCAST' OR EXISTS (
+      SELECT 1 FROM audit_outbox o JOIN notification_broadcasts b ON o.entity_id=b.id::text
+      JOIN notification_broadcast_recipients r ON r.broadcast_id=b.id AND r.user_id=n.recipient_user_id
+      JOIN user_accounts u ON u.id=r.user_id
+      WHERE o.id=n.outbox_id AND ${broadcastEligibility()}
+    )) AND (n.category <> 'CHAT' OR EXISTS (
+      SELECT 1 FROM chat_messages m
+      JOIN chat_participants p ON p.conversation_id=m.conversation_id
+        AND p.user_id=n.recipient_user_id AND p.left_at IS NULL
+      JOIN chat_conversations c ON c.id=m.conversation_id
+      WHERE m.id=n.chat_message_id${chatFamilySql('c','n.recipient_user_id')} AND m.deleted_at IS NULL AND m.sequence>p.history_from_sequence
+        AND (c.conversation_type<>'DIRECT' OR c.id=ANY(${directIdsParameter}::uuid[]))
+        AND EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id=n.recipient_user_id
+          AND r.role NOT IN ('GUEST','REGISTERED_USER')
+          AND (c.branch_id IS NULL OR r.branch_id=c.branch_id OR r.role IN ('SUPER_ADMIN','CENTRAL_ADMIN')))
+        AND NOT EXISTS (SELECT 1 FROM chat_blocks b WHERE
+          (b.blocker_id=n.recipient_user_id AND b.blocked_id=m.sender_id)
+          OR (b.blocker_id=m.sender_id AND b.blocked_id=n.recipient_user_id))
+    )))`; }

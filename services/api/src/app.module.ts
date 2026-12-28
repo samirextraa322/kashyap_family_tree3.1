@@ -1,3 +1,4 @@
+import { SeveralFeedModule } from './modules/several-feed/several-feed.module';
 import { GenealogyImportModule } from './modules/genealogy-import/genealogy-import.module';
 import { ApplicationSettingsModule } from './modules/application-settings/application-settings.module';
 import { BranchAdministrationModule } from './modules/branch-administration/branch-administration.module';
@@ -74,6 +75,7 @@ import { PrivacyRequestsModule } from './modules/privacy-requests';
     GenealogyImportModule,
     CapabilitiesModule,
     FamiliesModule,
+    SeveralFeedModule,
     DistantJoinModule,
     FamilyCodeJoinModule,
   ],

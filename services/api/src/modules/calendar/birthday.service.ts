@@ -28,10 +28,10 @@ const UPCOMING_CAP = 200;
 const TICK_MS = 60_000;
 const MATERIALIZE_EVERY_MS = 10 * 60_000;
 
-const ELIGIBLE_PERSON_SQL = `p.living_status='LIVING' AND p.is_archived=FALSE AND p.privacy_redacted_at IS NULL
+export const ELIGIBLE_PERSON_SQL = `p.living_status='LIVING' AND p.is_archived=FALSE AND p.privacy_redacted_at IS NULL
   AND p.birth_date_ad IS NOT NULL AND p.death_date_ad IS NULL AND p.death_date_bs IS NULL AND p.death_year_bs IS NULL`;
 
-interface PersonRow {
+export interface PersonRow {
   id: string;
   living_status: string;
   is_archived: boolean;
@@ -46,7 +46,7 @@ interface PersonRow {
   profile_visibility: string;
   is_minor_protected: boolean;
 }
-const PERSON_COLUMNS = `p.id,p.living_status,p.is_archived,p.privacy_redacted_at,p.birth_date_ad::text AS birth_date_ad,
+export const PERSON_COLUMNS = `p.id,p.living_status,p.is_archived,p.privacy_redacted_at,p.birth_date_ad::text AS birth_date_ad,
   p.birth_date_bs,p.birth_year_bs,p.death_date_ad::text AS death_date_ad,p.death_date_bs,p.death_year_bs,
   p.dob_visibility,p.profile_visibility,p.is_minor_protected`;
 

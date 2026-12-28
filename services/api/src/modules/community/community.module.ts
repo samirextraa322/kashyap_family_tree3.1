@@ -16,3 +16,6 @@ import { CommunityController } from './community.controller';
   exports: [CommunityService,CommunityReelWorkerService,ReelTranscoderService],
 })
 export class CommunityModule {}
+
+export { postAnswerRowsSql } from './community-notice-eligibility';
+export { communityFeedWhereSql } from './community-feed-sql';

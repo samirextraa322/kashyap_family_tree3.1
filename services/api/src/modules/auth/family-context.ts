@@ -91,6 +91,7 @@ export async function readFamilyContext(
 export function accountContextOnly(request: FamilyScopeRequest): boolean {
   const path = (typeof request.route?.path === 'string' ? request.route.path : request.originalUrl ?? request.url ?? '')
     .split('?')[0].replace(/\/$/, '');
+  if (/^(?:\/api(?:\/v1)?)?\/me\/(?:home|events)$/.test(path)) return true;
   if (/^(?:\/api(?:\/v1)?)?\/families(?:\/mine)?$/.test(path)) return true;
   if (/^(?:\/api(?:\/v1)?)?\/families\/[^/]+\/(?:leave|unlink|members\/[^/]+)$/.test(path)) return true;
   if (/^(?:\/api(?:\/v1)?)?\/relative-invitations\/(?:open|answer|withdraw|progress)$/.test(path)) return true;

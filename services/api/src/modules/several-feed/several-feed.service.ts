@@ -1,0 +1,312 @@
+import { BadRequestException, ForbiddenException, Inject, Injectable } from '@nestjs/common';
+import { createHash } from 'crypto';
+import { Role } from '@kashyap/contracts';
+import { memberNameRowsSql, memberNameFromRow, authorFields, type MemberNameRow, type MemberName } from '../../common/names/member-names';
+import type { SeveralEventsDto, SeveralFamilyDto, SeveralHomeDto, SeveralItemDto, SeveralPageDto, SeveralUnreadDto } from '@kashyap/contracts';
+import { DatabaseService } from '../../database/database.service';
+import { APP_CONFIG, AppConfig } from '../../platform/config/app-config';
+import { runFamilyRequest, setRequestPlace } from '../../common/family/request-place';
+import { allowedFields, uuid } from '../../common/validation/request-fields';
+import { feedLimit } from '../../common/search/feed-search';
+import { hiddenPersonsSql } from '../../database/repositories/branch-wall';
+import { severalCircleDataSql, severalCircles, severalMaySeeAuthor, linkRequestParticipantSql, type SeveralCircleData, type FamilyCircles, PrivacyEngineService } from '../genealogy';
+import { eventListVisibility, adBirthdayCelebrationDate, birthMonthDaysCelebratedOn, recipientMaySeeBirthday, nptDateString, shiftCalendarDate, remembrancePerson, withinAudience, shraddhaRemindersEnabled, verifiedCalendarIdentity, birthdayEligiblePersonSql, birthdayPersonColumnsSql, type BirthdayPersonRow } from '../calendar';
+import { notificationVisibleSql } from '../notifications';
+import { postAnswerRowsSql, communityFeedWhereSql } from '../community/community.module';
+
+interface Place extends SeveralCircleData {
+  id: string; family_id: string; person_id: string; role: 'OWNER'|'ADMIN'|'MEMBER';
+  version: number; policy_version: number; own_name: string|null;
+  name_english: string|null; name_nepali: string|null;
+  assignments: Array<{role:string;branchId:string|null}>;
+  settings_version: string; visibility_setting_count:number; circles?: FamilyCircles; birthdays:Array<BirthdayPersonRow & {name:string|null}>;
+}
+interface Row { id:string; family_id:string; kind:SeveralItemDto['kind']; sort:string; item:SeveralItemDto; author_data?:MemberNameRow|null }
+interface Key { sort:string; kind:string; familyId:string; id:string }
+interface Options { events:boolean; limit:number; from:string; to:string; family?:string }
+const empty = (): SeveralPageDto => ({status:'available',items:[],nextCursor:null});
+const unavailable = (): SeveralPageDto => ({status:'unavailable',items:[],nextCursor:null});
+const unreadUnavailable = (): SeveralUnreadDto => ({status:'unavailable',families:[],notifications:null,chat:null});
+const compare = (a:Key,b:Key) => a.sort.localeCompare(b.sort)||a.kind.localeCompare(b.kind)||a.familyId.localeCompare(b.familyId)||a.id.localeCompare(b.id);
+const keyOf = (r:Row):Key => ({sort:r.sort,kind:r.kind,familyId:r.family_id,id:r.id});
+
+/** These live places are checked again in every content statement, before filtering/counting/paging. */
+const livePlaces = `SELECT m.* FROM family_memberships m JOIN families f ON f.id=m.family_id AND f.status='ACTIVE'
+  JOIN user_accounts account ON account.id=m.account_id AND account.is_active AND NOT account.is_suspended AND account.deleted_at IS NULL
+  JOIN persons own ON own.id=m.person_id AND own.family_id=m.family_id AND own.is_claimed AND own.claimed_user_id=m.account_id
+    AND NOT own.is_archived AND own.privacy_redacted_at IS NULL
+  WHERE m.account_id=$1 AND m.status='ACTIVE' AND ($2::uuid IS NULL OR m.family_id=$2)`;
+
+@Injectable()
+export class SeveralFeedService {
+  private readonly privacy=new PrivacyEngineService();
+  constructor(private readonly db:DatabaseService,@Inject(APP_CONFIG) private readonly config:AppConfig) {}
+
+  private options(query:Record<string,unknown>,family:string|undefined,events=false):Options {
+    allowedFields(query,events?['fromMonth','toMonth','limit','cursor']:['limit','datesCursor','newsCursor','requestsCursor']);
+    const limit=feedLimit(query.limit??20);
+    if(family!==undefined) family=uuid(family,'family').toLowerCase();
+    let from=nptDateString(new Date()),to=shiftCalendarDate(from,30);
+    if(events) {
+      const month=(raw:unknown):string=>{
+        if(typeof raw!=='string'||!/^20\d\d-(0[1-9]|1[0-2])$/.test(raw)) throw new BadRequestException('Use YYYY-MM months');
+        return raw;
+      };
+      const start=month(query.fromMonth),end=month(query.toMonth??query.fromMonth);
+      const distance=(Number(end.slice(0,4))-Number(start.slice(0,4)))*12+Number(end.slice(5))-Number(start.slice(5));
+      if(distance<0||distance>11) throw new BadRequestException('Choose 1..12 months');
+      from=`${start}-01`;
+      const after=new Date(`${end}-01T00:00:00Z`);after.setUTCMonth(after.getUTCMonth()+1);
+      to=after.toISOString().slice(0,10);
+    } else to=shiftCalendarDate(to,1);
+    return {events,limit,from,to,family};
+  }
+
+  private async places(accountId:string,options:Options):Promise<Place[]> {
+    const rows=(await this.db.query<Place>(`/* R13 places: one read, all families, bounded viewer walks */
+      WITH live AS MATERIALIZED (${livePlaces}), reach AS (
+        SELECT (max(value::text) FILTER (WHERE setting_key='visibility.relatives_generations'))::int AS relatives_generations,
+          NULLIF((max(value::text) FILTER (WHERE setting_key='visibility.family_line_generations'))::int,0) AS line_generations,
+          count(*)::int AS visibility_setting_count, string_agg(setting_key||':'||version,',' ORDER BY setting_key) AS settings_version
+        FROM application_settings WHERE setting_key IN ('visibility.relatives_generations','visibility.family_line_generations'))
+      SELECT m.id,m.family_id,m.person_id,m.role,m.version,m.policy_version,f.name_english,f.name_nepali,
+        (SELECT full_name FROM person_names WHERE person_id=m.person_id ORDER BY is_primary DESC,id LIMIT 1) AS own_name,
+        COALESCE((SELECT jsonb_agg(jsonb_build_object('role',r.role,'branchId',r.branch_id))
+          FROM user_roles r JOIN branches b ON b.id=r.branch_id WHERE r.user_id=$1 AND b.family_id=m.family_id
+          AND (NOT r.family_grant OR m.role IN ('OWNER','ADMIN'))
+          AND r.role IN ('VERIFIED_MEMBER','BRANCH_ADMIN','BRANCH_VERIFIER','COMMUNITY_MODERATOR','CULTURAL_HISTORIAN')
+          AND (r.role<>'VERIFIED_MEMBER' OR r.branch_id=(SELECT branch_id FROM persons WHERE id=m.person_id))),'[]') AS assignments,
+        reach.*, circles.links,circles.around_links,circles.subjects,
+        CASE WHEN $3::boolean THEN COALESCE((SELECT jsonb_agg(birth) FROM (
+          SELECT ${birthdayPersonColumnsSql},(SELECT full_name FROM person_names WHERE person_id=p.id ORDER BY is_primary DESC,id LIMIT 1) AS name
+          FROM persons p JOIN user_accounts reader ON reader.id=$1
+          WHERE p.family_id=m.family_id AND ${birthdayEligiblePersonSql} AND p.id<>m.person_id AND ${verifiedCalendarIdentity('reader')}
+            AND to_char(p.birth_date_ad,'MM-DD')=ANY($4::text[])
+            AND NOT EXISTS(SELECT 1 FROM chat_blocks block WHERE (block.blocker_id=$1 AND block.blocked_id=p.claimed_user_id) OR (block.blocked_id=$1 AND block.blocker_id=p.claimed_user_id))
+          ORDER BY p.id LIMIT 5001) birth),'[]'::jsonb) ELSE '[]'::jsonb END AS birthdays
+      FROM live m JOIN families f ON f.id=m.family_id CROSS JOIN reach
+      CROSS JOIN LATERAL (${severalCircleDataSql()}) circles ORDER BY m.family_id`,[accountId,options.family??null,this.config.birthdays?.enabled===true,this.monthDays(options)])).rows;
+    if(options.family&&!rows.length) throw new ForbiddenException({errorCode:'FAMILY_CONTEXT_INVALID',message:'Choose an available family.'});
+    for(const row of rows) {
+      if(row.visibility_setting_count!==2||!Number.isInteger(row.relatives_generations)) throw new Error('Visibility settings unavailable');
+      row.circles=severalCircles(row.person_id,row);
+    }
+    return rows;
+  }
+
+  private monthDays(options:Options):string[] {
+    const found=new Set<string>();
+    for(let day=options.from;day<options.to;day=shiftCalendarDate(day,1))for(const md of birthMonthDaysCelebratedOn(day))found.add(md);
+    return [...found];
+  }
+  private family(place:Place):SeveralFamilyDto {
+    const name=place.name_english??place.name_nepali??'';
+    return {id:place.family_id,nameEnglish:place.name_english,nameNepali:place.name_nepali,pictureUrl:null,
+      letter:[...name.trim()][0]??'',personId:place.person_id,ownName:place.own_name,
+      rights:{membershipRole:place.role,roles:[...new Set(['VERIFIED_MEMBER',...(place.role==='MEMBER'?[]:['BRANCH_ADMIN']),...place.assignments.map(r=>r.role)])],branchIds:[...new Set(place.assignments.flatMap(r=>r.branchId?[r.branchId]:[]))]}};
+  }
+  private scoped<T>(accountId:string,place:Place,work:()=>T):T {
+    return runFamilyRequest(()=>{setRequestPlace({accountId,familyId:place.family_id,personId:place.person_id});return work();});
+  }
+  private binding(accountId:string,places:Place[],options:Options,part:string):string {
+    return createHash('sha256').update(JSON.stringify([1,accountId,part,options.from,options.to,options.family??null,
+      places.map(p=>[p.id,p.version,p.policy_version,p.settings_version])])).digest('hex');
+  }
+  private cursor(raw:unknown,binding:string):Key|null {
+    if(raw===undefined) return null;
+    const bad=()=>new BadRequestException('Invalid or stale feed cursor');
+    if(typeof raw!=='string'||raw.length>2000||!/^[\w-]+$/.test(raw)) throw bad();
+    let value:unknown;
+    try {value=JSON.parse(Buffer.from(raw,'base64url').toString('utf8'));}catch{throw bad();}
+    if(!Array.isArray(value)||value.length!==5||value[0]!==binding||value.slice(1).some(v=>typeof v!=='string')) throw bad();
+    const [,sort,kind,familyId,id]=value as string[];
+    if(!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}$/.test(sort)||!['EVENT','BIRTHDAY','REMEMBRANCE','POST','LINK_REQUEST','RELATIVE_INVITATION'].includes(kind))throw bad();
+    uuid(familyId);uuid(id);
+    return {sort,kind,familyId,id};
+  }
+  private page(rows:Row[],options:Options,binding:string,before:Key|null,descending=false):SeveralPageDto {
+    const filtered=rows.filter(r=>!before||(descending?compare(keyOf(r),before)<0:compare(keyOf(r),before)>0))
+      .sort((a,b)=>(descending?-1:1)*compare(keyOf(a),keyOf(b)));
+    const shown=filtered.slice(0,options.limit),last=shown.at(-1);
+    return {status:'available',items:shown.map(r=>r.item),nextCursor:filtered.length>options.limit&&last?
+      Buffer.from(JSON.stringify([binding,last.sort,last.kind,last.family_id,last.id])).toString('base64url'):null};
+  }
+  private async readRows(accountId:string,places:Place[],options:Options,selects:string[],params:unknown[],before:Key|null,descending=false):Promise<Row[]> {
+    if(!places.length)return [];
+    const operator=descending?'<':'>';
+    const result=await this.db.query<Row>(`WITH live AS MATERIALIZED (${livePlaces}), candidates AS (${selects.join(' UNION ALL ')})
+      SELECT * FROM candidates WHERE ($3::text IS NULL OR (sort,kind,family_id,id) ${operator} ($3::text,$4::text,$5::uuid,$6::uuid))
+      ORDER BY sort ${descending?'DESC':'ASC'},kind ${descending?'DESC':'ASC'},family_id ${descending?'DESC':'ASC'},id ${descending?'DESC':'ASC'} LIMIT $7`,
+      [accountId,options.family??null,before?.sort??null,before?.kind??null,before?.familyId??null,before?.id??null,options.limit+1,...params]);
+    return result.rows;
+  }
+
+  private async dates(accountId:string,places:Place[],options:Options,before:Key|null):Promise<Row[]> {
+    const params:unknown[]=[`${options.from}T00:00:00+05:45`,`${options.to}T00:00:00+05:45`];
+    const selects=places.map(place=>this.scoped(accountId,place,()=>`SELECT e.id,e.family_id,'EVENT'::text AS kind,
+      to_char(e.starts_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US') AS sort,
+      jsonb_build_object('id',e.id,'familyId',e.family_id,'familyName',f.name,'kind','EVENT','date',e.starts_at,
+        'dateBs',e.date_bs,'title',e.title,'location',e.location,'lifecycleState',e.lifecycle_state) AS item
+      FROM calendar_events e JOIN live m ON m.family_id=e.family_id JOIN user_accounts u ON u.id=m.account_id
+      CROSS JOIN LATERAL (SELECT COALESCE(${this.param(params,place.name_english??place.name_nepali)}::text,'') AS name) f
+      WHERE e.family_id='${place.family_id}'::uuid ${options.events?'':"AND e.lifecycle_state='ACTIVE'"}
+        AND e.starts_at >= $8::timestamptz AND e.starts_at < $9::timestamptz AND ${eventListVisibility('e','u','$1::uuid')}`));
+    for(const place of places)this.scoped(accountId,place,()=>{
+      if(place.birthdays.length>5000)throw new Error('Birthday candidates unavailable');
+      const birthdays:Array<{id:string;date:string;name:string|null}>=[];
+      for(const p of place.birthdays) {
+        if(!recipientMaySeeBirthday({dobVisibility:p.dob_visibility,profileVisibility:p.profile_visibility,
+          minor:this.privacy.isMinorOrUncertainAge({...p,living_status:p.living_status as never}),
+          circle:place.circles!.seen.get(p.id)??null,immediate:place.circles!.immediate.has(p.id)}))continue;
+        for(let year=Number(options.from.slice(0,4));year<=Number(options.to.slice(0,4));year++) {
+          const date=adBirthdayCelebrationDate(p.birth_date_ad,year);
+          if(date&&date>=options.from&&date<options.to)birthdays.push({id:p.id,date,name:p.name});
+        }
+      }
+      const data=this.param(params,JSON.stringify(birthdays)),name=this.param(params,place.name_english??place.name_nepali??'');
+      selects.push(`SELECT b.id,m.family_id,'BIRTHDAY'::text AS kind,
+        to_char((b.date::date::timestamp AT TIME ZONE 'Asia/Kathmandu') AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US') AS sort,
+        jsonb_build_object('id',b.id,'familyId',m.family_id,'familyName',${name}::text,'kind','BIRTHDAY','date',b.date,'title',b.name) AS item
+        FROM jsonb_to_recordset(${data}::jsonb) b(id uuid,date text,name text)
+        JOIN live m ON m.family_id='${place.family_id}'::uuid
+        JOIN persons p ON p.id=b.id AND p.family_id=m.family_id
+        WHERE ${birthdayEligiblePersonSql} AND p.id NOT IN (${hiddenPersonsSql('$1::uuid')})`);
+      if(shraddhaRemindersEnabled()) {
+        const close=this.param(params,[...place.circles!.seen].filter(([,circle])=>withinAudience(circle,'CLOSE')).map(([id])=>id));
+        const relatives=this.param(params,[...place.circles!.seen].filter(([,circle])=>withinAudience(circle,'RELATIVES')).map(([id])=>id));
+        const line=this.param(params,[...place.circles!.seen.keys()]);
+        selects.push(`SELECT d.id,p.family_id,'REMEMBRANCE'::text AS kind,
+          to_char((d.date_ad::timestamp AT TIME ZONE 'Asia/Kathmandu') AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US') AS sort,
+          jsonb_build_object('id',d.id,'familyId',p.family_id,'familyName',${name}::text,'kind','REMEMBRANCE','date',d.date_ad,'dateBs',d.date_bs,
+            'title',(SELECT full_name FROM person_names WHERE person_id=p.id ORDER BY is_primary DESC,id LIMIT 1),'location',d.place) AS item
+          FROM shraddha_days d JOIN persons p ON p.id=d.person_id JOIN shraddha_people s ON s.person_id=p.id AND s.remember
+          JOIN live m ON m.family_id=p.family_id WHERE p.family_id='${place.family_id}'::uuid AND ${remembrancePerson('p')}
+            AND d.date_ad >= '${options.from}'::date AND d.date_ad < '${options.to}'::date
+            AND CASE WHEN d.audience='CLOSE' THEN p.id=ANY(${close}::uuid[]) WHEN d.audience='RELATIVES' THEN p.id=ANY(${relatives}::uuid[]) ELSE p.id=ANY(${line}::uuid[]) END
+            AND p.id NOT IN (${hiddenPersonsSql('$1::uuid')})`);
+      }
+    });
+    // All sources are authorized before the one global keyset and limit.
+    return this.readRows(accountId,places,options,selects,params,before);
+  }
+  /** Appends a value after the seven common pagination parameters. */
+  private param(params:unknown[],value:unknown):string {params.push(value);return `$${7+params.length}`;}
+
+  private async news(accountId:string,places:Place[],options:Options,before:Key|null):Promise<Row[]> {
+    const params:unknown[]=[];
+    const selects=places.map(place=>this.scoped(accountId,place,()=>{
+      const branches=this.family(place).rights.branchIds;
+      const moderated=place.role!=='MEMBER'?[place.family_id]:[];
+      for(const role of place.assignments)if(['BRANCH_ADMIN','COMMUNITY_MODERATOR'].includes(role.role)&&role.branchId)moderated.push(role.branchId);
+      const near=[...place.circles!.seen].filter(([,circle])=>circle!=='LINE').map(([id])=>id);
+      // The released feed's exact predicate, with an independent local reader.
+      const values:unknown[]=[accountId,false,branches,null,false,false,moderated,0,false,false,null,null,null,null,options.limit+1,near,null];
+      const parameters=values.map((value,index)=>[7,14].includes(index)?'NULL':this.param(params,value));
+      const predicate=communityFeedWhereSql().replace(/\$(\d+)/g,(_,n:string)=>parameters[Number(n)-1]);
+      const name=this.param(params,place.name_english??place.name_nepali??'');
+      const author=memberNameRowsSql().replaceAll('$1','ARRAY[p.author_user_id]').replaceAll('$2','$1').replaceAll('$3','TRUE');
+      return `SELECT p.id,p.family_id,'POST'::text AS kind,to_char(p.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US') AS sort,
+        jsonb_build_object('id',p.id,'familyId',p.family_id,'familyName',${name}::text,'kind','POST','date',p.created_at,'title',p.title,'content',p.content) AS item,
+        (SELECT to_jsonb(author_row) FROM (${author}) author_row LIMIT 1) AS author_data
+        FROM community_posts p JOIN live m ON m.family_id=p.family_id
+        ${predicate} AND p.family_id='${place.family_id}'::uuid
+          AND NOT EXISTS(SELECT 1 FROM persons author WHERE author.claimed_user_id=p.author_user_id AND author.family_id=p.family_id AND author.id IN (${hiddenPersonsSql('$1::uuid')}))`;
+
+    }));
+    const rows=await this.readRows(accountId,places,options,selects,params,before,true);
+    for(const row of rows) {
+      const place=places.find(p=>p.family_id===row.family_id)!;
+      const names=new Map<string,MemberName>();
+      if(row.author_data) {
+        const viewer={userId:accountId,personId:place.person_id,roles:this.family(place).rights.roles as Role[],
+          roleAssignments:place.assignments.map(a=>({role:a.role as Role,branchId:a.branchId})),branchIds:this.family(place).rights.branchIds,isVerifiedMember:true,circles:place.circles};
+        const name=memberNameFromRow(row.author_data,accountId,person=>!this.privacy.isRecordVisible(person,viewer)?false:
+          this.privacy.isNearRelative(viewer,person.id)||this.privacy.isAuthorizedAdmin(viewer,person.branch_id)?'NEAR':'NAME');
+        if(name)names.set(row.author_data.id,name);
+      }
+      row.item={...row.item,...authorFields(names,row.author_data?.id)};
+    }
+    return rows;
+  }
+
+  async home(accountId:string,query:Record<string,unknown>,family?:string):Promise<SeveralHomeDto> {
+    const options=this.options(query,family);
+    const result:SeveralHomeDto={families:[],comingDates:empty(),news:empty(),openRequests:empty(),unread:unreadUnavailable(),unavailable:[]};
+    let places:Place[];
+    try {places=await this.places(accountId,options);result.families=places.map(p=>this.family(p));}
+    catch(error) {if(error instanceof ForbiddenException)throw error;return {...result,comingDates:unavailable(),news:unavailable(),openRequests:unavailable(),unavailable:['families','comingDates','news','openRequests','unread']};}
+    const datesBinding=this.binding(accountId,places,options,'dates'),newsBinding=this.binding(accountId,places,options,'news'),requestsBinding=this.binding(accountId,places,options,'requests');
+    // Validate every cursor before doing more I/O; a stale cursor is not a partial outage.
+    const datesBefore=this.cursor(query.datesCursor,datesBinding),newsBefore=this.cursor(query.newsCursor,newsBinding),requestsBefore=this.cursor(query.requestsCursor,requestsBinding);
+    try {result.comingDates=this.page(await this.dates(accountId,places,options,datesBefore),options,datesBinding,datesBefore);}catch{result.comingDates=unavailable();result.unavailable.push('comingDates');}
+    try {result.news=this.page(await this.news(accountId,places,options,newsBefore),options,newsBinding,newsBefore,true);}catch{result.news=unavailable();result.unavailable.push('news');}
+    try {const work=await this.requestsAndUnread(accountId,places,options,requestsBefore);result.openRequests=this.page(work.rows,options,requestsBinding,requestsBefore,true);result.unread=work.unread;if(work.unread.status==='unavailable')result.unavailable.push('unread');}catch{result.openRequests=unavailable();result.unavailable.push('openRequests','unread');}
+    return result;
+  }
+  async events(accountId:string,query:Record<string,unknown>,family?:string):Promise<SeveralEventsDto> {
+    const options=this.options(query,family,true);
+    let places:Place[];
+    try {places=await this.places(accountId,options);}catch(error){if(error instanceof ForbiddenException)throw error;return {families:[],events:unavailable(),unavailable:['families','events']};}
+    const binding=this.binding(accountId,places,options,'events'),before=this.cursor(query.cursor,binding);
+    try {return {families:places.map(p=>this.family(p)),events:this.page(await this.dates(accountId,places,options,before),options,binding,before),unavailable:[]};}
+    catch{return {families:places.map(p=>this.family(p)),events:unavailable(),unavailable:['events']};}
+  }
+  private async requestsAndUnread(accountId:string,places:Place[],options:Options,before:Key|null):Promise<{rows:Row[];unread:SeveralUnreadDto}> {
+    if(!places.length)return {rows:[],unread:{status:'available',families:[],notifications:0,chat:0}};
+    const params:unknown[]=[];
+    const requestSelects:string[]=[],countSelects:string[]=[],answerSelects:string[]=[];
+    for(const place of places)this.scoped(accountId,place,()=>{
+      const name=this.param(params,place.name_english??place.name_nepali??'');
+      const family=`'${place.family_id}'::uuid`;
+      const hidden=`ARRAY(SELECT DISTINCT hidden_account.id FROM user_accounts hidden_account JOIN family_memberships hidden_place ON hidden_place.account_id=hidden_account.id
+        WHERE hidden_place.family_id=${family} AND hidden_place.person_id IN (${hiddenPersonsSql('$1::uuid')}))`;
+      requestSelects.push(`SELECT lr.id,pp.family_id,'LINK_REQUEST'::text AS kind,
+        to_char(lr.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US') AS sort,
+        jsonb_build_object('id',lr.id,'familyId',pp.family_id,'familyName',${name}::text,'kind','LINK_REQUEST','date',lr.created_at,'title',NULL) AS item
+        FROM link_requests lr JOIN persons pp ON pp.id=lr.parent_person_id JOIN live m ON m.family_id=pp.family_id
+        LEFT JOIN persons cp ON cp.id=lr.child_person_id
+        WHERE pp.family_id=${family} AND ${linkRequestParticipantSql('$1')}
+        AND lr.status IN ('proposed','half_accepted','needs_review')
+        AND pp.id NOT IN (${hiddenPersonsSql('$1::uuid')})
+        AND (cp.id IS NULL OR cp.id NOT IN (${hiddenPersonsSql('$1::uuid')}))`);
+      requestSelects.push(`SELECT r.id,p.family_id,'RELATIVE_INVITATION'::text AS kind,
+        to_char(r.opened_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US') AS sort,
+        jsonb_build_object('id',r.id,'familyId',p.family_id,'familyName',${name}::text,'kind','RELATIVE_INVITATION','date',r.opened_at,'title',NULL) AS item
+        FROM relative_invitations r JOIN persons p ON p.id=r.target_person_id JOIN live m ON m.family_id=p.family_id
+        WHERE p.family_id=${family} AND r.inviter_user_id=$1 AND r.status='WAITING' AND r.expires_at>NOW()
+          AND p.id NOT IN (${hiddenPersonsSql('$1::uuid')})`);
+      countSelects.push(`SELECT ${family} AS family_id,
+        count(*)::int AS notifications,count(*) FILTER(WHERE n.category='CHAT')::int AS chat
+        FROM notification_inbox n JOIN live m ON m.family_id=n.family_id JOIN user_accounts u ON u.id=n.recipient_user_id
+        WHERE n.family_id=${family} AND n.recipient_user_id=$1 AND n.read_at IS NULL
+          AND ${notificationVisibleSql('ARRAY[]::uuid[]','ARRAY[]::uuid[]',hidden)}`);
+      const answers=postAnswerRowsSql('LINE').replaceAll('$2',"'LINE'").replaceAll('$3','NULL');
+      answerSelects.push(`SELECT a.*,${family} AS family_id FROM (${answers}) a
+        JOIN notification_inbox n ON n.outbox_id=a.outbox_id AND n.recipient_user_id=$1 AND n.read_at IS NULL
+        JOIN live m ON m.family_id=n.family_id
+        WHERE n.family_id=${family} AND NOT (a.user_id=ANY(${hidden}))
+          AND ${notificationVisibleSql('ARRAY[]::uuid[]','ARRAY[n.outbox_id]',hidden)}`);
+    });
+    interface Work { rows:Row[]; counts:Array<{family_id:string;notifications:number;chat:number}>;
+      answers:Array<{outbox_id:string;family_id:string;audience:string;person_id:string|null}> }
+    const work=(await this.db.query<Work>(`/* R13 requests and unread, one batched statement */
+      WITH live AS MATERIALIZED (${livePlaces}), candidates AS (${requestSelects.join(' UNION ALL ')}),
+      page AS (SELECT * FROM candidates WHERE ($3::text IS NULL OR (sort,kind,family_id,id)<($3::text,$4::text,$5::uuid,$6::uuid))
+        ORDER BY sort DESC,kind DESC,family_id DESC,id DESC LIMIT $7),
+      counts AS (${countSelects.join(' UNION ALL ')}),
+      answers AS (${answerSelects.join(' UNION ALL ')} LIMIT 5001)
+      SELECT COALESCE((SELECT jsonb_agg(page) FROM page),'[]') AS rows,
+        COALESCE((SELECT jsonb_agg(counts) FROM counts),'[]') AS counts,
+        COALESCE((SELECT jsonb_agg(answers) FROM answers),'[]') AS answers`,
+      [accountId,options.family??null,before?.sort??null,before?.kind??null,before?.familyId??null,before?.id??null,options.limit+1,...params])).rows[0];
+    if(work.answers.length>5000)return {rows:work.rows,unread:unreadUnavailable()};
+    const answered=new Map<string,Set<string>>();
+    for(const answer of work.answers) {
+      const place=places.find(p=>p.family_id===answer.family_id)!;
+      if(answer.audience!=='EVERYONE'&&(!answer.person_id||!severalMaySeeAuthor(place.person_id,answer.person_id,place)))continue;
+      const ids=answered.get(answer.family_id)??new Set<string>();ids.add(answer.outbox_id);answered.set(answer.family_id,ids);
+    }
+    const families=work.counts.map(c=>({familyId:c.family_id,notifications:c.notifications+(answered.get(c.family_id)?.size??0),chat:c.chat}));
+    return {rows:work.rows,unread:{status:'available',families,notifications:families.reduce((sum,c)=>sum+c.notifications,0),chat:families.reduce((sum,c)=>sum+c.chat,0)}};
+  }
+}

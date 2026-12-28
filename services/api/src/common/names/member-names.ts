@@ -37,7 +37,21 @@ export async function memberNames(
   const ids = [...new Set(accountIds.filter((id): id is string => !!id))];
   if (!ids.length) return new Map();
   const rows = (await db.query<{ id: string; person: NamedPerson; name: string | null; name_ne: string | null; name_en: string | null }>(
-    `SELECT u.id,
+    memberNameRowsSql(), [ids, viewerId, !!sees], client)).rows;
+  return new Map(rows.flatMap(row => {
+    const name=memberNameFromRow(row,viewerId,sees);
+    return name?[[row.id,name] as const]:[];
+  }));
+}
+
+/** The `authorName*` fields of a post or comment. */
+export function authorFields(names: ReadonlyMap<string, MemberName>, accountId: string | null | undefined) {
+  const { name, nepali, english } = names.get(accountId ?? '') ?? HIDDEN_NAME;
+  return { authorName: name, authorNameNepali: nepali, authorNameEnglish: english };
+}
+
+/** Shared single-statement projection for bounded aggregate feeds. */
+export function memberNameRowsSql():string { return `SELECT u.id,
        json_build_object('id',person.id,'branch_id',person.branch_id,'claimed_user_id',person.claimed_user_id,
          'profile_visibility',person.profile_visibility,'living_status',person.living_status,'is_minor_protected',person.is_minor_protected,
          'birth_date_ad',person.birth_date_ad,'birth_date_bs',person.birth_date_bs,'birth_year_bs',person.birth_year_bs) AS person,
@@ -48,16 +62,10 @@ export async function memberNames(
      WHERE u.id=ANY($1::uuid[]) AND u.deleted_at IS NULL AND person.is_archived=FALSE
        AND person.is_claimed=TRUE AND person.claimed_user_id=u.id
        AND (u.id=$2 OR (u.is_active=TRUE AND u.is_suspended=FALSE AND person.is_minor_protected=FALSE
-         AND ($3 OR person.profile_visibility IN ('PUBLIC','VERIFIED_COMMUNITY','RELATIVES'))))`, [ids, viewerId, !!sees], client)).rows;
-  return new Map(rows.flatMap(r => {
-    const seen = !sees ? 'NAME' : r.id === viewerId ? 'NEAR' : sees(r.person);
-    if (!seen) return [];
-    return [[r.id, { name: r.name, nepali: r.name_ne, english: r.name_en, ...(sees ? { near: seen === 'NEAR' } : {}) }] as const];
-  }));
-}
-
-/** The `authorName*` fields of a post or comment. */
-export function authorFields(names: ReadonlyMap<string, MemberName>, accountId: string | null | undefined) {
-  const { name, nepali, english } = names.get(accountId ?? '') ?? HIDDEN_NAME;
-  return { authorName: name, authorNameNepali: nepali, authorNameEnglish: english };
+         AND ($3 OR person.profile_visibility IN ('PUBLIC','VERIFIED_COMMUNITY','RELATIVES'))))`; }
+export interface MemberNameRow {id:string;person:NamedPerson;name:string|null;name_ne:string|null;name_en:string|null}
+export function memberNameFromRow(row:MemberNameRow,viewerId:string,sees?:SeesPerson):MemberName|undefined {
+  const seen=!sees?'NAME':row.id===viewerId?'NEAR':sees(row.person);
+  if(!seen)return undefined;
+  return {name:row.name,nepali:row.name_ne,english:row.name_en,...(sees?{near:seen==='NEAR'}:{})};
 }

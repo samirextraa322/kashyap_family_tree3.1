@@ -231,6 +231,8 @@ function eachString(value: unknown, change: (text: string) => string, depth = 0)
 
 /** Puts the wall around one request. Safe to call again for the same request. `anyPrivate`: see branchHidden. */
 export async function wallRequest(db: DatabaseService, accountId: string | null, request: Request, anyPrivate?: boolean): Promise<void> {
+  // R13 performs independent live scope checks; never mask a second owned place.
+  if (familySqlScopeEnabled() && /^\/me\/(home|events)$/.test(String(request.route?.path))) return;
   if (familySqlScopeEnabled() && /^\/families(?:\/mine)?$/.test(String(request.route?.path))) return;
   if (familySqlScopeEnabled() && /^\/families\/:id\/(leave|unlink|members\/:accountId)$/.test(String(request.route?.path))) return;
   if (familySqlScopeEnabled() && /^\/relative-invitations\/(open|answer|withdraw|progress)$/.test(String(request.route?.path))) return;

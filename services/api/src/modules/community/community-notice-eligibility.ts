@@ -40,22 +40,7 @@ export async function postAnswers(
   db: Pick<DatabaseService, 'query'>, circles: FamilyCirclesService | undefined, authorId: string,
   kind: 'LINE' | 'ALERT', only?: string, client?: PoolClient,
 ): Promise<Map<string, AnsweredLine>> {
-  const answered = kind === 'LINE'
-    ? `JOIN community_post_answers a ON a.post_id=n.post_id AND a.answered_on=n.on_day
-       JOIN user_accounts who ON who.id=a.user_id AND (
-         EXISTS(SELECT 1 FROM community_reactions h WHERE h.post_id=p.id AND h.user_id=who.id)
-         OR EXISTS(SELECT 1 FROM community_comments c WHERE c.post_id=p.id AND c.author_user_id=who.id AND c.deleted_at IS NULL))`
-    // The comment that asked for the alert, or one written since.
-    : `JOIN user_accounts who ON EXISTS(SELECT 1 FROM community_comments c WHERE c.post_id=p.id AND c.author_user_id=who.id
-         AND c.deleted_at IS NULL AND c.created_at>=n.created_at)`;
-  let rows = (await db.query<AnswerRow>(`SELECT EXISTS(SELECT 1 FROM family_branches WHERE is_private) AS walled,n.outbox_id,p.id AS post_id,p.title,p.audience,who.id AS user_id,
-      (SELECT wp.id FROM persons wp WHERE wp.id=${accountPersonSql('who')} AND wp.claimed_user_id=who.id AND wp.is_archived=FALSE) AS person_id
-    FROM community_post_answer_notices n JOIN community_posts p ON p.id=n.post_id AND p.deleted_at IS NULL
-    JOIN user_accounts u ON u.id=p.author_user_id ${answered}
-    WHERE p.author_user_id=$1 AND n.kind=$2 AND ($3::uuid IS NULL OR n.outbox_id=$3) AND who.id<>u.id
-      AND ${active('u')} AND ${mayReadBranch('u.id', 'p')} AND ${active('who')} AND ${mayReadBranch('who.id', 'p')}
-      AND ${inFamilySql('u.id', 'p.family_id')} AND ${inFamilySql('who.id', 'p.family_id')}
-      AND NOT EXISTS(SELECT 1 FROM chat_blocks b WHERE (b.blocker_id=u.id AND b.blocked_id=who.id) OR (b.blocker_id=who.id AND b.blocked_id=u.id))`,
+  let rows = (await db.query<AnswerRow>(postAnswerRowsSql(kind),
   [authorId, kind, only ?? null], client)).rows;
 
   // Somebody a private branch hides from the author does not count (branch-wall.ts).
@@ -81,4 +66,24 @@ export async function postAnswers(
     lines.set(row.outbox_id, line);
   }
   return lines;
+}
+
+/** Shared batch projection; parameters are author, LINE/ALERT, optional outbox id. */
+export function postAnswerRowsSql(kind:'LINE'|'ALERT'):string {
+  const answered = kind === 'LINE'
+    ? `JOIN community_post_answers a ON a.post_id=n.post_id AND a.answered_on=n.on_day
+       JOIN user_accounts who ON who.id=a.user_id AND (
+         EXISTS(SELECT 1 FROM community_reactions h WHERE h.post_id=p.id AND h.user_id=who.id)
+         OR EXISTS(SELECT 1 FROM community_comments c WHERE c.post_id=p.id AND c.author_user_id=who.id AND c.deleted_at IS NULL))`
+    // The comment that asked for the alert, or one written since.
+    : `JOIN user_accounts who ON EXISTS(SELECT 1 FROM community_comments c WHERE c.post_id=p.id AND c.author_user_id=who.id
+         AND c.deleted_at IS NULL AND c.created_at>=n.created_at)`;
+  return `SELECT EXISTS(SELECT 1 FROM family_branches WHERE is_private) AS walled,n.outbox_id,p.id AS post_id,p.title,p.audience,who.id AS user_id,
+      (SELECT wp.id FROM persons wp WHERE wp.id=${accountPersonSql('who')} AND wp.claimed_user_id=who.id AND wp.is_archived=FALSE) AS person_id
+    FROM community_post_answer_notices n JOIN community_posts p ON p.id=n.post_id AND p.deleted_at IS NULL
+    JOIN user_accounts u ON u.id=p.author_user_id ${answered}
+    WHERE p.author_user_id=$1 AND n.kind=$2 AND ($3::uuid IS NULL OR n.outbox_id=$3) AND who.id<>u.id
+      AND ${active('u')} AND ${mayReadBranch('u.id', 'p')} AND ${active('who')} AND ${mayReadBranch('who.id', 'p')}
+      AND ${inFamilySql('u.id', 'p.family_id')} AND ${inFamilySql('who.id', 'p.family_id')}
+      AND NOT EXISTS(SELECT 1 FROM chat_blocks b WHERE (b.blocker_id=u.id AND b.blocked_id=who.id) OR (b.blocker_id=who.id AND b.blocked_id=u.id))`;
 }

@@ -13,7 +13,7 @@ export function liveRoutes(f:TwoFamilyFixture):string[] {
   const walk=(layers:Layer[])=>{for(const layer of layers){if(layer.route)for(const method of Object.keys(layer.route.methods))if(['get','post','put','patch','delete'].includes(method))found.push(`${method} ${layer.route.path}`);if(layer.handle?.stack)walk(layer.handle.stack);}};
   walk((server.router??server._router)?.stack??[]);return [...new Set(found)].sort();
 }
-export function privacyMatrix(shard:number,shards:number,write=false) {
+export function privacyMatrix(shard:number,shards:number,write=false,onlyPaths?:readonly string[]) {
  describe(`R12 T01–T03 HTTP privacy ${write?'writes':'reads'} ${shard}`,()=>{
   let f:TwoFamilyFixture;
   beforeAll(async()=>{f=await twoFamilyFixture(`privacy_${write?'w':'r'}_${shard}`);},60000);
@@ -24,7 +24,7 @@ export function privacyMatrix(shard:number,shards:number,write=false) {
     if(shard===0)process.stdout.write(`R12 runtime HTTP inventory: ${live.length} routes; GET=${live.filter(key=>key.startsWith('get ')).length}; unregistered entries=${JSON.stringify(manifest.filter(r=>!live.includes(`${r.method} ${r.path}`)).map(r=>`${r.method} ${r.path}`))}\n`);
     expect(manifest.map(r=>`${r.method} ${r.path}`).sort()).toEqual(live);
   });
-  const routes=manifest.filter(r=>write?r.method!=='get':r.method==='get').filter((_,i)=>i%shards===shard);
+  const routes=manifest.filter(r=>write?r.method!=='get':r.method==='get').filter((_,i)=>i%shards===shard).filter(r=>!onlyPaths||onlyPaths.includes(r.path));
   it.each(routes)('T01/T02: $method $path',async route=>{
     expect(liveRoutes(f)).toContain(`${route.method} ${route.path}`);
     const referenceProbe=route.parameters.length>0 || JSON.stringify(route.body??{}).includes('$');
@@ -57,10 +57,14 @@ export function privacyMatrix(shard:number,shards:number,write=false) {
       const answer=await send(false);
       const context=`${route.method} ${route.path} ${label} ${selected??'missing'} ${mode}`;
       // Account directory/export explicitly spans the caller's own places (decision 28, T11).
-      const accountScope=/^\/(families(?:\/mine)?|me\/families|auth\/me|(?:me|profile)\/export)$/.test(route.path);
+      const accountScope=/^\/(families(?:\/mine)?|me\/(?:families|home|events)|auth\/me|(?:me|profile)\/export)$/.test(route.path);
       let wire=JSON.stringify({body:answer.body,text:Buffer.isBuffer(answer.body)?answer.body.toString('utf8'):answer.text,headers:answer.headers});
       const ownDirectory=accountScope && Boolean(foreign.ids[label]);
       const permitted:string[]=ownDirectory?[foreign.family,foreign.ids[label],foreign.ids.branchId,`${foreign.marker}-family`,`${foreign.marker}-branch`,`${foreign.marker}-${label}`].filter(Boolean):[];
+      if(ownDirectory && /^\/me\/(home|events)$/.test(route.path)) {
+        for(const kind of ['postId','eventId'])if(foreign.ids[kind])permitted.push(foreign.ids[kind]);
+        permitted.push(`${foreign.marker}-post`,`${foreign.marker}-event`,`${foreign.marker}-${foreign.marker==='AONLY'?'a':'b'}`);
+      }
       if(accountScope&&label==='waiting'&&foreign.ids.waitingId)permitted.push(foreign.family,foreign.ids.waitingId,`${foreign.marker}-family`,`${foreign.marker}-waiting`);
       if(accountScope && route.path.endsWith('/export')) {
         if(['M','b'].includes(label))permitted.push(f.accountDirect.text);

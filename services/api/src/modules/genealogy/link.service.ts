@@ -1275,9 +1275,7 @@ export class LinkService {
          AND (lr.parent_accepted_at IS NOT NULL OR pp.profile_visibility IN ('PUBLIC', 'VERIFIED_COMMUNITY'))
        LEFT JOIN persons cp ON cp.id = lr.child_person_id
        LEFT JOIN user_accounts cu ON cu.id = lr.child_account_id AND lr.child_person_id IS NULL
-       WHERE (lr.parent_account_id = $1
-          OR lr.child_account_id = $1
-          OR cp.claimed_user_id = $1)
+       WHERE ${linkRequestParticipantSql('$1')}
          AND (lr.kind = 'parent_child' OR $2)
          AND ${notFormerCodeFamilySql('$1::uuid', 'pp.family_id')}
        ORDER BY lr.created_at DESC, lr.id DESC
@@ -2518,4 +2516,11 @@ export class LinkExpiryPollerService implements OnModuleInit, OnModuleDestroy {
 
     return totalExpired;
   }
+}
+
+/** Shared list projection: a request is visible only to its own participants. */
+export function linkRequestParticipantSql(account: string): string {
+  return `(lr.parent_account_id = ${account}
+          OR lr.child_account_id = ${account}
+          OR cp.claimed_user_id = ${account})`;
 }

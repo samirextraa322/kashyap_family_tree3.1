@@ -31,3 +31,8 @@ export {
   familyCodeDigest,
   normalizeFamilyCode,
 } from './family-code.policy';
+
+export { severalCircleDataSql, severalCircles } from './privacy/family-circles.service';
+export type { SeveralCircleData } from './privacy/family-circles.service';
+export { linkRequestParticipantSql } from './link.service';
+export { severalMaySeeAuthor } from './privacy/family-circles.service';

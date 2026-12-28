@@ -6,3 +6,11 @@ export { CALENDAR_CLOCK, calendarPushResumeAt, nptDateString } from './calendar-
 export { birthdayNoticePersonId, birthdayNoticeStillValid } from './birthday-eligibility';
 export { BIRTHDAY_ACTION, BIRTHDAY_MESSAGE, birthdaySendWindow } from './birthday-policy';
 export { REMEMBRANCE_MESSAGE, isRemembranceAction, remembranceNoticeStillValid, shraddhaRemindersEnabled } from './shraddha-eligibility';
+
+export { eventListVisibility, calendarNoticeEligibility, verifiedCalendarIdentity } from './calendar-eligibility';
+export { adBirthdayCelebrationDate, birthMonthDaysCelebratedOn, recipientMaySeeBirthday } from './birthday-policy';
+export { shiftCalendarDate } from './calendar-notification-time';
+export { remembrancePerson } from './shraddha-eligibility';
+export { withinAudience } from './shraddha-policy';
+export { ELIGIBLE_PERSON_SQL as birthdayEligiblePersonSql, PERSON_COLUMNS as birthdayPersonColumnsSql } from './birthday.service';
+export type { PersonRow as BirthdayPersonRow } from './birthday.service';
