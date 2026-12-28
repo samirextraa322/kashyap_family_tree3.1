@@ -212,7 +212,10 @@ void main() {
 
   testWidgets('E2: a reply to a changed time is refused and the change is named',
       (tester) async {
-    final start = DateTime.now().toUtc().add(const Duration(days: 6));
+    // 09:45 in Nepal, so twelve hours later is still the same day there at any
+    // hour this test runs; from noon on, "now" would move the date as well.
+    final day = DateTime.now().toUtc().add(const Duration(days: 6));
+    final start = DateTime.utc(day.year, day.month, day.day, 4);
     final server = _Server(_event({'startsAt': start.toIso8601String()}));
     await _open(tester, server);
     server
