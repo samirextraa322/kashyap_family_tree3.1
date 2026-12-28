@@ -254,8 +254,14 @@ class OpeningCurtainState extends State<OpeningCurtain>
       _quickFrames = delta > Duration.zero && delta.inMicroseconds <= 50000
           ? _quickFrames + 1
           : 0;
-      _ready = _quickFrames >= 2 ||
-          elapsed - _firstFrame! >= const Duration(milliseconds: 400);
+      final waited = elapsed - _firstFrame!;
+      // Building Home is the longest frame of all. With a saved session it
+      // comes a moment after the start, so let it fall on the still icon.
+      final homeIsComing = _startPage != null &&
+          !_wasWaitingForHome &&
+          waited < const Duration(milliseconds: 700);
+      _ready = !homeIsComing &&
+          (_quickFrames >= 2 || waited >= const Duration(milliseconds: 400));
       if (!_ready) return;
     }
     final step = delta.inMicroseconds.clamp(0, 1000000 / 30) / 1e6;

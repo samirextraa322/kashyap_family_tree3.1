@@ -311,6 +311,37 @@ void main() {
       expect(_curtain, findsNothing);
     });
   }
+  testWidgets('Home of a saved session is built under the still icon',
+      (tester) async {
+    final ready = ValueNotifier(false);
+    addTearDown(ready.dispose);
+    await tester.pumpWidget(_startup(ready, OpeningKind.lamps));
+    await _frames(tester, 320);
+    final painter = _painter(tester);
+    expect(painter.time.value, 0);
+    ready.value = true;
+    await tester.pump(const Duration(milliseconds: 16));
+    // The long frame that builds Home.
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(painter.time.value * 1.8, lessThan(.05));
+    await _frames(tester, 2200);
+    expect(_curtain, findsNothing);
+  });
+
+  testWidgets('A slow sign-in check keeps the icon still for 0.7 s at most',
+      (tester) async {
+    final ready = ValueNotifier(false);
+    addTearDown(ready.dispose);
+    await tester.pumpWidget(_startup(ready, OpeningKind.line));
+    await _frames(tester, 640);
+    expect(_painter(tester).time.value, 0);
+    await _frames(tester, 200);
+    expect(_painter(tester).time.value, greaterThan(0));
+    ready.value = true;
+    await _frames(tester, 3000);
+    expect(_curtain, findsNothing);
+  });
+
   testWidgets('StartPage status dissolves curtain and retry remains reachable',
       (tester) async {
     final ready = ValueNotifier(false);
