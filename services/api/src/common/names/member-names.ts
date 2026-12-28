@@ -1,3 +1,4 @@
+import { accountPersonSql } from '../family/request-place';
 import type { PrivacyVisibility } from '@kashyap/contracts';
 import type { MinorFacts } from '../privacy/known-minor';
 import type { DatabaseService } from '../../database/database.service';
@@ -43,7 +44,7 @@ export async function memberNames(
        (SELECT n.full_name FROM person_names n WHERE n.person_id=person.id ORDER BY n.is_primary DESC,n.id LIMIT 1) AS name,
        (SELECT n.full_name FROM person_names n WHERE n.person_id=person.id AND n.language='ne' ORDER BY n.is_primary DESC,n.id LIMIT 1) AS name_ne,
        (SELECT n.full_name FROM person_names n WHERE n.person_id=person.id AND n.language='en' ORDER BY n.is_primary DESC,n.id LIMIT 1) AS name_en
-     FROM user_accounts u JOIN persons person ON person.id=u.person_id
+     FROM user_accounts u JOIN persons person ON person.id=${accountPersonSql('u')}
      WHERE u.id=ANY($1::uuid[]) AND u.deleted_at IS NULL AND person.is_archived=FALSE
        AND person.is_claimed=TRUE AND person.claimed_user_id=u.id
        AND (u.id=$2 OR (u.is_active=TRUE AND u.is_suspended=FALSE AND person.is_minor_protected=FALSE

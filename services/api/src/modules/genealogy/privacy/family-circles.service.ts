@@ -1,3 +1,4 @@
+import { requestPlace, selectedFamilySql } from '../../../common/family/request-place';
 import { Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { Role } from '@kashyap/contracts';
@@ -14,17 +15,17 @@ const MAX_GENERATIONS_UP = 40;
 const LINE_PEOPLE_CAP = 20000;
 
 /** VERIFIED links between Persons that are not archived, and marriages that stand. */
-const LINKS = `
+const linksSql = () => `
   links AS NOT MATERIALIZED (
     SELECT l.parent_id, l.child_id FROM parent_links l
       JOIN persons a ON a.id = l.parent_id AND a.is_archived = FALSE
       JOIN persons b ON b.id = l.child_id AND b.is_archived = FALSE
-     WHERE l.confidence = 'VERIFIED' AND l.parent_type IN ('BIOLOGICAL', 'ADOPTIVE')),
+     WHERE l.confidence = 'VERIFIED' AND l.parent_type IN ('BIOLOGICAL', 'ADOPTIVE')${selectedFamilySql() ? ` AND l.family_id = ${selectedFamilySql()}` : ''}),
   marriages AS NOT MATERIALIZED (
     SELECT s.person_id, s.spouse_id FROM spouse_links s
       JOIN persons a ON a.id = s.person_id AND a.is_archived = FALSE
       JOIN persons b ON b.id = s.spouse_id AND b.is_archived = FALSE
-     WHERE s.confidence = 'VERIFIED' AND (s.status IS NULL OR s.status IN ('CURRENT', 'WIDOWED'))),
+     WHERE s.confidence = 'VERIFIED' AND (s.status IS NULL OR s.status IN ('CURRENT', 'WIDOWED'))${selectedFamilySql() ? ` AND s.family_id = ${selectedFamilySql()}` : ''}),
   couples AS NOT MATERIALIZED (
     SELECT person_id AS a, spouse_id AS b FROM marriages UNION ALL SELECT spouse_id, person_id FROM marriages)`;
 
@@ -32,7 +33,7 @@ const LINKS = `
  * Everything {@link classifyCircles} needs for the viewer $1: blood relatives (up at most $2 generations; the
  * near ones by N = $3), their spouses, and the few links behind the viewer's own and the children's spouses.
  */
-const VIEWER_LINKS_SQL = `WITH RECURSIVE ${LINKS},
+const viewerLinksSql = () => `WITH RECURSIVE ${linksSql()},
   up(id, depth) AS (
     SELECT p.id, 0 FROM persons p WHERE p.id = $1 AND p.is_archived = FALSE
     UNION SELECT l.parent_id, up.depth + 1 FROM up JOIN links l ON l.child_id = up.id WHERE up.depth < $2),
@@ -61,7 +62,7 @@ const VIEWER_LINKS_SQL = `WITH RECURSIVE ${LINKS},
  * The links that can connect the Person $1 to anyone whose near circles hold them: everyone within $2 steps,
  * and all ancestors of the Person and of their spouses (whose own descendants they and their spouses are).
  */
-const AROUND_PERSON_SQL = `WITH RECURSIVE ${LINKS},
+const aroundPersonSql = () => `WITH RECURSIVE ${linksSql()},
   steps(a, b) AS NOT MATERIALIZED (
     SELECT parent_id, child_id FROM links UNION ALL SELECT child_id, parent_id FROM links UNION ALL SELECT a, b FROM couples),
   walk(id, depth) AS (
@@ -75,7 +76,7 @@ const AROUND_PERSON_SQL = `WITH RECURSIVE ${LINKS},
    WHERE parent_id IN (SELECT id FROM people) AND child_id IN (SELECT id FROM people)
   UNION SELECT 'S', a, b FROM couples WHERE a IN (SELECT id FROM people) AND b IN (SELECT id FROM people)`;
 
-const ALL_LINKS_SQL = `WITH ${LINKS}
+const allLinksSql = () => `WITH ${linksSql()}
   SELECT 'P' AS kind, parent_id AS a, child_id AS b FROM links UNION SELECT 'S', a, b FROM couples`;
 
 interface LinkRow { kind: 'P' | 'S'; a: string; b: string }
@@ -96,7 +97,12 @@ export class FamilyCirclesService {
 
   /** The viewer with their circles. Safe to call again in the same request: it reads the family only once. */
   async withCircles<V extends ViewerContext | undefined>(viewer: V, client?: PoolClient): Promise<V> {
-    if (!viewer || viewer.circles) return viewer;
+    if (!viewer) return viewer;
+    const place = requestPlace();
+    if (place && viewer.userId === place.accountId && (viewer.personId ?? null) !== place.personId) {
+      viewer = { ...viewer, personId: place.personId ?? undefined, circles: undefined };
+    }
+    if (viewer.circles) return viewer;
     const verified = Boolean(viewer.isVerifiedMember || viewer.roles?.includes(Role.VERIFIED_MEMBER));
     return { ...viewer, circles: viewer.personId ? await this.forPerson(viewer.personId, verified, client) : NO_CIRCLES };
   }
@@ -106,7 +112,7 @@ export class FamilyCirclesService {
     const reach = await this.settings.familyReach(client);
     const up = reach.lineGenerations === null ? MAX_GENERATIONS_UP : Math.max(reach.lineGenerations, relativesAncestors(reach));
     const rows = (await this.db.query<LinkRow>(
-      VIEWER_LINKS_SQL, [personId, verified ? up : 2, reach.relativesGenerations, verified], client)).rows;
+      viewerLinksSql(), [personId, verified ? up : 2, reach.relativesGenerations, verified], client)).rows;
     const graph = graphOf(rows);
     const circles = classifyCircles(personId, graph, reach, { withLine: verified });
     if (!verified) for (const [id, circle] of circles) if (circle !== 'CLOSE') circles.delete(id);
@@ -135,8 +141,8 @@ export class FamilyCirclesService {
     if (!subject) return result;
     // The family line reaches any distance, so it needs every link.
     const graph = graphOf((options.withLine
-      ? await this.db.query<LinkRow>(ALL_LINKS_SQL, [], client)
-      : await this.db.query<LinkRow>(AROUND_PERSON_SQL, [personId, 2 * reach.relativesGenerations + 2], client)).rows);
+      ? await this.db.query<LinkRow>(allLinksSql(), [], client)
+      : await this.db.query<LinkRow>(aroundPersonSql(), [personId, 2 * reach.relativesGenerations + 2], client)).rows);
     const nearest = new Set([...graph.parentsOf(personId), ...graph.childrenOf(personId), ...graph.spousesOf(personId)]);
     for (const viewer of new Set(viewerPersonIds)) {
       const circle = circleSeen(classifyCircles(viewer, graph, reach, { withLine: options.withLine === true }).get(personId), subject);

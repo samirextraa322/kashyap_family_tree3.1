@@ -25,11 +25,12 @@ describe('Several families R1–R3 (fictional places)', () => {
     query.mockResolvedValue({ rows: [{ ...rows[0], role: 'MEMBER' }] });
     expect((await readFamilyContext(db, 'x', { params: { familyId: A } }))?.roles).toEqual([Role.VERIFIED_MEMBER]);
   });
-  it('T15: missing scope pins reads, rejects ambiguous writes and never chooses B after pin ends', async () => {
+  it('T15: missing scope pins reads, rejects ambiguous writes and uses the only active place after pin ends', async () => {
     expect((await readFamilyContext(db, 'x', { method: 'GET' }))?.familyId).toBe(A);
     await expect(readFamilyContext(db, 'x', { method: 'POST' })).rejects.toThrow();
     query.mockResolvedValue({ rows: [rows[1]] });
-    await expect(readFamilyContext(db, 'x', { method: 'GET' })).rejects.toThrow();
+    expect((await readFamilyContext(db, 'x', { method: 'GET' }))?.familyId).toBe(B);
+    expect((await readFamilyContext(db, 'x', { method: 'POST' }))?.familyId).toBe(B);
   });
   it('T15: route, query, body and header must agree, including malformed duplicates', async () => {
     await expect(readFamilyContext(db, 'x', { params: { familyId: A }, body: { familyId: B } })).rejects.toThrow();

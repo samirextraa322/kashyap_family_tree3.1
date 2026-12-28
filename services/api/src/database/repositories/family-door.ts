@@ -1,3 +1,4 @@
+import { selectedFamilySql } from '../../common/family/request-place';
 import { accountMinorSql, livingMinorSql } from '../../common/privacy/known-minor';
 import { familiesConnectEnabled } from '../../platform/config/families-connect';
 import { accountFamiliesSql } from './families';
@@ -85,7 +86,7 @@ function connectedSql(): string {
         WHEN EXISTS (SELECT 1 FROM links mine JOIN links theirs ON theirs.parent_id = mine.parent_id
               WHERE mine.child_id = m.person_id AND theirs.child_id = s.self) THEN 'SIBLING' END AS tier
       FROM sides s
-      JOIN family_memberships m ON m.family_id = s.home AND m.account_id = $1::uuid AND m.status = 'ACTIVE' AND m.person_id IS NOT NULL
+      JOIN family_memberships m ON m.family_id = s.home AND m.account_id = $1::uuid AND m.status = 'ACTIVE' AND m.person_id IS NOT NULL${selectedFamilySql() ? ` AND m.family_id = ${selectedFamilySql()}` : ''}
       JOIN user_accounts v ON v.id = m.account_id AND v.is_active AND NOT v.is_suspended AND v.deleted_at IS NULL AND v.deletion_effective_at IS NULL
      -- Somebody who has only signed in sees nothing through a family; neither does that somebody through two.
      WHERE EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = v.id AND r.role NOT IN ('GUEST', 'REGISTERED_USER'))),

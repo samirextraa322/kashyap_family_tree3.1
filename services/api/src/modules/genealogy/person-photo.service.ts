@@ -1,3 +1,4 @@
+import { accountPersonSql, requestPlace, selectedFamilySql } from '../../common/family/request-place';
 import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { LivingStatus, PersonDetailDto, PrivacyVisibility, Role } from '@kashyap/contracts';
@@ -9,9 +10,10 @@ import type { AuthenticatedUser } from '../auth';
 import { PrivacyEngineService, ViewerContext } from './privacy/privacy-engine.service';
 import { FamilyCirclesService } from './privacy/family-circles.service';
 
-/** The persons columns the engine reads, plus the READY thumbnail of the linked account's current photo. */
+/** Person privacy columns and the READY thumbnail of its scoped photo (legacy account photo when off). */
 export interface PersonPhotoRow {
   id: string;
+  family_id?: string;
   branch_id: string | null;
   living_status: LivingStatus;
   birth_year_bs: number | null;
@@ -34,17 +36,18 @@ const PROBE = 'photo';
 
 /**
  * Which media may ever leave through the Person photo route: the READY, clean thumbnail of the photo that
- * the Person's own active account currently has set. Never an original, evidence or any other asset. A chat
+ * the selected Person has chosen; with the switch off, retain the account photo rule. Never an original,
+ * evidence or any other asset. A chat
  * block in either direction between viewer and owner hides it, as it does elsewhere between two members.
  */
-const CANDIDATES_SQL = `
-  SELECT p.id, p.branch_id, p.living_status, p.birth_year_bs, p.birth_date_bs, p.birth_date_ad,
+const candidatesSql = () => `
+  SELECT p.id, ${selectedFamilySql() ? 'p.family_id,' : ''} p.branch_id, p.living_status, p.birth_year_bs, p.birth_date_bs, p.birth_date_ad,
          p.is_minor_protected, p.is_archived, p.claimed_user_id,
          p.profile_visibility, p.address_visibility, p.dob_visibility, p.phone_visibility,
          a.id AS asset_id, t.id AS thumbnail_id, t.sha256_checksum AS thumbnail_checksum
   FROM persons p
-  JOIN user_accounts u ON u.id = p.claimed_user_id AND u.person_id = p.id
-  JOIN media_assets a ON a.id = u.avatar_asset_id AND a.uploader_user_id = u.id
+  JOIN user_accounts u ON u.id = p.claimed_user_id AND ${selectedFamilySql() ? `EXISTS (SELECT 1 FROM family_memberships photo_place WHERE photo_place.account_id = u.id AND photo_place.person_id = p.id AND photo_place.family_id = p.family_id AND photo_place.status = 'ACTIVE')` : 'u.person_id = p.id'}
+  JOIN media_assets a ON a.id = ${selectedFamilySql() ? 'p.avatar_asset_id' : 'u.avatar_asset_id'} AND a.uploader_user_id = u.id
   JOIN media_image_jobs j ON j.source_asset_id = a.id AND j.status = 'READY'
   JOIN media_derivatives d ON d.source_asset_id = a.id AND d.kind = 'thumbnail'
        AND d.source_checksum = a.sha256_checksum
@@ -141,7 +144,7 @@ export class PersonPhotoService {
     const ids = [...new Set(accountIds)].filter((id) => UUID.test(id));
     if (ids.length === 0) return new Map();
     const accounts = (await this.db.query<{ id: string; person_id: string }>(
-      'SELECT id, person_id FROM user_accounts WHERE id = ANY($1::uuid[]) AND person_id IS NOT NULL', [ids])).rows;
+      `SELECT u.id, ${accountPersonSql('u')} AS person_id FROM user_accounts u WHERE u.id = ANY($1::uuid[]) AND ${accountPersonSql('u')} IS NOT NULL`, [ids])).rows;
     const versions = await this.personPhotos(accounts.map((a) => a.person_id), user);
     return new Map(accounts.flatMap((a) => {
       const version = versions.get(a.person_id);
@@ -173,7 +176,7 @@ export class PersonPhotoService {
    * invitation is the member's permission; the caller has checked the invitation. Null when there is none.
    */
   async inviterPhoto(personId: string, accountId: string): Promise<Buffer | null> {
-    const row = (await this.db.query<PersonPhotoRow>(CANDIDATES_SQL, [[personId], accountId])).rows[0];
+    const row = (await this.db.query<PersonPhotoRow>(candidatesSql(), [[personId], accountId])).rows[0];
     if (!row || row.is_minor_protected) return null;
     const asset = (await this.db.query('SELECT * FROM media_assets WHERE id = $1', [row.thumbnail_id])).rows[0];
     return asset ? this.storage.read(asset, 1024 * 1024).catch(() => null) : null;
@@ -186,13 +189,14 @@ export class PersonPhotoService {
   private async allowedRows(personIds: string[], viewer: ViewerContext | undefined): Promise<PersonPhotoRow[]> {
     const ids = [...new Set(personIds)].filter((id) => UUID.test(id));
     if (!viewer?.userId || ids.length === 0) return [];
-    const rows = (await this.db.query<PersonPhotoRow>(CANDIDATES_SQL, [ids, viewer.userId])).rows;
+    const rows = (await this.db.query<PersonPhotoRow>(candidatesSql(), [ids, viewer.userId])).rows;
     if (rows.length === 0) return [];
     const context = this.familyCircles ? await this.familyCircles.withCircles(viewer) : viewer;
     // A person of a connected family: the circle the connection gives, and no role of the viewer's own family.
     const across = await connectedPeople(this.db, viewer.userId, rows.map((row) => row.id));
     return rows.filter((row) => {
       const through = across.get(row.id);
+      if (selectedFamilySql() && row.family_id !== requestPlace()?.familyId && !through) return false;
       return this.canSeePhoto(row, through ? {
         userId: viewer.userId, personId: viewer.personId ?? viewer.userId, roles: [], isVerifiedMember: true,
         circles: { seen: new Map([[row.id, through.circle]]), immediate: new Set() },

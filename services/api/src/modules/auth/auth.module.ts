@@ -1,3 +1,4 @@
+import { runFamilyRequest } from '../../common/family/request-place';
 import { EmailAuthController } from './email/email-auth.controller';
 import { EmailAuthService } from './email/email-auth.service';
 import { PasswordAuthService } from './email/password-auth.service';
@@ -8,7 +9,7 @@ import { MfaService } from './mfa.service';
 import { MembersController } from './members.controller';
 import { MembersService } from './members.service';
 import { MfaController } from './mfa.controller';
-import { Module, Global, forwardRef } from '@nestjs/common';
+import { Module, Global, forwardRef, MiddlewareConsumer, NestModule } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { AuthController } from './auth.controller';
@@ -108,5 +109,9 @@ const isProd = process.env.NODE_ENV === 'production';
     ...(isProd ? [] : [TestSmsProviderAdapter]),
   ],
 })
-export class AuthModule {}
+export class AuthModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    consumer.apply((_request: unknown, _response: unknown, next: () => void) => runFamilyRequest(next)).forRoutes('*');
+  }
+}
 

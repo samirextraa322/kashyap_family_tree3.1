@@ -1,3 +1,4 @@
+import { accountPersonSql, selectedFamilySql } from '../../common/family/request-place';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Role } from '@kashyap/contracts';
 
@@ -18,6 +19,8 @@ type Queryable = { query(sql: string, params?: unknown[]): Promise<unknown> };
 const MAIN_ADMINS = `('${Role.SUPER_ADMIN}', '${Role.CENTRAL_ADMIN}')`;
 
 /**
+ * A resolved request place narrows this rule to its selected family, including when projecting other accounts.
+ * With no resolved place (switch off or account-only work), keep the legacy rule below unchanged.
  * THE RULE, as SQL that selects the family ids of the account in `account` (a parameter or a column; NULL for
  * somebody not signed in):
  *  - the families it is an active member of, has its own person in, or holds a branch role in; a Super Admin or
@@ -28,6 +31,8 @@ const MAIN_ADMINS = `('${Role.SUPER_ADMIN}', '${Role.CENTRAL_ADMIN}')`;
  * Whoever joined as "place not known yet" sees no family by these last two, also after leaving or being ended.
  */
 export function accountFamiliesSql(account: string): string {
+  const selected = selectedFamilySql();
+  if (selected) return `SELECT fm.family_id FROM family_memberships fm WHERE fm.account_id = ${account} AND fm.status = 'ACTIVE' AND fm.family_id = ${selected}`;
   const first = `'${FIRST_FAMILY_ID}'::uuid`;
   return `WITH own_families AS (
       SELECT fm.family_id FROM family_memberships fm WHERE fm.account_id = ${account} AND fm.status = 'ACTIVE'
@@ -64,8 +69,8 @@ export function requestFamilySql(request: string): string {
     (SELECT rp.family_id FROM persons rp WHERE rp.id::text = COALESCE(${request}.proposed_changes->>'invitedPersonId', ${request}.proposed_changes->>'relativePersonId')),
     (SELECT sb.family_id FROM branches sb WHERE sb.id::text = ${request}.proposed_changes->>'branchId'
         OR sb.id::text = ${request}.proposed_changes->'newPerson'->>'branchId' LIMIT 1),
-    (SELECT sp.family_id FROM user_accounts su JOIN persons sp ON sp.id = su.person_id WHERE su.id = ${sender}),
-    (SELECT sf.family_id FROM (${accountFamiliesSql(sender)}) sf ORDER BY sf.family_id LIMIT 1))`;
+    (SELECT sp.family_id FROM user_accounts su JOIN persons sp ON sp.id = ${accountPersonSql('su')} WHERE su.id = ${sender}),
+    ${selectedFamilySql() ? `(SELECT sf.family_id FROM (${accountFamiliesSql(sender)}) sf)` : `(SELECT sf.family_id FROM (${accountFamiliesSql(sender)}) sf ORDER BY sf.family_id LIMIT 1)`})`;
 }
 
 /** SQL: do the two accounts belong to a family together, as far as the first of them may see? */
@@ -151,7 +156,7 @@ export async function familyForWrite(
   const rows = async <T>(sql: string, params: unknown[]) => ((await db.query(sql, params)) as { rows: T[] }).rows;
   const [viewer] = await rows<{ families: string[]; own: string | null; of_branch: string | null }>(
     `SELECT ARRAY(${accountFamiliesSql('$1::uuid')}) AS families,
-            (SELECT p.family_id FROM user_accounts u JOIN persons p ON p.id = u.person_id WHERE u.id = $1::uuid) AS own,
+            ${selectedFamilySql() ?? '(SELECT p.family_id FROM user_accounts u JOIN persons p ON p.id = u.person_id WHERE u.id = $1::uuid)'} AS own,
             (SELECT family_id FROM branches WHERE id = $2::uuid) AS of_branch`,
     [accountId, chosen.branchId || null],
   );
@@ -172,7 +177,8 @@ export const familyOfBranchSql = (param: string): string => `(SELECT family_id F
 
 /** SQL for the family of the account's own person. An account without one is in the only family there is: the first. */
 export const familyOfAccountSql = (param: string): string =>
-  `COALESCE((SELECT p.family_id FROM user_accounts u JOIN persons p ON p.id = u.person_id WHERE u.id = ${param}::uuid), '${FIRST_FAMILY_ID}'::uuid)`;
+  selectedFamilySql() ? `(SELECT family_id FROM (${accountFamiliesSql(`${param}::uuid`)}) selected_place)`
+    : `COALESCE((SELECT p.family_id FROM user_accounts u JOIN persons p ON p.id = u.person_id WHERE u.id = ${param}::uuid), '${FIRST_FAMILY_ID}'::uuid)`;
 
 /**
  * SQL for the family of a new person whose branch may be missing: the branch's, else that of the account that asked.

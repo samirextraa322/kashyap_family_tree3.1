@@ -1,3 +1,4 @@
+import { requestPlace } from '../../common/family/request-place';
 import { allowedFields } from '../../common/validation/request-fields';
 import {
   Controller,
@@ -228,7 +229,7 @@ export class GenealogyController {
     const photo = await this.personPhotoService!.open(id, this.extractViewer(user));
     const etag = `"${photo.version}"`;
     // no-cache: a kept copy must be revalidated, so permission is decided again on every use.
-    const headers = { 'Cache-Control': 'private, no-cache', ETag: etag, Vary: 'Authorization', 'X-Content-Type-Options': 'nosniff' };
+    const headers = { 'Cache-Control': 'private, no-cache', ETag: etag, Vary: requestPlace() ? 'Authorization, X-Family-Id' : 'Authorization', 'X-Content-Type-Options': 'nosniff' };
     if (req.headers['if-none-match'] === etag) {
       res.status(304).set(headers).end();
       return;

@@ -1,3 +1,4 @@
+import { selectedFamilySql } from '../../common/family/request-place';
 import { createHmac, randomBytes } from 'crypto';
 import { DatabaseService } from '../../database/database.service';
 import { accountFamiliesSql, FIRST_FAMILY_ID, requestFamilySql } from '../../database/repositories/families';
@@ -34,7 +35,7 @@ const nothing = (id: string): string => {
 };
 
 /** Records that name their family themselves, or through the record they hang on: [table, SQL for that family]. */
-const BY_FAMILY: ReadonlyArray<readonly [table: string, family: string]> = [
+const byFamily = (): ReadonlyArray<readonly [table: string, family: string]> => [
   ['persons', 't.family_id'],
   ['branches', 't.family_id'],
   ['families', 't.id'],
@@ -85,15 +86,17 @@ const BY_ACCOUNT: ReadonlyArray<readonly [table: string, accounts: string]> = [
   ['chat_conversations', 'SELECT user_id AS id FROM chat_participants WHERE conversation_id = t.id'],
 ];
 
-const HIDDEN_SQL = `WITH mine AS MATERIALIZED (SELECT ARRAY(${accountFamiliesSql('$2::uuid')}) AS families)
+const buildHiddenSql = () => `WITH mine AS MATERIALIZED (SELECT ARRAY(${accountFamiliesSql('$2::uuid')}) AS families)
   ${[
-    ...BY_FAMILY.map(([table, family]) => `SELECT t.id FROM ${table} t, mine
+    ...byFamily().map(([table, family]) => `SELECT t.id FROM ${table} t, mine
       WHERE t.id = ANY($1::uuid[]) AND NOT ((${family}) = ANY(mine.families))`),
     ...BY_ACCOUNT.map(([table, accounts]) => `SELECT t.id FROM ${table} t, mine
       WHERE t.id = ANY($1::uuid[]) AND EXISTS(${accounts})
         AND NOT EXISTS(SELECT 1 FROM (${accounts}) who CROSS JOIN LATERAL (${accountFamiliesSql('who.id')}) theirs
                         WHERE who.id = $2::uuid OR theirs.family_id = ANY(mine.families))`),
   ].join(' UNION ALL ')}`;
+const LEGACY_HIDDEN_SQL = buildHiddenSql();
+const hiddenSql = () => selectedFamilySql() ? buildHiddenSql() : LEGACY_HIDDEN_SQL;
 
 /**
  * Records that hang on somebody a private branch hides: $1 the ids asked, $2 the hidden persons, $3 their accounts.
@@ -197,7 +200,7 @@ async function otherFamilyIds(db: DatabaseService, accountId: string | null, ids
   // With one family there is nothing to hide between families.
   const others = await db.query<{ others: boolean }>(`SELECT EXISTS(SELECT 1 FROM families WHERE id <> '${FIRST_FAMILY_ID}') AS others`);
   if (!others.rows[0]?.others) return [];
-  return (await db.query<{ id: string }>(HIDDEN_SQL, [ids, accountId])).rows.map((r) => r.id);
+  return (await db.query<{ id: string }>(hiddenSql(), [ids, accountId])).rows.map((r) => r.id);
 }
 
 /**

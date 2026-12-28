@@ -70,7 +70,7 @@ export async function readFamilyContext(
     if (scopes.length || places[0]?.has_history) return refuse('FAMILY_NOT_CHOSEN');
     return undefined;
   }
-  const place = scopes.length ? places.find((p) => p.family_id === scopes[0]) : places.find((p) => p.pinned);
+  const place = scopes.length ? places.find((p) => p.family_id === scopes[0]) : places.length === 1 ? places[0] : places.find((p) => p.pinned);
   if (!place) return refuse('FAMILY_NOT_CHOSEN');
   if (!scopes.length && places.length > 1 && !['GET', 'HEAD', 'OPTIONS'].includes(request.method ?? '')) {
     return refuse('FAMILY_NOT_CHOSEN');

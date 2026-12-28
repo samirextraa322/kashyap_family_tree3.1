@@ -1,3 +1,4 @@
+import { accountPersonSql, selectedFamilySql } from '../../common/family/request-place';
 import { Role } from '@kashyap/contracts';
 import { accountsOfPersonsSql, blockedBetweenSql, connectedPeople } from './family-door';
 
@@ -52,15 +53,16 @@ export const branchMembershipCtes = (families: string): string => `
 
 /** One branch graph and set-based household expansion for the supplied readers. */
 function hiddenReadersSql(readers: string, targets?: string): string {
+  const family = selectedFamilySql();
   return `WITH RECURSIVE
   readers AS MATERIALIZED (${readers}),
   ${targets ? `targets AS MATERIALIZED (${targets}),` : ''}
-  walled AS (SELECT DISTINCT family_id FROM family_branches WHERE status='ACTIVE' AND is_private),
+  walled AS (SELECT DISTINCT family_id FROM family_branches WHERE status='ACTIVE' AND is_private${family ? ` AND family_id = ${family}` : ''}),
   ${branchMembershipCtes('SELECT family_id FROM walled')},
   me AS (
     SELECT r.id AS viewer_id, fm.person_id AS id FROM readers r JOIN family_memberships fm ON fm.account_id=r.id
-      WHERE fm.status='ACTIVE' AND fm.person_id IS NOT NULL
-    UNION SELECT r.id,u.person_id FROM readers r JOIN user_accounts u ON u.id=r.id WHERE u.person_id IS NOT NULL),
+      WHERE fm.status='ACTIVE' AND fm.person_id IS NOT NULL${family ? ` AND fm.family_id = ${family}` : ''}
+    ${family ? '' : 'UNION SELECT r.id,u.person_id FROM readers r JOIN user_accounts u ON u.id=r.id WHERE u.person_id IS NOT NULL'}),
   mine AS (SELECT DISTINCT me.viewer_id,m.branch_id FROM bmembers m JOIN me ON me.id=m.person_id WHERE m.sure),
   closed AS (SELECT DISTINCT me.viewer_id,p.family_id FROM bmembers m JOIN me ON me.id=m.person_id
     JOIN persons p ON p.id=m.person_id WHERE m.private),
@@ -143,7 +145,7 @@ export async function branchHidden(db: Queryable, accountId: string | null | und
     `WITH gone AS MATERIALIZED (${hiddenPersonsSql('$1::uuid')})
      SELECT person_id AS id, FALSE AS account FROM gone
      UNION SELECT account_id, TRUE FROM family_memberships WHERE person_id IN (SELECT person_id FROM gone)
-     UNION SELECT id, TRUE FROM user_accounts WHERE person_id IN (SELECT person_id FROM gone)`,
+     UNION SELECT u.id, TRUE FROM user_accounts u WHERE ${accountPersonSql('u')} IN (SELECT person_id FROM gone)`,
     [accountId || null],
   )) as { rows: Array<{ id: string; account: boolean }> };
   if (!found.rows.length) return NOTHING;
@@ -187,7 +189,7 @@ export async function branchesOfAccount(db: Queryable, familyId: string, account
  * but nobody outside may write to them: a child or a marriage added there would walk into the branch.
  */
 export const guardedAncestorsSql = (account: string): string => `WITH RECURSIVE
-  walled AS (SELECT DISTINCT family_id FROM family_branches WHERE status = 'ACTIVE' AND is_private),
+  walled AS (SELECT DISTINCT family_id FROM family_branches WHERE status = 'ACTIVE' AND is_private${selectedFamilySql() ? ` AND family_id = ${selectedFamilySql()}` : ''}),
   ${branchMembershipCtes('SELECT family_id FROM walled')}
   SELECT r.person_id FROM broots r WHERE r.is_private AND r.is_first AND r.branch_id NOT IN (
     SELECT m.branch_id FROM bmembers m JOIN family_memberships fm ON fm.person_id = m.person_id

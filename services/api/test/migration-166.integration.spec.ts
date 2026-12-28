@@ -22,18 +22,23 @@ describe('R2/R3 migration 166 and live canonical places', () => {
     const a = await id("INSERT INTO families(name_english) VALUES ('Fictional Race A') RETURNING id");
     const b = await id("INSERT INTO families(name_english) VALUES ('Fictional Race B') RETURNING id");
     const account = await id('INSERT INTO user_accounts DEFAULT VALUES RETURNING id');
+    const pa = await id("INSERT INTO persons(gender,living_status,family_id) VALUES ('FEMALE','LIVING',$1) RETURNING id",[a]);
+    const pb = await id("INSERT INTO persons(gender,living_status,family_id) VALUES ('FEMALE','LIVING',$1) RETURNING id",[b]);
+    await iso.client.query('UPDATE persons SET claimed_user_id=$1,is_claimed=true WHERE id=$2',[account,pa]);
     const other = new Client({connectionString:iso.databaseUrl});
     await other.connect();
     try {
       await iso.client.query('BEGIN');
-      await iso.client.query('INSERT INTO family_memberships(account_id,family_id) VALUES ($1,$2)',[account,a]);
-      const second = other.query('INSERT INTO family_memberships(account_id,family_id) VALUES ($1,$2)',[account,b]);
+      await iso.client.query('INSERT INTO family_memberships(account_id,family_id,person_id) VALUES ($1,$2,$3)',[account,a,pa]);
+      const second = other.query('INSERT INTO family_memberships(account_id,family_id,person_id) VALUES ($1,$2,$3)',[account,b,pb]);
       const refused = expect(second).rejects.toThrow('not released');
       await iso.client.query('COMMIT');
       await refused;
     } finally {
       await iso.client.query('ROLLBACK');
       await other.end();
+      await iso.client.query('DELETE FROM family_memberships WHERE account_id=$1',[account]);
+      await iso.client.query('UPDATE persons SET claimed_user_id=NULL,is_claimed=false WHERE claimed_user_id=$1',[account]);
     }
   });
   it('T01/T02/T15: guarded second place, live B roles, pin, rollback barrier, upgrade/backfill and audit', async () => {
