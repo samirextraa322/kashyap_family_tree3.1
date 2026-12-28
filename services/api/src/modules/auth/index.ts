@@ -16,3 +16,5 @@ export { PRIVILEGED_ROLES, PRIVILEGED_SESSION_MAX_AGE_MS, privilegedSessionExpir
 export { hiddenIds, withoutBranchHidden } from './family-wall';
 export { HALF_APPROVED_ALLOWLIST, isHalfApprovedRouteAllowed, isPureHalfApprovedAccount } from './half-approved-wall';
 export { SessionIssuer } from './session-issuer';
+
+export type { FamilyContext } from './family-context';

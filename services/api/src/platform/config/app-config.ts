@@ -27,7 +27,7 @@ const BOOLEAN_FLAGS = [
   'IMPORT_PROMOTION_ENABLED', 'BIRTHDAY_NOTIFICATIONS_ENABLED', 'CHAT_INLINE_ATTACHMENTS_ENABLED',
   'COMMUNITY_REACTION_COUNTS_PUBLIC', 'CHAT_BREAK_GLASS_ENABLED',
   'COMMUNITY_POSTS_AUTO_PUBLISH', 'SHRADDHA_REMINDERS_ENABLED', 'RELATIVE_INVITES_ENABLED', 'QR_JOIN_ENABLED', 'FAMILIES_START_ENABLED',
-  'FAMILIES_CONNECT_ENABLED',
+  'FAMILIES_CONNECT_ENABLED', 'FAMILY_SEVERAL_ENABLED',
 ] as const;
 
 /** Flags that must never be on in a deployed environment. */
@@ -81,6 +81,7 @@ const schema = z.object({
 }).passthrough();
 
 export interface AppConfig {
+  severalFamilies: { enabled: boolean };
   nodeEnv: NodeEnv;
   /** staging or production: real users or real-like data; strictest rules apply. */
   deployed: boolean;
@@ -183,6 +184,7 @@ export function loadAppConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 
   const data = parsed.success ? parsed.data : ({} as z.infer<typeof schema>);
   return Object.freeze({
+    severalFamilies: { enabled: env.FAMILY_SEVERAL_ENABLED === 'true' },
     nodeEnv,
     deployed,
     port: data.PORT ?? 3000,

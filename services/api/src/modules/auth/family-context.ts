@@ -1,0 +1,91 @@
+import { ForbiddenException } from '@nestjs/common';
+import { Role } from '@kashyap/contracts';
+import type { DatabaseService } from '../../database/database.service';
+import type { UserRoleAssignment } from './decorators/current-user.decorator';
+
+export interface FamilyContext {
+  accountId: string;
+  familyId: string;
+  membershipId: string;
+  personId: string | null;
+  status: 'ACTIVE';
+  roles: Role[];
+  roleAssignments: UserRoleAssignment[];
+  branchIds: string[];
+  membershipVersion: number;
+  policyVersion: number;
+}
+export interface FamilyScopeRequest {
+  method?: string;
+  headers?: Record<string, unknown>;
+  params?: Record<string, unknown>;
+  query?: unknown;
+  body?: unknown;
+  route?: { path?: unknown };
+  originalUrl?: string;
+  url?: string;
+}
+interface Place {
+  id: string; family_id: string; person_id: string | null;
+  role: 'OWNER' | 'ADMIN' | 'MEMBER'; pinned: boolean;
+  assignments: UserRoleAssignment[];
+  version?: number;
+  policy_version?: number;
+  valid?: boolean;
+  has_history?: boolean;
+}
+const refuse = (errorCode = 'FAMILY_CONTEXT_INVALID'): never => {
+  throw new ForbiddenException({ errorCode, message: 'Choose an available family.' });
+};
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const field = (value: unknown): unknown => value && typeof value === 'object'
+  ? (value as Record<string, unknown>).familyId : undefined;
+
+/** One live read; never derives a place from JWT claims or chooses the first membership. */
+export async function readFamilyContext(
+  db: DatabaseService, accountId: string, request: FamilyScopeRequest,
+): Promise<FamilyContext | undefined> {
+  const supplied = [request.params?.familyId, field(request.query), field(request.body), request.headers?.['x-family-id']]
+    .filter((v) => v !== undefined);
+  if (supplied.some((v) => typeof v !== 'string' || !uuid.test(v))) refuse();
+  const scopes = supplied.map((v) => (v as string).toLowerCase());
+  if (new Set(scopes).size > 1) refuse();
+  const places = (await db.query<Place>(`
+    SELECT m.id, m.family_id, m.person_id, m.role,
+           (m.family_id = COALESCE(u.legacy_family_id, (SELECT family_id FROM persons WHERE id = u.person_id))) IS TRUE AS pinned,
+           m.version, m.policy_version,
+           (m.person_id IS NULL OR COALESCE(p.claimed_user_id = u.id AND p.is_claimed, FALSE)) AS valid,
+           (u.person_id IS NOT NULL OR EXISTS (SELECT 1 FROM family_memberships past WHERE past.account_id = u.id)) AS has_history,
+           COALESCE((SELECT jsonb_agg(jsonb_build_object('role', r.role, 'branchId', r.branch_id,
+                       'familyId', CASE WHEN r.family_grant THEN b.family_id END))
+             FROM user_roles r JOIN branches b ON b.id = r.branch_id
+             WHERE r.user_id = u.id AND b.family_id = m.family_id
+               AND (NOT r.family_grant OR m.role IN ('OWNER', 'ADMIN'))
+               AND r.role IN ('BRANCH_ADMIN', 'BRANCH_VERIFIER', 'COMMUNITY_MODERATOR', 'CULTURAL_HISTORIAN')), '[]'::jsonb) AS assignments
+      FROM user_accounts u LEFT JOIN family_memberships m ON m.account_id = u.id AND m.status = 'ACTIVE'
+      LEFT JOIN persons p ON p.id = m.person_id AND p.family_id = m.family_id
+     WHERE u.id = $1`, [accountId])).rows;
+  if (places.some((p) => p.valid === false)) refuse();
+  if (!places.length || !places[0].id) {
+    if (scopes.length || places[0]?.has_history) return refuse('FAMILY_NOT_CHOSEN');
+    return undefined;
+  }
+  const place = scopes.length ? places.find((p) => p.family_id === scopes[0]) : places.find((p) => p.pinned);
+  if (!place) return refuse('FAMILY_NOT_CHOSEN');
+  if (!scopes.length && places.length > 1 && !['GET', 'HEAD', 'OPTIONS'].includes(request.method ?? '')) {
+    return refuse('FAMILY_NOT_CHOSEN');
+  }
+  const roleAssignments = [...place.assignments];
+  if (place.role !== 'MEMBER') roleAssignments.push({ role: Role.BRANCH_ADMIN, branchId: null, familyId: place.family_id });
+  const roles = [...new Set([place.person_id ? Role.VERIFIED_MEMBER : Role.REGISTERED_USER, ...roleAssignments.map((r) => r.role)])];
+  return { accountId, familyId: place.family_id, membershipId: place.id, personId: place.person_id,
+    status: 'ACTIVE', roles, roleAssignments,
+    branchIds: roleAssignments.flatMap((r) => r.branchId ? [r.branchId] : []), membershipVersion: place.version ?? 1, policyVersion: place.policy_version ?? 1 };
+}
+
+/** These routes operate on the login account; they never require a selected genealogy place. */
+export function accountContextOnly(request: FamilyScopeRequest): boolean {
+  const path = (typeof request.route?.path === 'string' ? request.route.path : request.originalUrl ?? request.url ?? '')
+    .split('?')[0].replace(/\/$/, '');
+  return /^(?:\/api(?:\/v1)?)?\/(?:capabilities|auth\/(?:me|logout|logout-all|sessions(?:\/[^/]+\/revoke)?|mfa\/.*)|(?:me|profile)\/(?:export|sessions(?:\/[^/]+)?|delete(?:\/keep)?|delete-challenge)|me\/families)$/.test(path);
+}

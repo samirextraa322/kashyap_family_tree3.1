@@ -1,5 +1,7 @@
+import { APP_CONFIG, AppConfig } from '../../../platform/config/app-config';
+import { accountContextOnly, readFamilyContext } from '../family-context';
 import { MfaService } from '../mfa.service';
-import { Injectable, UnauthorizedException, ForbiddenException } from '@nestjs/common';
+import { Injectable, UnauthorizedException, ForbiddenException, Inject, Optional } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { UserRepository } from '../../../database/repositories/user.repository';
@@ -34,6 +36,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     private readonly sessionRepo: SessionRepository,
     private readonly mfa: MfaService,
     private readonly db: DatabaseService,
+    @Optional() @Inject(APP_CONFIG) private readonly config?: AppConfig,
   ) {
     super({
       passReqToCallback: true,
@@ -121,16 +124,22 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       });
     }
 
+    const familyContext = this.config?.severalFamilies.enabled && request && !accountContextOnly(request)
+      ? await readFamilyContext(this.db, user.id, request) : undefined;
+
     // 3. Derive permissions STRICTLY from current database assignments.
     // An empty role result must NEVER fall back to old JWT claims!
-    const roles: Role[] = roleRecords.map((r) => r.role);
-    const roleAssignments: UserRoleAssignment[] = roleRecords.map((r) => ({
+    const roles: Role[] = familyContext?.roles ?? roleRecords.map((r) => r.role);
+    const roleAssignments: UserRoleAssignment[] = familyContext?.roleAssignments ?? roleRecords.map((r) => ({
       role: r.role,
       branchId: r.branch_id,
       ...(r.family_id ? { familyId: r.family_id } : {}),
     }));
     // A family's own admin rows ask for no authenticator and end no session early.
-    const authority = authorityRoles({ roles, roleAssignments });
+    const authority = authorityRoles({
+      roles: roleRecords.map((r) => r.role),
+      roleAssignments: roleRecords.map((r) => ({ role: r.role, familyId: r.family_id })),
+    });
     if (privilegedSessionExpired(authority, session.authenticated_at)) {
       await this.sessionRepo.revokeSession(session.id);
       throw new UnauthorizedException({
@@ -139,7 +148,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       });
     }
     await this.mfa.enforce(user.id, session, authority, request?.method, request?.originalUrl || request?.url, factor);
-    const branchIds = roleRecords.map((r) => r.branch_id).filter((b): b is string => b !== null);
+    const branchIds = familyContext?.branchIds ?? roleRecords.map((r) => r.branch_id).filter((b): b is string => b !== null);
 
     // Global fail-closed wall for pure Stage 1 (half-approved) accounts (half-approved-wall.ts).
     await enforceHalfApprovedWall(this.db, user.id, user.person_id ?? null, roles, request);
@@ -154,7 +163,8 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       branchIds,
       roleAssignments,
       sessionId: session.id,
-      personId: user.person_id || undefined,
+      personId: familyContext ? familyContext.personId ?? undefined : user.person_id || undefined,
+      ...(familyContext ? { familyContext } : {}),
     };
   }
 }

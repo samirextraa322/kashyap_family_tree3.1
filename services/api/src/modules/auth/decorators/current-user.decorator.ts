@@ -1,3 +1,4 @@
+import type { FamilyContext } from '../family-context';
 import { createParamDecorator, ExecutionContext } from '@nestjs/common';
 import { Role } from '@kashyap/contracts';
 
@@ -9,6 +10,7 @@ export interface UserRoleAssignment {
 }
 
 export interface AuthenticatedUser {
+  familyContext?: FamilyContext;
   id: string;
   phoneNumber: string;
   roles: Role[];

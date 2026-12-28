@@ -15,6 +15,8 @@ import { familyCodeJoinEnabled } from '../../platform/config/family-code-join';
 import { BS_CALENDAR_DATASET_VERSION } from '@kashyap/localization';
 
 export interface Capabilities {
+  /** Omitted until the complete several-family release is supported. */
+  severalFamilies?: boolean;
   communityReels: boolean;
   chatCalls: boolean;
   /** MSG-03: chat attachments go through signed upload intents (ADR-0011). */
