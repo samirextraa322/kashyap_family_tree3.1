@@ -1,3 +1,4 @@
+import { familySqlScopeEnabled } from '../../common/family/request-place';
 import { LIVE_FAMILY_CODE_WAITING } from '../../database/repositories/family-code-waiting';
 import { closeQrAccount, endSessions } from '../../database/repositories/end-sessions';
 import { clearAfterSeparation } from '../../database/repositories/separate-account';
@@ -32,6 +33,7 @@ export interface JoiningAccount {
 }
 export interface JoiningPerson {
   id: string;
+  family_id: string;
   branch_id: string | null;
   living_status: string;
   is_archived: boolean;
@@ -67,7 +69,17 @@ export async function lockAccountAndPerson(tx: PoolClient, accountId: string, pe
     found.person = (await tx.query<JoiningPerson>('SELECT *,birth_date_ad::text AS birth_date_ad_text FROM persons WHERE id=$1 FOR UPDATE', [personId])).rows[0];
   };
   if (accountId < personId) { await lockAccount(); await lockPerson(); } else { await lockPerson(); await lockAccount(); }
+  if (familySqlScopeEnabled() && found.user && found.person) {
+    found.user.person_id = await accountPersonInFamily(tx, accountId, found.person.family_id);
+  }
   return found;
+}
+
+/** Caller holds the account row; do not use the legacy pin to decide a target-family join. */
+export async function accountPersonInFamily(tx: PoolClient, accountId: string, familyId: string): Promise<string | null> {
+  return (await tx.query<{ person_id: string | null }>(
+    "SELECT person_id FROM family_memberships WHERE account_id=$1 AND family_id=$2 AND status='ACTIVE' FOR UPDATE",
+    [accountId,familyId])).rows[0]?.person_id ?? null;
 }
 
 export function assertPersonAvailable(person: JoiningPerson | undefined): asserts person is JoiningPerson {
@@ -77,7 +89,7 @@ export function assertPersonAvailable(person: JoiningPerson | undefined): assert
 
 export async function assertNoOpenClaim(tx: PoolClient, personId: string, accountId?: string): Promise<void> {
   const open = await tx.query(`SELECT id FROM profile_claims WHERE status=ANY($1::text[])
-    AND (target_person_id=$2 OR claimant_user_id=$3) LIMIT 1`, [ACTIVE_CLAIMS, personId, accountId || null]);
+    AND (target_person_id=$2 OR claimant_user_id=$3${familySqlScopeEnabled() ? ' AND target_person_id IN (SELECT id FROM persons WHERE family_id=(SELECT family_id FROM persons WHERE id=$2))' : ''}) LIMIT 1`, [ACTIVE_CLAIMS, personId, accountId || null]);
   if (open.rows.length) throw new ConflictException('An existing claim requires governed review');
 }
 
@@ -104,7 +116,16 @@ export async function joinAccountToPerson(tx: PoolClient, users: UserRepository,
   if (pending.rows.length) {
     throw new ConflictException({ errorCode: 'FAMILY_CODE_REVIEW_REQUIRED', message: 'A family admin must decide the waiting family-code request' });
   }
-  await tx.query('UPDATE user_accounts SET person_id=$1,updated_at=NOW() WHERE id=$2', [person.id, userId]);
+  if (familySqlScopeEnabled()) {
+    const target = (await tx.query<{ family_id: string; claimed_user_id: string | null }>(
+      'SELECT family_id,claimed_user_id FROM persons WHERE id=$1 FOR UPDATE', [person.id])).rows[0];
+    if (!target || (target.claimed_user_id && target.claimed_user_id !== userId)) throw new ConflictException('Person is already claimed');
+    const current = await accountPersonInFamily(tx,userId,target.family_id);
+    if (current && current !== person.id) throw new ConflictException('Account already has a place in this family');
+    await tx.query('UPDATE user_accounts SET person_id=COALESCE(person_id,$1),updated_at=NOW() WHERE id=$2 AND (legacy_family_id IS NULL OR legacy_family_id=$3)', [person.id,userId,target.family_id]);
+  } else {
+    await tx.query('UPDATE user_accounts SET person_id=$1,updated_at=NOW() WHERE id=$2', [person.id, userId]);
+  }
   await tx.query('UPDATE persons SET claimed_user_id=$1,is_claimed=true,version=version+1,updated_at=NOW() WHERE id=$2', [userId, person.id]);
   await startMembership(tx, userId, person.id);
   await users.assignRole(userId, Role.VERIFIED_MEMBER, person.branch_id, grantedBy, tx);
@@ -187,7 +208,7 @@ export async function undoApprovedJoin(
           UNION SELECT inviter_user_id FROM relative_invitations WHERE claim_id = $4 AND status = 'JOINED'
           UNION SELECT inviter_user_id FROM qr_join_codes WHERE claim_id = $4 AND status = 'USED'
           UNION SELECT parent_account_id FROM link_requests WHERE created_person_id = $2 AND child_account_id = $1 AND status = 'committed')
-        AND NOT EXISTS (SELECT 1 FROM user_accounts u WHERE u.id = $1 AND u.person_id IS NOT NULL)`,
+        AND NOT EXISTS (${familySqlScopeEnabled() ? "SELECT 1 FROM family_memberships m WHERE m.account_id=$1 AND m.status='ACTIVE' AND m.person_id IS NOT NULL AND m.family_id=p.family_id" : 'SELECT 1 FROM user_accounts u WHERE u.id = $1 AND u.person_id IS NOT NULL'})`,
     [claim.claimant_user_id, claim.target_person_id, claim.tier2_reviewed_by ?? null, claim.id, claim.reviewed_by ?? null],
   );
   await client.query(
@@ -199,6 +220,7 @@ export async function undoApprovedJoin(
   // A join by QR code that is undone also loses "seen in person": the account proved nothing else.
   await client.query(
     `UPDATE user_accounts SET created_by_qr_at = NULL WHERE id = $1
+       ${familySqlScopeEnabled() ? "AND NOT EXISTS (SELECT 1 FROM family_memberships m WHERE m.account_id=$1 AND m.status='ACTIVE')" : ''}
        AND EXISTS (SELECT 1 FROM qr_join_codes q WHERE q.claim_id = $2 AND q.used_by = $1 AND q.status = 'USED')`,
     [claim.claimant_user_id, claim.id],
   );
@@ -209,8 +231,8 @@ export async function undoApprovedJoin(
   // Unused invites issued while joined stop with the join; used ones stay listed for a main admin.
   await client.query(
     `UPDATE access_invites SET status = 'revoked', revoked_at = CURRENT_TIMESTAMP, revoked_by = $2
-      WHERE issuer_account_id = $1 AND status = 'issued' AND created_at >= $3`,
-    [claim.claimant_user_id, actorId, options.since ?? claim.created_at],
+      WHERE issuer_account_id = $1 AND status = 'issued' AND created_at >= $3${familySqlScopeEnabled() ? ' AND family_id=(SELECT family_id FROM persons WHERE id=$4::uuid)' : ''}`,
+    [claim.claimant_user_id, actorId, options.since ?? claim.created_at, ...(familySqlScopeEnabled() ? [claim.target_person_id] : [])],
   );
 
   await client.query(
@@ -222,7 +244,11 @@ export async function undoApprovedJoin(
     accountId: claim.claimant_user_id, personId: claim.target_person_id, since: options.since ?? claim.created_at, samePerson: options.samePerson,
   });
   // Whichever way it was undone. Somebody who already had an account keeps it.
-  if (madeByCode) await closeQrAccount(client, claim.claimant_user_id);
+  if (madeByCode) {
+    const keep = familySqlScopeEnabled() && (await client.query(
+      "SELECT 1 FROM family_memberships WHERE account_id=$1 AND status='ACTIVE'", [claim.claimant_user_id])).rows.length > 0;
+    if (!keep) await closeQrAccount(client, claim.claimant_user_id);
+  }
 }
 
 /** When the account's personal details were finished, for the joining-time measure. */

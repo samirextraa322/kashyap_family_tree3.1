@@ -52,7 +52,7 @@ import { BranchRepository } from '../../database/repositories/branch.repository'
 import { UserRepository } from '../../database/repositories/user.repository';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import * as crypto from 'crypto';
-import { joinAccountToPerson, undoApprovedJoin } from './person-join';
+import { joinAccountToPerson, undoApprovedJoin, lockAccountAndPerson } from './person-join';
 import { FamilyCirclesService, LinkService, PrivacyEngineService, viewerOf } from '../genealogy';
 
 export interface OwnClaimSummary {
@@ -770,20 +770,10 @@ export class ClaimsService {
 
       const uId = claim.claimant_user_id;
       const pId = claim.target_person_id;
-      let claimantUser: any;
-      let targetPerson: any;
-
-      if (uId < pId) {
-        const uRes = await client.query('SELECT * FROM user_accounts WHERE id = $1 FOR UPDATE', [uId]);
-        claimantUser = uRes.rows[0];
-        const pRes = await client.query('SELECT * FROM persons WHERE id = $1 FOR UPDATE', [pId]);
-        targetPerson = pRes.rows[0];
-      } else {
-        const pRes = await client.query('SELECT * FROM persons WHERE id = $1 FOR UPDATE', [pId]);
-        targetPerson = pRes.rows[0];
-        const uRes = await client.query('SELECT * FROM user_accounts WHERE id = $1 FOR UPDATE', [uId]);
-        claimantUser = uRes.rows[0];
-      }
+      const locked = await lockAccountAndPerson(client,uId,pId);
+      const claimantUser = locked.user;
+      const targetPerson = locked.person;
+      if (!claimantUser || !targetPerson) throw new NotFoundException('Claim not found');
 
       // GENUINE IDEMPOTENCY CHECK
       if (

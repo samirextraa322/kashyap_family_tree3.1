@@ -1,3 +1,4 @@
+import { familySqlScopeEnabled, setRequestPlace } from '../../common/family/request-place';
 import { familyCodeSharingSql, lockFamilyCodeSharing } from '../../database/repositories/family-code-sharing';
 import { LIVE_FAMILY_CODE_WAITING } from '../../database/repositories/family-code-waiting';
 import {
@@ -39,7 +40,7 @@ import { RedisService } from '../../redis/redis.service';
 import { AuthenticatedUser } from '../auth';
 import { applyAddition } from '../change-requests';
 import { ChatService } from '../chat';
-import { identityTransaction, joinAccountToPerson, lockAccountAndPerson } from '../claims';
+import { accountPersonInFamily, identityTransaction, joinAccountToPerson, lockAccountAndPerson } from '../claims';
 import {
   FAMILY_CODE_HASH_KEY_MIN_LENGTH,
   FAMILY_CODE_MAX_WRONG_TRIES,
@@ -247,6 +248,7 @@ export class FamilyCodeJoinService {
       )).rows[0];
 
       const stage: FamilyCodeJoinStage = isMember ? 'MEMBER' : waiting ? 'STAGE_1' : 'STAGE_0';
+      if (familySqlScopeEnabled()) setRequestPlace({ accountId:actor.id, familyId:codeRow.family_id, personId:null });
       const peopleCount = await countVisibleFamilyPeople(tx, codeRow.family_id, isMember ? actor.id : null);
       const hiddenIssuer = (await branchHidden(tx, isMember ? actor.id : null)).persons.includes(codeRow.issuer_person_id);
 
@@ -280,6 +282,7 @@ export class FamilyCodeJoinService {
           [actor.id, requestedFamilyId],
         )).rows[0]?.ok === true;
         if (isMember) {
+          if (familySqlScopeEnabled()) setRequestPlace({ accountId:actor.id, familyId:requestedFamilyId, personId:null });
           return buildNamesOnlyFamilyTree(tx, requestedFamilyId, actor.id);
         }
       }
@@ -288,6 +291,7 @@ export class FamilyCodeJoinService {
       const codeUse = await findActiveCodeUse(tx, actor.id, requestedFamilyId);
       if (!codeUse) throw invalidCode();
 
+      if (familySqlScopeEnabled()) setRequestPlace({ accountId:actor.id, familyId:codeUse.family_id, personId:null });
       // Always view private branches as outside (viewerAccountId = null).
       return buildNamesOnlyFamilyTree(tx, codeUse.family_id, null);
     });
@@ -351,6 +355,7 @@ export class FamilyCodeJoinService {
       )).rows[0];
       // Do the same checks for missing and hidden anchors, avoiding the obvious early-return timing oracle.
       const codeUse = await findActiveCodeUse(tx, actor.id, anchor?.family_id ?? null);
+      if (familySqlScopeEnabled() && codeUse) setRequestPlace({ accountId:actor.id, familyId:codeUse.family_id, personId:null });
       const behind = await branchHidden(tx, null);
       if (!anchor || anchor.is_archived || !codeUse || behind.persons.includes(anchor.id)) throw personNotFound();
 
@@ -1203,6 +1208,7 @@ export class FamilyCodeJoinService {
           await endWaitingRequests(tx, [req], 'ENDED_ACCOUNT_CLOSED', { decidedBy: actor.id });
           throw new ConflictException({ errorCode: 'ACCOUNT_INACTIVE', message: 'This account is no longer active' });
         }
+        if (familySqlScopeEnabled() && joiningAccount) joiningAccount.person_id = await accountPersonInFamily(tx, req.account_id, req.family_id);
         if (joiningAccount.person_id) {
           throw new ConflictException({ errorCode: 'ACCOUNT_ALREADY_LINKED', message: 'This account is already linked to a person' });
         }
@@ -1497,6 +1503,7 @@ export class FamilyCodeJoinService {
 
     const validCode = await findActiveCodeUse(tx, accountId, req.family_id, req.code_id);
     if (!validCode) throw requestNotFound();
+    if (familySqlScopeEnabled()) setRequestPlace({ accountId, familyId:req.family_id, personId:null });
 
     if (req.kind === 'CLAIM_EXISTING' && req.target_person_id) {
       const target = (await tx.query<{ is_claimed: boolean; claimed_user_id: string | null; is_archived: boolean; living_status: string }>(
@@ -1750,6 +1757,7 @@ export class FamilyCodeJoinService {
       [requestId],
     )).rows[0];
     if (!row) throw requestNotFound();
+    if (familySqlScopeEnabled()) setRequestPlace({ accountId:viewerId ?? row.account_id, familyId:row.family_id, personId:null });
     // Requesters use the outside-branch view; reviewers see only their own branch permissions.
     const hidden = new Set((await branchHidden(tx, viewerId ?? null)).persons);
     const visible = (id: string | null) => id && !hidden.has(id) ? id : null;

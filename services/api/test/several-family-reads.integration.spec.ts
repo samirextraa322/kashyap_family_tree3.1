@@ -86,10 +86,9 @@ describe('R4 request place isolation (fictional families)', () => {
   });
   it('T01: each family uses its own photo asset, never broadcasts the account avatar', async () => {
     const png = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEUlEQVQImWMQCdYVCdZlgFAAD9oCUV/9UZEAAAAASUVORK5CYII=';
-    const asset = (await f.app.get(ProfileService).uploadPhoto(account,'image/png',png)).assetId;
+    const asset = (await scoped(a,()=>f.app.get(ProfileService).uploadPhoto(account,'image/png',png))).assetId;
     await f.app.get(ImageDerivativesService).processPending();
-    // Existing account avatar stays pinned to A; B has not chosen to copy it.
-    await f.db.query(`UPDATE persons p SET avatar_asset_id=u.avatar_asset_id FROM user_accounts u JOIN family_memberships m ON m.account_id=u.id AND m.status='ACTIVE' WHERE p.id=m.person_id AND p.family_id=u.legacy_family_id AND p.avatar_asset_id IS NULL AND u.avatar_asset_id IS NOT NULL`);
+    // The upload changes A only; B has not chosen to copy it.
     const snapshot = (await f.db.query<{id:string}>('SELECT id FROM persons WHERE avatar_asset_id=$1 AND claimed_user_id=$2',[asset,account])).rows;
     expect(snapshot.map(p=>p.id)).toEqual([pa]);
     await get(a,`/genealogy/people/${pa}/photo`).expect('Vary','Authorization, X-Family-Id').expect(200);

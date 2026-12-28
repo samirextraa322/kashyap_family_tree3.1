@@ -1,4 +1,4 @@
-import { accountPersonSql, requestPlace, runFamilyRequest, selectedFamilySql, setRequestPlace } from '../src/common/family/request-place';
+import { registerFamilySqlPolicy, accountPersonSql, requestPlace, runFamilyRequest, selectedFamilySql, setRequestPlace } from '../src/common/family/request-place';
 import { accountFamiliesSql } from '../src/database/repositories/families';
 const A='10000000-0000-4000-8000-000000000001';
 const B='10000000-0000-4000-8000-000000000002';
@@ -25,4 +25,18 @@ describe('R4 canonical request lifetime',()=>{
     setRequestPlace({accountId:'fictional',familyId:A,personId:null});
     expect(requestPlace()).toBeUndefined();
   });
+});
+
+it('T14: enabled jobs, sockets and unresolved requests cannot silently build legacy family SQL', () => {
+  const stop = registerFamilySqlPolicy(() => true);
+  try {
+    expect(() => selectedFamilySql()).toThrow('Family SQL requires');
+    expect(() => accountFamiliesSql('$1')).toThrow('Family SQL requires');
+    expect(() => accountPersonSql('u')).toThrow('Family SQL requires');
+    runFamilyRequest(() => {
+      setRequestPlace({ accountId:'fictional',familyId:A,personId:'alpha' });
+      expect(accountPersonSql('u')).toContain(A);
+    });
+  } finally { stop(); }
+  expect(accountPersonSql('u')).toBe('u.person_id');
 });

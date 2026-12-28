@@ -1,3 +1,4 @@
+import { familySqlScopeEnabled } from '../../common/family/request-place';
 import type { PoolClient } from 'pg';
 
 /** Person columns an account can write about "itself", and the names its audit records use for them. */
@@ -24,14 +25,14 @@ export async function clearAfterSeparation(
 ): Promise<void> {
   const { accountId, personId, since } = join;
   await returnInvitations(client, accountId, personId, join.personArchived === true);
-  await leaveChats(client, accountId, since);
+  await leaveChats(client, accountId, since, personId);
   if (!join.samePerson) await client.query(
     `UPDATE elder_question_answers
         SET audience = 'PRIVATE', withdrawn_at = COALESCE(withdrawn_at, NOW()), audio_access_version = audio_access_version + 1, updated_at = NOW()
       WHERE elder_user_id = $1 AND elder_person_id = $2`,
     [accountId, personId],
   );
-  await removeFamilyPosts(client, accountId, since);
+  await removeFamilyPosts(client, accountId, since, personId);
   // Requests the account was asked, or asked, as this Person. Left open they would block asking the right one.
   await client.query(
     `UPDATE link_requests SET status = 'withdrawn', decided_at = NOW(), updated_at = NOW()
@@ -60,11 +61,11 @@ async function returnInvitations(client: PoolClient, accountId: string, personId
  * Posts "for my relatives" were written for this family. "Relatives" is read from where the account stands now, so
  * after the next join another family would read them, with this family's comments under them.
  */
-async function removeFamilyPosts(client: PoolClient, accountId: string, since: Date | string): Promise<void> {
+async function removeFamilyPosts(client: PoolClient, accountId: string, since: Date | string, personId: string): Promise<void> {
   const ids = (await client.query<{ id: string }>(
     `UPDATE community_posts SET status = 'DELETED', deleted_at = NOW(), version = version + 1, updated_at = NOW()
-      WHERE author_user_id = $1 AND audience = 'RELATIVES' AND created_at >= $2 AND deleted_at IS NULL RETURNING id`,
-    [accountId, since],
+      WHERE author_user_id = $1 AND audience = 'RELATIVES' AND created_at >= $2 AND deleted_at IS NULL${familySqlScopeEnabled() ? ' AND family_id=(SELECT family_id FROM persons WHERE id=$3::uuid)' : ''} RETURNING id`,
+    [accountId, since, ...(familySqlScopeEnabled() ? [personId] : [])],
   )).rows.map((row) => row.id);
   if (!ids.length) return;
   await client.query("UPDATE community_post_appeals SET status = 'WITHDRAWN', resolved_at = NOW() WHERE post_id = ANY($1::uuid[]) AND status = 'OPEN'", [ids]);
@@ -75,12 +76,16 @@ async function removeFamilyPosts(client: PoolClient, accountId: string, since: D
 }
 
 /** Chats entered while joined. A later chat with one of these relatives starts empty; the others keep everything. */
-async function leaveChats(client: PoolClient, accountId: string, since: Date | string): Promise<void> {
+async function leaveChats(client: PoolClient, accountId: string, since: Date | string, personId: string): Promise<void> {
   const chats = (await client.query<{ id: string; is_group: boolean; closed_at: Date | null }>(
     `SELECT c.id, c.is_group, c.closed_at FROM chat_conversations c
       WHERE EXISTS (SELECT 1 FROM chat_participants p WHERE p.conversation_id = c.id AND p.user_id = $1 AND p.joined_at >= $2)
+      ${familySqlScopeEnabled() ? `AND (
+        EXISTS (SELECT 1 FROM calendar_events e WHERE e.id=c.event_id AND e.family_id=(SELECT family_id FROM persons WHERE id=$3::uuid))
+        OR EXISTS (SELECT 1 FROM unplaced_memberships m WHERE c.direct_key LIKE 'unplaced:' || m.id::text || ':%' AND m.family_id=(SELECT family_id FROM persons WHERE id=$3::uuid))
+        OR EXISTS (SELECT 1 FROM family_code_join_requests r WHERE c.direct_key LIKE 'fcjoin:' || r.id::text || ':%' AND r.family_id=(SELECT family_id FROM persons WHERE id=$3::uuid)))` : ''}
       ORDER BY c.id FOR UPDATE`,
-    [accountId, since],
+    [accountId, since, ...(familySqlScopeEnabled() ? [personId] : [])],
   )).rows;
   for (const chat of chats) {
     const cut = `history_from_sequence = greatest(history_from_sequence, (SELECT COALESCE(max(sequence), 0) FROM chat_messages WHERE conversation_id = $1)),
@@ -144,7 +149,7 @@ async function restoreDetails(client: PoolClient, accountId: string, personId: s
     }
   };
   compare(DETAILS, await written('PROFILE_UPDATED', personId), true);
-  compare(CHOICES, await written('PRIVACY_SETTINGS_UPDATED', accountId), false);
+  if (!familySqlScopeEnabled()) compare(CHOICES, await written('PRIVACY_SETTINGS_UPDATED', accountId), false);
   if (back.length) {
     // Column names come from the two lists above, never from a request.
     await client.query(

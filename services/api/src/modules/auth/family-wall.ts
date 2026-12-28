@@ -1,4 +1,3 @@
-import { selectedFamilySql } from '../../common/family/request-place';
 import { createHmac, randomBytes } from 'crypto';
 import { DatabaseService } from '../../database/database.service';
 import { accountFamiliesSql, FIRST_FAMILY_ID, requestFamilySql } from '../../database/repositories/families';
@@ -95,8 +94,7 @@ const buildHiddenSql = () => `WITH mine AS MATERIALIZED (SELECT ARRAY(${accountF
         AND NOT EXISTS(SELECT 1 FROM (${accounts}) who CROSS JOIN LATERAL (${accountFamiliesSql('who.id')}) theirs
                         WHERE who.id = $2::uuid OR theirs.family_id = ANY(mine.families))`),
   ].join(' UNION ALL ')}`;
-const LEGACY_HIDDEN_SQL = buildHiddenSql();
-const hiddenSql = () => selectedFamilySql() ? buildHiddenSql() : LEGACY_HIDDEN_SQL;
+const hiddenSql = () => buildHiddenSql();
 
 /**
  * Records that hang on somebody a private branch hides: $1 the ids asked, $2 the hidden persons, $3 their accounts.

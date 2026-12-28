@@ -1,3 +1,4 @@
+import { requestPlace } from '../../common/family/request-place';
 import { assertNoFamilyLeftOwnerless } from '../../database/repositories/families';
 import { applyDueFirstEmails, noWayBackSql } from '../../database/repositories/qr-first-email';
 import { tellAccountKeepers } from '../../database/repositories/safety-notices';
@@ -82,7 +83,10 @@ function civilDay(value: unknown): string | undefined {
 export class ProfileService implements OnModuleInit, OnModuleDestroy {
   private deletionTimer?: NodeJS.Timeout;
   private deletionWork?: Promise<number>;
-  onModuleInit() {
+  async onModuleInit() {
+    if (this.appConfig?.severalFamilies.enabled) {
+      await this.db.query('SELECT initialize_family_photo(id) FROM user_accounts WHERE NOT family_photo_initialized ORDER BY id');
+    }
     if (process.env.NODE_ENV !== 'test' && runsBackgroundJobs()) {
       this.deletionTimer = setInterval(() => {
         if (!this.deletionWork) this.deletionWork = this.processMediaDeletionQueue().finally(() => { this.deletionWork = undefined; });
@@ -117,6 +121,14 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
   async getMe(userId: string, client?: any) {
     const user = await this.userRepo.findById(userId, client);
     if (!user) throw new NotFoundException('User account not found');
+
+    const place = this.appConfig?.severalFamilies.enabled ? requestPlace() : undefined;
+    if (place?.accountId === userId) {
+      user.person_id = place.personId;
+      user.avatar_asset_id = place.personId
+        ? (await this.db.query<{ avatar_asset_id: string | null }>('SELECT avatar_asset_id FROM persons WHERE id=$1', [place.personId], client)).rows[0]?.avatar_asset_id
+        : null;
+    }
 
     // Outside a transaction the reads that do not depend on each other start together. Inside one
     // they share a connection, so they run one after another.
@@ -649,7 +661,7 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
           [assetId,userId,fileName,mimeType,buffer.length,sha256,quarantineStatus,storagePath,JSON.stringify(scanResult.evidence)]);
         if(quarantineStatus==='CLEAN'&&!evidenceType){
           if(this.images)await this.images.enqueue(client,assetId,crop);
-          await client.query('UPDATE user_accounts SET avatar_asset_id=$1,updated_at=NOW() WHERE id=$2',[assetId,userId]);
+          await this.writePhoto(client, userId, assetId);
         }
         await this.auditOutboxRepo.recordAuditIntent({action:evidenceType?'PROFILE_CLAIM_EVIDENCE_UPLOADED':'PROFILE_PHOTO_UPLOADED',entityType:'MEDIA_ASSET',entityId:assetId,actorId:userId,actorRole:'MEMBER',newValue:{quarantineStatus,sha256,...(evidenceType?{documentType:evidenceType}:{})}},client);
       });
@@ -675,13 +687,28 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
     const result=await this.db.transaction(async client=>{
       const account=(await client.query('SELECT avatar_asset_id FROM user_accounts WHERE id=$1 FOR UPDATE',[userId])).rows[0];
       if(!account)throw new NotFoundException('User account not found');
+      if (this.appConfig?.severalFamilies.enabled) {
+        const place = this.photoPlace(userId);
+        await client.query('SELECT initialize_family_photo($1)', [userId]);
+        const own = (await client.query<{ avatar_asset_id: string | null }>(
+          `SELECT p.avatar_asset_id FROM persons p JOIN family_memberships m ON m.person_id=p.id AND m.family_id=p.family_id
+           WHERE p.id=$1 AND p.claimed_user_id=$2 AND m.account_id=$2 AND m.status='ACTIVE' AND m.family_id=$3 FOR UPDATE OF p,m`,
+          [place.personId, userId, place.familyId])).rows[0];
+        if (!own) throw new ForbiddenException('Family place is no longer available');
+        account.avatar_asset_id = own.avatar_asset_id;
+      }
       if(!account.avatar_asset_id)return {removed:true,retainedForEvidence:false};
       const asset=(await client.query('SELECT * FROM media_assets WHERE id=$1 FOR UPDATE',[account.avatar_asset_id])).rows[0];
       if(!asset||asset.uploader_user_id!==userId||asset.bucket!=='private-profiles')throw new ForbiddenException('Photo ownership mismatch');
       const evidence=await client.query('SELECT 1 FROM claim_evidence_attachments WHERE media_asset_id=$1 LIMIT 1',[asset.id]);
-      const retainedForEvidence=evidence.rows.length>0||asset.retention_status==='LEGAL_HOLD';
-      await client.query('UPDATE user_accounts SET avatar_asset_id=NULL,updated_at=NOW() WHERE id=$1',[userId]);
-      if(!retainedForEvidence){
+      const otherEvidence = this.appConfig?.severalFamilies.enabled
+        ? (await client.query('SELECT 1 FROM change_request_evidence_attachments WHERE media_asset_id=$1 LIMIT 1', [asset.id])).rows.length > 0 : false;
+      const retainedForEvidence=evidence.rows.length>0||otherEvidence||asset.retention_status==='LEGAL_HOLD';
+      if (this.appConfig?.severalFamilies.enabled) await this.writePhoto(client, userId, null);
+      else await client.query('UPDATE user_accounts SET avatar_asset_id=NULL,updated_at=NOW() WHERE id=$1',[userId]);
+      const stillUsed = this.appConfig?.severalFamilies.enabled
+        ? (await client.query('SELECT 1 FROM persons WHERE avatar_asset_id=$1 UNION ALL SELECT 1 FROM user_accounts WHERE avatar_asset_id=$1 LIMIT 1', [asset.id])).rows.length > 0 : false;
+      if(!retainedForEvidence && !stillUsed){
         await client.query("UPDATE media_assets SET retention_status='DELETED' WHERE id=$1",[asset.id]);
         await client.query("INSERT INTO media_deletion_queue(asset_id,storage_path,status) VALUES($1,$2,'PENDING')",[asset.id,asset.storage_path]);
       }
@@ -689,6 +716,34 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
       return {removed:true,retainedForEvidence};
     });
     await this.processMediaDeletionQueue();return result;
+  }
+
+  private photoPlace(userId: string) {
+    const place = requestPlace();
+    if (!place || place.accountId !== userId || !place.personId) {
+      throw new ForbiddenException({ errorCode: 'FAMILY_NOT_CHOSEN', message: 'Choose an available family place.' });
+    }
+    return place;
+  }
+
+  /** The caller holds the account row, shared with activation and account deletion. */
+  private async writePhoto(client: import('pg').PoolClient, userId: string, assetId: string | null): Promise<void> {
+    if (!this.appConfig?.severalFamilies.enabled) {
+      await client.query('UPDATE user_accounts SET avatar_asset_id=$1,updated_at=NOW() WHERE id=$2', [assetId,userId]);
+      return;
+    }
+    const place = this.photoPlace(userId);
+    await client.query('SELECT initialize_family_photo($1)', [userId]);
+    const changed = await client.query(
+      `UPDATE persons p SET avatar_asset_id=$1,version=p.version+1,updated_at=NOW()
+       FROM family_memberships m WHERE p.id=$2 AND p.family_id=$3 AND p.claimed_user_id=$4 AND p.is_claimed
+         AND NOT p.is_archived AND m.account_id=$4 AND m.family_id=p.family_id AND m.person_id=p.id AND m.status='ACTIVE'`,
+      [assetId,place.personId,place.familyId,userId]);
+    if (!changed.rowCount) throw new ForbiddenException('Family place is no longer available');
+    // The retained account avatar is only the legacy family's compatibility cache.
+    // Keep it current so disabling the switch cannot bring that family's removed photo back.
+    await client.query('UPDATE user_accounts SET avatar_asset_id=$1,updated_at=NOW() WHERE id=$2 AND legacy_family_id=$3',
+      [assetId,userId,place.familyId]);
   }
 
   generateSignedMediaUrl(assetId: string, userId: string, expiresInSec: number = 3600): string {

@@ -148,7 +148,7 @@ export class AccountDeletionService implements OnModuleInit, OnModuleDestroy {
   /** Same unlink as the E3-5 link revert: the Person stays, kind unchanged, and is no longer claimed. */
   private async unclaimPerson(client: PoolClient, userId: string, personId: string | null): Promise<boolean> {
     const res = await client.query(
-      `UPDATE persons SET is_claimed = FALSE, claimed_user_id = NULL, version = version + 1, updated_at = NOW()
+      `UPDATE persons SET is_claimed = FALSE, claimed_user_id = NULL, avatar_asset_id = NULL, version = version + 1, updated_at = NOW()
        WHERE claimed_user_id = $1 OR id = $2 RETURNING id`, [userId, personId]);
     return (res.rowCount ?? 0) > 0;
   }

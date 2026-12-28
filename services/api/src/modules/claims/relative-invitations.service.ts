@@ -1,3 +1,4 @@
+import { familySqlScopeEnabled, requestPlace } from '../../common/family/request-place';
 import { inFamilySql } from '../../database/repositories/families';
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { createHash, randomBytes } from 'crypto';
@@ -187,7 +188,9 @@ export class RelativeInvitationsService {
     const token = this.token(body, ['token']);
     const row = await this.db.transaction(async (tx) => {
       await this.assertNotJoined(tx, actor.id);
-      return this.usable(tx, token);
+      const invitation = await this.usable(tx, token);
+      if (familySqlScopeEnabled()) await this.assertTargetNotJoined(tx,actor.id,invitation.target_person_id);
+      return invitation;
     });
     const [person, inviter, photo] = await Promise.all([
       this.names(this.db, row.target_person_id), this.names(this.db, row.inviter_person_id), this.photos.inviterPhoto(row.inviter_person_id, actor.id)]);
@@ -208,10 +211,11 @@ export class RelativeInvitationsService {
       // A second tap by the same person is the same answer.
       if (found?.status === 'WAITING' && found.opened_by === actor.id && !expired(found)) return this.progress(tx, found);
       const row = await this.usable(tx, token);
+      if (familySqlScopeEnabled()) await this.assertTargetNotJoined(tx,actor.id,row.target_person_id);
       if (!hasPersonalProfile(account.unlinked_profile)) throw conflict('PROFILE_NEEDED', 'Finish your own details first');
       if (!account.verified) throw new ForbiddenException('Verify your email or phone first');
       if (row.inviter_user_id === actor.id) throw unavailable();
-      await tx.query("UPDATE relative_invitations SET status = 'WITHDRAWN', decided_by = $1, decided_at = CURRENT_TIMESTAMP WHERE opened_by = $1 AND status = 'WAITING'", [actor.id]);
+      await tx.query(`UPDATE relative_invitations SET status = 'WITHDRAWN', decided_by = $1, decided_at = CURRENT_TIMESTAMP WHERE opened_by = $1 AND status = 'WAITING'${familySqlScopeEnabled() ? ' AND target_person_id IN (SELECT id FROM persons WHERE family_id=(SELECT family_id FROM persons WHERE id=$2::uuid))' : ''}`, [actor.id, ...(familySqlScopeEnabled() ? [row.target_person_id] : [])]);
       const waiting = (await tx.query<InvitationRow>(
         `UPDATE relative_invitations SET status = 'WAITING', opened_by = $2, opened_at = CURRENT_TIMESTAMP,
                 expires_at = CURRENT_TIMESTAMP + make_interval(days => $3) WHERE id = $1 RETURNING *`,
@@ -234,7 +238,7 @@ export class RelativeInvitationsService {
   async withdraw(actor: AuthenticatedUser): Promise<{ withdrawn: true }> {
     await identityTransaction(this.db, async (tx) => {
       const rows = (await tx.query<{ id: string }>(`UPDATE relative_invitations SET status = 'WITHDRAWN', decided_by = $1, decided_at = CURRENT_TIMESTAMP
-        WHERE opened_by = $1 AND status = 'WAITING' RETURNING id`, [actor.id])).rows;
+        WHERE opened_by = $1 AND status = 'WAITING'${familySqlScopeEnabled() ? ' AND target_person_id IN (SELECT id FROM persons WHERE family_id=$2::uuid)' : ''} RETURNING id`, [actor.id, ...(familySqlScopeEnabled() ? [requestPlace()?.familyId ?? null] : [])])).rows;
       for (const row of rows) {
         await this.audit.recordAuditIntent({ action: 'RELATIVE_INVITE_WITHDRAWN', entityType: 'RELATIVE_INVITATION', entityId: row.id, actorId: actor.id }, tx);
       }
@@ -447,8 +451,14 @@ export class RelativeInvitationsService {
     const account = (await tx.query<{ person_id: string | null; is_active: boolean; is_suspended: boolean; deleted_at: Date | null; unlinked_profile: unknown }>(
       `SELECT person_id, is_active, is_suspended, deleted_at, unlinked_profile FROM user_accounts WHERE id = $1${lock ? ' FOR UPDATE' : ''}`, [accountId])).rows[0];
     if (!account?.is_active || account.is_suspended || account.deleted_at) throw new ForbiddenException('Active account required');
-    if (account.person_id) throw conflict('ALREADY_IN_FAMILY', 'You have already joined the family');
+    if (!familySqlScopeEnabled() && account.person_id) throw conflict('ALREADY_IN_FAMILY', 'You have already joined the family');
     return { unlinked_profile: account.unlinked_profile, verified: await this.verified(tx, accountId) };
+  }
+
+  private async assertTargetNotJoined(tx: PoolClient, accountId: string, personId: string): Promise<void> {
+    const placed = await tx.query(`SELECT 1 FROM family_memberships m JOIN persons p ON p.family_id=m.family_id
+      WHERE p.id=$1 AND m.account_id=$2 AND m.status='ACTIVE' AND m.person_id IS NOT NULL`,[personId,accountId]);
+    if (placed.rows.length) throw conflict('ALREADY_IN_FAMILY','You have already joined the family');
   }
 
   private async verified(tx: PoolClient, accountId: string): Promise<boolean> {

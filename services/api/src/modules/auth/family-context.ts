@@ -51,6 +51,7 @@ export async function readFamilyContext(
   const scopes = supplied.map((v) => (v as string).toLowerCase());
   if (new Set(scopes).size > 1) refuse();
   const places = (await db.query<Place>(`
+    WITH initialized AS MATERIALIZED (SELECT initialize_family_photo($1::uuid))
     SELECT m.id, m.family_id, m.person_id, m.role,
            (m.family_id = COALESCE(u.legacy_family_id, (SELECT family_id FROM persons WHERE id = u.person_id))) IS TRUE AS pinned,
            m.version, m.policy_version,
@@ -62,7 +63,7 @@ export async function readFamilyContext(
              WHERE r.user_id = u.id AND b.family_id = m.family_id
                AND (NOT r.family_grant OR m.role IN ('OWNER', 'ADMIN'))
                AND r.role IN ('BRANCH_ADMIN', 'BRANCH_VERIFIER', 'COMMUNITY_MODERATOR', 'CULTURAL_HISTORIAN')), '[]'::jsonb) AS assignments
-      FROM user_accounts u LEFT JOIN family_memberships m ON m.account_id = u.id AND m.status = 'ACTIVE'
+      FROM initialized CROSS JOIN user_accounts u LEFT JOIN family_memberships m ON m.account_id = u.id AND m.status = 'ACTIVE'
       LEFT JOIN persons p ON p.id = m.person_id AND p.family_id = m.family_id
      WHERE u.id = $1`, [accountId])).rows;
   if (places.some((p) => p.valid === false)) refuse();
@@ -87,5 +88,6 @@ export async function readFamilyContext(
 export function accountContextOnly(request: FamilyScopeRequest): boolean {
   const path = (typeof request.route?.path === 'string' ? request.route.path : request.originalUrl ?? request.url ?? '')
     .split('?')[0].replace(/\/$/, '');
+  if (/^(?:\/api(?:\/v1)?)?\/family-code-join\/(?!admin(?:\/|$))/.test(path)) return true;
   return /^(?:\/api(?:\/v1)?)?\/(?:capabilities|auth\/(?:me|logout|logout-all|sessions(?:\/[^/]+\/revoke)?|mfa\/.*)|(?:me|profile)\/(?:export|sessions(?:\/[^/]+)?|delete(?:\/keep)?|delete-challenge)|me\/families)$/.test(path);
 }
