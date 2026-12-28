@@ -19,6 +19,7 @@ import 'localization/launch_copy.dart';
 import 'widgets/appearance.dart';
 import 'widgets/keyboard_guard.dart';
 import 'widgets/look/quiet_loading.dart';
+import 'widgets/look/opening.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -39,15 +40,25 @@ Future<void> main() async {
   unawaited(GenealogyApiService.wakeServer());
   // Read before the first frame, so a chosen look never flashes the other one.
   ThemeMode? themeMode;
-  try {
-    themeMode =
-        await _readThemeMode().timeout(const Duration(seconds: 2));
-  } catch (_) {
-    // The app follows the phone and tries again once it is running.
-  }
-  runApp(KashyapApp(initialThemeMode: themeMode));
+  OpeningSession? opening;
+  await Future.wait<void>([
+    (() async {
+      try {
+        themeMode = await _readThemeMode().timeout(const Duration(seconds: 2));
+      } catch (_) {
+        // Follow the phone if local preferences are unavailable.
+      }
+    })(),
+    (() async {
+      opening = await OpeningSession.read();
+    })(),
+  ]);
+  runApp(KashyapApp(
+      initialThemeMode: themeMode,
+      openingPicture: true,
+      openingSession: opening));
   // Also for a look chosen before the phone was told.
-  if (themeMode != null) unawaited(tellPhoneLook(themeMode.name));
+  if (themeMode != null) unawaited(tellPhoneLook(themeMode!.name));
 }
 
 const _themeKey = 'display_theme';
@@ -77,7 +88,12 @@ class KashyapApp extends StatefulWidget {
     this.initialThemeMode,
     this.loadSavedTheme,
     this.saveTheme,
+    this.openingPicture = false,
+    this.openingSession,
   });
+
+  final bool openingPicture;
+  final OpeningSession? openingSession;
 
   @override
   State<KashyapApp> createState() => _KashyapAppState();
@@ -91,6 +107,12 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
   bool _accountDeleted = false;
   int _sessionEpoch = 0;
   static const _languageKey = 'display_language';
+  bool _openingAllowed = true;
+  final _openingKey = GlobalKey<OpeningCurtainState>();
+  late final _openingSession =
+      widget.openingSession ?? OpeningSession(kind: OpeningKind.line);
+  late final _openingObserver = OpeningNavigationObserver(
+      () => _openingKey.currentState?.dismiss());
   Locale? _locale;
   ThemeMode? _themeMode;
 
@@ -261,6 +283,7 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
       onGenerateTitle: (context) =>
           context.launchText(ne: 'वंशज', en: 'Bansaj'),
       debugShowCheckedModeBanner: false,
+      navigatorObservers: widget.openingPicture ? [_openingObserver] : [],
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
       themeMode: _themeMode ?? ThemeMode.system,
@@ -268,7 +291,16 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
           mode: _themeMode ?? ThemeMode.system,
           onSelected: _selectTheme,
           child: SystemBars(
-              child: KeyboardInsetGuard(child: ReadingScope(child: child!)))),
+              child: KeyboardInsetGuard(
+                  child: ReadingScope(
+                      child: widget.openingPicture
+                          ? OpeningCurtain(
+                              key: _openingKey,
+                              session: _openingSession,
+                              playing: _openingAllowed,
+                              onDone: () => _openingAllowed = false,
+                              child: child!)
+                          : child!)))),
       locale: _locale,
       supportedLocales: const [Locale('en'), Locale('ne')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,

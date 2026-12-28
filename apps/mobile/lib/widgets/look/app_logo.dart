@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../localization/launch_copy.dart';
 import '../../theme/app_theme.dart';
 import 'header_metrics.dart';
+import 'opening.dart';
 
 /// The app's small rounded emblem used in main-tab headers.
 ///
@@ -61,7 +62,7 @@ class AppLogo extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            mark,
+            OpeningHomeTarget(child: mark),
             const SizedBox(width: HeaderMetrics.gap),
             Flexible(
               child: FittedBox(
