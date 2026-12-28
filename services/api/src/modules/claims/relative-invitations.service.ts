@@ -1,4 +1,5 @@
-import { familySqlScopeEnabled, requestPlace } from '../../common/family/request-place';
+import { saveJoinProfile, applyRequestJoinProfile } from '../../database/repositories/join-profile';
+import { familySqlScopeEnabled, requestPlace, setRequestPlace } from '../../common/family/request-place';
 import { inFamilySql } from '../../database/repositories/families';
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { createHash, randomBytes } from 'crypto';
@@ -199,7 +200,7 @@ export class RelativeInvitationsService {
 
   /** "Yes, this is me" uses the link up and asks the inviter. "This is not me" leaves it for the right person. */
   async answer(actor: AuthenticatedUser, body: unknown): Promise<RelativeInvitationProgressDto> {
-    const token = this.token(body, ['token', 'isMe']);
+    const token = this.token(body, ['token', 'isMe', ...(familySqlScopeEnabled() ? ['joinProfile'] : [])]);
     const isMe = (body as { isMe?: unknown }).isMe;
     if (typeof isMe !== 'boolean') throw new BadRequestException('Choose yes or no');
     if (!isMe) return { status: 'CLOSED' };
@@ -220,6 +221,7 @@ export class RelativeInvitationsService {
         `UPDATE relative_invitations SET status = 'WAITING', opened_by = $2, opened_at = CURRENT_TIMESTAMP,
                 expires_at = CURRENT_TIMESTAMP + make_interval(days => $3) WHERE id = $1 RETURNING *`,
         [row.id, actor.id, RELATIVE_INVITE_DAYS])).rows[0];
+      await saveJoinProfile(tx, 'relative_invitations', row.id, actor.id, (body as { joinProfile?: unknown }).joinProfile);
       await this.audit.recordAuditIntent({ action: 'RELATIVE_INVITE_TO_CONFIRM', entityType: 'RELATIVE_INVITATION', entityId: row.id, actorId: actor.id,
         newValue: { personId: row.target_person_id } }, tx);
       return this.progress(tx, waiting);
@@ -235,10 +237,17 @@ export class RelativeInvitationsService {
   }
 
   /** The newcomer tapped the wrong button, or does not want to wait. */
-  async withdraw(actor: AuthenticatedUser): Promise<{ withdrawn: true }> {
+  async withdraw(actor: AuthenticatedUser, body?: unknown): Promise<{ withdrawn: true }> {
+    let family = requestPlace()?.familyId;
+    if (familySqlScopeEnabled()) {
+      allowedFields(body ?? {}, ['familyId']);
+      const requested = (body as { familyId?: unknown } | undefined)?.familyId;
+      if (requested !== undefined) family = uuid(requested, 'familyId');
+      if (!family) throw new BadRequestException({ errorCode: 'FAMILY_NOT_CHOSEN', message: 'Choose the family of the invitation.' });
+    }
     await identityTransaction(this.db, async (tx) => {
       const rows = (await tx.query<{ id: string }>(`UPDATE relative_invitations SET status = 'WITHDRAWN', decided_by = $1, decided_at = CURRENT_TIMESTAMP
-        WHERE opened_by = $1 AND status = 'WAITING'${familySqlScopeEnabled() ? ' AND target_person_id IN (SELECT id FROM persons WHERE family_id=$2::uuid)' : ''} RETURNING id`, [actor.id, ...(familySqlScopeEnabled() ? [requestPlace()?.familyId ?? null] : [])])).rows;
+        WHERE opened_by = $1 AND status = 'WAITING'${familySqlScopeEnabled() ? ' AND target_person_id IN (SELECT id FROM persons WHERE family_id=$2::uuid)' : ''} RETURNING id`, [actor.id, ...(familySqlScopeEnabled() ? [family ?? null] : [])])).rows;
       for (const row of rows) {
         await this.audit.recordAuditIntent({ action: 'RELATIVE_INVITE_WITHDRAWN', entityType: 'RELATIVE_INVITATION', entityId: row.id, actorId: actor.id }, tx);
       }
@@ -275,6 +284,7 @@ export class RelativeInvitationsService {
       assertAccountCanJoin(user);
       await assertNoOpenClaim(tx, person.id, user.id);
       const claimId = await this.joinInvited(tx, user.id, person, actor.id, 'Invited and confirmed by a close relative');
+      await applyRequestJoinProfile(tx, 'relative_invitations', id, person.id);
       await tx.query("UPDATE relative_invitations SET status = 'JOINED', decided_by = $2, decided_at = CURRENT_TIMESTAMP, claim_id = $3 WHERE id = $1", [id, actor.id, claimId]);
       await this.audit.recordAuditIntent({ action: 'RELATIVE_INVITE_CONFIRMED', entityType: 'RELATIVE_INVITATION', entityId: id, actorId: actor.id,
         newValue: { personId: person.id, accountId: user.id, claimId, role: Role.VERIFIED_MEMBER, branchId: person.branch_id } }, tx);
@@ -432,7 +442,10 @@ export class RelativeInvitationsService {
 
   /** An open link whose inviter may still invite this person; anything else is the one kind answer. */
   private async usable(tx: PoolClient, token: string): Promise<InvitationRow> {
-    const row = (await tx.query<InvitationRow>('SELECT * FROM relative_invitations WHERE token_hash = $1', [hash(token)])).rows[0];
+    const row = (await tx.query<InvitationRow & { family_id?: string }>(familySqlScopeEnabled()
+      ? 'SELECT r.*,p.family_id FROM relative_invitations r JOIN persons p ON p.id=r.target_person_id WHERE r.token_hash=$1'
+      : 'SELECT * FROM relative_invitations WHERE token_hash = $1', [hash(token)])).rows[0];
+    if (row?.family_id) setRequestPlace({accountId:row.inviter_user_id,familyId:row.family_id,personId:row.inviter_person_id});
     if (!row || row.status !== 'OPEN' || expired(row)) throw unavailable();
     const person = (await this.people(tx, [row.target_person_id])).get(row.target_person_id);
     if (!person || person.open_claim || !this.mayBeInvited(person)) throw unavailable();

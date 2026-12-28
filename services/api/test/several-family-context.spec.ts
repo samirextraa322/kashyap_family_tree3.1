@@ -37,6 +37,12 @@ describe('Several families R1–R3 (fictional places)', () => {
     await expect(readFamilyContext(db, 'x', { headers: { 'x-family-id': [A, A] } })).rejects.toThrow();
     expect(query).not.toHaveBeenCalled();
   });
+  it('T12: no active place returns newcomer context even after all old places ended', async () => {
+    query.mockResolvedValue({rows:[{id:null,has_history:true}]});
+    expect(await readFamilyContext(db, 'fictional-account', {method:'POST'})).toBeUndefined();
+    await expect(readFamilyContext(db, 'fictional-account', {headers:{'x-family-id':A}})).rejects.toThrow();
+    expect(query).toHaveBeenCalledTimes(2);
+  });
   it('T15: switch defaults off and capability stays absent even if requested before completion', () => {
     expect(loadAppConfig({ NODE_ENV: 'test' }).severalFamilies.enabled).toBe(false);
     expect(loadAppConfig({ NODE_ENV: 'test', FAMILY_SEVERAL_ENABLED: 'true' }).severalFamilies.enabled).toBe(true);

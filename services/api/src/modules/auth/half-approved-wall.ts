@@ -1,4 +1,5 @@
-import { LIVE_FAMILY_CODE_WAITING } from '../../database/repositories/family-code-waiting';
+import { familySqlScopeEnabled } from '../../common/family/request-place';
+import { liveFamilyCodeWaitingSql } from '../../database/repositories/family-code-waiting';
 import { ForbiddenException } from '@nestjs/common';
 import type { DatabaseService } from '../../database/database.service';
 
@@ -229,13 +230,14 @@ export async function enforceHalfApprovedWall(
   roles: readonly string[],
   request?: GuardRequest,
 ): Promise<void> {
+  if (familySqlScopeEnabled() && request?.method === 'POST' && /^\/families\/(?:[^/]+)\/(leave|unlink)$/.test(String(request.route?.path ?? request.url))) return;
   if (!(await isPureHalfApprovedAccount(db, accountId, personId, roles))) return;
   if (!request) throwHalfApprovedRestricted();
   const routePath = typeof request.route?.path === 'string'
     ? request.route.path
     : request.path || request.originalUrl || request.url;
   const waiting = (await db.query<{ waiting: boolean }>(
-    `SELECT EXISTS (${LIVE_FAMILY_CODE_WAITING}) AS waiting`,
+    `SELECT EXISTS (${liveFamilyCodeWaitingSql()}) AS waiting`,
     [accountId],
   )).rows[0]?.waiting !== false;
   if (waiting && request.method === 'POST' && routePath && normalizePath(routePath) === '/families') {

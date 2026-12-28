@@ -1,6 +1,8 @@
+import { runFamilyRequest, setRequestPlace, requestPlace, familySqlScopeEnabled } from '../../common/family/request-place';
+import { endMembership, forgetBranchPlaces } from '../../database/repositories/families';
 import { onTrialSql } from '../../database/repositories/qr-trial';
 import { familyCodeAdminSql } from '../../database/repositories/family-code-sharing';
-import { LIVE_FAMILY_CODE_WAITING } from '../../database/repositories/family-code-waiting';
+import { liveFamilyCodeWaitingSql } from '../../database/repositories/family-code-waiting';
 import {
   BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException,
 } from '@nestjs/common';
@@ -95,7 +97,7 @@ export class FamiliesService {
 
       // The account row is held, so joining a family cannot happen at the same moment.
       await tx.query('SELECT 1 FROM user_accounts WHERE id = $1 FOR UPDATE', [accountId]);
-      if ((await tx.query(LIVE_FAMILY_CODE_WAITING, [accountId])).rows.length) {
+      if ((await tx.query(liveFamilyCodeWaitingSql(), [accountId])).rows.length) {
         throw new ConflictException({ errorCode: 'WITHDRAW_FAMILY_CODE_REQUEST_FIRST', message: 'Withdraw your waiting family-code request before starting a family.' });
       }
       const refused = await this.refusalFor(tx, accountId);
@@ -129,7 +131,9 @@ export class FamiliesService {
         [personId, profile.nameLanguage, first, rest.join(' '), profile.fullName],
       );
 
-      await tx.query('UPDATE user_accounts SET person_id = $2, updated_at = NOW() WHERE id = $1', [accountId, personId]);
+      await tx.query(familySqlScopeEnabled()
+        ? 'UPDATE user_accounts SET person_id = CASE WHEN legacy_family_id IS NULL THEN COALESCE(person_id,$2) ELSE person_id END, updated_at = NOW() WHERE id = $1'
+        : 'UPDATE user_accounts SET person_id = $2, updated_at = NOW() WHERE id = $1', [accountId, personId]);
       await startMembership(tx, accountId, personId);
       await this.users.assignRole(accountId, Role.VERIFIED_MEMBER, branchId, null, tx);
       await this.setRole(tx, id, accountId, 'OWNER');
@@ -139,6 +143,10 @@ export class FamiliesService {
         oldValue: null, newValue: { personId },
       }, tx);
       return id;
+    });
+    if (familySqlScopeEnabled()) return runFamilyRequest(() => {
+      setRequestPlace({accountId,familyId,personId:null});
+      return this.one(accountId,familyId);
     });
     return this.one(accountId, familyId);
   }
@@ -306,6 +314,39 @@ export class FamiliesService {
     return this.one(accountId, id);
   }
 
+  /** Ends exactly this place; account sessions and family content remain. */
+  async leave(accountId: string, familyId: string, targetAccountId = accountId): Promise<{ success: true }> {
+    if (!familySqlScopeEnabled()) throw new NotFoundException();
+    const id = uuid(familyId, 'family'), target = uuid(targetAccountId, 'member');
+    await this.db.transaction(async tx => {
+      // Same family roster lock as handover; then account, membership and person.
+      await tx.query('SELECT 1 FROM families WHERE id=$1 FOR UPDATE', [id]);
+      if (target !== accountId) await this.owner(tx, accountId, id);
+      await tx.query('SELECT 1 FROM user_accounts WHERE id=$1 FOR UPDATE', [target]);
+      const member = (await tx.query<{ person_id: string | null; role: string }>(
+        "SELECT person_id,role FROM family_memberships WHERE account_id=$1 AND family_id=$2 AND status='ACTIVE' FOR UPDATE", [target,id])).rows[0];
+      const waiting = (await tx.query("SELECT id FROM family_code_join_requests WHERE account_id=$1 AND family_id=$2 AND status='WAITING' FOR UPDATE", [target,id])).rows;
+      if (!member && !waiting.length) throw notFound();
+      if (member?.role === 'OWNER') throw new ConflictException({ errorCode: 'FAMILY_HAND_OVER_FIRST', message: 'Make somebody else the owner first.' });
+      if (member?.person_id) {
+        await tx.query('SELECT 1 FROM persons WHERE id=$1 FOR UPDATE', [member.person_id]);
+        await endMembership(tx,target,member.person_id);
+        await tx.query('UPDATE persons SET claimed_user_id=NULL,is_claimed=false,version=version+1,updated_at=NOW() WHERE id=$1 AND claimed_user_id=$2', [member.person_id,target]);
+        await tx.query('UPDATE user_accounts SET person_id=NULL,updated_at=NOW() WHERE id=$1 AND person_id=$2', [target,member.person_id]);
+      } else if (member) {
+        await tx.query("UPDATE family_memberships SET status='ENDED',person_id=NULL,role='MEMBER',ended_at=NOW(),updated_at=NOW() WHERE account_id=$1 AND family_id=$2", [target,id]);
+        await syncFamilyAdminRoles(tx,target,id);
+        await forgetBranchPlaces(tx,target,id);
+      }
+      await tx.query('DELETE FROM user_roles r USING branches b WHERE r.user_id=$1 AND r.branch_id=b.id AND b.family_id=$2', [target,id]);
+      await tx.query("UPDATE family_code_join_requests SET status='WITHDRAWN',ended_at=NOW(),updated_at=NOW() WHERE account_id=$1 AND family_id=$2 AND status='WAITING'", [target,id]);
+      await tx.query('UPDATE family_code_uses SET ended_at=COALESCE(ended_at,NOW()) WHERE account_id=$1 AND code_id IN (SELECT c.id FROM family_codes c JOIN persons p ON p.id=c.issuer_person_id WHERE p.family_id=$2)', [target,id]);
+      await tx.query("UPDATE relative_invitations SET status='WITHDRAWN',decided_at=NOW(),decided_by=$1 WHERE opened_by=$1 AND status='WAITING' AND target_person_id IN (SELECT id FROM persons WHERE family_id=$2)", [target,id]);
+      await tx.query("UPDATE profile_claims SET status='WITHDRAWN',updated_at=NOW(),version=version+1 WHERE claimant_user_id=$1 AND status=ANY($3::text[]) AND target_person_id IN (SELECT id FROM persons WHERE family_id=$2)", [target,id,OPEN_CLAIMS]);
+    });
+    return { success: true };
+  }
+
   private personOf(body: unknown): string {
     allowedFields(body, ['personId']);
     return uuid((body as { personId?: unknown }).personId, 'personId').toLowerCase();
@@ -328,7 +369,7 @@ export class FamiliesService {
       [accountId, OPEN_CLAIMS, HOURS_BETWEEN_STARTS],
     )).rows[0];
     if (!account?.verified) return 'ACCOUNT_NOT_VERIFIED';
-    if (account.person_id || account.member || account.has_role) return 'ALREADY_IN_A_FAMILY';
+    if (!familySqlScopeEnabled() && (account.person_id || account.member || account.has_role)) return 'ALREADY_IN_A_FAMILY';
     const stored = typeof account.unlinked_profile === 'string' ? JSON.parse(account.unlinked_profile) : account.unlinked_profile;
     if (!readPersonalProfile(stored?.personalProfile)) return 'PROFILE_REQUIRED';
     // Whoever runs a family sees and decides for others, so only somebody known to be an adult does.
@@ -342,6 +383,19 @@ export class FamiliesService {
   }
 
   private async summaries(tx: PoolClient, accountId: string, familyId: string | null = null): Promise<FamilySummaryDto[]> {
+    if (familySqlScopeEnabled() && !familyId) {
+      const places = (await tx.query<{family_id:string}>("SELECT family_id FROM family_memberships WHERE account_id=$1 AND status='ACTIVE' ORDER BY created_at,family_id", [accountId])).rows;
+      const rows: FamilySummaryDto[] = [];
+      for (const place of places) rows.push(...await runFamilyRequest(() => {
+        setRequestPlace({accountId,familyId:place.family_id,personId:null});
+        return this.summaries(tx,accountId,place.family_id);
+      }));
+      return rows;
+    }
+    if (familySqlScopeEnabled() && familyId && requestPlace()?.familyId !== familyId) return runFamilyRequest(() => {
+      setRequestPlace({accountId,familyId,personId:null});
+      return this.summaries(tx,accountId,familyId);
+    });
     // The numbers leave out whom a private branch hides from the caller (branch-wall.ts).
     const behind = await branchHidden(tx, accountId);
     const rows = (await tx.query(

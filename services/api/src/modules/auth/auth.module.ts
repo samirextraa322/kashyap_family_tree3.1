@@ -1,4 +1,4 @@
-import { APP_CONFIG, AppConfig } from '../../platform/config/app-config';
+import { APP_CONFIG, AppConfig, severalFamiliesEnabled } from '../../platform/config/app-config';
 import { registerFamilySqlPolicy, runFamilyRequest } from '../../common/family/request-place';
 import { EmailAuthController } from './email/email-auth.controller';
 import { EmailAuthService } from './email/email-auth.service';
@@ -113,7 +113,7 @@ const isProd = process.env.NODE_ENV === 'production';
 export class AuthModule implements NestModule, OnModuleDestroy {
   private readonly unregisterSqlPolicy: () => void;
   constructor(@Inject(APP_CONFIG) config: AppConfig) {
-    this.unregisterSqlPolicy = registerFamilySqlPolicy(() => config.severalFamilies.enabled);
+    this.unregisterSqlPolicy = registerFamilySqlPolicy(() => severalFamiliesEnabled(config));
   }
   onModuleDestroy(): void { this.unregisterSqlPolicy(); }
   configure(consumer: MiddlewareConsumer): void {

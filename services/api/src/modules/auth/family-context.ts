@@ -68,7 +68,7 @@ export async function readFamilyContext(
      WHERE u.id = $1`, [accountId])).rows;
   if (places.some((p) => p.valid === false)) refuse();
   if (!places.length || !places[0].id) {
-    if (scopes.length || places[0]?.has_history) return refuse('FAMILY_NOT_CHOSEN');
+    if (scopes.length) return refuse('FAMILY_NOT_CHOSEN');
     return undefined;
   }
   const place = scopes.length ? places.find((p) => p.family_id === scopes[0]) : places.length === 1 ? places[0] : places.find((p) => p.pinned);
@@ -88,6 +88,9 @@ export async function readFamilyContext(
 export function accountContextOnly(request: FamilyScopeRequest): boolean {
   const path = (typeof request.route?.path === 'string' ? request.route.path : request.originalUrl ?? request.url ?? '')
     .split('?')[0].replace(/\/$/, '');
+  if (/^(?:\/api(?:\/v1)?)?\/families(?:\/mine)?$/.test(path)) return true;
+  if (/^(?:\/api(?:\/v1)?)?\/families\/[^/]+\/(?:leave|unlink|members\/[^/]+)$/.test(path)) return true;
+  if (/^(?:\/api(?:\/v1)?)?\/relative-invitations\/(?:open|answer|withdraw|progress)$/.test(path)) return true;
   if (/^(?:\/api(?:\/v1)?)?\/family-code-join\/(?!admin(?:\/|$))/.test(path)) return true;
   return /^(?:\/api(?:\/v1)?)?\/(?:capabilities|auth\/(?:me|logout|logout-all|sessions(?:\/[^/]+\/revoke)?|mfa\/.*)|(?:me|profile)\/(?:export|sessions(?:\/[^/]+)?|delete(?:\/keep)?|delete-challenge)|me\/families)$/.test(path);
 }

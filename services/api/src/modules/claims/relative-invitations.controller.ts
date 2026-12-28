@@ -62,8 +62,8 @@ export class RelativeInvitationsController {
 
   @Post('withdraw')
   @HttpCode(200)
-  withdraw(@CurrentUser() actor: AuthenticatedUser) {
-    return this.invitations.withdraw(actor);
+  withdraw(@CurrentUser() actor: AuthenticatedUser, @Body() body?: unknown) {
+    return this.invitations.withdraw(actor, body);
   }
 
   @Post(':id/confirm')

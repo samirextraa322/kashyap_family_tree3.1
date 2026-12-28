@@ -1,3 +1,4 @@
+import { codeIssuerOwnsPersonSql } from '../../database/repositories/family-code-waiting';
 import { familyCodeAdminSql, familyCodeSharingSql, lockFamilyCodeSharing } from '../../database/repositories/family-code-sharing';
 import { ForbiddenException } from '@nestjs/common';
 import type { PoolClient } from 'pg';
@@ -84,7 +85,7 @@ export async function findActiveCodeUse(
             AND me.is_active = TRUE AND me.is_suspended = FALSE AND me.deleted_at IS NULL
        JOIN user_accounts i ON i.id = c.issuer_account_id
             AND i.is_active = TRUE AND i.is_suspended = FALSE AND i.deleted_at IS NULL
-            AND i.person_id = c.issuer_person_id
+            AND ${codeIssuerOwnsPersonSql()}
        JOIN persons ip ON ip.id = c.issuer_person_id AND ip.is_archived = FALSE
        JOIN families f ON f.id = ip.family_id AND f.status = 'ACTIVE'
       WHERE u.account_id = $1

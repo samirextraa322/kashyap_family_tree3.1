@@ -223,3 +223,8 @@ export function validateEnvironment(env: Record<string, unknown>): Record<string
 }
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
+
+/** Missing configuration keeps the several-family rollout switched off. */
+export function severalFamiliesEnabled(config: Pick<Partial<AppConfig>, 'severalFamilies'> | undefined): boolean {
+  return config?.severalFamilies?.enabled === true;
+}

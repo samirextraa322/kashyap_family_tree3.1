@@ -1,3 +1,4 @@
+import { familySqlScopeEnabled } from '../../common/family/request-place';
 import { createHmac, randomBytes } from 'crypto';
 import { DatabaseService } from '../../database/database.service';
 import { accountFamiliesSql, FIRST_FAMILY_ID, requestFamilySql } from '../../database/repositories/families';
@@ -229,6 +230,9 @@ function eachString(value: unknown, change: (text: string) => string, depth = 0)
 
 /** Puts the wall around one request. Safe to call again for the same request. `anyPrivate`: see branchHidden. */
 export async function wallRequest(db: DatabaseService, accountId: string | null, request: Request, anyPrivate?: boolean): Promise<void> {
+  if (familySqlScopeEnabled() && /^\/families(?:\/mine)?$/.test(String(request.route?.path))) return;
+  if (familySqlScopeEnabled() && /^\/families\/:id\/(leave|unlink|members\/:accountId)$/.test(String(request.route?.path))) return;
+  if (familySqlScopeEnabled() && /^\/relative-invitations\/(open|answer|withdraw|progress)$/.test(String(request.route?.path))) return;
   // Stage 0 / Stage 1 family-code join routes validate family_code_uses and private branches
   // themselves inside the transaction (always returning 404 outside the code's family).
   // Skip pre-swapping requester route ids so accounts with a membership elsewhere,
@@ -243,6 +247,12 @@ export async function wallRequest(db: DatabaseService, accountId: string | null,
   }
   // The query is read from the address each time it is asked for, so one copy is changed and kept.
   const query = { ...(request.query as object | undefined) };
+  // This private copy selector is checked against the caller's own active place inside the join transaction.
+  // It is not an audience or a target-family selector.
+  const joining = familySqlScopeEnabled() && /^\/(claims|person-invitations\/redeem|relative-invitations\/answer)$/.test(String(request.route?.path));
+  const choice = joining && request.body && typeof request.body === 'object'
+    ? (request.body as {joinProfile?: Record<string,unknown>}).joinProfile : undefined;
+  const copyFromFamilyId = choice && typeof choice === 'object' ? choice.copyFromFamilyId : undefined;
   const parts = [request.params, query, request.body];
   const asked = new Set<string>();
   for (const part of parts) {
@@ -278,6 +288,7 @@ export async function wallRequest(db: DatabaseService, accountId: string | null,
     return stand;
   };
   for (const part of parts) eachString(part, swap);
+  if (choice && copyFromFamilyId !== undefined) choice.copyFromFamilyId = copyFromFamilyId;
   Object.defineProperty(request, 'query', { value: query, writable: true, configurable: true, enumerable: true });
   if (!res) return;
   const send = res.send.bind(res);

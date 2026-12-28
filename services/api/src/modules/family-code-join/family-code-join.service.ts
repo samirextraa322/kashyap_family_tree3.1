@@ -1,6 +1,8 @@
+import { codeIssuerOwnsPersonSql } from '../../database/repositories/family-code-waiting';
+import { saveJoinProfile, applyRequestJoinProfile } from '../../database/repositories/join-profile';
 import { familySqlScopeEnabled, setRequestPlace } from '../../common/family/request-place';
 import { familyCodeSharingSql, lockFamilyCodeSharing } from '../../database/repositories/family-code-sharing';
-import { LIVE_FAMILY_CODE_WAITING } from '../../database/repositories/family-code-waiting';
+import { liveFamilyCodeWaitingSql } from '../../database/repositories/family-code-waiting';
 import {
   BadRequestException,
   ConflictException,
@@ -186,7 +188,7 @@ export class FamilyCodeJoinService {
            FROM family_codes c
            JOIN user_accounts i ON i.id = c.issuer_account_id
                 AND i.is_active = TRUE AND i.is_suspended = FALSE AND i.deleted_at IS NULL
-                AND i.person_id = c.issuer_person_id
+                AND ${codeIssuerOwnsPersonSql()}
            JOIN persons p ON p.id = c.issuer_person_id AND p.is_archived = FALSE
            JOIN families f ON f.id = p.family_id AND f.status = 'ACTIVE'
           WHERE c.code_hash = $1
@@ -308,6 +310,7 @@ export class FamilyCodeJoinService {
       'proposedName',
       'proposedNameLanguage',
       'note',
+      ...(familySqlScopeEnabled() ? ['joinProfile'] : []),
     ]);
     const input = (body ?? {}) as Record<string, unknown>;
     const kind = input.kind;
@@ -379,7 +382,7 @@ export class FamilyCodeJoinService {
         `UPDATE family_code_join_requests r SET status = 'ENDED_CODE_REVOKED', ended_at = CURRENT_TIMESTAMP,
            updated_at = CURRENT_TIMESTAMP
           WHERE r.account_id = $1 AND r.family_id = $2 AND r.status = 'WAITING'
-            AND r.id NOT IN (${LIVE_FAMILY_CODE_WAITING}) RETURNING r.code_id`, [actor.id, anchor.family_id],
+            AND r.id NOT IN (${liveFamilyCodeWaitingSql()}) RETURNING r.code_id`, [actor.id, anchor.family_id],
       )).rows;
       for (const old of obsolete) await tx.query(
         'UPDATE family_code_uses SET ended_at = COALESCE(ended_at, CURRENT_TIMESTAMP) WHERE account_id = $1 AND code_id = $2',
@@ -490,6 +493,7 @@ export class FamilyCodeJoinService {
         throw error;
       }
 
+      await saveJoinProfile(tx, 'family_code_join_requests', row.id, actor.id, input.joinProfile);
       const admins = await activeFamilyAdmins(tx, anchor.family_id, {
         targetPersonId: anchorPersonId,
         excludeAccountId: actor.id,
@@ -1303,6 +1307,7 @@ export class FamilyCodeJoinService {
         }
       }
 
+      await applyRequestJoinProfile(tx, 'family_code_join_requests', req.id, placedPersonId!);
       const admins = await activeFamilyAdmins(tx, req.family_id, { targetPersonId: placedPersonId, excludeAccountId: req.account_id });
       const alone = await mayDecideAlone(tx, {
         actorId: actor.id, applicantId: req.account_id, familyId: req.family_id, branchAdmins: admins, others: admins,

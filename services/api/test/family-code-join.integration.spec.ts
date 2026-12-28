@@ -402,6 +402,14 @@ describe('CODE-50 family code join + half-approved stage (integration)', () => {
         const res = await request(bf.app.getHttpServer())[method as 'get' | 'post' | 'put' | 'patch' | 'delete'](concrete)
           .set('Authorization', `Bearer ${newcomer.token}`)
           .send(upper === 'GET' ? undefined : {});
+        // Several-only routes must match the absent-route response of 85c854a9 while disabled.
+        // Check their exact refusal rather than broadening the wall's allowance for other routes.
+        if (['/families/:id/leave', '/families/:id/unlink', '/families/:id/members/:accountId'].includes(routePath)) {
+          expect(res.status).toBe(404);
+          expect(res.body).toEqual({ message: `Cannot ${upper} ${concrete}`, error: 'Not Found', statusCode: 404 });
+          tested.push(`${upper} ${routePath}`);
+          continue;
+        }
         const featureOff404 = res.status === 404 && res.body?.message === 'Not Found' && !res.body?.errorCode;
         if (res.status !== 403 && !featureOff404) {
           throw new Error(`FAIL-CLOSED VIOLATION: ${upper} ${routePath} returned ${res.status} (${JSON.stringify(res.body)})`);

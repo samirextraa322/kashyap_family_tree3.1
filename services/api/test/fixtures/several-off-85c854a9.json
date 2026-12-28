@@ -1,0 +1,377 @@
+{
+  "claims-invalid": {
+    "calls": 6,
+    "status": 400,
+    "body": {
+      "message": "Invalid Target person",
+      "error": "Bad Request",
+      "statusCode": 400
+    }
+  },
+  "invitation-invalid": {
+    "calls": 6,
+    "status": 400,
+    "body": {
+      "message": "Invalid invitation token",
+      "error": "Bad Request",
+      "statusCode": 400
+    }
+  },
+  "relative-invitation-invalid": {
+    "calls": 6,
+    "status": 404,
+    "body": {
+      "errorCode": "RELATIVE_INVITE_UNAVAILABLE",
+      "message": "This invitation does not work any more. Ask your relative to send a new one."
+    }
+  },
+  "code-request-invalid": {
+    "calls": 6,
+    "status": 400,
+    "body": {
+      "errorCode": "INVALID_KIND",
+      "message": "Choose an existing person or add yourself"
+    }
+  },
+  "family-mine": {
+    "calls": 13,
+    "status": 200,
+    "body": {
+      "families": [],
+      "canStartFamily": true
+    }
+  },
+  "family-start": {
+    "calls": 36,
+    "status": 201,
+    "body": {
+      "codeSharing": "EVERYBODY",
+      "mayShareCode": true,
+      "canEditCodeSharing": true,
+      "familyId": "UUID_1",
+      "nameNepali": null,
+      "nameEnglish": "Fictional Parity Family",
+      "originPlace": null,
+      "role": "OWNER",
+      "isActive": true,
+      "personId": "UUID_2",
+      "memberCount": 1,
+      "peopleCount": 1,
+      "createdAt": "TIME",
+      "admins": [
+        {
+          "personId": "UUID_2",
+          "nameNepali": null,
+          "nameEnglish": "Fictional Parity",
+          "role": "OWNER"
+        }
+      ],
+      "canManageAdmins": true,
+      "canEdit": true,
+      "additionsCountAtOnce": true
+    }
+  },
+  "family-start-retry": {
+    "calls": 18,
+    "status": 201,
+    "body": {
+      "codeSharing": "EVERYBODY",
+      "mayShareCode": true,
+      "canEditCodeSharing": true,
+      "familyId": "UUID_1",
+      "nameNepali": null,
+      "nameEnglish": "Fictional Parity Family",
+      "originPlace": null,
+      "role": "OWNER",
+      "isActive": true,
+      "personId": "UUID_2",
+      "memberCount": 1,
+      "peopleCount": 1,
+      "createdAt": "TIME",
+      "admins": [
+        {
+          "personId": "UUID_2",
+          "nameNepali": null,
+          "nameEnglish": "Fictional Parity",
+          "role": "OWNER"
+        }
+      ],
+      "canManageAdmins": true,
+      "canEdit": true,
+      "additionsCountAtOnce": true
+    }
+  },
+  "invitation-issue": {
+    "calls": 23,
+    "status": 201,
+    "body": {
+      "id": "UUID_3",
+      "expiresAt": "TIME",
+      "status": "PENDING",
+      "alreadyIssued": false,
+      "token": "REDACTED",
+      "tokenRecovery": "RETURNED_ONCE"
+    }
+  },
+  "invitation-redeem": {
+    "calls": 30,
+    "status": 201,
+    "body": {
+      "status": "LINKED",
+      "personId": "UUID_4",
+      "alreadyRedeemed": false
+    }
+  },
+  "code-issue": {
+    "calls": 17,
+    "status": 201,
+    "body": {
+      "id": "UUID_5",
+      "createdAt": "TIME",
+      "expiresAt": "TIME",
+      "useCount": 0,
+      "maxUses": 20,
+      "code": "REDACTED"
+    }
+  },
+  "code-preview": {
+    "calls": 29,
+    "status": 200,
+    "body": {
+      "familyId": "UUID_1",
+      "familyNameNepali": null,
+      "familyNameEnglish": "Fictional Parity Family",
+      "inviterFirstName": "Fictional",
+      "peopleCount": 3,
+      "stage": "STAGE_0"
+    }
+  },
+  "code-submit": {
+    "calls": 36,
+    "status": 201,
+    "body": {
+      "id": "UUID_6",
+      "reviewState": "WAITING_FIRST_APPROVAL",
+      "firstApprovalAt": null,
+      "firstApprovalPlacement": null,
+      "familyId": "UUID_1",
+      "familyNameNepali": null,
+      "familyNameEnglish": "Fictional Parity Family",
+      "codeId": "UUID_5",
+      "accountId": "UUID_7",
+      "kind": "CLAIM_EXISTING",
+      "status": "WAITING",
+      "targetPersonId": "UUID_8",
+      "targetPersonName": "Fictional Code Place",
+      "relativePersonId": null,
+      "relativePersonName": null,
+      "relationToRelative": null,
+      "proposedName": null,
+      "proposedNameLanguage": null,
+      "note": null,
+      "issuerPersonId": "UUID_2",
+      "issuerFirstName": "Fictional",
+      "placedPersonId": null,
+      "placedByOtherPlace": false,
+      "decisionReason": null,
+      "undoUntil": null,
+      "createdAt": "TIME",
+      "decidedAt": null,
+      "endedAt": null
+    }
+  },
+  "code-withdraw": {
+    "calls": 23,
+    "status": 200,
+    "body": {
+      "id": "UUID_6",
+      "reviewState": "COMPLETED",
+      "firstApprovalAt": null,
+      "firstApprovalPlacement": null,
+      "familyId": "UUID_1",
+      "familyNameNepali": null,
+      "familyNameEnglish": null,
+      "codeId": "UUID_5",
+      "accountId": "UUID_7",
+      "kind": "CLAIM_EXISTING",
+      "status": "WITHDRAWN",
+      "targetPersonId": null,
+      "targetPersonName": null,
+      "relativePersonId": null,
+      "relativePersonName": null,
+      "relationToRelative": null,
+      "proposedName": null,
+      "proposedNameLanguage": null,
+      "note": null,
+      "issuerPersonId": null,
+      "issuerFirstName": null,
+      "placedPersonId": null,
+      "placedByOtherPlace": false,
+      "decisionReason": null,
+      "undoUntil": null,
+      "createdAt": "TIME",
+      "decidedAt": null,
+      "endedAt": "TIME"
+    }
+  },
+  "owner-handover-retry": {
+    "calls": 19,
+    "status": 200,
+    "body": {
+      "codeSharing": "EVERYBODY",
+      "mayShareCode": true,
+      "canEditCodeSharing": true,
+      "familyId": "UUID_1",
+      "nameNepali": null,
+      "nameEnglish": "Fictional Parity Family",
+      "originPlace": null,
+      "role": "OWNER",
+      "isActive": true,
+      "personId": "UUID_2",
+      "memberCount": 2,
+      "peopleCount": 3,
+      "createdAt": "TIME",
+      "admins": [
+        {
+          "personId": "UUID_2",
+          "nameNepali": null,
+          "nameEnglish": "Fictional Parity",
+          "role": "OWNER"
+        }
+      ],
+      "canManageAdmins": true,
+      "canEdit": true,
+      "additionsCountAtOnce": false
+    }
+  },
+  "relative-issue": {
+    "calls": 32,
+    "status": 201,
+    "body": {
+      "id": "UUID_9",
+      "personId": "UUID_10",
+      "createdAt": "TIME",
+      "expiresAt": "TIME",
+      "nameNe": null,
+      "nameEn": "Fictional Relative",
+      "link": "REDACTED"
+    }
+  },
+  "relative-answer": {
+    "calls": 34,
+    "status": 200,
+    "body": {
+      "status": "WAITING",
+      "person": {
+        "nameNe": null,
+        "nameEn": "Fictional Relative"
+      },
+      "inviter": {
+        "nameNe": null,
+        "nameEn": "Fictional Parity"
+      }
+    }
+  },
+  "relative-withdraw": {
+    "calls": 11,
+    "status": 200,
+    "body": {
+      "withdrawn": true
+    }
+  },
+  "claim-submit": {
+    "calls": 31,
+    "status": 201,
+    "body": {
+      "id": "UUID_11",
+      "targetPersonId": "UUID_12",
+      "targetPerson": {
+        "id": "UUID_12",
+        "primaryNameNepali": "Fictional Claim Place",
+        "primaryNameEnglish": "Fictional Claim Place",
+        "branchId": "UUID_13",
+        "branchName": "परीक्षण",
+        "gender": "MALE",
+        "livingStatus": "LIVING",
+        "generation": 3,
+        "isClaimed": false
+      },
+      "claimantUserId": "UUID_14",
+      "claimantPhoneNumber": "+9779800000005",
+      "status": "PENDING_TIER1",
+      "relationshipDescription": "Fictional identity request",
+      "knownFamilyMembers": [],
+      "statementOfTruth": true,
+      "resubmissionCount": 0,
+      "evidenceAttachments": [],
+      "version": 1,
+      "createdAt": "TIME",
+      "updatedAt": "TIME"
+    }
+  },
+  "claim-resolve": {
+    "calls": 14,
+    "status": 201,
+    "body": {
+      "outcome": "CREATED",
+      "claimId": "UUID_11"
+    }
+  },
+  "claim-withdraw": {
+    "calls": 20,
+    "status": 201,
+    "body": {
+      "id": "UUID_11",
+      "targetPersonId": "UUID_12",
+      "targetPerson": {
+        "id": "UUID_12",
+        "primaryNameNepali": "Fictional Claim Place",
+        "primaryNameEnglish": "Fictional Claim Place",
+        "branchId": "UUID_13",
+        "branchName": "परीक्षण",
+        "gender": "MALE",
+        "livingStatus": "LIVING",
+        "generation": 3,
+        "isClaimed": false
+      },
+      "claimantUserId": "UUID_14",
+      "claimantPhoneNumber": "+9779800000005",
+      "status": "WITHDRAWN",
+      "relationshipDescription": "Fictional identity request",
+      "knownFamilyMembers": [],
+      "statementOfTruth": true,
+      "resubmissionCount": 0,
+      "evidenceAttachments": [],
+      "version": 2,
+      "createdAt": "TIME",
+      "updatedAt": "TIME"
+    }
+  },
+  "leave-switch-off": {
+    "calls": 0,
+    "status": 404,
+    "body": {
+      "message": "Cannot POST /families/UUID_1/leave",
+      "error": "Not Found",
+      "statusCode": 404
+    }
+  },
+  "unlink-switch-off": {
+    "calls": 0,
+    "status": 404,
+    "body": {
+      "message": "Cannot POST /families/UUID_1/unlink",
+      "error": "Not Found",
+      "statusCode": 404
+    }
+  },
+  "member-remove-switch-off": {
+    "calls": 0,
+    "status": 404,
+    "body": {
+      "message": "Cannot DELETE /families/UUID_1/members/UUID_15",
+      "error": "Not Found",
+      "statusCode": 404
+    }
+  }
+}

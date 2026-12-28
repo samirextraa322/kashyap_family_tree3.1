@@ -236,7 +236,7 @@ export async function endMembership(tx: Queryable, accountId: string, personId: 
  * Whoever leaves a family stops looking after its branches, and their offer to do so goes. Nothing shows such a
  * row while they are away, so nobody could remove it, and it would make them an admin again on coming back.
  */
-async function forgetBranchPlaces(tx: Queryable, accountId: string, familyId: string): Promise<void> {
+export async function forgetBranchPlaces(tx: Queryable, accountId: string, familyId: string): Promise<void> {
   for (const table of ['family_branch_admins', 'family_branch_admin_offers']) {
     await tx.query(`DELETE FROM ${table} t USING family_branches b WHERE b.id = t.branch_id AND t.account_id = $1 AND b.family_id = $2`,
       [accountId, familyId]);

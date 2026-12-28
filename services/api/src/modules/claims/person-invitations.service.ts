@@ -1,3 +1,5 @@
+import { familySqlScopeEnabled, setRequestPlace } from '../../common/family/request-place';
+import { captureJoinProfile, applyJoinProfile } from '../../database/repositories/join-profile';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import { AnalyticsEventName, IssuePersonInvitationDto, PersonInvitationReceiptDto, Role } from '@kashyap/contracts';
@@ -102,13 +104,14 @@ export class PersonInvitationsService {
   }
 
   async redeem(requester: AuthenticatedUser, body: unknown) {
-    allowedFields(body, ['token']);
+    allowedFields(body, ['token', ...(familySqlScopeEnabled() ? ['joinProfile'] : [])]);
     const token = (body as any).token;
     if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(token)) throw new BadRequestException('Invalid invitation token');
     const outcome = await this.transaction(async tx => {
       const invitation = (await tx.query('SELECT * FROM person_link_invitations WHERE token_hash=$1 FOR UPDATE', [hash(token)])).rows[0];
       if (!invitation) throw new NotFoundException('Invitation unavailable');
       const { user, person } = await lockAccountAndPerson(tx, requester.id, invitation.target_person_id);
+      if (familySqlScopeEnabled() && person) setRequestPlace({accountId:requester.id,familyId:person.family_id,personId:null});
       if (!user?.is_active || user.is_suspended || user.deleted_at) throw new ForbiddenException('Active account required');
       const destination = await this.verifiedDestination(tx, user, invitation.recipient_channel);
       if (!destination || !timingSafeEqual(Buffer.from(this.recipientHash(invitation.recipient_channel, destination), 'hex'), Buffer.from(invitation.recipient_hash, 'hex'))) {
@@ -125,7 +128,9 @@ export class PersonInvitationsService {
       assertAccountCanJoin(user);
       await this.authority(tx, invitation.issuer_user_id, person, user.id);
       await assertNoOpenClaim(tx, person.id, user.id);
+      const profile = await captureJoinProfile(tx, user.id, (body as { joinProfile?: unknown }).joinProfile);
       await joinAccountToPerson(tx, this.users, user.id, person, invitation.issuer_user_id);
+      await applyJoinProfile(tx, person.id, profile);
       await tx.query('UPDATE person_link_invitations SET consumed_at=CURRENT_TIMESTAMP,consumed_by=$1 WHERE id=$2', [user.id, invitation.id]);
       // The record of the join, so a wrong one can be disputed and undone like any other.
       await tx.query(
@@ -169,7 +174,7 @@ export class PersonInvitationsService {
   async waitingForMe(requester: AuthenticatedUser): Promise<{ waiting: boolean }> {
     return this.transaction(async tx => {
       const user = (await tx.query('SELECT id,phone_number,is_phone_verified,person_id FROM user_accounts WHERE id=$1 FOR SHARE', [requester.id])).rows[0];
-      if (!user || user.person_id) return { waiting: false };
+      if (!user || (!familySqlScopeEnabled() && user.person_id)) return { waiting: false };
       for (const channel of ['PHONE', 'EMAIL']) {
         const destination = await this.verifiedDestination(tx, user, channel);
         if (!destination) continue;

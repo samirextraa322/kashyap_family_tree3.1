@@ -1,3 +1,4 @@
+import { familySqlScopeEnabled } from '../../common/family/request-place';
 import { inFamilySql } from './families';
 
 /** A waiting row whose entry code still works. History alone never prevents starting again. */
@@ -18,4 +19,16 @@ export const LIVE_FAMILY_CODE_WAITING = `SELECT r.id FROM family_code_join_reque
 export function notFormerCodeFamilySql(account: string, family: string): string {
   return `(NOT EXISTS (SELECT 1 FROM family_code_join_requests h WHERE h.account_id = ${account} AND h.family_id = ${family})
     OR ${inFamilySql(account, family)})`;
+}
+
+/** Code provenance belongs to its issuer's place, never the account's legacy pin. */
+export function codeIssuerOwnsPersonSql(account = 'i'): string {
+  return familySqlScopeEnabled()
+    ? `EXISTS (SELECT 1 FROM family_memberships issuer_place JOIN persons issuer_person ON issuer_person.id=issuer_place.person_id AND issuer_person.family_id=issuer_place.family_id
+        WHERE issuer_place.account_id=${account}.id AND issuer_place.person_id=c.issuer_person_id AND issuer_place.status='ACTIVE'
+          AND issuer_person.claimed_user_id=${account}.id AND issuer_person.is_claimed)`
+    : `${account}.person_id = c.issuer_person_id`;
+}
+export function liveFamilyCodeWaitingSql(): string {
+  return LIVE_FAMILY_CODE_WAITING.replace('issuer.person_id = c.issuer_person_id', codeIssuerOwnsPersonSql('issuer'));
 }

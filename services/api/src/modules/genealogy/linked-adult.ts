@@ -1,3 +1,4 @@
+import { accountPersonSql, familySqlScopeEnabled } from '../../common/family/request-place';
 import { ForbiddenException } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { assertNotOnTrial } from '../../database/repositories/qr-trial';
@@ -10,7 +11,7 @@ import { MinorPolicyService, minorNotAllowed } from '../profile';
  */
 export async function linkedAdultPersonId(tx: PoolClient, minorPolicy: MinorPolicyService, accountId: string): Promise<string> {
   const row = (await tx.query<{ person_id: string | null; is_active: boolean; is_suspended: boolean; deleted_at: Date | null; verified: boolean }>(
-    `SELECT u.person_id, u.is_active, u.is_suspended, u.deleted_at,
+    `SELECT ${familySqlScopeEnabled() ? accountPersonSql('u') + ' AS person_id' : 'u.person_id'}, u.is_active, u.is_suspended, u.deleted_at,
             (u.is_phone_verified OR u.created_by_qr_at IS NOT NULL OR EXISTS (SELECT 1 FROM account_email_identities e
                WHERE e.user_id = u.id AND e.verified_at IS NOT NULL)) AS verified
        FROM user_accounts u WHERE u.id = $1 FOR SHARE`,

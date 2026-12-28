@@ -1,3 +1,6 @@
+import { familySqlScopeEnabled } from '../../common/family/request-place';
+import { accountPersonInFamily } from './person-join';
+import { saveJoinProfile, applyRequestJoinProfile } from '../../database/repositories/join-profile';
 import { anyPrivateBranch, asBranchReviewer, looksAfterPrivateBranch, requestBranch, seesRequest } from '../../database/repositories/branch-wall';
 import { assertSomebodyCanDecide, claimDecidableAlone } from '../../database/repositories/addition-reviewers';
 import { ALONE_NOTE, holdFamilyAdmins, recordAloneDecision } from '../../database/repositories/second-person';
@@ -214,8 +217,8 @@ export class ClaimsService {
     };
   }
 
-  async submitClaim(claimantUserId: string, dto: SubmitClaimDto): Promise<ClaimDetailDto> {
-    if(dto?.creationKey!==undefined){uuid(dto.creationKey,'creation key');allowedFields(dto,['creationKey','targetPersonId','relationshipDescription','knownFamilyMembers','evidenceAttachments','statementOfTruth']);}
+  async submitClaim(claimantUserId: string, dto: SubmitClaimDto & { joinProfile?: unknown }): Promise<ClaimDetailDto> {
+    if(dto?.creationKey!==undefined){uuid(dto.creationKey,'creation key');allowedFields(dto,['creationKey','targetPersonId','relationshipDescription','knownFamilyMembers','evidenceAttachments','statementOfTruth', ...(familySqlScopeEnabled() ? ['joinProfile'] : [])]);}
     if (dto?.statementOfTruth!==true) {
       throw new BadRequestException({
         errorCode: ErrorCode.INSUFFICIENT_EVIDENCE,
@@ -249,7 +252,7 @@ export class ClaimsService {
         if(closure)throw new ConflictException(closure.payload_hash===claimCreationFingerprint(dto)
           ? 'Claim creation attempt is permanently closed' : 'Creation key already used with a different claim');
       }
-      if (user.person_id) {
+      if (user.person_id && !familySqlScopeEnabled()) {
         throw new ConflictException({
           errorCode: ErrorCode.PERSON_ALREADY_LINKED,
           message: 'Claimant account is already linked to a person in the tree',
@@ -280,6 +283,8 @@ export class ClaimsService {
         });
       }
 
+      if (familySqlScopeEnabled() && await accountPersonInFamily(client, claimantUserId, person.family_id)) throw new ConflictException('Account already has a place in this family');
+
       // 3. Check if active claim exists on target person
       const activeClaimRes = await client.query(
         `SELECT * FROM profile_claims 
@@ -298,10 +303,10 @@ export class ClaimsService {
       // 4. Check if claimant already has an active claim
       const userActiveClaimRes = await client.query(
         `SELECT * FROM profile_claims 
-         WHERE claimant_user_id = $1 
+         WHERE claimant_user_id = $1 ${familySqlScopeEnabled() ? 'AND target_person_id IN (SELECT id FROM persons WHERE family_id=(SELECT family_id FROM persons WHERE id=$2::uuid))' : ''}
            AND status IN ('PENDING_TIER1', 'PENDING_TIER2', 'CORRECTION_REQUESTED', 'RESUBMITTED', 'ESCALATED')
          LIMIT 1`,
-        [claimantUserId],
+        [claimantUserId, ...(familySqlScopeEnabled() ? [dto.targetPersonId] : [])],
       );
       if (userActiveClaimRes.rows.length > 0) {
         throw new ConflictException({
@@ -325,6 +330,7 @@ export class ClaimsService {
         ],
       );
       const claim = insertClaimRes.rows[0];
+      await saveJoinProfile(client, 'profile_claims', claim.id, claimantUserId, dto.joinProfile);
 
       // 5.5 Validate evidence ownership and clean quarantine status
       await this.validateEvidenceAttachments(client, claimantUserId, dto.evidenceAttachments);
@@ -809,6 +815,7 @@ export class ClaimsService {
         }
 
         await joinAccountToPerson(client, this.userRepo, claimantUser.id, targetPerson, actor.id);
+        await applyRequestJoinProfile(client, 'profile_claims', claimId, targetPerson.id);
 
         const updatedRes = await client.query<ClaimRecord>(
           `UPDATE profile_claims 
@@ -1675,7 +1682,7 @@ export function claimCreationFingerprint(dto:SubmitClaimDto):string{
 
 /** Syntax-only validation: resolution must not depend on the current availability of referenced records. */
 function validateClaimResolutionIntent(dto: ResolveClaimCreationDto): void {
-  allowedFields(dto,['creationKey','targetPersonId','relationshipDescription','knownFamilyMembers','evidenceAttachments','statementOfTruth']);
+  allowedFields(dto,['creationKey','targetPersonId','relationshipDescription','knownFamilyMembers','evidenceAttachments','statementOfTruth', ...(familySqlScopeEnabled() ? ['joinProfile'] : [])]);
   uuid(dto.creationKey,'creation key'); uuid(dto.targetPersonId,'target person');
   if (dto.statementOfTruth !== true) throw new BadRequestException('Must agree to statement of truth');
   if (typeof dto.relationshipDescription !== 'string' || !dto.relationshipDescription.trim() || dto.relationshipDescription.trim().length > 2000)

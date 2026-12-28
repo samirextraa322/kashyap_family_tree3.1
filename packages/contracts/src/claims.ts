@@ -1,3 +1,4 @@
+import type { FamilyJoinProfileChoice } from './families.js';
 // ============================================================================
 // Claim & Verification Contracts
 // ============================================================================
@@ -6,6 +7,8 @@ import { ClaimStatus, DisputeStatus } from './enums.js';
 import { PersonSummaryDto } from './genealogy.js';
 
 export interface SubmitClaimDto {
+  /** Optional private name/photo choice while several-family joining is enabled. */
+  joinProfile?: FamilyJoinProfileChoice;
   /** Account-bound retry identity for initial claim creation. */
   creationKey?: string;
   targetPersonId: string;

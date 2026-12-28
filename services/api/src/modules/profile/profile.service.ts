@@ -22,7 +22,7 @@ import {
   Optional,
   ConflictException,
 } from '@nestjs/common';
-import { APP_CONFIG, AppConfig } from '../../platform/config/app-config';
+import { APP_CONFIG, AppConfig, severalFamiliesEnabled } from '../../platform/config/app-config';
 import { ApplicationSettingsService } from '../application-settings';
 import { readPersonalProfile, validatePersonalProfile } from './profile-onboarding';
 import { MINOR_LOCK_REASON, MINOR_MAX_SCOPE, MinorPrivacyField, Queryable, isMinor, loadAccountBirthDate, minorVisibilityLocked, scopeExceeds, selfReportedAdBirthDate, todayInNepal, turnedAdultSince } from './minor-policy';
@@ -84,7 +84,7 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
   private deletionTimer?: NodeJS.Timeout;
   private deletionWork?: Promise<number>;
   async onModuleInit() {
-    if (this.appConfig?.severalFamilies.enabled) {
+    if (severalFamiliesEnabled(this.appConfig)) {
       await this.db.query('SELECT initialize_family_photo(id) FROM user_accounts WHERE NOT family_photo_initialized ORDER BY id');
     }
     if (process.env.NODE_ENV !== 'test' && runsBackgroundJobs()) {
@@ -122,7 +122,7 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
     const user = await this.userRepo.findById(userId, client);
     if (!user) throw new NotFoundException('User account not found');
 
-    const place = this.appConfig?.severalFamilies.enabled ? requestPlace() : undefined;
+    const place = severalFamiliesEnabled(this.appConfig) ? requestPlace() : undefined;
     if (place?.accountId === userId) {
       user.person_id = place.personId;
       user.avatar_asset_id = place.personId
@@ -687,7 +687,7 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
     const result=await this.db.transaction(async client=>{
       const account=(await client.query('SELECT avatar_asset_id FROM user_accounts WHERE id=$1 FOR UPDATE',[userId])).rows[0];
       if(!account)throw new NotFoundException('User account not found');
-      if (this.appConfig?.severalFamilies.enabled) {
+      if (severalFamiliesEnabled(this.appConfig)) {
         const place = this.photoPlace(userId);
         await client.query('SELECT initialize_family_photo($1)', [userId]);
         const own = (await client.query<{ avatar_asset_id: string | null }>(
@@ -701,13 +701,18 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
       const asset=(await client.query('SELECT * FROM media_assets WHERE id=$1 FOR UPDATE',[account.avatar_asset_id])).rows[0];
       if(!asset||asset.uploader_user_id!==userId||asset.bucket!=='private-profiles')throw new ForbiddenException('Photo ownership mismatch');
       const evidence=await client.query('SELECT 1 FROM claim_evidence_attachments WHERE media_asset_id=$1 LIMIT 1',[asset.id]);
-      const otherEvidence = this.appConfig?.severalFamilies.enabled
+      const otherEvidence = severalFamiliesEnabled(this.appConfig)
         ? (await client.query('SELECT 1 FROM change_request_evidence_attachments WHERE media_asset_id=$1 LIMIT 1', [asset.id])).rows.length > 0 : false;
       const retainedForEvidence=evidence.rows.length>0||otherEvidence||asset.retention_status==='LEGAL_HOLD';
-      if (this.appConfig?.severalFamilies.enabled) await this.writePhoto(client, userId, null);
+      if (severalFamiliesEnabled(this.appConfig)) await this.writePhoto(client, userId, null);
       else await client.query('UPDATE user_accounts SET avatar_asset_id=NULL,updated_at=NOW() WHERE id=$1',[userId]);
-      const stillUsed = this.appConfig?.severalFamilies.enabled
-        ? (await client.query('SELECT 1 FROM persons WHERE avatar_asset_id=$1 UNION ALL SELECT 1 FROM user_accounts WHERE avatar_asset_id=$1 LIMIT 1', [asset.id])).rows.length > 0 : false;
+      const stillUsed = severalFamiliesEnabled(this.appConfig)
+        ? (await client.query(`SELECT 1 FROM persons WHERE avatar_asset_id=$1
+           UNION ALL SELECT 1 FROM user_accounts WHERE avatar_asset_id=$1
+           UNION ALL SELECT 1 FROM profile_claims WHERE join_profile IS NOT NULL AND join_profile->>'avatar'=$1::text
+           UNION ALL SELECT 1 FROM family_code_join_requests WHERE join_profile IS NOT NULL AND join_profile->>'avatar'=$1::text
+           UNION ALL SELECT 1 FROM relative_invitations WHERE join_profile IS NOT NULL AND join_profile->>'avatar'=$1::text
+           LIMIT 1`, [asset.id])).rows.length > 0 : false;
       if(!retainedForEvidence && !stillUsed){
         await client.query("UPDATE media_assets SET retention_status='DELETED' WHERE id=$1",[asset.id]);
         await client.query("INSERT INTO media_deletion_queue(asset_id,storage_path,status) VALUES($1,$2,'PENDING')",[asset.id,asset.storage_path]);
@@ -728,7 +733,7 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
 
   /** The caller holds the account row, shared with activation and account deletion. */
   private async writePhoto(client: import('pg').PoolClient, userId: string, assetId: string | null): Promise<void> {
-    if (!this.appConfig?.severalFamilies.enabled) {
+    if (!severalFamiliesEnabled(this.appConfig)) {
       await client.query('UPDATE user_accounts SET avatar_asset_id=$1,updated_at=NOW() WHERE id=$2', [assetId,userId]);
       return;
     }

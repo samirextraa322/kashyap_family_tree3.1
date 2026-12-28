@@ -1,3 +1,4 @@
+import type { FamilyJoinProfileChoice } from './families.js';
 export interface IssuePersonInvitationDto {
   creationKey: string;
   personId: string;
@@ -14,7 +15,7 @@ export interface PersonInvitationReceiptDto {
   alreadyIssued: boolean;
   tokenRecovery: 'RETURNED_ONCE' | 'REVOKE_AND_REISSUE';
 }
-export interface RedeemPersonInvitationDto { token: string; }
+export interface RedeemPersonInvitationDto { token: string; joinProfile?: FamilyJoinProfileChoice; }
 export interface PersonInvitationRedemptionDto { status: 'LINKED'; personId: string; alreadyRedeemed: boolean; }
 
 /** What the invited person is to the member who invites. */
@@ -88,3 +89,8 @@ export interface AdminLaterThroughDto {
   standing: boolean;
 }
 export interface AdminRelativeInvitationPageDto { items: AdminRelativeInvitationDto[]; nextCursor: string | null; }
+
+/** Private requester intent. The family sees the chosen details only after approval. */
+export interface AnswerRelativeInvitationDto { token: string; isMe: boolean; joinProfile?: FamilyJoinProfileChoice; }
+/** Explicit target for a waiting invitation while already placed in another family. */
+export interface WithdrawRelativeInvitationDto { familyId?: string; }

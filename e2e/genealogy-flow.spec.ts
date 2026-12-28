@@ -23,7 +23,7 @@ test.describe('End-to-End Genealogy, Tree & Duplicate Governance Flow (Milestone
     await page.click('button[type="submit"]');
 
     await expect(page).toHaveURL(/\/$/);
-    await expect(page.locator('text=Home dashboard')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Home dashboard', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Account menu' })).toContainText('Super Admin');
 
     const token = await currentToken(page);

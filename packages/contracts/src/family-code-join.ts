@@ -1,3 +1,4 @@
+import type { FamilyJoinProfileChoice } from './families.js';
 /**
  * Join with a family code + half-approved stage (docs/20-Many-Families-Plan.md, decisions 23 & 24).
  * Behind `familyCodeJoin` (FAMILY_CODE_JOIN_ENABLED).
@@ -60,6 +61,8 @@ export interface FamilyCodeNamesTreeDto {
 }
 
 export interface SubmitFamilyCodeJoinRequestDto {
+  /** Optional private name/photo choice while several-family joining is enabled. */
+  joinProfile?: FamilyJoinProfileChoice;
   kind: FamilyCodeJoinRequestKind;
   /** Required when kind === 'CLAIM_EXISTING'. */
   targetPersonId?: string;

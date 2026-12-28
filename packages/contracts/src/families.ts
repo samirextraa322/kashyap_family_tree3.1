@@ -210,3 +210,10 @@ export interface FamilyConnectionDto {
 export interface FamilyConnectionsDto {
   connections: FamilyConnectionDto[];
 }
+
+/** FAMILY_SEVERAL_ENABLED only. A private one-time choice, never included in family-facing replies.
+ * Copy requires the account's own active placed membership. Later edits remain local.
+ */
+export type FamilyJoinProfileChoice =
+  | { copyFromFamilyId: string; fullName?: never; nameLanguage?: never; photoAssetId?: never }
+  | { copyFromFamilyId?: never; fullName?: string; nameLanguage?: 'en' | 'ne'; photoAssetId?: string | null };
