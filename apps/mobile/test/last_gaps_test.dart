@@ -387,6 +387,17 @@ void main() {
       });
     }
 
+    testWidgets('the plain invitation is sent when the server did not answer',
+        (tester) async {
+      final calls = listen(tester);
+      final family = _Family(capabilities: null);
+      await show(tester, AccessInviteScreen(api: family.api()));
+      expect(find.byKey(const Key('invite-code-load-retry')), findsOneWidget);
+      await press(tester, find.byKey(const Key('access-invite-share')));
+      expect(calls.single.method, 'shareText');
+      expect(family.writes, isEmpty);
+    });
+
     testWidgets('the woven strip is on the picture sent, not on the screen',
         (tester) async {
       Uint8List? sent;

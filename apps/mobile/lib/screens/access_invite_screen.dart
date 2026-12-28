@@ -391,6 +391,10 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
   /// The code to send: the one made on this page, else a new one. Null when
   /// this account cannot make one; throws when making it failed.
   Future<String?> _codeToShare() async {
+    // No answer from the server: the plain invitation can still be sent.
+    if (identical(await widget.api.capabilities(), Capabilities.none)) {
+      return null;
+    }
     if (!await _mayHaveCodes() || !_current) return null;
     final made = _made;
     if (made != null && made.expiresAt.isAfter(DateTime.now())) {
@@ -1085,9 +1089,10 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
                       key: const Key('invite-links-off'))),
             if (!_codesChecked && _codesLoading)
               _codePlaceholder(context)
-            else if (!_codesChecked && _codesFailed)
-              _codeRetry(context)
-            else if (_sharingFamily?.mayShareCode != false)
+            else if (!_codesChecked && _codesFailed) ...[
+              _codeRetry(context),
+              _hero(context),
+            ] else if (_sharingFamily?.mayShareCode != false)
               _hero(context),
             if (_shareError != null)
               Padding(
