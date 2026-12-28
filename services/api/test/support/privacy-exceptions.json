@@ -1,0 +1,8 @@
+[
+  {"routes":["GET /auth/me","GET /families/mine","GET /families","GET /me/families"],"decision":28,"permission":"Only the caller's own place identifiers, family labels, local name and assigned branch may span places. No relatives or content are exempt."},
+  {"routes":["GET /me/export","GET /profile/export"],"decision":28,"test":"T11","permission":"The caller's own historical places, authored records, submitted claims, received notices and authorized chat participation are account data. Other people's profile fields are never exempt."},
+  {"routes":["POST /families/:id/leave","POST /families/:id/unlink"],"decision":5,"permission":"An explicitly addressed own place can be left without selecting it first. A conflicting selector must refuse; owner handover and membership checks remain mandatory."},
+  {"routes":["GET /chat/conversations","GET /chat/conversations/:id","GET /chat/conversations/:id/messages"],"decision":28,"permission":"Existing account-level DIRECT conversations with family_id NULL remain account communications. This fixture's marked conversations have source families and are not exempt."},
+  {"routes":["GET /genealogy/people/:id","GET /genealogy/people/:id/tree","GET /genealogy/people/:id/photo"],"decision":12,"permission":"Only an independently approved household connection can cross a private branch boundary. These A/B fixtures have no approved connection; no cross-family canary is exempt."},
+  {"routes":["GET /family-code-join/tree","GET /family-code-join/requests/:id/feed"],"decision":24,"permission":"A waiting user's source-family read access follows the existing code feature gate. It grants no full membership, messaging or administration; no B data is exempt for waiting A."}
+]

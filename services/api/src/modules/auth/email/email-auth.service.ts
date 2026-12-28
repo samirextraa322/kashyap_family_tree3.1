@@ -27,6 +27,7 @@ import { EmailProvider } from './email-provider';
 import { VerifyEmailOtpDto } from './email.dto';
 
 export function normalizeEmail(value: string): string {
+  if (typeof value !== 'string') throw new BadRequestException('Enter a valid email address');
   const email = value.trim().toLowerCase();
   // No Gmail dot/plus rewriting. Only conservative ASCII mailbox identities are supported.
   if (email.length > 254 || !/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,63}$/.test(email)) {

@@ -1,3 +1,5 @@
+import { selfPersonForUpdate } from '../../common/family/self-person';
+import { profileAssetScopeSql } from '../../common/family/profile-asset-scope';
 import { requestPlace } from '../../common/family/request-place';
 import { assertNoFamilyLeftOwnerless } from '../../database/repositories/families';
 import { applyDueFirstEmails, noWayBackSql } from '../../database/repositories/qr-first-email';
@@ -154,8 +156,12 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
     // Let every started read finish or fail before answering.
     if (!client) await Promise.all([rolesRead, personRead, prefRead, minorRead] as Promise<unknown>[]);
     const rolesRes = await settle(rolesRead);
-    const roles: Role[] = rolesRes.rows.map((r: any) => r.role as Role);
-    const roleAssignments = rolesRes.rows.map((r: any) => ({
+    const roles: Role[] = place?.accountId === userId
+      ? [...new Set([place.personId ? Role.VERIFIED_MEMBER : Role.REGISTERED_USER, ...(place.roleAssignments ?? []).map(r => r.role as Role)])]
+      : rolesRes.rows.map((r: any) => r.role as Role);
+    const roleAssignments = place?.accountId === userId
+      ? (place.roleAssignments ?? []).map(r => ({role:r.role as Role,branchId:r.branchId ?? undefined,familyId:r.familyId ?? undefined}))
+      : rolesRes.rows.map((r: any) => ({
       role: r.role as Role,
       branchId: r.branch_id || undefined,
     }));
@@ -342,6 +348,7 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
   }
 
   async updateProfile(userId: string, dto: any) {
+    if (severalFamiliesEnabled(this.appConfig)) allowedFields(dto, ['currentAddress','current_address','occupation','education','biography','privacy','privacySettings','preferences']);
     // Column widths: say so plainly instead of failing the write.
     for (const [key, limit] of [['currentAddress', 255], ['current_address', 255], ['occupation', 150], ['education', 150], ['biography', 5000]] as const) {
       const value = dto?.[key];
@@ -361,7 +368,7 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
         await this.updatePrivacySettings(userId, dto.privacy || dto.privacySettings, client);
       }
 
-      let personId = user.person_id;
+      let personId = await selfPersonForUpdate(client, userId, user.person_id);
       let targetPerson: any = null;
       if (personId) {
         targetPerson = await this.personRepo.findById(personId, false, client);
@@ -479,6 +486,7 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
       );
       const existing = existingRes.rows[0];
       if (!existing) throw new NotFoundException('User not found');
+      existing.person_id = await selfPersonForUpdate(txClient, userId, existing.person_id);
       const previousOptOut = Boolean(existing.analytics_opt_out);
       const nextOptOut = dto.analyticsOptOut !== undefined ? dto.analyticsOptOut : previousOptOut;
       const person = existing.person_id ? (await txClient.query(
@@ -541,6 +549,7 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
       );
       const user = updatedUserRes.rows[0];
       if (!user) throw new NotFoundException('User not found');
+      if (severalFamiliesEnabled(this.appConfig)) user.person_id = existing.person_id;
 
       if (user.person_id) {
         await txClient.query(
@@ -780,7 +789,7 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
     }
 
     uuid(assetId,'media asset');
-    const assetRes = await this.db.query('SELECT * FROM media_assets WHERE id = $1', [assetId]);
+    const assetRes = await this.db.query('SELECT * FROM media_assets WHERE id = $1' + profileAssetScopeSql(), [assetId]);
     const asset = assetRes.rows[0];
     if (!asset) {
       throw new NotFoundException('Media asset not found');
@@ -1146,6 +1155,7 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
     dto: NotificationPreferencesDto,
     client?: any,
   ): Promise<NotificationPreferencesDto> {
+    if (severalFamiliesEnabled(this.appConfig)) allowedFields(dto, ['pushEnabled','smsEnabled','emailEnabled','familyEventsEnabled','juthoAlertsEnabled','communityPostsEnabled','birthdaysEnabled']);
     await this.db.query(
       `INSERT INTO notification_preferences (
         user_id, push_enabled, sms_enabled, email_enabled, 
@@ -1170,7 +1180,8 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
       ],
       client,
     );
-    return dto;
+    const fields = ['pushEnabled','smsEnabled','emailEnabled','familyEventsEnabled','juthoAlertsEnabled','communityPostsEnabled','birthdaysEnabled'];
+    return Object.fromEntries(Object.entries(dto).filter(([key]) => fields.includes(key))) as unknown as NotificationPreferencesDto;
   }
 
   async getSessions(userId: string): Promise<UserSessionDto[]> {

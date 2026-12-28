@@ -1,6 +1,7 @@
 import { requestPlace } from '../../common/family/request-place';
 import { allowedFields } from '../../common/validation/request-fields';
 import {
+  BadRequestException,
   Controller,
   Get,
   Post,
@@ -308,6 +309,7 @@ export class GenealogyController {
     @Body() dto: EvaluatePersonDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<Array<{ person: PersonSummaryDto; score: number; signals: any }>> {
+    if (!dto || !Array.isArray(dto.names)) throw new BadRequestException('A name is required to look for matches');
     return this.duplicateService.evaluateProposedPerson(dto, this.extractViewer(user));
   }
 

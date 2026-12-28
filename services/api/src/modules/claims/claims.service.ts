@@ -1,3 +1,4 @@
+import { profileAssetScopeSql } from '../../common/family/profile-asset-scope';
 import { accountPersonSql } from '../../common/family/request-place';
 import { familySqlScopeEnabled } from '../../common/family/request-place';
 import { accountPersonInFamily } from './person-join';
@@ -149,7 +150,7 @@ export class ClaimsService {
       throw new UnauthorizedException('Authentication required to access evidence asset');
     }
 
-    const assetRes = await this.db.query('SELECT * FROM media_assets WHERE id = $1', [assetId]);
+    const assetRes = await this.db.query('SELECT * FROM media_assets WHERE id = $1' + profileAssetScopeSql(), [assetId]);
     const asset = assetRes.rows[0];
     if (!asset) {
       throw new NotFoundException('Evidence media asset not found');

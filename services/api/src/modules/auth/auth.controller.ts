@@ -1,3 +1,5 @@
+import { familySqlScopeEnabled } from '../../common/family/request-place';
+import { allowedFields } from '../../common/validation/request-fields';
 import {
   Controller,
   Post,
@@ -314,6 +316,7 @@ export class AuthController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: AssignRoleDto,
   ): Promise<UserRoleAssignmentDto> {
+    if (familySqlScopeEnabled()) allowedFields(dto, ['userId','role','branchId']);
     return this.authService.assignUserRole(user.id, user.roles, dto.userId, dto.role, dto.branchId);
   }
 
@@ -327,6 +330,7 @@ export class AuthController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: RevokeRoleDto,
   ): Promise<{ success: boolean }> {
+    if (familySqlScopeEnabled()) allowedFields(dto, ['userId','role','branchId']);
     return this.authService.revokeUserRole(user.id, user.roles, dto.userId, dto.role, dto.branchId);
   }
 

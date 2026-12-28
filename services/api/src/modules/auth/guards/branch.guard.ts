@@ -38,7 +38,7 @@ export class BranchGuard implements CanActivate {
       if (!primaryPerson) {
         throw new NotFoundException({
           errorCode: ErrorCode.PERSON_NOT_FOUND,
-          message: `Target person with id ${personId} not found.`,
+          message: 'Person not found.',
         });
       }
 
@@ -56,7 +56,7 @@ export class BranchGuard implements CanActivate {
       if (authoritativeBranchId && suppliedBranchId && suppliedBranchId !== authoritativeBranchId) {
         throw new ForbiddenException({
           errorCode: ErrorCode.BRANCH_MISMATCH,
-          message: `Branch mismatch: Supplied branchId (${suppliedBranchId}) does not match authoritative branch (${authoritativeBranchId}) of target record.`,
+          message: 'Branch mismatch: Supplied branch does not match the target record.',
           messageNepali: 'शाखा बेमेल: प्रदान गरिएको शाखा आईडी रेकर्डको आधिकारिक शाखासँग मेल खाँदैन।',
         });
       }
@@ -65,7 +65,7 @@ export class BranchGuard implements CanActivate {
       if (!mayAdminister(user, authoritativeBranchId)) {
         throw new ForbiddenException({
           errorCode: ErrorCode.BRANCH_MISMATCH,
-          message: `Branch mismatch: You do not possess administrative authority for branch ${authoritativeBranchId} (BR-GOV-005).`,
+          message: 'Branch mismatch: You do not have administrative authority for this branch.',
           messageNepali: 'शाखा बेमेल: तपाईंसँग यस शाखाको लागि प्रशासनिक अधिकार छैन।',
         });
       }
@@ -78,7 +78,7 @@ export class BranchGuard implements CanActivate {
         if (!parentPerson) {
           throw new NotFoundException({
             errorCode: ErrorCode.PERSON_NOT_FOUND,
-            message: `Parent person with id ${parentId} not found.`,
+            message: 'Person not found.',
           });
         }
 
@@ -86,7 +86,7 @@ export class BranchGuard implements CanActivate {
         if (!mayAdminister(user, parentBranchId)) {
           throw new ForbiddenException({
             errorCode: ErrorCode.BRANCH_MISMATCH,
-            message: `Cross-branch relationship mismatch: Caller lacks administrative authority for parent branch ${parentBranchId} (GEN-002).`,
+            message: 'You do not have administrative authority for the parent branch.',
             messageNepali: 'अन्तर-शाखा सम्बन्ध बेमेल: तपाईंसँग आमाबुबाको शाखाको लागि प्रशासनिक अधिकार छैन।',
           });
         }
@@ -99,7 +99,7 @@ export class BranchGuard implements CanActivate {
         if (!spousePerson) {
           throw new NotFoundException({
             errorCode: ErrorCode.PERSON_NOT_FOUND,
-            message: `Spouse person with id ${spouseId} not found.`,
+            message: 'Person not found.',
           });
         }
 
@@ -107,7 +107,7 @@ export class BranchGuard implements CanActivate {
         if (!mayAdminister(user, spouseBranchId)) {
           throw new ForbiddenException({
             errorCode: ErrorCode.BRANCH_MISMATCH,
-            message: `Cross-branch relationship mismatch: Caller lacks administrative authority for spouse branch ${spouseBranchId} (GEN-002).`,
+            message: 'You do not have administrative authority for the spouse branch.',
             messageNepali: 'अन्तर-शाखा सम्बन्ध बेमेल: तपाईंसँग जीवनसाथीको शाखाको लागि प्रशासनिक अधिकार छैन।',
           });
         }
@@ -128,7 +128,7 @@ export class BranchGuard implements CanActivate {
     if (!mayAdminister(user, targetBranchId)) {
       throw new ForbiddenException({
         errorCode: ErrorCode.BRANCH_MISMATCH,
-        message: `Branch mismatch: You do not possess administrative authority for branch ${targetBranchId} (BR-GOV-005).`,
+        message: 'Branch mismatch: You do not have administrative authority for this branch.',
         messageNepali: 'शाखा बेमेल: तपाईंसँग यस शाखाको लागि प्रशासनिक अधिकार छैन।',
       });
     }
@@ -142,13 +142,13 @@ export class BranchGuard implements CanActivate {
           if (!parentPerson) {
             throw new NotFoundException({
               errorCode: ErrorCode.PERSON_NOT_FOUND,
-              message: `Parent person with id ${pId} not found.`,
+              message: 'Person not found.',
             });
           }
           if (!mayAdminister(user, parentPerson.branch_id)) {
             throw new ForbiddenException({
               errorCode: ErrorCode.BRANCH_MISMATCH,
-              message: `Cross-branch relationship mismatch: Caller lacks administrative authority for parent branch ${parentPerson.branch_id} (GEN-002).`,
+              message: 'You do not have administrative authority for the parent branch.',
               messageNepali: 'अन्तर-शाखा सम्बन्ध बेमेल: तपाईंसँग आमाबुबाको शाखाको लागि प्रशासनिक अधिकार छैन।',
             });
           }
@@ -165,13 +165,13 @@ export class BranchGuard implements CanActivate {
           if (!spousePerson) {
             throw new NotFoundException({
               errorCode: ErrorCode.PERSON_NOT_FOUND,
-              message: `Spouse person with id ${sId} not found.`,
+              message: 'Person not found.',
             });
           }
           if (!mayAdminister(user, spousePerson.branch_id)) {
             throw new ForbiddenException({
               errorCode: ErrorCode.BRANCH_MISMATCH,
-              message: `Cross-branch relationship mismatch: Caller lacks administrative authority for spouse branch ${spousePerson.branch_id} (GEN-002).`,
+              message: 'You do not have administrative authority for the spouse branch.',
               messageNepali: 'अन्तर-शाखा सम्बन्ध बेमेल: तपाईंसँग जीवनसाथीको शाखाको लागि प्रशासनिक अधिकार छैन।',
             });
           }
