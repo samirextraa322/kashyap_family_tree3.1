@@ -523,7 +523,7 @@ class GenealogyApiService {
     return true;
   }
 
-  Future<http.Response> _send(String method, Uri uri, {String? body, bool authenticated = true, String? boundAccountId, int? boundSessionGeneration, Map<String, String>? headers, List<int>? bytes}) async {
+  Future<http.Response> _send(String method, Uri uri, {String? body, bool authenticated = true, String? boundAccountId, int? boundSessionGeneration, Map<String, String>? headers, List<int>? bytes, bool offUiThread = false}) async {
     // Rotation preserves this generation; replacement sign-in, restore and
     // clearing do not. Never replay an older user's request in a new session.
     final requestGeneration = boundSessionGeneration ?? (authenticated ? _sessionGeneration : null);
@@ -562,7 +562,7 @@ class GenealogyApiService {
     }
     if (authenticated) {
       final generation = _sessionGeneration;
-      await _remember(method, uri, response);
+      await _remember(method, uri, response, offUiThread);
       if (generation != _sessionGeneration) { throw StateError('Session changed during request'); }
     }
     return response;
@@ -588,7 +588,7 @@ class GenealogyApiService {
 
   /// Keeps the answers a screen can draw again later, and drops at once what
   /// the server now refuses.
-  Future<void> _remember(String method, Uri uri, http.Response response) async {
+  Future<void> _remember(String method, Uri uri, http.Response response, bool offUiThread) async {
     final full = uri.toString();
     if (!full.startsWith(baseUrl)) { return; }
     // An empty query leaves a bare '?' behind.
@@ -612,7 +612,9 @@ class GenealogyApiService {
           await lastSeen.remove(path);
         }
       } else if (method == 'GET' && status == 200 && keepsLastSeen(path)) {
-        final copy = lastSeenCopy(path, await decodeJsonMaybeCompute(response.body));
+        final copy = lastSeenCopy(path, offUiThread
+          ? await decodeJsonMaybeCompute(response.body)
+          : json.decode(response.body));
         if (path == '/profile/me' && copy is Map) {
           // Taken off a place in the tree, or moved to another one: what this
           // phone kept about the former family goes.
@@ -955,7 +957,7 @@ class GenealogyApiService {
   /// [compute] so large Home answers do not stall the opening animation.
   Future<dynamic> requestJsonLarge(String path, {String? boundAccountId}) async {
     final response = await _send('GET', Uri.parse('$baseUrl$path'),
-      boundAccountId: boundAccountId);
+      boundAccountId: boundAccountId, offUiThread: true);
     if (boundAccountId != null && chatAccountId != boundAccountId) {
       throw StateError('Request session changed');
     }

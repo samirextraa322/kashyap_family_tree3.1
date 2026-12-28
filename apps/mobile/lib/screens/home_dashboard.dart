@@ -205,8 +205,6 @@ class _HomeDashboardState extends State<HomeDashboard>
     widget.api.sessionChanges.addListener(_sessionChanged);
     WidgetsBinding.instance.addObserver(this);
     if (widget.api.authToken != null) {
-      // Safe no-op if KashyapApp already started early preloading.
-      unawaited(_preloader.start());
       // Show stored last-seen data immediately (same account, same privacy rules).
       _startWithSavedProfile();
       final first = _preloader.takeFirstView();
