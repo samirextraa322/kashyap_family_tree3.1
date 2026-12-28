@@ -45,7 +45,11 @@ class ChangeRequestScreen extends StatefulWidget {
     this.recordedName,
     this.waitsForId,
     this.siblingOfName,
+    this.parentGender,
   });
+
+  /// Already chosen when the tree said "Add mother" or "Add father".
+  final String? parentGender;
 
   /// When non-null, `ADD_CHILD` is shown as adding a brother or sister of this
   /// person through their parent ([personId]). Still submits as `ADD_CHILD`,
@@ -138,8 +142,8 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
       _childLivingStatus,
       _spouseGender,
       _spouseLivingStatus,
-      _parentGender,
       _parentLivingStatus;
+  late String? _parentGender = widget.parentGender;
   bool get _addingSibling =>
       widget.siblingOfName != null &&
       _changeType == 'ADD_CHILD' &&

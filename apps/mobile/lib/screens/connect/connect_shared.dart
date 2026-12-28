@@ -554,6 +554,7 @@ Future<void> openStartFromConnect(
               child: InvitedQuestion(
                 api: api,
                 centred: true,
+                alreadyInvited: true,
                 onAddMe: () {
                   Navigator.pop(page);
                   Navigator.push<bool>(

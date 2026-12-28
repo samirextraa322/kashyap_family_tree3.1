@@ -86,6 +86,8 @@ export interface FamilyCodeJoinRequestDto {
   familyNameEnglish: string | null;
   codeId: string;
   accountId: string;
+  /** The name the person gave at sign-up. Only an admin deciding the request gets it; null for everybody else. */
+  applicantName?: string | null;
   kind: FamilyCodeJoinRequestKind;
   status: FamilyCodeJoinStatus;
   targetPersonId: string | null;

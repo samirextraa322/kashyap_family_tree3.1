@@ -26,6 +26,9 @@ Future<void> showAddRelative(
   String? relativeLabelEnglish,
   String? waitsForId,
   bool? usesApp,
+  // 'MALE' or 'FEMALE' when the tree already says father or mother.
+  String? relativeGender,
+  bool isMe = false,
 }) async {
   if (_activeAddRelative[context] == true ||
       ModalRoute.of(context)?.isCurrent == false) {
@@ -42,6 +45,7 @@ Future<void> showAddRelative(
           personName: personName,
           relativeLabelEnglish: relativeLabelEnglish,
           type: type,
+          isMe: isMe,
           usesApp: waitsForId == null ? usesApp : false,
           showSibling: type == null && waitsForId == null,
           closeFamily: type == null && waitsForId == null && usesApp == null),
@@ -69,6 +73,7 @@ Future<void> showAddRelative(
               personName: personName,
               initialType: relative,
               waitsForId: waitsForId,
+              parentGender: relative == 'ADD_PARENT' ? relativeGender : null,
               apiService: api));
       return;
     }
@@ -326,12 +331,14 @@ class _AddRelativeSheet extends StatefulWidget {
   const _AddRelativeSheet(
       {required this.personName,
       this.relativeLabelEnglish,
+      this.isMe = false,
       this.type,
       this.usesApp,
       this.showSibling = false,
       this.closeFamily = false});
   final String personName;
   final String? relativeLabelEnglish;
+  final bool isMe;
   final String? type;
   final bool? usesApp;
 
@@ -398,8 +405,8 @@ class _AddRelativeSheetState extends State<_AddRelativeSheet> {
                   _type == null
                       ? copy(ne: 'उहाँ को हुनुहुन्छ?', en: 'Who are they?')
                       : copy(
-                          ne: '${widget.personName}को $relationNepali · उहाँ एप चलाउनुहुन्छ?',
-                          en: "Does ${widget.personName}'s $relationEnglish use the app?"),
+                          ne: '${widget.isMe ? 'तपाईं' : widget.personName}को $relationNepali · उहाँ एप चलाउनुहुन्छ?',
+                          en: "Does ${widget.isMe ? 'your' : "${widget.personName}'s"} $relationEnglish use the app?"),
                   style: title),
             ),
             if (_type == null) ...[

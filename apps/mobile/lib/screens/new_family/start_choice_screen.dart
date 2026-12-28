@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../localization/launch_copy.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/look/app_icon.dart';
+import '../../widgets/look/app_logo.dart';
 import '../../widgets/look/look_parts.dart';
 import '../../widgets/look/page_header.dart';
 
@@ -50,20 +51,7 @@ class StartChoiceScreen extends StatelessWidget {
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          color: colors.accent,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        alignment: Alignment.center,
-                        child: AppIcon(
-                          AppGlyph.tree,
-                          size: 22,
-                          color: colors.background,
-                        ),
-                      ),
+                      const AppLogo(),
                       const SizedBox(width: 12),
                       Flexible(
                         child: Text(

@@ -1,3 +1,4 @@
+import { NotificationDispatcherService } from '../src/modules/notifications/notification-dispatcher.service';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { randomUUID } from 'crypto';
@@ -378,6 +379,16 @@ describe('CODE-50 family code join + half-approved stage (integration)', () => {
     });
     expect(rep.status).toBe(200);
 
+    // Signing in again while waiting: the first things the app asks for must answer, or the person is locked out.
+    const check = await bf.call(newcomer, 'get', '/auth/mfa/status');
+    expect(check.status).toBe(200);
+    expect(check.body).toMatchObject({ required: false, enrolled: false });
+    for (const own of ['/auth/me', '/capabilities', '/profile/me', '/family-code-join/me', '/auth/email/password']) {
+      const answer = await bf.call(newcomer, 'get', own);
+      expect([own, answer.body?.errorCode]).not.toEqual([own, 'HALF_APPROVED_ACCESS_RESTRICTED']);
+      expect([own, answer.status]).toEqual([own, 200]);
+    }
+
     // ALL-ROUTES FAIL-CLOSED TEST: walk every registered HTTP route on the live Express app!
     const stack = bf.app.getHttpAdapter().getInstance().router.stack as Array<{
       route?: { path: string; methods: Record<string, boolean> };
@@ -431,6 +442,22 @@ describe('CODE-50 family code join + half-approved stage (integration)', () => {
       decision: 'APPROVE',
     });
     expect(nonAdminDecide.status).toBe(404);
+
+    // The admin reads who is asking, not only whom they say they are. Nobody else does.
+    const adminList = await bf.call(bf.who.Pokowner, 'get', `/family-code-join/admin/families/${bf.family}/requests`);
+    const asked = adminList.body.items.find((r: { id: string }) => r.id === reqId);
+    const signUpName = (await bf.db.query<{ n: string }>(
+      `SELECT unlinked_profile->'personalProfile'->>'fullName' AS n FROM user_accounts WHERE id = $1`, [newcomer.userId])).rows[0].n;
+    expect(signUpName).toBeTruthy();
+    expect(asked.applicantName).toBe(signUpName);
+    // The bell notice leads the admin to My family, where the request is answered.
+    const asking = (await bf.db.query(
+      `SELECT * FROM audit_outbox WHERE action = 'FAMILY_CODE_JOIN_WAITING' AND entity_id = $1`, [reqId])).rows[0];
+    await bf.f.moduleRef.get(NotificationDispatcherService, { strict: false }).processRecord(asking as never);
+    const bell = await bf.call(bf.who.Pokowner, 'get', '/notifications');
+    expect(bell.body.items.find((n: { action?: string }) => n.action === 'FAMILY_CODE_JOIN_WAITING')).toMatchObject({ destination: '/family' });
+    const own = (await bf.call(newcomer, 'get', '/family-code-join/me')).body.items;
+    expect(own.every((r: object) => !('applicantName' in r))).toBe(true);
 
     // Admin APPROVES -> full member via existing joinAccountToPerson()
     const approve = await bf.call(bf.who.Pokowner, 'post', `/family-code-join/admin/requests/${reqId}/decide`, {

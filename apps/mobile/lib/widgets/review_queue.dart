@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../localization/launch_copy.dart';
@@ -75,27 +77,35 @@ class _ReviewSectionState extends State<ReviewSection>
     }
   }
 
+  Future<List<DistantJoinRequestItem>> _loadSecondYes() async {
+    try {
+      final caps = await widget.api.capabilities();
+      return caps.familyDistantJoin
+          ? await loadPendingSecondYes(widget.api)
+          : const [];
+    } catch (_) {
+      return const [];
+    }
+  }
+
   Future<void> _load() async {
     if (!_current) return;
     try {
+      // All at once: one after the other left the page without its cards for
+      // several seconds.
+      // Only the queue itself can fail; the other three answer with nothing.
+      final joins = loadWaitingCodeJoins(widget.api, widget.familyId);
+      final asked = (
+        _loadSecondYes(),
+        joins,
+        loadAloneDecisions(widget.api, widget.familyId),
+      ).wait;
+      // People waiting to join are drawn as soon as they are known.
+      unawaited(joins.then((found) {
+        if (_current && found.isNotEmpty) setState(() => _codeJoins = found);
+      }));
       final items = await loadReviewQueue(widget.api, widget.familyId);
-      List<DistantJoinRequestItem> secondYes = const [];
-      List<FamilyCodeJoinRequest> codeJoins = const [];
-      try {
-        final caps = await widget.api.capabilities();
-        if (caps.familyDistantJoin) {
-          secondYes = await loadPendingSecondYes(widget.api);
-        }
-        if (caps.familyCodeJoin) {
-          codeJoins = (await loadAdminFamilyCodeJoinRequests(
-                  widget.api, widget.familyId))
-              .where((r) => r.status.isWaiting)
-              .toList();
-        }
-      } catch (_) {
-        // Keep queue working even if optional checks fail.
-      }
-      final decided = await loadAloneDecisions(widget.api, widget.familyId);
+      final (secondYes, codeJoins, decided) = await asked;
       if (!_current) return;
       setState(() {
         _decided = decided;

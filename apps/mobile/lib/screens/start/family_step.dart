@@ -20,7 +20,12 @@ class FamilyStep extends StatefulWidget {
       required this.api,
       required this.canAddChild,
       required this.onDone,
-      this.onFind});
+      this.onFind,
+      this.onBack});
+
+  /// Back to "Where would you like to begin?", when they came from there and
+  /// said the family invited them.
+  final VoidCallback? onBack;
 
   /// Opens the family search, where a name already written in says "this is me".
   final VoidCallback? onFind;
@@ -127,10 +132,13 @@ class _FamilyStepState extends State<FamilyStep> {
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) {
-          widget.onDone();
+          (widget.onBack ?? widget.onDone)();
         }
       },
       child: Scaffold(
+        appBar: widget.onBack == null
+            ? null
+            : AppBar(leading: BackButton(onPressed: widget.onBack)),
         body: SafeArea(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
@@ -138,6 +146,7 @@ class _FamilyStepState extends State<FamilyStep> {
                 ? InvitedQuestion(
                     api: widget.api,
                     centred: true,
+                    alreadyInvited: widget.onBack != null,
                     onFind: widget.onFind,
                     onAddMe: _addMe,
                     onCodeAccepted: () => _add(codeAccepted: true),

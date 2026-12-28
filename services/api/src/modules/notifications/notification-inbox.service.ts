@@ -229,7 +229,8 @@ export class NotificationInboxService {
       category: 'WORKFLOW', destination: '/distant-join', message: `${FAMILY_NOTICES[action].ne} (${FAMILY_NOTICES[action].en})`,
     };
     if (action.startsWith('FAMILY_CODE_JOIN_') && isFamilyNotice(action)) return {
-      category: 'WORKFLOW', destination: '/family-code-join', message: `${FAMILY_NOTICES[action].ne} (${FAMILY_NOTICES[action].en})`,
+      // The request itself is answered under "To review" on My family.
+      category: 'WORKFLOW', destination: action === 'FAMILY_CODE_JOIN_WAITING' ? '/family' : '/family-code-join', message: `${FAMILY_NOTICES[action].ne} (${FAMILY_NOTICES[action].en})`,
     };
     if (isFamilyNotice(action)) return {
       category: 'WORKFLOW', destination: '/family', message: `${FAMILY_NOTICES[action].ne} (${FAMILY_NOTICES[action].en})`,

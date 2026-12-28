@@ -89,6 +89,17 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
     }
   }
 
+  /// Never throws: a failure is handed back, to be shown only if it matters.
+  Future<(List<FamilyConnection>, Object?)> _askConnections() async {
+    try {
+      final caps = await widget.api.capabilities();
+      if (!caps.familiesConnect) return (const <FamilyConnection>[], null);
+      return (await loadFamilyConnections(widget.api), null);
+    } catch (error) {
+      return (const <FamilyConnection>[], error);
+    }
+  }
+
   Future<void> _loadConnections() async {
     if (!_current || !_connectOn) return;
     final gen = ++_connectionsGen;
@@ -239,6 +250,8 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
       _loading = true;
       _problem = null;
     });
+    // Asked while the family itself is on its way; neither needs the other.
+    final connectionsAsked = _askConnections();
     try {
       final active = (await loadMyFamilies(widget.api)).active;
       if (!_current || familyGen != _familyGen) return;
@@ -262,7 +275,9 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
       if (!_current || familyGen != _familyGen) return;
       if (family != null && connectOn) {
         try {
-          connections = await loadFamilyConnections(widget.api);
+          final (found, failure) = await connectionsAsked;
+          if (failure != null) throw failure;
+          connections = found;
         } catch (error) {
           if (!mounted || !_current || familyGen != _familyGen) return;
           connectionsProblem =

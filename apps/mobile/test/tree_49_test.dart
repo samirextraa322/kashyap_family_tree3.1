@@ -516,7 +516,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
       await picture(tester, 'tree-relative-context');
-      expect(find.text("Does Rina Rai's mother use the app?"), findsOneWidget);
+      // It is her own tree, so the question is about "your mother".
+      expect(find.text('Does your mother use the app?'), findsOneWidget);
     });
 
     testWidgets('nothing overlaps or throws at 320px with 2x text (en & ne)',
