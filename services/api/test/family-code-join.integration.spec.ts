@@ -378,6 +378,16 @@ describe('CODE-50 family code join + half-approved stage (integration)', () => {
     });
     expect(rep.status).toBe(200);
 
+    // Signing in again while waiting: the first things the app asks for must answer, or the person is locked out.
+    const check = await bf.call(newcomer, 'get', '/auth/mfa/status');
+    expect(check.status).toBe(200);
+    expect(check.body).toMatchObject({ required: false, enrolled: false });
+    for (const own of ['/auth/me', '/capabilities', '/profile/me', '/family-code-join/me', '/auth/email/password']) {
+      const answer = await bf.call(newcomer, 'get', own);
+      expect([own, answer.body?.errorCode]).not.toEqual([own, 'HALF_APPROVED_ACCESS_RESTRICTED']);
+      expect([own, answer.status]).toEqual([own, 200]);
+    }
+
     // ALL-ROUTES FAIL-CLOSED TEST: walk every registered HTTP route on the live Express app!
     const stack = bf.app.getHttpAdapter().getInstance().router.stack as Array<{
       route?: { path: string; methods: Record<string, boolean> };

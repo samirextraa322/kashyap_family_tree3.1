@@ -22,6 +22,14 @@ export const HALF_APPROVED_ALLOWLIST: ReadonlyArray<AllowedRoute> = [
   { method: 'GET', path: '/capabilities' },
 
   // Own account & session management
+  // The app asks for the sign-in check before it shows anything: refusing it locks a waiting person out.
+  { method: 'GET', path: '/auth/mfa/status' },
+  { method: 'GET', path: '/auth/me' },
+  { method: 'POST', path: '/auth/logout-all' },
+  { method: 'GET', path: '/auth/email/password' },
+  { method: 'POST', path: '/auth/email/password' },
+  { method: 'POST', path: '/auth/email/link/request' },
+  { method: 'POST', path: '/auth/email/link/verify' },
   { method: 'GET', path: '/auth/sessions' },
   { method: 'POST', path: '/auth/sessions/:id/revoke' },
   { method: 'GET', path: '/me' },
