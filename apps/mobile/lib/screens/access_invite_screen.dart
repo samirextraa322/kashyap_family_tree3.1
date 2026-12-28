@@ -662,12 +662,19 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
                 familyCodeJoin: _familyCodeJoin),
           ],
           if (_codesOn)
-            TextButton(
-              key: const Key('family-code-show'),
-              style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-              onPressed: _sharing ? null : _showCode,
-              child: Text(
-                  copy(ne: 'कोड मात्र देखाउनुहोस्', en: 'Just show the code')),
+            // Gone once the code shows; its space stays so the page never jumps.
+            Visibility(
+              visible: code == null,
+              maintainSize: true,
+              maintainAnimation: true,
+              maintainState: true,
+              child: TextButton(
+                key: const Key('family-code-show'),
+                style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                onPressed: _sharing ? null : _showCode,
+                child: Text(copy(
+                    ne: 'कोड मात्र देखाउनुहोस्', en: 'Just show the code')),
+              ),
             ),
         ],
       ),

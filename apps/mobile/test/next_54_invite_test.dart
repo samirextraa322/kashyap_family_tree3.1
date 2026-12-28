@@ -152,6 +152,7 @@ void main() {
       expect(issues, 1);
       expect(position.pixels, before);
       expect(find.byKey(const Key('family-code-made')), findsOneWidget);
+      expect(find.text('Just show the code').hitTestable(), findsNothing);
       await tester.scrollUntilVisible(
           find.byKey(const Key('family-code-cancel-fictional-code')), 200,
           scrollable: find.byType(Scrollable).first);
