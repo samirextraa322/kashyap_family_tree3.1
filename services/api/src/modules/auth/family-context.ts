@@ -62,7 +62,10 @@ export async function readFamilyContext(
              FROM user_roles r JOIN branches b ON b.id = r.branch_id
              WHERE r.user_id = u.id AND b.family_id = m.family_id
                AND (NOT r.family_grant OR m.role IN ('OWNER', 'ADMIN'))
-               AND r.role IN ('BRANCH_ADMIN', 'BRANCH_VERIFIER', 'COMMUNITY_MODERATOR', 'CULTURAL_HISTORIAN')), '[]'::jsonb) AS assignments
+               AND r.role IN ('VERIFIED_MEMBER', 'BRANCH_ADMIN', 'BRANCH_VERIFIER', 'COMMUNITY_MODERATOR', 'CULTURAL_HISTORIAN')
+               -- Preserve ordinary branch metadata and membership for branch-qualified requests.
+               -- It conveys no administration and cannot follow a stale role to a different branch.
+               AND (r.role <> 'VERIFIED_MEMBER' OR r.branch_id = p.branch_id)), '[]'::jsonb) AS assignments
       FROM initialized CROSS JOIN user_accounts u LEFT JOIN family_memberships m ON m.account_id = u.id AND m.status = 'ACTIVE'
       LEFT JOIN persons p ON p.id = m.person_id AND p.family_id = m.family_id
      WHERE u.id = $1`, [accountId])).rows;

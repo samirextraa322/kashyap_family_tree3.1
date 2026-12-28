@@ -17,12 +17,16 @@ export async function lockContentActor(client: PoolClient): Promise<void> {
        WHERE m.account_id=$1 AND m.family_id=$2 AND m.status='ACTIVE'
          AND u.is_active AND NOT u.is_suspended AND u.deleted_at IS NULL
        FOR SHARE OF m, u),
+    locked_person AS MATERIALIZED (
+      SELECT p.id,p.branch_id FROM persons p CROSS JOIN member m
+       WHERE p.id=m.person_id AND p.family_id=m.family_id FOR SHARE OF p),
     locked_roles AS MATERIALIZED (
       SELECT r.role, r.branch_id, CASE WHEN r.family_grant THEN b.family_id END AS family_id
         FROM user_roles r JOIN branches b ON b.id=r.branch_id CROSS JOIN member m
        WHERE r.user_id=m.account_id AND b.family_id=m.family_id
          AND (NOT r.family_grant OR m.role IN ('OWNER','ADMIN'))
-         AND r.role IN ('BRANCH_ADMIN','BRANCH_VERIFIER','COMMUNITY_MODERATOR','CULTURAL_HISTORIAN')
+         AND r.role IN ('VERIFIED_MEMBER','BRANCH_ADMIN','BRANCH_VERIFIER','COMMUNITY_MODERATOR','CULTURAL_HISTORIAN')
+         AND (r.role <> 'VERIFIED_MEMBER' OR r.branch_id=(SELECT branch_id FROM locked_person))
        ORDER BY r.id FOR SHARE OF r)
     SELECT m.version,m.person_id,m.role,
       COALESCE((SELECT jsonb_agg(jsonb_build_object('role',r.role,'branchId',r.branch_id,'familyId',r.family_id)) FROM locked_roles r),'[]'::jsonb) AS assignments
