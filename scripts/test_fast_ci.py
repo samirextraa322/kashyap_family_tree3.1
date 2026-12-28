@@ -166,5 +166,26 @@ class PlanningTests(unittest.TestCase):
         self.assertIn('full CI and native acceptance remain mandatory', evidence['scope'])
 
 
+class AndroidCompileWorkflowTests(unittest.TestCase):
+    def test_NEXT_51_full_tests_compiles_android_without_secrets(self):
+        source = (ROOT / '.github/workflows/database-tests.yml').read_text()
+        # Top-level job boundaries keep assertions scoped to the new job.
+        self.assertIn('  android-compile:\n', source)
+        job = source.split('  android-compile:\n', 1)[1].split('\n  database:', 1)[0]
+        for required in [
+            'runs-on: ubuntu-latest', 'timeout-minutes: 30',
+            'working-directory: apps/mobile', 'uses: actions/checkout@v4',
+            'uses: actions/setup-java@v4', 'distribution: temurin',
+            "java-version: '17'", 'uses: subosito/flutter-action@v2',
+            'channel: stable', "flutter-version: '3.47.5'", 'cache: true',
+            'flutter pub get --enforce-lockfile',
+            'flutter build apk --debug --no-pub --dart-define=API_BASE_URL=https://api.invalid',
+        ]:
+            self.assertIn(required, job)
+        for forbidden in ['secrets.', 'environment:', 'needs:', 'if:', 'keystore',
+                          'STORE_PASSWORD', 'upload-artifact', '--release']:
+            self.assertNotIn(forbidden, job)
+
+
 if __name__ == '__main__':
     unittest.main()

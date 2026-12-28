@@ -1,7 +1,7 @@
 name: Full tests
 
 # What the fast check leaves out: every database test, split over several machines, and the admin portal in a
-# browser. Made-up data only, no secrets.
+# browser, plus an Android debug compile. Made-up data only, no secrets.
 on:
   push:
     branches: ['agent/tests**']
@@ -15,6 +15,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  android-compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.47.5'
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - name: Compile Android debug APK
+        run: flutter build apk --debug --no-pub --dart-define=API_BASE_URL=https://api.invalid
+
   database:
     runs-on: ubuntu-latest
     timeout-minutes: 30
