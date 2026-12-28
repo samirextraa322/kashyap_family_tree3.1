@@ -15,7 +15,7 @@ import 'support/pictures.dart';
 
 void main() {
   setUpAll(loadFonts);
-  testWidgets('NEXT-51 Share QR exists only while the issued code is visible',
+  testWidgets('NEXT-54 QR is available before and after issuing a code',
       (tester) async {
     var issues = 0;
     Map<String, Object> issued({bool secret = false}) => {
@@ -64,7 +64,13 @@ void main() {
     await pumpSmall(tester, AccessInviteScreen(api: api),
         language: 'en', dark: false, width: 390, scale: 1);
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('family-code-share-qr')), findsNothing);
+    expect(find.byKey(const Key('family-code-share-qr')), findsOneWidget);
+    await picture(tester, 'next-54-ready');
+    final shareRect =
+        tester.getRect(find.byKey(const Key('access-invite-share')));
+    final qrRect =
+        tester.getRect(find.byKey(const Key('family-code-share-qr')));
+    expect(qrRect.top - shareRect.bottom, greaterThanOrEqualTo(12));
     final show = find.byKey(const Key('family-code-show'));
     await tester.ensureVisible(show);
     await tester.tap(show);
@@ -81,7 +87,7 @@ void main() {
     await pumpSmall(tester, AccessInviteScreen(api: api),
         language: 'en', dark: false, width: 390, scale: 1);
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('family-code-share-qr')), findsNothing);
+    expect(find.byKey(const Key('family-code-share-qr')), findsOneWidget);
   });
 
   for (final look in looks) {

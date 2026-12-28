@@ -173,6 +173,7 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
   static final _emailFormat = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
   final _email = TextEditingController();
   late final int _session;
+  late final GenealogyApiService _api;
   List<_Invite> _invites = [];
   String? _cursor;
   String? _error;
@@ -191,7 +192,8 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
   Family? _qrFamily;
   List<_FamilyCode> _codes = [];
   _FamilyCode? _made;
-  bool _codesLoading = false;
+  bool _codesLoading = true;
+  bool _codesChecked = false;
   bool _codesFailed = false;
   int _codeSerial = 0;
   final _scroll = ScrollController();
@@ -205,13 +207,19 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
   /// PLACE-46: distant relatives & place not known yet.
   bool _distantOn = false;
 
-  bool get _current => mounted && widget.api.pushSessionGeneration == _session;
+  bool get _current =>
+      mounted &&
+      _scopeValid &&
+      identical(widget.api, _api) &&
+      widget.api.pushSessionGeneration == _session;
 
   @override
   void initState() {
     super.initState();
+    _api = widget.api;
     _session = widget.api.pushSessionGeneration;
     widget.api.sessionChanges.addListener(_changed);
+    widget.api.localDataCleared.addListener(_scopeChanged);
     _loadEmailInvites();
     _loadCodes();
     _checkLinks();
@@ -260,9 +268,21 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
   @override
   void dispose() {
     _scroll.dispose();
-    widget.api.sessionChanges.removeListener(_changed);
+    _api.sessionChanges.removeListener(_changed);
+    _api.localDataCleared.removeListener(_scopeChanged);
     _email.dispose();
     super.dispose();
+  }
+
+  bool _scopeValid = true;
+  void _scopeChanged() {
+    if (!mounted) return;
+    setState(() {
+      _scopeValid = false;
+      _codes = [];
+      _made = null;
+      _qrFamily = null;
+    });
   }
 
   void _changed() {
@@ -282,40 +302,79 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
     }
   }
 
+  Future<Family?> _activeCodeFamily() async {
+    final capabilities = await widget.api.capabilities();
+    if (!capabilities.familiesStart) return null;
+    final active = (await loadMyFamilies(widget.api)).active;
+    if (!_current || active == null) return null;
+    return familyRequest(widget.api, active.id);
+  }
+
   /// The server takes family codes and this account is in the tree.
   Future<bool> _mayHaveCodes() async {
     final capabilities = await widget.api.capabilities();
+    if (identical(capabilities, Capabilities.none)) {
+      throw StateError('Availability unavailable');
+    }
     if (!capabilities.familyCodes) return false;
     if (_current) _familyCodeJoin = capabilities.familyCodeJoin;
     if ((await widget.api.getMyProfile())['personId'] is! String) return false;
-    final family = await loadActiveFamily(widget.api);
-    if (_current) setState(() => _sharingFamily = family);
+    final family = await _activeCodeFamily();
+    if (_current) {
+      setState(() {
+        if (_sharingFamily?.id != family?.id) {
+          _made = null;
+          _codes = [];
+          _qrFamily = null;
+        }
+        _sharingFamily = family;
+      });
+    }
     return family?.mayShareCode ?? true;
   }
 
-  Future<void> _loadCodes() async {
+  Future<void> _loadCodes({bool quiet = false}) async {
     final serial = ++_codeSerial;
+    if (!quiet) setState(() => _codesLoading = true);
     try {
       final may = await _mayHaveCodes();
       if (!_current || serial != _codeSerial) return;
       setState(() {
         _codesOn = may;
-        _codesLoading = may;
+        _codesLoading = may && !quiet;
+        _codesChecked = true;
         _codesFailed = false;
       });
-      if (!may) return;
-      final result =
-          await widget.api.requestJson('/genealogy/family-codes/mine');
+      if (!may) {
+        setState(() => _codesLoading = false);
+        return;
+      }
+      final familyId = _sharingFamily?.id;
+      final result = await widget.api.requestJson(
+          '/genealogy/family-codes/mine',
+          boundAccountId: widget.api.chatAccountId);
+      final currentFamily = await _activeCodeFamily();
       if (!_current || serial != _codeSerial) return;
+      if (currentFamily?.id != familyId) {
+        _scopeChanged();
+        return;
+      }
       if (result is! Map || result['items'] is! List) {
         throw const FormatException('Malformed family code list');
       }
       final codes = (result['items'] as List).map(_FamilyCode.parse).toList();
       setState(() {
-        _codes = codes;
+        // A just-issued code remains visible if this read lags behind the write.
+        // Explicit reloads still remove codes the server no longer returns.
+        _codes = [
+          if (quiet && _made != null && !codes.any((c) => c.id == _made!.id))
+            _made!,
+          ...codes,
+        ];
         _codesLoading = false;
         // A full code is not shown or shared again.
-        if (!codes.any((code) => code.id == _made?.id && !code.full)) {
+        if ((!quiet && !codes.any((code) => code.id == _made?.id)) ||
+            codes.any((code) => code.id == _made?.id && code.full)) {
           _made = null;
         }
       });
@@ -332,27 +391,37 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
   /// The code to send: the one made on this page, else a new one. Null when
   /// this account cannot make one; throws when making it failed.
   Future<String?> _codeToShare() async {
-    if (!await _mayHaveCodes()) return null;
+    if (!await _mayHaveCodes() || !_current) return null;
     final made = _made;
     if (made != null && made.expiresAt.isAfter(DateTime.now())) {
       return made.code;
     }
     try {
+      final familyId = _sharingFamily?.id;
+      ++_codeSerial; // Discard list reads started before this write.
       final created = _FamilyCode.parse(await widget.api
-          .requestJson('/genealogy/family-codes', method: 'POST'));
+          .requestJson('/genealogy/family-codes', method: 'POST',
+              boundAccountId: widget.api.chatAccountId));
       if (created.code == null) throw const FormatException('No family code');
+      final familyNow = await _activeCodeFamily();
+      if (!_current) return null;
+      if (familyNow?.id != familyId) {
+        _scopeChanged();
+        return null;
+      }
       if (_current) {
         setState(() {
           _codesOn = true;
           _made = created;
+          _codes = [created, ..._codes.where((c) => c.id != created.id)];
         });
-        _loadCodes();
+        _loadCodes(quiet: true);
       }
       try {
         final family = (await loadMyFamilies(widget.api)).active;
         if (_current) setState(() => _qrFamily = family);
       } catch (_) {/* Use a neutral label when the name is unavailable. */}
-      return created.code;
+      return _current ? created.code : null;
     } on ApiRequestException catch (error) {
       // Not a member who may make codes (for example under 18).
       if (error.statusCode != 403) rethrow;
@@ -479,8 +548,8 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
   }
 
   /// Shows the code on screen, to read out to a relative.
-  Future<void> _showCode() async {
-    if (!_current || _sharing) return;
+  Future<String?> _showCode() async {
+    if (!_current || _sharing) return null;
     final failed = context.launchText(
       ne: 'कोड बनाउन सकिएन। फेरि प्रयास गर्नुहोस्।',
       en: 'Could not make your code. Try again.',
@@ -494,7 +563,7 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
       _shareError = null;
     });
     try {
-      await _codeToShare();
+      return await _codeToShare();
     } catch (error) {
       if (_current) {
         setState(() => _shareError = error is ApiRequestException &&
@@ -505,9 +574,10 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
     } finally {
       if (_current) setState(() => _sharing = false);
     }
+    return null;
   }
 
-  /// The family code is the heart of the page: large, with one Share button.
+  /// Keep the sharing actions in place while making or refreshing a code.
   Widget _hero(BuildContext context) {
     final copy = context.launchText;
     final theme = Theme.of(context).textTheme;
@@ -518,9 +588,7 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
       style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
       icon: const Icon(Icons.share_outlined),
       label: Text(
-        _sharing
-            ? copy(ne: 'पर्खनुहोस्…', en: 'Please wait…')
-            : copy(ne: 'निमन्त्रणा साझा गर्नुहोस्', en: 'Share invitation'),
+        copy(ne: 'निमन्त्रणा साझा गर्नुहोस्', en: 'Share invitation'),
         textAlign: TextAlign.center,
       ),
     );
@@ -576,15 +644,24 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
           ),
           const SizedBox(height: 16),
           share,
-          if (_codesOn && code != null)
+          if (_codesOn) ...[
+            const SizedBox(height: 12),
             FamilyCodePictureButton(
-                code: code,
+                code: code ?? '',
+                enabled: !_sharing,
+                onPrepare: _showCode,
+                resolveFamilyName: () =>
+                    _qrFamily?.name(context.usesNepali) ??
+                    copy(
+                        ne: 'परिवारको नाम उपलब्ध छैन',
+                        en: 'Family name unavailable'),
                 familyName: _qrFamily?.name(context.usesNepali) ??
                     copy(
                         ne: 'परिवारको नाम उपलब्ध छैन',
                         en: 'Family name unavailable'),
                 familyCodeJoin: _familyCodeJoin),
-          if (_codesOn && code == null)
+          ],
+          if (_codesOn)
             TextButton(
               key: const Key('family-code-show'),
               style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
@@ -906,9 +983,10 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
           ),
         ),
       if (_codesLoading)
-        const Padding(
-          padding: EdgeInsets.all(16),
-          child: Center(child: CircularProgressIndicator()),
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: SizedBox(
+              height: 80, child: ColoredBox(color: context.colors.stone)),
         )
       else if (_codesFailed) ...[
         Text(
@@ -924,6 +1002,28 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
             en: 'No codes now. Sharing the invitation makes one.')),
     ];
   }
+
+  Widget _codePlaceholder(BuildContext context) => Semantics(
+        label: context.launchText(ne: 'लोड हुँदैछ…', en: 'Loading…'),
+        child: Column(key: const Key('invite-code-loading'), children: [
+          for (final height in [240.0, 24.0, 100.0])
+            Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: Container(
+                    height: height,
+                    decoration: BoxDecoration(
+                        color: context.colors.stone,
+                        borderRadius: BorderRadius.circular(20)))),
+        ]),
+      );
+
+  Widget _codeRetry(BuildContext context) => TextButton(
+        key: const Key('invite-code-load-retry'),
+        onPressed: _loadCodes,
+        child: Text(context.launchText(
+            ne: 'लोड हुन सकेन। फेरि प्रयास गर्नुहोस्।',
+            en: 'Could not load. Try again.')),
+      );
 
   String _statusLabel(_Invite invite) {
     final copy = context.launchText;
@@ -945,7 +1045,12 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
         body: Center(
           child: Text(
             context.launchText(
-                ne: 'तपाईंको साइन इन बदलियो', en: 'Your sign-in changed'),
+                ne: _scopeValid
+                    ? 'तपाईंको साइन इन बदलियो'
+                    : 'परिवारको पहुँच बदलियो। यो पृष्ठ फेरि खोल्नुहोस्।',
+                en: _scopeValid
+                    ? 'Your sign-in changed'
+                    : 'Family access changed. Open this page again.'),
           ),
         ),
       );
@@ -971,7 +1076,12 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
                           ne: 'एक जनाका लागि बनाइने निम्तो लिङ्क अहिले बन्द छ। तलको सन्देश${_codesOn ? ' र पारिवारिक कोड' : ''} अझै पठाउन सकिन्छ।',
                           en: 'Personal invitation links are switched off for now. You can still send the message${_codesOn ? ' and family code' : ''} below.'),
                       key: const Key('invite-links-off'))),
-            if (_sharingFamily?.mayShareCode != false) _hero(context),
+            if (!_codesChecked && _codesLoading)
+              _codePlaceholder(context)
+            else if (!_codesChecked && _codesFailed)
+              _codeRetry(context)
+            else if (_sharingFamily?.mayShareCode != false)
+              _hero(context),
             if (_shareError != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
@@ -985,16 +1095,21 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
                   ),
                 ),
               ),
-            if (_sharingFamily case final family? when !family.mayShareCode) ...[
+            if (_sharingFamily case final family?
+                when !family.mayShareCode) ...[
               const SizedBox(height: 12),
               SoftCard(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(copy(ne: 'तपाईंको परिवारका व्यवस्थापकले मात्र कोड बाँड्नुहुन्छ। उहाँहरूमध्ये एक जनालाई सोध्नुहोस्।', en: 'Only admins of your family share the code. Ask one of them.')),
-                    for (final admin in family.codeSharers)
-                      Text(admin.name(context.usesNepali)),
-                  ]),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(copy(
+                            ne: 'तपाईंको परिवारका व्यवस्थापकले मात्र कोड बाँड्नुहुन्छ। उहाँहरूमध्ये एक जनालाई सोध्नुहोस्।',
+                            en: 'Only admins of your family share the code. Ask one of them.')),
+                        for (final admin in family.codeSharers)
+                          Text(admin.name(context.usesNepali)),
+                      ]),
                 ),
               ),
             ],
