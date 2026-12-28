@@ -529,6 +529,7 @@ class InviteList extends StatefulWidget {
 class _InviteListState extends State<InviteList> {
   late final int _session;
   List<InvitableRelative> _relatives = const [];
+  bool _loading = true, _failed = false;
 
   bool get _current => mounted && widget.api.pushSessionGeneration == _session;
 
@@ -540,17 +541,51 @@ class _InviteListState extends State<InviteList> {
   }
 
   Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _failed = false;
+    });
     try {
       final all = await widget.api.relativeInvitations();
-      if (_current) setState(() => _relatives = all.relatives);
+      if (_current) {
+        setState(() {
+          _relatives = all.relatives;
+          _loading = false;
+        });
+      }
     } catch (_) {
-      // The general message below still works.
+      if (_current) {
+        setState(() {
+          _loading = false;
+          _failed = true;
+        });
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (!_current || _relatives.isEmpty) return const SizedBox.shrink();
+    if (!_current) return const SizedBox.shrink();
+    if (_loading) {
+      return Semantics(
+          label: context.launchText(ne: 'लोड हुँदैछ…', en: 'Loading…'),
+          child: Container(
+              key: const Key('invite-relatives-loading'),
+              height: 100,
+              margin: const EdgeInsets.only(bottom: 16),
+              decoration: BoxDecoration(
+                  color: context.colors.stone,
+                  borderRadius: BorderRadius.circular(20))));
+    }
+    if (_failed) {
+      return TextButton(
+          key: const Key('invite-relatives-retry'),
+          onPressed: _load,
+          child: Text(context.launchText(
+              ne: 'आफन्त देखाउन सकिएन। फेरि प्रयास गर्नुहोस्।',
+              en: 'Could not show relatives. Try again.')));
+    }
+    if (_relatives.isEmpty) return const SizedBox.shrink();
     final copy = context.launchText;
     return Padding(
         padding: const EdgeInsets.only(bottom: 16),

@@ -14,9 +14,15 @@ class FamilyCodePictureButton extends StatelessWidget {
       {super.key,
       required this.code,
       required this.familyName,
-      required this.familyCodeJoin});
+      required this.familyCodeJoin,
+      this.onPrepare,
+      this.resolveFamilyName,
+      this.enabled = true});
   final String code, familyName;
   final bool familyCodeJoin;
+  final Future<String?> Function()? onPrepare;
+  final bool enabled;
+  final String Function()? resolveFamilyName;
 
   @override
   Widget build(BuildContext context) => OutlinedButton.icon(
@@ -24,15 +30,21 @@ class FamilyCodePictureButton extends StatelessWidget {
         style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
         icon: FamilyQrGlyph(color: context.colors.accent, size: 20),
         label: Text(context.launchText(ne: 'QR पठाउनुहोस्', en: 'Share QR')),
-        onPressed: () => showModalBottomSheet<void>(
-            context: context,
-            isScrollControlled: true,
-            useSafeArea: true,
-            showDragHandle: true,
-            builder: (_) => _PictureSheet(
-                code: code,
-                familyName: familyName,
-                familyCodeJoin: familyCodeJoin)),
+        onPressed: !enabled
+            ? null
+            : () async {
+                final prepared = onPrepare == null ? code : await onPrepare!();
+                if (!context.mounted || prepared == null) return;
+                await showModalBottomSheet<void>(
+                    context: context,
+                    isScrollControlled: true,
+                    useSafeArea: true,
+                    showDragHandle: true,
+                    builder: (_) => _PictureSheet(
+                        code: prepared,
+                        familyName: resolveFamilyName?.call() ?? familyName,
+                        familyCodeJoin: familyCodeJoin));
+              },
       );
 }
 
