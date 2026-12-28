@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'services/launch_look.dart';
 import 'services/family_code_join.dart';
 import 'services/genealogy_api_service.dart';
+import 'services/home_preloader.dart';
 import 'services/api_endpoint_config.dart';
 import 'services/firebase_push_source.dart';
 import 'services/native_push_lifecycle.dart';
@@ -19,6 +20,7 @@ import 'localization/launch_copy.dart';
 import 'widgets/appearance.dart';
 import 'widgets/keyboard_guard.dart';
 import 'widgets/look/quiet_loading.dart';
+import 'widgets/look/opening.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -39,15 +41,25 @@ Future<void> main() async {
   unawaited(GenealogyApiService.wakeServer());
   // Read before the first frame, so a chosen look never flashes the other one.
   ThemeMode? themeMode;
-  try {
-    themeMode =
-        await _readThemeMode().timeout(const Duration(seconds: 2));
-  } catch (_) {
-    // The app follows the phone and tries again once it is running.
-  }
-  runApp(KashyapApp(initialThemeMode: themeMode));
+  OpeningSession? opening;
+  await Future.wait<void>([
+    (() async {
+      try {
+        themeMode = await _readThemeMode().timeout(const Duration(seconds: 2));
+      } catch (_) {
+        // Follow the phone if local preferences are unavailable.
+      }
+    })(),
+    (() async {
+      opening = await OpeningSession.read();
+    })(),
+  ]);
+  runApp(KashyapApp(
+      initialThemeMode: themeMode,
+      openingPicture: true,
+      openingSession: opening));
   // Also for a look chosen before the phone was told.
-  if (themeMode != null) unawaited(tellPhoneLook(themeMode.name));
+  if (themeMode != null) unawaited(tellPhoneLook(themeMode!.name));
 }
 
 const _themeKey = 'display_theme';
@@ -77,7 +89,12 @@ class KashyapApp extends StatefulWidget {
     this.initialThemeMode,
     this.loadSavedTheme,
     this.saveTheme,
+    this.openingPicture = false,
+    this.openingSession,
   });
+
+  final bool openingPicture;
+  final OpeningSession? openingSession;
 
   @override
   State<KashyapApp> createState() => _KashyapAppState();
@@ -85,12 +102,19 @@ class KashyapApp extends StatefulWidget {
 
 class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
   late final GenealogyApiService _apiService;
+  late final HomePreloader _preloader;
   NativePushLifecycle? _push;
   NativePushInboxRouter? _pushInbox;
   bool _loading = true;
   bool _accountDeleted = false;
   int _sessionEpoch = 0;
   static const _languageKey = 'display_language';
+  bool _openingAllowed = true;
+  final _openingKey = GlobalKey<OpeningCurtainState>();
+  late final _openingSession =
+      widget.openingSession ?? OpeningSession(kind: OpeningKind.line);
+  late final _openingObserver = OpeningNavigationObserver(
+      () => _openingKey.currentState?.dismiss());
   Locale? _locale;
   ThemeMode? _themeMode;
 
@@ -102,6 +126,7 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
     _themeMode = widget.initialThemeMode;
     if (_themeMode == null) { unawaited(_restoreTheme()); }
     _apiService = widget.apiService ?? GenealogyApiService();
+    _preloader = HomePreloader.of(_apiService);
     final firebaseSource = firebasePushConfigured ? FirebasePushSource() : null;
     if (firebaseSource != null) { _push = NativePushLifecycle(_apiService, firebaseSource); }
     final inboxSource = widget.pushInboxSource ?? firebaseSource;
@@ -117,6 +142,7 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
     };
     if (widget.initialToken != null) {
       _apiService.setAuthToken(widget.initialToken);
+      unawaited(_preloader.start());
       unawaited(_rememberSignedIn());
       _loading = false;
       _resumePush();
@@ -142,8 +168,19 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
       _startInboxEvents();
     }
     // A slow or sleeping server must not hold back, or sign out, someone who is signed in.
-    final patience = Timer(const Duration(milliseconds: 1500), () { if (_apiService.hasSession) { open(); } });
-    try { if (await _apiService.restoreSession()) { unawaited(_rememberSignedIn()); _resumePush(); } }
+    final patience = Timer(const Duration(milliseconds: 1500), () {
+      if (_apiService.hasSession) {
+        unawaited(_preloader.start());
+        open();
+      }
+    });
+    try {
+      if (await _apiService.restoreSession()) {
+        unawaited(_preloader.start());
+        unawaited(_rememberSignedIn());
+        _resumePush();
+      }
+    }
     catch (_) { if (!_apiService.hasSession) { _apiService.setAuthToken(null); } }
     finally { patience.cancel(); }
     open();
@@ -261,6 +298,7 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
       onGenerateTitle: (context) =>
           context.launchText(ne: 'वंशज', en: 'Bansaj'),
       debugShowCheckedModeBanner: false,
+      navigatorObservers: widget.openingPicture ? [_openingObserver] : [],
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
       themeMode: _themeMode ?? ThemeMode.system,
@@ -268,7 +306,18 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
           mode: _themeMode ?? ThemeMode.system,
           onSelected: _selectTheme,
           child: SystemBars(
-              child: KeyboardInsetGuard(child: ReadingScope(child: child!)))),
+              child: KeyboardInsetGuard(
+                  child: ReadingScope(
+                      child: widget.openingPicture
+                          ? OpeningCurtain(
+                              key: _openingKey,
+                              session: _openingSession,
+                              playing: _openingAllowed,
+                              holdForHome: () => _preloader.shouldHoldOpening,
+                              onCanApplyWork: _preloader.setCanApplyResults,
+                              onDone: () => _openingAllowed = false,
+                              child: child!)
+                          : child!)))),
       locale: _locale,
       supportedLocales: const [Locale('en'), Locale('ne')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -279,6 +328,7 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
               onLanguageSelected: _selectLanguage,
               onSignedIn: () {
                 unawaited(_rememberSignedIn());
+                unawaited(_preloader.start());
                 setState(() { _accountDeleted = false; _sessionEpoch++; });
                 _resumePush();
               }),

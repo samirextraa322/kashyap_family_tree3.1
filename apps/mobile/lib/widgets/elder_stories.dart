@@ -8,6 +8,7 @@ import '../services/elder_answers.dart';
 import '../services/friendly_error.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
+import '../services/home_preloader.dart';
 import '../services/voice_audio.dart';
 import '../services/voice_controller.dart';
 import '../theme/app_theme.dart';
@@ -885,7 +886,7 @@ class _HomeElderStoryCardState extends State<HomeElderStoryCard> {
   void initState() {
     super.initState();
     widget.api.sessionChanges.addListener(_onSession);
-    _load();
+    _load(initial: true);
   }
 
   void _onSession() {
@@ -911,12 +912,21 @@ class _HomeElderStoryCardState extends State<HomeElderStoryCard> {
   int _request = 0;
 
   /// A story its teller took back leaves with the next answer.
-  Future<void> _load() async {
+  Future<void> _load({bool initial = false}) async {
     if (widget.api.authToken == null) return;
     final request = ++_request;
     bool latest() => _current && request == _request;
     try {
-      final answer = await fetchHomeElderAnswer(widget.api);
+      final preloader =
+          initial && widget.asked == 0 ? HomePreloader.of(widget.api) : null;
+      final ElderAnswer? answer;
+      if (preloader != null) {
+        final raw = await preloader.elderHome();
+        await preloader.waitUntilCanApply();
+        answer = raw is Map ? ElderAnswer.tryParse(raw['answer']) : null;
+      } else {
+        answer = await fetchHomeElderAnswer(widget.api);
+      }
       if (latest()) _show(answer);
     } catch (error) {
       // No signal leaves what is shown; a refusal does not.

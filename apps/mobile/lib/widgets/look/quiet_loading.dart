@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../localization/launch_copy.dart';
 import '../../theme/app_theme.dart';
+import 'opening.dart';
 
 /// Shows [child] only when the wait is longer than a moment, and lets it fade
 /// in once. Nothing blinks, spins or shimmers.
@@ -273,68 +274,74 @@ class _StartPageState extends State<StartPage> {
             ne: 'सामान्यभन्दा अलि ढिलो भइरहेको छ। इन्टरनेट जाँच गर्नुहोस्।',
             en: 'This is taking longer than usual. Check your internet.',
           );
-    return Scaffold(
-      // The colour of the phone's opening screen and of the page after it.
-      backgroundColor: AppTheme.tabLook(Theme.of(context))
-          .scaffoldBackgroundColor,
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) => Stack(
-            children: [
-              Center(
-                child: Semantics(
-                  label: copy(ne: 'खुल्दै छ…', en: 'Opening…'),
-                  // Shaped and sized like the icon the phone has just shown.
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(44),
-                    child: Image.asset('assets/heritage/app_icon.png',
-                        width: 150, height: 150, excludeFromSemantics: true),
-                  ),
-                ),
-              ),
-              if (_stage > 0)
-                Positioned(
-                  left: 24,
-                  right: 24,
-                  top: (constraints.maxHeight / 2) + 75 + 20,
-                  bottom: 8,
-                  child: SingleChildScrollView(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Semantics(
-                          liveRegion: true,
-                          child: Text(
-                            statusText,
-                            key: const Key('start-page-status'),
-                            textAlign: TextAlign.center,
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodyMedium
-                                ?.copyWith(color: context.colors.muted),
-                          ),
-                        ),
-                        if (_stage >= 2 && widget.onRetry != null) ...[
-                          const SizedBox(height: 8),
-                          TextButton(
-                            key: const Key('start-page-retry'),
-                            style: TextButton.styleFrom(
-                              minimumSize: const Size(48, 48),
-                            ),
-                            onPressed: _retry,
-                            child: Text(
-                              copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'),
-                            ),
-                          ),
-                        ],
-                      ],
+    return OpeningStartTarget(
+        showStatus: _stage > 0,
+        child: Scaffold(
+          // The colour of the phone's opening screen and of the page after it.
+          backgroundColor:
+              AppTheme.tabLook(Theme.of(context)).scaffoldBackgroundColor,
+          body: SafeArea(
+            child: LayoutBuilder(
+              builder: (context, constraints) => Stack(
+                children: [
+                  Center(
+                    child: Semantics(
+                      label: copy(ne: 'खुल्दै छ…', en: 'Opening…'),
+                      // Shaped and sized like the icon the phone has just shown.
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(44),
+                        child: Image.asset('assets/heritage/app_icon.png',
+                            width: 150,
+                            height: 150,
+                            excludeFromSemantics: true),
+                      ),
                     ),
                   ),
-                ),
-            ],
+                  if (_stage > 0)
+                    Positioned(
+                      left: 24,
+                      right: 24,
+                      top: (constraints.maxHeight / 2) + 75 + 20,
+                      bottom: 8,
+                      child: SingleChildScrollView(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                statusText,
+                                key: const Key('start-page-status'),
+                                textAlign: TextAlign.center,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodyMedium
+                                    ?.copyWith(color: context.colors.muted),
+                              ),
+                            ),
+                            if (_stage >= 2 && widget.onRetry != null) ...[
+                              const SizedBox(height: 8),
+                              TextButton(
+                                key: const Key('start-page-retry'),
+                                style: TextButton.styleFrom(
+                                  minimumSize: const Size(48, 48),
+                                ),
+                                onPressed: _retry,
+                                child: Text(
+                                  copy(
+                                      ne: 'फेरि प्रयास गर्नुहोस्',
+                                      en: 'Try again'),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
-        ),
-      ),
-    );
+        ));
   }
 }

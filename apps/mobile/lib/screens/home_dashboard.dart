@@ -17,6 +17,7 @@ import '../services/families.dart';
 import '../services/friendly_time.dart';
 import '../services/family_code_join.dart';
 import '../services/genealogy_api_service.dart';
+import '../services/home_preloader.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
 import '../widgets/birthday_wishes.dart';
@@ -171,6 +172,7 @@ class _HomeDashboardState extends State<HomeDashboard>
   /// Where this newcomer's own "yes, this is me" stands.
   JoinProgress? _join;
   late final HomeFeedController _feed;
+  late final HomePreloader _preloader;
   final ScrollController _scrollController = ScrollController();
   final _away = AwayTime();
   static const _openClaims = {
@@ -186,29 +188,79 @@ class _HomeDashboardState extends State<HomeDashboard>
   void initState() {
     super.initState();
     _session = widget.api.pushSessionGeneration;
+    _preloader = HomePreloader.of(widget.api);
     _feed = HomeFeedController(
       api: widget.api,
-      elderQuestionSource:
-          widget.elderQuestionSource ?? ServerElderQuestionSource(widget.api),
+      elderQuestionSource: widget.elderQuestionSource ??
+          ServerElderQuestionSource(
+            widget.api,
+            fetchThisWeek: () => _preloader.elderQuestionThisWeek(),
+          ),
       treeGapStore: widget.treeGapStore ?? PrefsTreeGapDismissalStore(),
       now: widget.now,
       isScrolledDown: () =>
           _scrollController.hasClients && _scrollController.offset > 80,
     )..addListener(_onFeedChanged);
+    _preloader.canApplyResults.addListener(_onCanApplyChanged);
     widget.api.sessionChanges.addListener(_sessionChanged);
     WidgetsBinding.instance.addObserver(this);
     if (widget.api.authToken != null) {
-      // Top loads first; feed starts right after profile determines link state.
+      // Show stored last-seen data immediately (same account, same privacy rules).
       _startWithSavedProfile();
-      _loadProfile();
-      _loadDates();
-      _feed.loadLinkRequests();
-      _feed.loadInvitations();
-      _feed.loadNewlyJoined();
+      final first = _preloader.takeFirstView();
+      _loadProfile(initial: first);
+      _loadDates(initial: first);
+      _feed.loadLinkRequests(usePreloader: first);
+      _feed.loadInvitations(usePreloader: first);
+      _feed.loadNewlyJoined(usePreloader: first);
       unawaited(widget.api.eventRsvpOutbox.resume());
       // Messages still waiting go out from any screen, not only from a chat.
       widget.api.chatOutbox.start();
     }
+  }
+
+  void _onCanApplyChanged() {
+    if (!mounted || !_preloader.canApplyResults.value) return;
+    _precacheCurrentImages();
+  }
+
+  void _precacheCurrentImages() {
+    if (!mounted || !_current) return;
+    final faces = <({String personId, String photoVersion, double size})>[];
+    final firstBirthday = _upcoming?.items
+        .where((item) => item.isBirthday && item.photoVersion != null)
+        .firstOrNull;
+    if (firstBirthday != null) {
+      faces.add((
+        personId: firstBirthday.id,
+        photoVersion: firstBirthday.photoVersion!,
+        size: HomeHeroCard.faceSize,
+      ));
+    }
+    for (final p in _family.take(4)) {
+      if (p.photoVersion != null) {
+        faces.add((
+          personId: p.id,
+          photoVersion: p.photoVersion!,
+          size: 56,
+        ));
+      }
+    }
+    ({String postId, String assetId})? firstPostPhoto;
+    for (final post in _feed.posts.take(2)) {
+      final postId = post['id'];
+      final media = post['media'];
+      final assetId = media is Map ? media['assetId'] : null;
+      if (postId is String && assetId is String && assetId.isNotEmpty) {
+        firstPostPhoto = (postId: postId, assetId: assetId);
+        break;
+      }
+    }
+    _preloader.precacheHomeImages(
+      context,
+      faces: faces,
+      firstPostPhoto: firstPostPhoto,
+    );
   }
 
   void _onFeedChanged() {
@@ -244,6 +296,7 @@ class _HomeDashboardState extends State<HomeDashboard>
     _feed.removeListener(_onFeedChanged);
     _feed.dispose();
     _scrollController.dispose();
+    _preloader.canApplyResults.removeListener(_onCanApplyChanged);
     widget.api.sessionChanges.removeListener(_sessionChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -377,11 +430,23 @@ class _HomeDashboardState extends State<HomeDashboard>
     _profile = profile;
     _profileAt = saved.at;
     if (family != null) _takeFamily(family);
+    final savedDates = peekSavedFamilyDates(widget.api, now: widget.now?.call());
+    if (savedDates != null) {
+      _dates = savedDates.result;
+      _datesAt = savedDates.at;
+    }
+    final linked = HomePreloader.isLinkedProfile(profile);
+    final personId = profile['personId'];
+    _feed.startWithSaved(
+      linked: linked,
+      myPersonId: linked && personId is String ? personId : null,
+    );
     // The page around Home is still being built.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_current || _profile == null) return;
       final id = _profile!['personId'];
       widget.onMyPersonId?.call(id is String && id.isNotEmpty ? id : null);
+      if (_preloader.canApplyResults.value) _precacheCurrentImages();
     });
   }
 
@@ -415,7 +480,7 @@ class _HomeDashboardState extends State<HomeDashboard>
         Map<String, dynamic>.from(saved.value as Map));
   }
 
-  Future<void> _loadProfile() async {
+  Future<void> _loadProfile({bool initial = false}) async {
     if (!_current || _checkingFamily) return;
     setState(() {
       _checkingFamily = true;
@@ -423,18 +488,30 @@ class _HomeDashboardState extends State<HomeDashboard>
     });
     try {
       // Ask at once; the copy is drawn while the answer travels.
-      final asked = widget.api.getMyProfile()..ignore();
+      final asked = (initial
+          ? _preloader.myProfile()
+          : _preloader.myProfile(refresh: true))
+        ..ignore();
       if (_profile == null) await _showSavedProfile();
       final profile = await asked;
+      if (initial) await _preloader.waitUntilCanApply();
       if (!_current) return;
       setState(() => _profile = profile);
       final id = profile['personId'];
       widget.onMyPersonId?.call(id is String && id.isNotEmpty ? id : null);
       if (id is String && id.isNotEmpty) {
         setState(() => _claimStatus = null);
-        // Needs nothing from the person's own page, so it does not wait for it.
-        _loadSoloFamily();
-        final me = await widget.api.getPerson(id);
+        // Feed, families, and person details all load in parallel.
+        _loadSoloFamily(initial: initial);
+        _feed.loadFeed(
+          linked: true,
+          myPersonId: id,
+          usePreloader: initial,
+        );
+        final me = await (initial
+            ? _preloader.person(id)
+            : _preloader.person(id, refresh: true));
+        if (initial) await _preloader.waitUntilCanApply();
         if (!_current) return;
         setState(() {
           _hasParent = me.parents.isNotEmpty;
@@ -443,7 +520,7 @@ class _HomeDashboardState extends State<HomeDashboard>
           _profileAt = DateTime.now();
           _profileStale = false;
         });
-        _feed.loadFeed(linked: true, myPersonId: id);
+        if (_preloader.canApplyResults.value) _precacheCurrentImages();
       } else {
         setState(() {
           _profileAt = DateTime.now();
@@ -468,6 +545,7 @@ class _HomeDashboardState extends State<HomeDashboard>
         _feed.loadFeed(linked: false);
       }
     } catch (error) {
+      if (initial) await _preloader.waitUntilCanApply();
       final saved = await widget.api.lastSeen.get('/profile/me');
       if (!_current) return;
       final refused = const {403, 404}.contains(failureStatus(error));
@@ -505,9 +583,12 @@ class _HomeDashboardState extends State<HomeDashboard>
           family.role == 'ADMIN' ||
           family.reviewsRequests);
 
-  Future<void> _loadSoloFamily() async {
+  Future<void> _loadSoloFamily({bool initial = false}) async {
     try {
-      final mine = await loadMyFamilies(widget.api);
+      final mine = await (initial
+          ? _preloader.myFamilies()
+          : loadMyFamilies(widget.api));
+      if (initial) await _preloader.waitUntilCanApply();
       if (!_current) return;
       final active = mine.active;
       setState(() => _activeFamily = active);
@@ -657,12 +738,16 @@ class _HomeDashboardState extends State<HomeDashboard>
     ]);
   }
 
-  Future<void> _loadDates() async {
+  Future<void> _loadDates({bool initial = false}) async {
     final request = ++_datesRequest;
     bool latest() => _current && request == _datesRequest;
-    _loadRemembrances(request);
-    final asked =
-        loadUpcomingFamilyDates(widget.api, now: widget.now?.call());
+    _loadRemembrances(request, initial: initial);
+    final asked = loadUpcomingFamilyDates(
+      widget.api,
+      now: widget.now?.call(),
+      fetchBirthdaysJson: initial ? () => _preloader.birthdays() : null,
+      fetchEventsJson: initial ? () => _preloader.calendarEvents() : null,
+    );
     if (_dates == null) {
       final saved =
           await loadSavedFamilyDates(widget.api, now: widget.now?.call());
@@ -675,6 +760,7 @@ class _HomeDashboardState extends State<HomeDashboard>
       }
     }
     final result = await asked;
+    if (initial) await _preloader.waitUntilCanApply();
     if (!latest()) return;
     final kept = result.eventsFailed
         ? await loadSavedFamilyDates(widget.api, now: widget.now?.call())
@@ -685,12 +771,16 @@ class _HomeDashboardState extends State<HomeDashboard>
       _datesAt = kept?.at ?? DateTime.now();
       _datesStale = kept != null;
     });
+    if (_preloader.canApplyResults.value) _precacheCurrentImages();
   }
 
   /// Remembrance days of the coming week; nothing while the server has them off.
-  Future<void> _loadRemembrances(int request) async {
+  Future<void> _loadRemembrances(int request, {bool initial = false}) async {
     try {
-      final days = await widget.api.shraddhaUpcoming();
+      final days = await (initial
+          ? _preloader.shraddhaUpcoming()
+          : widget.api.shraddhaUpcoming());
+      if (initial) await _preloader.waitUntilCanApply();
       if (_current && request == _datesRequest) {
         setState(() => _remembrances = days);
       }
@@ -1892,7 +1982,7 @@ class _HomeDashboardState extends State<HomeDashboard>
                   en: 'We could not load your family just now.')),
           TextButton.icon(
               key: const ValueKey('home-family-retry'),
-              onPressed: _loadProfile,
+              onPressed: () => _loadProfile(),
               icon: const Icon(Icons.refresh),
               label: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'))),
         ])

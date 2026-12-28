@@ -4,6 +4,7 @@ import '../services/family_code_join.dart';
 import '../widgets/date_typing.dart';
 import '../services/calendar_time.dart';
 import '../services/genealogy_api_service.dart';
+import '../services/home_preloader.dart';
 import '../services/friendly_time.dart';
 import '../services/friendly_error.dart';
 import '../services/review_features.dart';
@@ -237,7 +238,8 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
       _use(Map<String, dynamic>.from(saved.value as Map));
     }
     try {
-      final profile = await widget.api.getMyProfile();
+      final profile = await HomePreloader.of(widget.api)
+          .myProfile(refresh: request > 1);
       if (!_current || request != _loadRequest) {
         return;
       }

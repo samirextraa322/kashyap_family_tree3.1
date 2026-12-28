@@ -7,6 +7,7 @@ import '../../models/tree_node.dart';
 import '../../services/family_dates.dart';
 import '../../services/friendly_error.dart';
 import '../../services/genealogy_api_service.dart';
+import '../../services/home_preloader.dart';
 import '../../services/post_audience.dart';
 import '../../services/relative_invitations.dart';
 import '../community/community_refresh.dart';
@@ -179,17 +180,62 @@ class HomeFeedController extends ChangeNotifier {
     _notify();
   }
 
+  /// Reads cached Home data already in memory for the very first frame,
+  /// respecting the same account and linked-only privacy rules.
+  void startWithSaved({required bool linked, String? myPersonId}) {
+    if (!_current || api.authToken == null) return;
+    final savedCulture = api.lastSeen.peek('/cultural/content/published');
+    if (savedCulture != null && _cultureArticles.isEmpty) {
+      _cultureArticles = parseCultureArticles(savedCulture.value);
+    }
+    if (!linked) return;
+    final savedLinks = api.lastSeen.peek(linkRequestsPath);
+    if (savedLinks != null &&
+        _incomingLinks.isEmpty &&
+        _outgoingLinks.isEmpty) {
+      final parsed = parseLinkRequestsResponse(savedLinks.value);
+      _incomingLinks = parsed.incoming;
+      _outgoingLinks = parsed.outgoing;
+      _rawLinks = parsed.rawById;
+    }
+    final savedPosts = api.lastSeen.peek('/community/posts?limit=2');
+    if (savedPosts != null && _posts.isEmpty) {
+      final parsed = parseCommunityPostsPage(savedPosts.value);
+      _posts = parsed.items;
+      _postsNextCursor = parsed.nextCursor;
+    }
+    if (myPersonId != null && myPersonId.isNotEmpty && _tree == null) {
+      final treePath =
+          '/genealogy/people/$myPersonId/tree?ancestorGenerations=2&descendantGenerations=2';
+      final savedTree = api.lastSeen.peek(treePath);
+      if (savedTree != null && savedTree.value is Map) {
+        try {
+          _tree = TreeNode.fromJson(
+              Map<String, dynamic>.from(savedTree.value as Map));
+        } on FormatException {
+          // Ignore malformed cached tree.
+        }
+      }
+    }
+  }
+
   /// Phase 1 (top): link requests for "Needs your reply". Tiny JSON call.
   Future<void> loadLinkRequests(
-      {bool force = false, bool quiet = false}) async {
+      {bool force = false,
+      bool quiet = false,
+      bool usePreloader = false}) async {
     if (!_current || api.authToken == null) return;
     final epoch = ++_linkEpoch;
-    final additions = _loadToConfirm(epoch, quiet);
+    final preloader = usePreloader ? HomePreloader.of(api) : null;
+    final additions = _loadToConfirm(epoch, quiet, usePreloader: usePreloader);
     try {
-      final asked = api.requestJson(
-        linkRequestsPath,
-        boundAccountId: api.chatAccountId,
-      )..ignore();
+      final asked = (preloader != null
+          ? preloader.linkRequests()
+          : api.requestJson(
+              linkRequestsPath,
+              boundAccountId: api.chatAccountId,
+            ))
+        ..ignore();
       if (_incomingLinks.isEmpty && _outgoingLinks.isEmpty) {
         final saved = await api.lastSeen.get(linkRequestsPath);
         if (!_current || epoch != _linkEpoch) return;
@@ -202,6 +248,7 @@ class HomeFeedController extends ChangeNotifier {
         }
       }
       final raw = await asked;
+      if (preloader != null) await preloader.waitUntilCanApply();
       if (!_current || epoch != _linkEpoch) return;
       final parsed = parseLinkRequestsResponse(raw);
       _whenAtTop('links', quiet && !mapEquals(_linkStates(_rawLinks), _linkStates(parsed.rawById)), () {
@@ -210,6 +257,7 @@ class HomeFeedController extends ChangeNotifier {
         _rawLinks = parsed.rawById;
       });
     } catch (_) {
+      if (preloader != null) await preloader.waitUntilCanApply();
       if (!_current || epoch != _linkEpoch) return;
       final saved = await api.lastSeen.get(linkRequestsPath);
       if (!_current || epoch != _linkEpoch) return;
@@ -227,10 +275,15 @@ class HomeFeedController extends ChangeNotifier {
   }
 
   /// Without an answer Home keeps what it showed.
-  Future<void> _loadToConfirm(int epoch, bool quiet) async {
+  Future<void> _loadToConfirm(int epoch, bool quiet,
+      {bool usePreloader = false}) async {
     try {
-      final raw = await api.requestJson('/change-requests/to-confirm',
-          boundAccountId: api.chatAccountId);
+      final preloader = usePreloader ? HomePreloader.of(api) : null;
+      final raw = await (preloader != null
+          ? preloader.toConfirm()
+          : api.requestJson('/change-requests/to-confirm',
+              boundAccountId: api.chatAccountId));
+      if (preloader != null) await preloader.waitUntilCanApply();
       if (!_current || epoch != _linkEpoch || raw is! List) return;
       final rows = [
         for (final row in raw)
@@ -304,9 +357,13 @@ class HomeFeedController extends ChangeNotifier {
     ];
   }
 
-  Future<void> loadInvitations() async {
+  Future<void> loadInvitations({bool usePreloader = false}) async {
     try {
-      final all = await api.relativeInvitations();
+      final preloader = usePreloader ? HomePreloader.of(api) : null;
+      final all = await (preloader != null
+          ? preloader.relativeInvitations()
+          : api.relativeInvitations());
+      if (preloader != null) await preloader.waitUntilCanApply();
       if (!_current) return;
       _invitations = all;
       _notify();
@@ -320,13 +377,18 @@ class HomeFeedController extends ChangeNotifier {
       .where((relative) => promptDue(relative.promptId))
       .firstOrNull;
 
-  Future<void> loadNewlyJoined({bool quiet = false}) async {
+  Future<void> loadNewlyJoined(
+      {bool quiet = false, bool usePreloader = false}) async {
     if (!_current || api.authToken == null) return;
     try {
-      final raw = await api.requestJson('/chat/newly-joined',
-          boundAccountId: api.chatAccountId);
+      final preloader = usePreloader ? HomePreloader.of(api) : null;
+      final raw = await (preloader != null
+          ? preloader.newlyJoined()
+          : api.requestJson('/chat/newly-joined',
+              boundAccountId: api.chatAccountId));
       // Closed cards stay closed, also when Home has only just opened.
       final dismissals = await treeGapStore.readDismissals();
+      if (preloader != null) await preloader.waitUntilCanApply();
       if (!_current) return;
       _dismissedGaps = {...dismissals, ..._dismissedGaps};
       final joined = NewlyJoinedRelative.parse(raw);
@@ -349,6 +411,7 @@ class HomeFeedController extends ChangeNotifier {
     String? myPersonId,
     bool userInitiated = false,
     bool quiet = false,
+    bool usePreloader = false,
   }) async {
     if (!_current || api.authToken == null) return;
     // A load that is already on its way brings the same news.
@@ -373,22 +436,25 @@ class HomeFeedController extends ChangeNotifier {
     _dismissedGaps = dismissals;
 
     final futures = <Future<void>>[
-      _loadCulture(epoch, userInitiated: userInitiated),
-      _loadElderQuestion(epoch),
+      _loadCulture(epoch,
+          userInitiated: userInitiated, usePreloader: usePreloader),
+      _loadElderQuestion(epoch, usePreloader: usePreloader),
     ];
     if (linked) {
       final audience = PostAudienceChoice.of(api);
       if (!audience.known) futures.add(audience.load());
       // The news shows as soon as it is there; it does not wait for the tree,
       // the articles or the question.
-      futures.add(_loadPostsPage(epoch, userInitiated: userInitiated)
+      futures.add(_loadPostsPage(epoch,
+              userInitiated: userInitiated, usePreloader: usePreloader)
           .whenComplete(() {
         if (!_current || epoch != _requestEpoch || !_feedLoading) return;
         _feedLoading = false;
         _notify();
       }));
       if (myPersonId != null && myPersonId.isNotEmpty) {
-        futures.add(_loadTree(epoch, myPersonId));
+        futures.add(
+            _loadTree(epoch, myPersonId, usePreloader: usePreloader));
       }
     } else {
       // Unlinked members never keep or display family posts.
@@ -436,10 +502,14 @@ class HomeFeedController extends ChangeNotifier {
   Future<void> _loadPostsPage(
     int epoch, {
     required bool userInitiated,
+    bool usePreloader = false,
   }) async {
     const path = '/community/posts?limit=2';
+    final preloader = usePreloader ? HomePreloader.of(api) : null;
     try {
-      final asked = api.requestJson(path, boundAccountId: api.chatAccountId)
+      final asked = (preloader != null
+          ? preloader.postsPage()
+          : api.requestJson(path, boundAccountId: api.chatAccountId))
         ..ignore();
       if (_posts.isEmpty) {
         final saved = await api.lastSeen.get(path);
@@ -452,6 +522,7 @@ class HomeFeedController extends ChangeNotifier {
         }
       }
       final raw = await asked;
+      if (preloader != null) await preloader.waitUntilCanApply();
       if (!_current || epoch != _requestEpoch) return;
       final parsed = parseCommunityPostsPage(raw);
       _postsFailed = false;
@@ -475,6 +546,7 @@ class HomeFeedController extends ChangeNotifier {
         unawaited(api.forgetPost(id));
       }
     } catch (_) {
+      if (preloader != null) await preloader.waitUntilCanApply();
       if (!_current || epoch != _requestEpoch) return;
       final saved = await api.lastSeen.get(path);
       if (!_current || epoch != _requestEpoch) return;
@@ -494,10 +566,14 @@ class HomeFeedController extends ChangeNotifier {
   Future<void> _loadCulture(
     int epoch, {
     required bool userInitiated,
+    bool usePreloader = false,
   }) async {
     const path = '/cultural/content/published';
+    final preloader = usePreloader ? HomePreloader.of(api) : null;
     try {
-      final asked = api.requestJson(path, boundAccountId: api.chatAccountId)
+      final asked = (preloader != null
+          ? preloader.cultureArticles()
+          : api.requestJson(path, boundAccountId: api.chatAccountId))
         ..ignore();
       if (_cultureArticles.isEmpty) {
         final saved = await api.lastSeen.get(path);
@@ -508,6 +584,7 @@ class HomeFeedController extends ChangeNotifier {
         }
       }
       final raw = await asked;
+      if (preloader != null) await preloader.waitUntilCanApply();
       if (!_current || epoch != _requestEpoch) return;
       final parsed = parseCultureArticles(raw);
       if (!userInitiated &&
@@ -519,6 +596,7 @@ class HomeFeedController extends ChangeNotifier {
         _cultureArticles = parsed;
       }
     } catch (_) {
+      if (preloader != null) await preloader.waitUntilCanApply();
       if (!_current || epoch != _requestEpoch) return;
       final saved = await api.lastSeen.get(path);
       if (!_current || epoch != _requestEpoch) return;
@@ -528,14 +606,20 @@ class HomeFeedController extends ChangeNotifier {
     }
   }
 
-  Future<void> _loadTree(int epoch, String personId) async {
+  Future<void> _loadTree(int epoch, String personId,
+      {bool usePreloader = false}) async {
     final path =
         '/genealogy/people/$personId/tree?ancestorGenerations=2&descendantGenerations=2';
+    final preloader = usePreloader ? HomePreloader.of(api) : null;
     try {
-      final tree = await api.getTree(personId, ancestors: 2, descendants: 2);
+      final tree = await (preloader != null
+          ? preloader.tree(personId)
+          : api.getTree(personId, ancestors: 2, descendants: 2));
+      if (preloader != null) await preloader.waitUntilCanApply();
       if (!_current || epoch != _requestEpoch) return;
       _tree = tree;
     } catch (_) {
+      if (preloader != null) await preloader.waitUntilCanApply();
       if (!_current || epoch != _requestEpoch) return;
       final saved = await api.lastSeen.get(path);
       if (!_current || epoch != _requestEpoch) return;
@@ -550,9 +634,12 @@ class HomeFeedController extends ChangeNotifier {
     }
   }
 
-  Future<void> _loadElderQuestion(int epoch) async {
+  Future<void> _loadElderQuestion(int epoch,
+      {bool usePreloader = false}) async {
     try {
+      final preloader = usePreloader ? HomePreloader.of(api) : null;
       final question = await elderQuestionSource.fetchWeeklyQuestion();
+      if (preloader != null) await preloader.waitUntilCanApply();
       if (!_current || epoch != _requestEpoch) return;
       _elderQuestion = question;
     } catch (_) {
