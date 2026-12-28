@@ -1,3 +1,4 @@
+import { accountPersonSql } from '../../common/family/request-place';
 import type { QueryResultRow } from 'pg';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -75,9 +76,9 @@ export async function syncLateClaimerCalendarInboxWithVisibility(
   if (!UUID_PATTERN.test(userId)) return;
   await executor.query(
     `WITH actor AS (
-       SELECT u.id, u.person_id
+       SELECT u.id, ${accountPersonSql('u')} AS person_id
        FROM user_accounts u
-       JOIN persons p ON p.id = u.person_id
+       JOIN persons p ON p.id = ${accountPersonSql('u')}
        LEFT JOIN notification_preferences np ON np.user_id = u.id
        WHERE u.id = $1
          AND u.is_active = TRUE
@@ -197,7 +198,7 @@ export async function syncLateClaimerRemindersWithVisibility(
       AND p.is_claimed = TRUE
      JOIN user_accounts u
        ON u.id = p.claimed_user_id
-      AND u.person_id = p.id
+      AND ${accountPersonSql('u')} = p.id
      WHERE e.lifecycle_state = 'ACTIVE'
        AND e.starts_at IS NOT NULL
        AND e.starts_at > COALESCE($3::timestamptz, NOW())
@@ -241,7 +242,7 @@ export async function syncLateClaimerRemindersWithVisibility(
       AND p.is_claimed = TRUE
      JOIN user_accounts u
        ON u.id = p.claimed_user_id
-      AND u.person_id = p.id
+      AND ${accountPersonSql('u')} = p.id
      WHERE e.lifecycle_state = 'ACTIVE'
        AND e.starts_at IS NOT NULL
        AND e.starts_at > COALESCE($2::timestamptz, NOW())

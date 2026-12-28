@@ -159,9 +159,10 @@ export function stripClaimedUserForBasis(node: PresetPersonRow): PresetBasisNode
  * The organizer's circles as SQL, so a row limit counts only people they may see and never cuts one off.
  * People known by name only are left out. Close-family-only records are restricted to close family (no admin bypass).
  */
-export function organizerSeesSql(viewer: ViewerContext, params: unknown[]): string {
+export function organizerSeesSql(viewer: ViewerContext, params: unknown[], sourceFamilyId?: string): string {
   const conditions: string[] = [];
-  appendPersonVisibilityConditions(viewer, params, conditions, { nameOnlyMatch: () => 'FALSE' });
+  if(sourceFamilyId){conditions.push('p.is_archived=FALSE',`p.family_id=$${params.push(sourceFamilyId)}::uuid`);}
+  else appendPersonVisibilityConditions(viewer, params, conditions, { nameOnlyMatch: () => 'FALSE' });
   const closeIds = [...(viewer.circles?.seen ?? [])]
     .filter(([, circle]) => circle === 'CLOSE')
     .map(([id]) => id);
@@ -206,6 +207,8 @@ export async function resolveDefaultFamilySubgraph(params: {
   maxPersons: number;
   privacy: PrivacyEngineService;
   viewer: ViewerContext;
+  /** Trusted source family for a system birthday walker, never an HTTP audience selector. */
+  sourceFamilyId?: string;
 }): Promise<DefaultSubgraphResult> {
   const { tx, anchorPersonId, actorPersonId, visibleSql, maxPersons, privacy, viewer } = params;
   const isSelfAnchor = actorPersonId !== null && anchorPersonId === actorPersonId;
@@ -298,7 +301,7 @@ export async function resolveDefaultFamilySubgraph(params: {
          SELECT DISTINCT p.id, p.version, p.branch_id, p.generation, p.profile_visibility, p.is_minor_protected, p.is_archived, p.claimed_user_id
          FROM walk w
          JOIN persons p ON p.id = w.id
-         WHERE ${organizerSeesSql(viewer, walkParams)}
+         WHERE ${organizerSeesSql(viewer, walkParams, params.sourceFamilyId)}
          ORDER BY p.id
          LIMIT $4`,
         walkParams,

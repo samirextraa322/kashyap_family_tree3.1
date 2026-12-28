@@ -1,3 +1,5 @@
+import { eachFamilyJob } from '../../common/family/family-job';
+import { accountPersonSql, selectedContentFamilySql, requestPlace } from '../../common/family/request-place';
 import { inFamilySql } from '../../database/repositories/families';
 import { BadRequestException, Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { PoolClient } from 'pg';
@@ -103,6 +105,7 @@ export class BirthdayService implements OnModuleInit, OnModuleDestroy {
 
   /** Creates today's (Nepal date) occurrences, in bounded batches. Idempotent: one row per Person per year. */
   async materializeToday(at?: Date): Promise<number> {
+    const scoped = await eachFamilyJob(this.db, () => this.materializeToday(at)); if (scoped !== undefined) return scoped;
     if (!this.enabled) return 0;
     const today = nptDateString(this.now(at));
     const year = Number(today.slice(0, 4));
@@ -111,7 +114,7 @@ export class BirthdayService implements OnModuleInit, OnModuleDestroy {
     for (let i = 0; i < MATERIALIZE_MAX_BATCHES; i++) {
       const res = await this.db.query(`INSERT INTO birthday_occurrences(person_id,occurrence_year,celebrate_on,due_at)
         SELECT p.id,$1::int,$2::date,$3::timestamptz FROM persons p
-        WHERE ${ELIGIBLE_PERSON_SQL} AND to_char(p.birth_date_ad,'MM-DD')=ANY($4::text[])
+        WHERE ${ELIGIBLE_PERSON_SQL}${selectedContentFamilySql('p.family_id')} AND to_char(p.birth_date_ad,'MM-DD')=ANY($4::text[])
           AND EXTRACT(YEAR FROM p.birth_date_ad)<$1::int
           AND NOT EXISTS(SELECT 1 FROM birthday_occurrences o WHERE o.person_id=p.id AND o.occurrence_year=$1::int)
         ORDER BY p.id LIMIT ${MATERIALIZE_BATCH}
@@ -124,11 +127,12 @@ export class BirthdayService implements OnModuleInit, OnModuleDestroy {
 
   /** Emits due occurrences (08:00 NPT onward, same day, outside quiet hours). Each occurrence is emitted once. */
   async emitDue(at?: Date): Promise<number> {
+    const scoped = await eachFamilyJob(this.db, () => this.emitDue(at)); if (scoped !== undefined) return scoped;
     if (!this.enabled) return 0;
     const now = this.now(at);
     return this.db.transaction(async (client) => {
       const due = (await client.query(`SELECT id,person_id,occurrence_year,celebrate_on::text AS celebrate_on
-        FROM birthday_occurrences WHERE status='PENDING' AND due_at<=$1::timestamptz
+        FROM birthday_occurrences WHERE TRUE${requestPlace() ? selectedContentFamilySql('(SELECT family_id FROM persons WHERE id=person_id)') : ''} AND status='PENDING' AND due_at<=$1::timestamptz
         ORDER BY due_at,id LIMIT ${EMIT_BATCH} FOR UPDATE SKIP LOCKED`, [now.toISOString()])).rows;
       let emitted = 0;
       const finish = (id: string, status: string, reason: string | null, count = 0, outboxId: string | null = null) =>
@@ -185,18 +189,20 @@ export class BirthdayService implements OnModuleInit, OnModuleDestroy {
       tx: client, anchorPersonId: person.id, actorPersonId: person.id, visibleSql: 'p.is_archived = FALSE',
       maxPersons: AUDIENCE_CAP, privacy: this.privacy,
       viewer: { personId: person.id, roles: [Role.SUPER_ADMIN], isVerifiedMember: true },
+      sourceFamilyId: requestPlace()?.familyId,
     });
     const audience = [...sub.memberPersonIds].filter((id) => id !== person.id);
     const candidates = (await client.query<{ id: string; person_id: string | null }>(
-      `SELECT u.id,u.person_id FROM user_accounts u
+      `SELECT u.id,${accountPersonSql('u')} AS person_id FROM user_accounts u
        WHERE u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL AND ${verifiedCalendarIdentity('u')}
          AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role NOT IN ('GUEST','REGISTERED_USER'))
-         AND (u.person_id=ANY($1::uuid[]) OR EXISTS(SELECT 1 FROM notification_follows f WHERE f.user_id=u.id AND (
+         ${requestPlace() ? `AND EXISTS(SELECT 1 FROM family_memberships recipient_place WHERE recipient_place.account_id=u.id AND recipient_place.family_id='${requestPlace()!.familyId}'::uuid AND recipient_place.status='ACTIVE')` : ''}
+         AND (${accountPersonSql('u')}=ANY($1::uuid[]) OR EXISTS(SELECT 1 FROM notification_follows f WHERE f.user_id=u.id AND (
            (f.target_type='PERSON' AND f.person_id=$2)
            OR (f.target_type='IMMEDIATE_FAMILY' AND f.person_id=ANY($3::uuid[])))))
-         AND (u.person_id IS NULL OR u.person_id<>$2)
+         AND (${accountPersonSql('u')} IS NULL OR ${accountPersonSql('u')}<>$2)
          AND NOT EXISTS(SELECT 1 FROM persons bp WHERE bp.id=$2 AND bp.claimed_user_id=u.id)
-         AND NOT EXISTS(SELECT 1 FROM chat_blocks bb JOIN user_accounts ba ON ba.person_id=$2
+         AND NOT EXISTS(SELECT 1 FROM chat_blocks bb JOIN user_accounts ba ON ${accountPersonSql('ba')}=$2
            WHERE (bb.blocker_id=u.id AND bb.blocked_id=ba.id) OR (bb.blocker_id=ba.id AND bb.blocked_id=u.id))
          AND COALESCE((SELECT np.birthdays_enabled FROM notification_preferences np WHERE np.user_id=u.id),TRUE)
        ORDER BY u.id LIMIT ${RECIPIENT_CAP}`, [audience, person.id, immediate])).rows;
@@ -220,16 +226,16 @@ export class BirthdayService implements OnModuleInit, OnModuleDestroy {
     const monthDays = new Set<string>();
     for (let d = 0; d <= days; d++) for (const md of birthMonthDaysCelebratedOn(shiftCalendarDate(today, d))) monthDays.add(md);
     const viewers = await this.db.query<{ person_id: string | null }>(
-      `SELECT u.person_id FROM user_accounts u WHERE u.id=$1 AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
+      `SELECT ${accountPersonSql('u')} AS person_id FROM user_accounts u WHERE u.id=$1 AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
          AND ${verifiedCalendarIdentity('u')}`, [user.id]);
     const viewer = viewers.rows[0];
     if (!viewer) return { enabled: true, items: [] };
     const [circles, candidates] = await Promise.all([
       viewer.person_id ? this.circles.forPerson(viewer.person_id, true) : NO_CIRCLES,
       this.db.query<PersonRow>(`SELECT ${PERSON_COLUMNS} FROM persons p
-      WHERE ${ELIGIBLE_PERSON_SQL} AND to_char(p.birth_date_ad,'MM-DD')=ANY($1::text[]) AND p.id IS DISTINCT FROM $2::uuid
+      WHERE ${ELIGIBLE_PERSON_SQL}${selectedContentFamilySql('p.family_id')} AND to_char(p.birth_date_ad,'MM-DD')=ANY($1::text[]) AND p.id IS DISTINCT FROM $2::uuid
         AND ${inFamilySql('$3::uuid','p.family_id')}
-        AND NOT EXISTS(SELECT 1 FROM chat_blocks bb JOIN user_accounts ba ON ba.person_id=p.id
+        AND NOT EXISTS(SELECT 1 FROM chat_blocks bb JOIN user_accounts ba ON ${accountPersonSql('ba')}=p.id
           WHERE (bb.blocker_id=$3 AND bb.blocked_id=ba.id) OR (bb.blocker_id=ba.id AND bb.blocked_id=$3))
       ORDER BY p.id LIMIT 5000`, [[...monthDays], viewer.person_id, user.id]),
     ]);
@@ -253,7 +259,7 @@ export class BirthdayService implements OnModuleInit, OnModuleDestroy {
     const photos = await this.photos?.personPhotos(page.map((f) => f.id), user);
     // Wishes go by chat: offered only to someone a message can reach.
     const reachable = new Set(page.length ? (await this.db.query<{ person_id: string }>(
-      `SELECT u.person_id FROM user_accounts u WHERE u.person_id=ANY($1::uuid[]) AND u.is_active=TRUE AND u.is_suspended=FALSE
+      `SELECT ${accountPersonSql('u')} AS person_id FROM user_accounts u WHERE ${accountPersonSql('u')}=ANY($1::uuid[]) AND u.is_active=TRUE AND u.is_suspended=FALSE
          AND u.deleted_at IS NULL AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role NOT IN ('GUEST','REGISTERED_USER'))`,
       [page.map((f) => f.id)])).rows.map((r) => r.person_id) : []);
     const minors = new Set(rows.filter((p) => this.isMinor(p, now)).map((p) => p.id));

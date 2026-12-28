@@ -620,5 +620,33 @@
       "items": [],
       "nextBefore": null
     }
+  },
+  "chat-list-off": {
+    "calls": 7,
+    "status": 200,
+    "body": []
+  },
+  "chat-blocks-off": {
+    "calls": 6,
+    "status": 200,
+    "body": {
+      "items": []
+    }
+  },
+  "birthdays-off": {
+    "calls": 5,
+    "status": 200,
+    "body": {
+      "enabled": false,
+      "items": []
+    }
+  },
+  "shraddha-off": {
+    "calls": 5,
+    "status": 200,
+    "body": {
+      "enabled": false,
+      "items": []
+    }
   }
 }

@@ -1,4 +1,5 @@
-import { accountPersonSql, selectedContentFamilySql, selectedFamilyAdminSql } from '../../common/family/request-place';
+import { connectedEventSql } from '../../database/repositories/connected-content';
+import { accountPersonSql, selectedFamilySql, selectedContentFamilySql, selectedFamilyAdminSql } from '../../common/family/request-place';
 import { hiddenEventHostsSql } from '../../database/repositories/branch-wall';
 import { firstFamilySql, inFamilySql } from '../../database/repositories/families';
 import {
@@ -9,11 +10,11 @@ import {
 } from './calendar-late-claimer';
 
 export function recurrenceVisibility(e = 'e', u = 'u'): string {
- return `(${e}.recurrence_rule_id IS NULL OR (${e}.host_user_id=${u}.id AND ${e}.audience_scope='PRIVATE' AND calendar_recurrence_current(${e}.recurrence_rule_id)))`;
+ return `(${e}.recurrence_rule_id IS NULL OR (${e}.host_user_id=${u}.id AND ${e}.audience_scope='PRIVATE' AND calendar_recurrence_current(${e}.recurrence_rule_id${selectedFamilySql() ? `,${selectedFamilySql()}` : ''})))`;
 }
 /** Apply the branch wall before counts, pages and delivery rosters are built. */
 function eventBranchVisible(e: string, u: string, viewer?: string, event?: string): string {
-  return `((TRUE${selectedContentFamilySql(`${e}.family_id`)}) AND (${e}.host_user_id=${u}.id OR CASE WHEN EXISTS(SELECT 1 FROM family_branches WHERE status='ACTIVE' AND is_private)
+  return `((TRUE${selectedFamilySql() ? ` AND (${e}.family_id=${selectedFamilySql()} OR ${connectedEventSql(e,`${u}.id`)})` : ''}) AND (${e}.host_user_id=${u}.id OR CASE WHEN EXISTS(SELECT 1 FROM family_branches WHERE status='ACTIVE' AND is_private)
     THEN (${u}.id,${e}.host_user_id) NOT IN (${hiddenEventHostsSql(viewer,event)}) ELSE TRUE END))`;
 }
 
@@ -24,7 +25,7 @@ export function eventVisibility(e = 'e', u = 'u', viewer?: string, event?: strin
 
 function eventAudienceVisibility(e: string, u: string): string {
   return `${recurrenceVisibility(e,u)} AND ${u}.is_active=TRUE AND ${u}.is_suspended=FALSE AND ${u}.deleted_at IS NULL AND (
-    ${e}.host_user_id=${u}.id OR ${inFamilySql(`${u}.id`, `${e}.family_id`)} AND (${e}.audience_scope='PUBLIC'
+    ${e}.host_user_id=${u}.id OR ${selectedFamilySql() ? connectedEventSql(e,`${u}.id`) + ' OR ' : ''}${inFamilySql(`${u}.id`, `${e}.family_id`)} AND (${e}.audience_scope='PUBLIC'
     OR (${e}.audience_scope='COMMUNITY' AND EXISTS(SELECT 1 FROM user_roles cr WHERE cr.user_id=${u}.id AND cr.role NOT IN ('GUEST','REGISTERED_USER')))
     OR (${e}.audience_scope='BRANCH' AND EXISTS(SELECT 1 FROM user_roles br WHERE br.user_id=${u}.id
       AND br.branch_id=${e}.branch_id AND br.role NOT IN ('GUEST','REGISTERED_USER')))
@@ -62,7 +63,7 @@ export function eventViewableOrSuperAdmin(e = 'e', u = 'u'): string {
 
 /** SQL predicate matching organizers and calendar-recognized event managers for non-recurring events. */
 export function eventManageability(e = 'e', u = 'u'): string {
-  return `(${e}.recurrence_rule_id IS NULL AND ${u}.is_active=TRUE AND ${u}.is_suspended=FALSE AND ${u}.deleted_at IS NULL AND (
+  return `(${e}.recurrence_rule_id IS NULL${selectedContentFamilySql(`${e}.family_id`)} AND ${u}.is_active=TRUE AND ${u}.is_suspended=FALSE AND ${u}.deleted_at IS NULL AND (
     ${e}.host_user_id=${u}.id${selectedFamilyAdminSql(`${u}.id`)}
     OR EXISTS(SELECT 1 FROM user_roles mr WHERE mr.user_id=${u}.id AND (
       (mr.role='SUPER_ADMIN' AND ${firstFamilySql(`${e}.family_id`)})

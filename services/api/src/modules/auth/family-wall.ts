@@ -1,3 +1,4 @@
+import { connectedEventSql, connectedPostSql } from '../../database/repositories/connected-content';
 import { familySqlScopeEnabled } from '../../common/family/request-place';
 import { createHmac, randomBytes } from 'crypto';
 import { DatabaseService } from '../../database/database.service';
@@ -86,16 +87,16 @@ const BY_ACCOUNT: ReadonlyArray<readonly [table: string, accounts: string]> = [
   ['chat_conversations', 'SELECT user_id AS id FROM chat_participants WHERE conversation_id = t.id'],
 ];
 
-const buildHiddenSql = () => `WITH mine AS MATERIALIZED (SELECT ARRAY(${accountFamiliesSql('$2::uuid')}) AS families)
+const buildHiddenSql = (readingContent = false) => `WITH mine AS MATERIALIZED (SELECT ARRAY(${accountFamiliesSql('$2::uuid')}) AS families)
   ${[
     ...byFamily().map(([table, family]) => `SELECT t.id FROM ${table} t, mine
-      WHERE t.id = ANY($1::uuid[]) AND NOT ((${family}) = ANY(mine.families))`),
+      WHERE t.id = ANY($1::uuid[]) AND NOT ((${family}) = ANY(mine.families))${readingContent && table==='community_posts' ? ` AND NOT ${connectedPostSql('t','$2::uuid')}` : readingContent && table==='calendar_events' ? ` AND NOT ${connectedEventSql('t','$2::uuid')}` : ''}`),
     ...BY_ACCOUNT.map(([table, accounts]) => `SELECT t.id FROM ${table} t, mine
       WHERE t.id = ANY($1::uuid[]) AND EXISTS(${accounts})
         AND NOT EXISTS(SELECT 1 FROM (${accounts}) who CROSS JOIN LATERAL (${accountFamiliesSql('who.id')}) theirs
                         WHERE who.id = $2::uuid OR theirs.family_id = ANY(mine.families))`),
   ].join(' UNION ALL ')}`;
-const hiddenSql = () => buildHiddenSql();
+const hiddenSql = (readingContent = false) => buildHiddenSql(readingContent);
 
 /**
  * Records that hang on somebody a private branch hides: $1 the ids asked, $2 the hidden persons, $3 their accounts.
@@ -195,11 +196,11 @@ export async function hiddenIds(db: DatabaseService, accountId: string | null, i
   return [...new Set([...behind, ...await otherFamilyIds(db, accountId, ids)])];
 }
 
-async function otherFamilyIds(db: DatabaseService, accountId: string | null, ids: readonly string[]): Promise<string[]> {
+async function otherFamilyIds(db: DatabaseService, accountId: string | null, ids: readonly string[], readingContent = false): Promise<string[]> {
   // With one family there is nothing to hide between families.
   const others = await db.query<{ others: boolean }>(`SELECT EXISTS(SELECT 1 FROM families WHERE id <> '${FIRST_FAMILY_ID}') AS others`);
   if (!others.rows[0]?.others) return [];
-  return (await db.query<{ id: string }>(hiddenSql(), [ids, accountId])).rows.map((r) => r.id);
+  return (await db.query<{ id: string }>(hiddenSql(readingContent), [ids, accountId])).rows.map((r) => r.id);
 }
 
 /**
@@ -262,7 +263,7 @@ export async function wallRequest(db: DatabaseService, accountId: string | null,
     });
   }
   const ids = [...asked];
-  let hidden = ids.length ? await otherFamilyIds(db, accountId, ids) : [];
+  let hidden = ids.length ? await otherFamilyIds(db, accountId, ids, familySqlScopeEnabled() && request.method === 'GET' && /\/(community|calendar)\//.test(String(request.route?.path))) : [];
   const person = typeof request.params?.id === 'string' ? idsIn(request.params.id)[0] ?? null : null;
   if (person && hidden.includes(person) && request.method === 'GET' && typeof request.route?.path === 'string' && DOOR_ROUTES.test(request.route.path)) {
     if ((await connectedPeople(db, accountId, [person])).size) hidden = hidden.filter((id) => id.toLowerCase() !== person);

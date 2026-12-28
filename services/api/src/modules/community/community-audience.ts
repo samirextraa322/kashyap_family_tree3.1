@@ -1,4 +1,5 @@
-import { accountPersonSql } from '../../common/family/request-place';
+import { connectedPostSql } from '../../database/repositories/connected-content';
+import { accountPersonSql, selectedFamilySql } from '../../common/family/request-place';
 import { BadRequestException } from '@nestjs/common';
 import { inFamilySql } from '../../database/repositories/families';
 
@@ -33,7 +34,7 @@ export const awaitsModeratorSql = (p: string) => `(${p}.status <> 'PUBLISHED'
  * people in whose circles the author stands as close family or relative, and a moderator while there is something
  * to decide. An author who no longer has a place in the tree has no relatives, so then only the author sees it.
  */
-export const inAudienceSql = (p: string, r: AudienceReader) => `${inFamilySql(r.me, `${p}.family_id`)} AND (${p}.audience = 'EVERYONE' OR ${p}.author_user_id = ${r.me}
+const localAudienceSql = (p: string, r: AudienceReader) => `${inFamilySql(r.me, `${p}.family_id`)} AND (${p}.audience = 'EVERYONE' OR ${p}.author_user_id = ${r.me}
   OR EXISTS (SELECT 1 FROM user_accounts au JOIN persons ap ON ap.id = ${accountPersonSql('au')} AND ap.claimed_user_id = au.id AND ap.is_archived = FALSE
               WHERE au.id = ${p}.author_user_id AND ap.id = ANY(${r.near}::uuid[]))
   OR (${moderates(p, r)} AND ${awaitsModeratorSql(p)}))`;
@@ -47,3 +48,8 @@ export const REPORTS_THAT_HIDE = 2;
 
 /** Kept in the history when the author gives no reason for a change. */
 export const NO_REASON_GIVEN = 'No reason given';
+
+export { connectedPostSql } from '../../database/repositories/connected-content';
+
+export const inAudienceSql = (p: string, r: AudienceReader): string => selectedFamilySql()
+  ? `((${localAudienceSql(p,r)}) OR ${connectedPostSql(p,r.me)})` : localAudienceSql(p,r);

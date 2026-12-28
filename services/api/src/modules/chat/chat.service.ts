@@ -1,3 +1,6 @@
+import { accountPersonSql, selectedFamilySql, selectedContentFamilySql, requestPlace } from '../../common/family/request-place';
+import { lockContentActor } from '../../common/family/content-actor';
+import { chatFamilySql, chatSourceColumnsSql, chatSourceValuesSql } from './chat-family';
 import { branchHidden } from '../../database/repositories/branch-wall';
 import { withoutBranchHidden } from '../auth';
 import { administeredFamilies } from '../../common/authority/may-administer';
@@ -12,11 +15,11 @@ import { PrivacyEngineService } from '../genealogy/privacy/privacy-engine.servic
 import { PoolClient } from 'pg';
 import { GenealogyService } from '../genealogy/genealogy.service';
 import { PersonPhotoService, type ViewerContext } from '../genealogy';
-import { AuthenticatedUser } from '../auth/decorators/current-user.decorator';
+import { AuthenticatedUser } from '../auth';
 import { HIDDEN_NAME, memberNames, type MemberName } from '../../common/names/member-names';
 import { isLivingMinor, type MinorFacts } from '../../common/privacy/known-minor';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
-import { branchAccess, canModerate, globalAdmin, member } from '../auth/membership.policy';
+import { branchAccess, canModerate, globalAdmin, member } from '../auth';
 import { directParticipantsEligible, eligibleDirectConversationIds } from './direct-chat-safety';
 import { eventManageability, eventViewableOrSuperAdmin, eventVisibility } from '../calendar';
 import { ChatMessageRecord, ChatQuestionCard, ChatQuestionContext, renderEventCard, VisibleEventCardRow } from './chat-event-card';
@@ -64,8 +67,9 @@ export class ChatService {
 
  private async participantAccess(id:string,user:AuthenticatedUser,client?:PoolClient) {
   member(user);uuid(id);
+  if(client)await lockContentActor(client);
   const result=await this.db.query(`SELECT c.* FROM chat_conversations c JOIN chat_participants p ON p.conversation_id=c.id
-   WHERE c.id=$1 AND p.user_id=$2 AND p.left_at IS NULL AND p.removed_at IS NULL
+   WHERE c.id=$1 AND p.user_id=$2 AND p.left_at IS NULL AND p.removed_at IS NULL${chatFamilySql('c','$2')}
    AND EXISTS(SELECT 1 FROM user_accounts u WHERE u.id=p.user_id AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL)
    AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=p.user_id AND r.role NOT IN ('GUEST','REGISTERED_USER')
      AND (c.branch_id IS NULL OR r.branch_id=c.branch_id OR r.role IN ('SUPER_ADMIN','CENTRAL_ADMIN'))) `+(client?' FOR UPDATE OF c':''),[id,user.id],client);
@@ -102,7 +106,7 @@ export class ChatService {
    c.conversation_type='DIRECT' AND EXISTS(SELECT 1 FROM chat_blocks b JOIN chat_participants other ON other.conversation_id=c.id AND other.user_id=b.blocked_id WHERE b.blocker_id=$1) AS "blockedByMe"
    FROM chat_conversations c LEFT JOIN chat_participants p ON p.conversation_id=c.id AND p.user_id=$1
    WHERE p.conversation_deleted_at IS NULL AND (p.id IS NOT NULL AND p.left_at IS NULL AND p.removed_at IS NULL OR c.conversation_type='FAMILY_BRANCH' AND c.branch_id=ANY($2::uuid[]) AND p.removed_at IS NULL)
-     AND ($3 OR c.branch_id IS NULL OR c.branch_id=ANY($2::uuid[])) ORDER BY c.updated_at DESC,c.id LIMIT 100`,[user.id,user.branchIds,globalAdmin(user)])).rows;
+     ${chatFamilySql('c','$1')} AND ($3 OR c.branch_id IS NULL OR c.branch_id=ANY($2::uuid[])) ORDER BY c.updated_at DESC,c.id LIMIT 100`,[user.id,user.branchIds,globalAdmin(user)])).rows;
   const directIds=rows.filter(row=>row.type==='DIRECT').map(row=>row.id);
   // Both reads are about the same chats, so they start together; only eligible chats are kept.
   const [eligible,others]=await Promise.all([eligibleDirectConversationIds(this.db,user.id,directIds),
@@ -128,7 +132,7 @@ export class ChatService {
   if(body.type==='DIRECT'){
    if(body.branchId||body.title)throw new BadRequestException('Direct chat title and participants are derived from profiles');
    const person=await this.genealogy.getOpenPerson(uuid(body.personId,'person'),this.viewer(user));
-   const target=(await this.db.query(`SELECT p.*,u.id AS account_id FROM user_accounts u JOIN persons p ON p.id=u.person_id WHERE u.person_id=$1 AND u.is_active=true AND u.is_suspended=false AND u.deleted_at IS NULL AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role NOT IN ('GUEST','REGISTERED_USER'))`,[person.id])).rows[0];
+   const target=(await this.db.query(`SELECT p.*,u.id AS account_id FROM user_accounts u JOIN persons p ON ${requestPlace() ? 'p.claimed_user_id=u.id AND p.is_claimed' : 'p.id=u.person_id'} WHERE p.id=$1 AND u.is_active=true AND u.is_suspended=false AND u.deleted_at IS NULL AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role NOT IN ('GUEST','REGISTERED_USER'))`,[person.id])).rows[0];
    if(!target||target.account_id===user.id||this.privacy.isMinorOrUncertainAge(target))throw new BadRequestException('This profile is unavailable for direct chat');
    return this.db.transaction(client => this.openDirectConversation(user.id, target.account_id, client));
   }
@@ -137,8 +141,9 @@ export class ChatService {
   if(!canModerate(user,branch))throw new ForbiddenException('Branch administrator authority required');
   const title=textField(body.title,'Title',150);
   return this.db.transaction(async client=>{
-   const row=(await client.query(`INSERT INTO chat_conversations(conversation_type,branch_id,is_group,created_by,title)
-    VALUES('FAMILY_BRANCH',$1,true,$2,$3) ON CONFLICT(branch_id) WHERE conversation_type='FAMILY_BRANCH' DO UPDATE SET updated_at=chat_conversations.updated_at RETURNING *`,[branch,user.id,title])).rows[0];
+   await lockContentActor(client);
+   const row=(await client.query(`INSERT INTO chat_conversations(conversation_type,branch_id,is_group,created_by,title${chatSourceColumnsSql()})
+    VALUES('FAMILY_BRANCH',$1,true,$2,$3${chatSourceValuesSql()}) ON CONFLICT(branch_id) WHERE conversation_type='FAMILY_BRANCH' DO UPDATE SET updated_at=chat_conversations.updated_at RETURNING *`,[branch,user.id,title])).rows[0];
    const previous=(await client.query('SELECT removed_at,left_at FROM chat_participants WHERE conversation_id=$1 AND user_id=$2',[row.id,user.id])).rows[0];
    if(previous?.removed_at)throw new ForbiddenException('Group administrator must restore removed membership');
    await client.query(`INSERT INTO chat_participants(conversation_id,user_id) VALUES($1,$2)
@@ -159,14 +164,14 @@ export class ChatService {
   try{person=await this.genealogy.getOpenPerson(id,this.viewer(user));}
   catch(error){if(error instanceof NotFoundException)return {action:'NONE'};throw error;}
   if(person.livingStatus===LivingStatus.DECEASED||person.id===user.personId)return {action:'NONE'};
-  const target=(await this.db.query(`SELECT u.id AS account_id FROM user_accounts u WHERE u.person_id=$1 AND u.is_active=true AND u.is_suspended=false AND u.deleted_at IS NULL AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role NOT IN ('GUEST','REGISTERED_USER'))`,[person.id])).rows[0];
+  const target=(await this.db.query(`SELECT u.id AS account_id FROM user_accounts u WHERE ${requestPlace() ? 'u.id=(SELECT claimed_user_id FROM persons WHERE id=$1 AND is_claimed)' : 'u.person_id=$1'} AND u.is_active=true AND u.is_suspended=false AND u.deleted_at IS NULL AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role NOT IN ('GUEST','REGISTERED_USER'))`,[person.id])).rows[0];
   if(!target){
    const unjoined=(await this.db.query('SELECT 1 FROM persons WHERE id=$1 AND is_claimed=FALSE AND claimed_user_id IS NULL AND is_archived=FALSE',[person.id])).rows.length;
    return {action:unjoined?'INVITE':'NONE'};
   }
   if(target.account_id===user.id)return {action:'NONE'};
   if((await this.db.query('SELECT 1 FROM chat_blocks WHERE (blocker_id=$1 AND blocked_id=$2) OR (blocker_id=$2 AND blocked_id=$1)',[user.id,target.account_id])).rows.length)return {action:'NONE'};
-  const mine=(await this.db.query(`SELECT p.*,p.birth_date_ad::text AS birth_date_ad FROM user_accounts u JOIN persons p ON p.id=u.person_id WHERE u.id=$1`,[user.id])).rows[0];
+  const mine=(await this.db.query(`SELECT p.*,p.birth_date_ad::text AS birth_date_ad FROM user_accounts u JOIN persons p ON p.id=${accountPersonSql('u')} WHERE u.id=$1`,[user.id])).rows[0];
   if(!mine)return {action:'NONE'};
   if(this.privacy.isMinorOrUncertainAge(mine))return {action:!mine.is_minor_protected&&!mine.birth_date_ad&&!mine.birth_date_bs?'BIRTH_DATE':'NONE'};
   return {action:await directParticipantsEligible(this.db,[user.id,target.account_id].sort())?'MESSAGE':'NONE'};
@@ -185,8 +190,8 @@ export class ChatService {
        AND i.revoked_at IS NULL AND i.rsvp_status<>'DECLINED' AND ${eventVisibility()}`, [id, user.id])).rows[0];
    if (!event) throw new NotFoundException('Organizer conversation is unavailable');
    return this.openDirectConversation(user.id, event.host_user_id, client, async () => {
-    const organizer = (await client.query<{ person_id: string; profile_visibility: string }>('SELECT p.id AS person_id,p.profile_visibility FROM user_accounts u JOIN persons p ON p.id=u.person_id AND NOT p.is_archived WHERE u.id=$1', [event.host_user_id])).rows[0];
-    const viewer = (await client.query<{ person_id: string }>('SELECT person_id FROM user_accounts WHERE id=$1', [user.id])).rows[0];
+    const organizer = (await client.query<{ person_id: string; profile_visibility: string }>(`SELECT p.id AS person_id,p.profile_visibility FROM user_accounts u JOIN persons p ON p.id=${accountPersonSql('u')} AND NOT p.is_archived WHERE u.id=$1`, [event.host_user_id])).rows[0];
+    const viewer = (await client.query<{ person_id: string }>(`SELECT ${accountPersonSql('u')} AS person_id FROM user_accounts u WHERE id=$1`, [user.id])).rows[0];
     // The organizer invited them, so a distant relative may still write back; a page the organizer closed stays closed.
     const reachable = organizer?.person_id && ['PUBLIC', 'VERIFIED_COMMUNITY', 'RELATIVES'].includes(organizer.profile_visibility);
     if (!organizer?.person_id || !viewer?.person_id || !(reachable || await this.genealogy.canSeeContactRecord(organizer.person_id, {
@@ -242,7 +247,7 @@ export class ChatService {
      lifecycle_state: string;
      recurrence_rule_id: string | null;
     }>(
-     'SELECT id,host_user_id,title,lifecycle_state,recurrence_rule_id FROM calendar_events WHERE id=$1 FOR UPDATE',
+     `SELECT id,host_user_id,title,lifecycle_state,recurrence_rule_id FROM calendar_events WHERE id=$1${selectedContentFamilySql('family_id')} FOR UPDATE`,
      [id],
     )
    ).rows[0];
@@ -257,7 +262,7 @@ export class ChatService {
      can_view: boolean;
      can_manage: boolean;
     }>(
-     `SELECT u.id, u.person_id,
+     `SELECT u.id, ${accountPersonSql('u')} AS person_id,
         ${eventViewableOrSuperAdmin('e', 'u')} AS can_view,
         ${eventManageability('e', 'u')} AS can_manage
       FROM calendar_events e
@@ -365,7 +370,7 @@ export class ChatService {
         au.is_archived
       FROM event_invitations i
       LEFT JOIN user_accounts iu ON iu.id=i.invited_user_id
-      LEFT JOIN persons ip ON ip.id=COALESCE(i.invited_person_id,iu.person_id)
+      LEFT JOIN persons ip ON ip.id=COALESCE(i.invited_person_id,${accountPersonSql('iu')})
       JOIN LATERAL (
         SELECT
           u.id,
@@ -377,10 +382,10 @@ export class ChatService {
           (COALESCE(ip.is_minor_protected,FALSE) OR COALESCE(ap.is_minor_protected,FALSE)) AS is_minor_protected,
           (COALESCE(ip.is_archived,FALSE) OR COALESCE(ap.is_archived,FALSE)) AS is_archived
         FROM user_accounts u
-        LEFT JOIN persons ap ON ap.id=u.person_id
+        LEFT JOIN persons ap ON ap.id=${accountPersonSql('u')}
         WHERE u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
           AND (
-            (ip.id IS NOT NULL AND (u.person_id=ip.id OR (ip.is_claimed=TRUE AND ip.claimed_user_id=u.id)))
+            (ip.id IS NOT NULL AND (${accountPersonSql('u')}=ip.id OR (ip.is_claimed=TRUE AND ip.claimed_user_id=u.id)))
             OR (ip.id IS NULL AND u.id=i.invited_user_id)
           )
           AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role NOT IN ('GUEST','REGISTERED_USER'))
@@ -411,7 +416,7 @@ export class ChatService {
          hp.is_minor_protected,
          hp.is_archived
        FROM user_accounts u
-       LEFT JOIN persons hp ON hp.id=u.person_id
+       LEFT JOIN persons hp ON hp.id=${accountPersonSql('u')}
        WHERE u.id=$2
          AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
          AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role NOT IN ('GUEST','REGISTERED_USER'))
@@ -434,8 +439,8 @@ export class ChatService {
      description: string;
      version: number;
     }>(
-     `INSERT INTO chat_conversations(conversation_type,is_group,created_by,title,description,event_id)
-      VALUES('GROUP',TRUE,$1,$2,'',$3) RETURNING id,conversation_type,title,description,version`,
+     `INSERT INTO chat_conversations(conversation_type,is_group,created_by,title,description,event_id${chatSourceColumnsSql()})
+      VALUES('GROUP',TRUE,$1,$2,'',$3${chatSourceValuesSql()}) RETURNING id,conversation_type,title,description,version`,
      [user.id, title, id],
     )
    ).rows[0];
@@ -456,11 +461,11 @@ export class ChatService {
      `SELECT count(DISTINCT COALESCE(p.id,i.invited_user_id))::int AS count
         FROM event_invitations i
         LEFT JOIN user_accounts iu ON iu.id=i.invited_user_id
-        LEFT JOIN persons p ON p.id=COALESCE(i.invited_person_id,iu.person_id)
+        LEFT JOIN persons p ON p.id=COALESCE(i.invited_person_id,${accountPersonSql('iu')})
        WHERE i.event_id=$1 AND i.revoked_at IS NULL AND i.rsvp_status IN ('GOING','MAYBE','ATTENDING')
          AND NOT COALESCE(p.id=ANY($3::uuid[]),FALSE)
          AND NOT EXISTS(SELECT 1 FROM chat_participants m JOIN user_accounts u ON u.id=m.user_id
-           WHERE m.conversation_id=$2 AND (u.id=i.invited_user_id OR u.person_id=p.id OR u.id=p.claimed_user_id))`,
+           WHERE m.conversation_id=$2 AND (u.id=i.invited_user_id OR ${accountPersonSql('u')}=p.id OR u.id=p.claimed_user_id))`,
      [id, createdRow.id, (await branchHidden(client, user.id)).persons],
     )
    ).rows[0];
@@ -581,7 +586,7 @@ export class ChatService {
     e.starts_at AS "startsAt",e.date_bs AS "solarDate",e.tithi_year_bs AS "tithiYearBs",e.tithi_month_bs AS "tithiMonthBs",
     e.tithi_paksha AS "tithiPaksha",e.tithi_number AS "tithiNumber",e.location,
     (SELECT i.rsvp_status FROM event_invitations i WHERE i.event_id=e.id AND i.revoked_at IS NULL
-      AND (i.invited_user_id=u.id OR (u.person_id IS NOT NULL AND i.invited_person_id=u.person_id))
+      AND (i.invited_user_id=u.id OR (${accountPersonSql('u')} IS NOT NULL AND i.invited_person_id=${accountPersonSql('u')}))
       ORDER BY (i.invited_user_id=u.id) DESC,i.updated_at DESC LIMIT 1) AS "myRsvp"
     FROM calendar_events e JOIN user_accounts u ON u.id=$2
     WHERE e.id=ANY($1::uuid[]) AND ${eventVisibility('e','u')}`,[eventIds,user.id])).rows;
@@ -919,7 +924,7 @@ export class ChatService {
  }
  /** No family rule: used for someone who is in the group already. */
  private async adultMember(personId:string,client:PoolClient){
-  const row=(await client.query(`SELECT p.*,u.id AS account_id FROM user_accounts u JOIN persons p ON p.id=u.person_id
+  const row=(await client.query(`SELECT p.*,u.id AS account_id FROM user_accounts u JOIN persons p ON p.id=${accountPersonSql('u')}
    WHERE p.id=$1 AND p.is_archived=FALSE AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
     AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role NOT IN ('GUEST','REGISTERED_USER'))`,[personId])).rows[0];
   if(!row||this.privacy.isMinorOrUncertainAge(row))throw new BadRequestException('This profile is unavailable for group chat');
@@ -950,7 +955,8 @@ export class ChatService {
   if(!Array.isArray(ids)||ids.length<1||ids.length>49||new Set(ids).size!==ids.length)throw new BadRequestException('Select 1 to 49 distinct other members');
   ids.forEach(id=>uuid(id,'person'));
   return this.db.transaction(async client=>{
-   const self=(await client.query('SELECT person_id FROM user_accounts WHERE id=$1',[user.id])).rows[0];
+   await lockContentActor(client);
+   const self=(await client.query(`SELECT ${accountPersonSql('u')} AS person_id FROM user_accounts u WHERE id=$1`,[user.id])).rows[0];
    if(!self?.person_id)throw new ForbiddenException('A verified adult profile is required to create a group');
    await this.adultMember(self.person_id,client);
    const viewer=await this.genealogy.withCircles(this.viewer(user),client)??this.viewer(user);
@@ -963,8 +969,8 @@ export class ChatService {
     members.push(target.account_id);
    }
    await this.assertOneFamily([user.id,...members],client);
-   const row=(await client.query(`INSERT INTO chat_conversations(conversation_type,is_group,created_by,title,description)
-    VALUES('GROUP',TRUE,$1,$2,$3) RETURNING *`,[user.id,title,description])).rows[0];
+   const row=(await client.query(`INSERT INTO chat_conversations(conversation_type,is_group,created_by,title,description${chatSourceColumnsSql()})
+    VALUES('GROUP',TRUE,$1,$2,$3${chatSourceValuesSql()}) RETURNING *`,[user.id,title,description])).rows[0];
    await client.query("INSERT INTO chat_participants(conversation_id,user_id,group_role) VALUES($1,$2,'OWNER')",[row.id,user.id]);
    for(const id of members)await client.query("INSERT INTO chat_participants(conversation_id,user_id) VALUES($1,$2)",[row.id,id]);
    await this.audit.recordAuditIntent({action:'CHAT_GROUP_CREATED',entityType:'chat_conversation',entityId:row.id,actorId:user.id,
@@ -980,7 +986,7 @@ export class ChatService {
   const role=myState.group_role;
   const rows=(await this.db.query<MinorFacts&{userId:string;role:string}>(`SELECT p.user_id AS "userId",p.group_role AS role,
    person.living_status,person.is_minor_protected,person.birth_date_ad,person.birth_date_bs,person.birth_year_bs
-   FROM chat_participants p JOIN user_accounts u ON u.id=p.user_id LEFT JOIN persons person ON person.id=u.person_id
+   FROM chat_participants p JOIN user_accounts u ON u.id=p.user_id LEFT JOIN persons person ON person.id=${accountPersonSql('u')}
    WHERE p.conversation_id=$1 AND p.left_at IS NULL AND p.removed_at IS NULL
    ORDER BY CASE p.group_role WHEN 'OWNER' THEN 0 WHEN 'ADMIN' THEN 1 ELSE 2 END,p.user_id LIMIT 200`,[id])).rows;
   // The same names as everywhere else in chat; a member under 18 is shown by name to nobody but themself.
@@ -1061,7 +1067,7 @@ export class ChatService {
   return this.tx(id,'membership',async client=>{
    const row=await this.groupAuthority(id,user,client,body.version,true);
    if(body.role==='ADMIN'){
-    const target=(await client.query('SELECT u.person_id FROM chat_participants p JOIN user_accounts u ON u.id=p.user_id WHERE p.conversation_id=$1 AND p.user_id=$2 AND p.left_at IS NULL',[id,targetId])).rows[0];
+    const target=(await client.query(`SELECT ${accountPersonSql('u')} AS person_id FROM chat_participants p JOIN user_accounts u ON u.id=p.user_id WHERE p.conversation_id=$1 AND p.user_id=$2 AND p.left_at IS NULL`,[id,targetId])).rows[0];
     if(!target?.person_id)throw new NotFoundException('Eligible current member not found');
     await this.adultMember(target.person_id,client);
     if(row.branch_id&&!(await client.query("SELECT 1 FROM user_roles WHERE user_id=$1 AND (branch_id=$2 OR role IN ('SUPER_ADMIN','CENTRAL_ADMIN')) AND role NOT IN ('GUEST','REGISTERED_USER')",[targetId,row.branch_id])).rows.length)throw new ForbiddenException('Member is outside the group branch');
@@ -1077,7 +1083,7 @@ export class ChatService {
   return this.tx(id,'membership',async client=>{
    const row=await this.groupAuthority(id,user,client,body.version,true);
    if(body.userId===user.id)throw new BadRequestException('Choose another current member');
-   const target=(await client.query(`SELECT u.person_id FROM chat_participants p JOIN user_accounts u ON u.id=p.user_id
+   const target=(await client.query(`SELECT ${accountPersonSql('u')} AS person_id FROM chat_participants p JOIN user_accounts u ON u.id=p.user_id
     WHERE p.conversation_id=$1 AND p.user_id=$2 AND p.left_at IS NULL AND p.removed_at IS NULL`,[id,body.userId])).rows[0];
    if(!target?.person_id)throw new NotFoundException('Eligible current member not found');
    await this.adultMember(target.person_id,client);
@@ -1116,6 +1122,7 @@ export class ChatService {
   if(!['DISMISSED','REMOVED'].includes(body.decision))throw new BadRequestException('Choose DISMISSED or REMOVED');
   const note=textField(body.note,'Moderation note',1000);
   return this.db.transaction(async client=>{
+   await lockContentActor(client);
    const report=(await client.query('SELECT * FROM chat_message_reports WHERE id=$1 FOR UPDATE',[reportId])).rows[0];
    if(!report)throw new NotFoundException('Report not found');
    if(report.status!=='OPEN')throw new ConflictException('Report already resolved');

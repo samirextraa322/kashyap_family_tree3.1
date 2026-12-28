@@ -426,6 +426,7 @@ export class CalendarService {
     }
   }
   private async manageable(e:any,userId:string,client?:any){
+    if(requestPlace() && requestPlace()!.familyId!==e.family_id)return false;
     if(e.host_user_id===userId)return true;
     if(requestPlace())return !!(await this.db.query(`SELECT 1 FROM family_memberships m
       WHERE m.account_id=$1 AND m.family_id=$3 AND m.status='ACTIVE'
@@ -1021,7 +1022,7 @@ export class CalendarService {
     const eventId=uuid(id);
     await syncLateClaimerCalendarInbox(this.db,actor.id);
     await syncLateClaimerReminders(this.db,actor.id);
-    const e=(await this.db.query(`SELECT * FROM calendar_events WHERE id=$1${selectedContentFamilySql('family_id')}`,[eventId])).rows[0];
+    const e=requestPlace() ? (await this.db.query(`SELECT e.* FROM calendar_events e JOIN user_accounts u ON u.id=$2 WHERE e.id=$1 AND ${eventViewableOrSuperAdmin()}`,[eventId,actor.id])).rows[0] : (await this.db.query(`SELECT * FROM calendar_events WHERE id=$1`,[eventId])).rows[0];
     if(!e)throw new NotFoundException('Calendar event not found');
     if(!await this.canViewEvent(e,actor))throw new NotFoundException('Calendar event not found');
     return this.detail(e,actor.id);

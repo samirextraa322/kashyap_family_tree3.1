@@ -1,3 +1,4 @@
+import { selectedContentFamilySql } from '../../common/family/request-place';
 import { lockContentActor } from '../../common/family/content-actor';
 import {
   BadRequestException,
@@ -199,7 +200,7 @@ export class EventPhotosService {
     lock = false,
   ): Promise<EventAccessRow> {
     await lockContentActor(client);
-    const suffix = lock ? ' FOR NO KEY UPDATE OF e' : '';
+    const suffix = lock ? `${selectedContentFamilySql('e.family_id')} FOR NO KEY UPDATE OF e` : '';
     const result = await client.query<EventAccessRow>(
       `SELECT e.id, e.lifecycle_state, (${eventManageability('e', 'u')}) AS can_manage
        FROM calendar_events e

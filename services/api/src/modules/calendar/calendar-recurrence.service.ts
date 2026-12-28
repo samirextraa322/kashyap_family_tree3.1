@@ -1,3 +1,5 @@
+import { eachFamilyJob } from '../../common/family/family-job';
+import { selectedContentFamilySql, selectedAccountRolesSql, selectedFamilySql, accountPersonSql } from '../../common/family/request-place';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
@@ -17,24 +19,28 @@ export class CalendarRecurrenceService implements OnModuleInit, OnModuleDestroy 
  },60000);}
  onModuleDestroy(){if(this.timer)clearInterval(this.timer);}
  private async actor(tx:any,id:string,review=false){
-  const u=(await tx.query(`SELECT u.* FROM user_accounts u WHERE u.id=$1 AND u.is_active AND ${verifiedCalendarIdentity()}
+  if(selectedFamilySql()){
+   await tx.query(`SELECT m.id FROM family_memberships m WHERE m.account_id=$1 AND m.family_id=${selectedFamilySql()} AND m.status='ACTIVE' FOR SHARE`,[id]);
+   await tx.query(`SELECT r.id FROM user_roles r JOIN branches b ON b.id=r.branch_id WHERE r.user_id=$1 AND b.family_id=${selectedFamilySql()} ORDER BY r.id FOR SHARE OF r`,[id]);
+  }
+  const u=(await tx.query(`SELECT u.*${selectedFamilySql() ? `,${accountPersonSql('u')} AS person_id,EXISTS(SELECT 1 FROM family_memberships reviewer_place WHERE reviewer_place.account_id=u.id AND reviewer_place.family_id=${selectedFamilySql()} AND reviewer_place.status='ACTIVE' AND reviewer_place.role IN ('OWNER','ADMIN')) AS local_reviewer` : ''} FROM user_accounts u WHERE u.id=$1 AND u.is_active AND ${verifiedCalendarIdentity()}
    AND NOT u.is_suspended AND u.deleted_at IS NULL FOR SHARE`,[id])).rows[0];
-  const roles=(await tx.query('SELECT role FROM user_roles WHERE user_id=$1 FOR SHARE',[id])).rows.map((r:any)=>r.role);
-  if(!u||!roles.some((r:string)=>review?r==='SUPER_ADMIN':!['GUEST','REGISTERED_USER'].includes(r)))throw new ForbiddenException('Current verified account and authority required');
-  return {...u,isReviewer:roles.includes('SUPER_ADMIN')};
+  const roles=selectedAccountRolesSql('$1::uuid') ? (await tx.query(`SELECT ${selectedAccountRolesSql('$1::uuid')} AS roles`,[id])).rows[0].roles : (await tx.query('SELECT role FROM user_roles WHERE user_id=$1 FOR SHARE',[id])).rows.map((r:any)=>r.role);
+  if(!u||!roles.some((r:string)=>review?(u.local_reviewer||r==='SUPER_ADMIN'):!['GUEST','REGISTERED_USER'].includes(r)))throw new ForbiddenException('Current verified account and authority required');
+  return {...u,isReviewer:Boolean(u.local_reviewer)||roles.includes('SUPER_ADMIN')};
  }
  private async evidence(tx:any,actor:string,id:string,action:string,version:number){
   await this.audit.recordAuditIntent({actorId:actor,entityId:id,entityType:'CALENDAR_RECURRENCE',action,newValue:{version,ruleVersion:ANNUAL_RULE_VERSION}},tx);
  }
  private async source(tx:any,id:string,owner:string){
   const e=(await tx.query(`SELECT *,to_char(starts_at AT TIME ZONE 'Asia/Kathmandu','YYYY-MM-DD') AS source_date
-   FROM calendar_events WHERE id=$1 FOR SHARE`,[uuid(id)])).rows[0];
+   FROM calendar_events WHERE id=$1${selectedContentFamilySql('family_id')} FOR SHARE`,[uuid(id)])).rows[0];
   if(!e||e.host_user_id!==owner)throw new NotFoundException('Own source event unavailable');
   if(e.recurrence_rule_id||e.lifecycle_state!=='ACTIVE'||!['GENERAL_EVENT','COMMUNITY_MEETING'].includes(e.event_type)
    ||!e.starts_at||e.provenance?.source!=='ORGANIZER_SUPPLIED_AD')throw new BadRequestException('Only active, explicitly Gregorian general events or meetings may recur; cultural rules remain unavailable');
   return e;
  }
- private async rule(tx:any,id:string){const r=(await tx.query('SELECT * FROM calendar_recurrence_rules WHERE id=$1 FOR UPDATE',[uuid(id)])).rows[0];if(!r)throw new NotFoundException('Recurrence unavailable');return r;}
+ private async rule(tx:any,id:string){const r=(await tx.query(`SELECT * FROM calendar_recurrence_rules WHERE id=$1${selectedContentFamilySql('(SELECT family_id FROM calendar_events WHERE id=source_event_id)')} FOR UPDATE`,[uuid(id)])).rows[0];if(!r)throw new NotFoundException('Recurrence unavailable');return r;}
  private async recusal(tx:any,reviewer:any,ownerId:string){
   if(reviewer.id===ownerId)throw new ForbiddenException('Independent reviewer required');
   const owner=await this.actor(tx,ownerId);
@@ -63,7 +69,7 @@ export class CalendarRecurrenceService implements OnModuleInit, OnModuleDestroy 
  async list(actor:string,q:any){allowedFields(q,['after','queue']);const after=q.after===undefined?null:uuid(q.after);
   if(q.queue!==undefined&&!['true','false'].includes(q.queue))throw new BadRequestException('Invalid queue filter');
   return this.db.transaction(async tx=>{await this.actor(tx,actor,q.queue==='true');
-   const rows=(await tx.query(`SELECT * FROM calendar_recurrence_rules WHERE ($1::uuid IS NULL OR id>$1)
+   const rows=(await tx.query(`SELECT * FROM calendar_recurrence_rules WHERE ($1::uuid IS NULL OR id>$1)${selectedContentFamilySql('(SELECT family_id FROM calendar_events WHERE id=source_event_id)')}
     AND (($3::boolean AND state='PENDING' AND owner_id<>$2) OR (NOT $3::boolean AND owner_id=$2)) ORDER BY id LIMIT 51`,[after,actor,q.queue==='true'])).rows;
    for(const r of rows.slice(0,50))await this.evidence(tx,actor,r.id,'CALENDAR_RECURRENCE_READ',r.version);
    return {items:rows.slice(0,50),nextAfter:rows.length>50?rows[49].id:null};
@@ -88,16 +94,16 @@ export class CalendarRecurrenceService implements OnModuleInit, OnModuleDestroy 
   return this.db.transaction(async tx=>{const u=await this.actor(tx,actor),r=await this.rule(tx,id);
    if(r.owner_id!==actor&&!u.isReviewer)throw new NotFoundException('Recurrence unavailable');
    await this.evidence(tx,actor,r.id,'CALENDAR_RECURRENCE_PREVIEW',r.version);
-   const current=(await tx.query('SELECT calendar_recurrence_current($1) AS valid',[r.id])).rows[0].valid;
+   const current=(await tx.query(`SELECT calendar_recurrence_current($1${selectedFamilySql() ? `,${selectedFamilySql()}` : ''}) AS valid`,[r.id])).rows[0].valid;
    const startsAt=annualOccurrence(r.source_date,Number(q.year),r.local_time,r.leap_policy);
    return {ruleVersion:r.rule_version,state:r.state,current,year:Number(q.year),startsAt,timezone:'Asia/Kathmandu',audienceScope:'PRIVATE',deliveryEnabled:current&&startsAt!==null&&new Date(startsAt).getTime()>Date.now()};
   });
  }
- async materializeDue():Promise<number>{return this.db.transaction(async tx=>{
-  const rules=(await tx.query("SELECT * FROM calendar_recurrence_rules WHERE state='APPROVED' AND next_check_at<=NOW() ORDER BY next_check_at,id LIMIT 20 FOR UPDATE SKIP LOCKED")).rows;
+ async materializeDue():Promise<number>{const scoped=await eachFamilyJob(this.db,()=>this.materializeDue());if(scoped!==undefined)return scoped;return this.db.transaction(async tx=>{
+  const rules=(await tx.query(`SELECT * FROM calendar_recurrence_rules WHERE state='APPROVED'${selectedContentFamilySql('(SELECT family_id FROM calendar_events WHERE id=source_event_id)')} AND next_check_at<=NOW() ORDER BY next_check_at,id LIMIT 20 FOR UPDATE SKIP LOCKED`)).rows;
   let created=0;const year=Number((await tx.query("SELECT to_char(NOW() AT TIME ZONE 'Asia/Kathmandu','YYYY') AS year")).rows[0].year);
   for(const r of rules){
-   if((await tx.query('SELECT calendar_recurrence_current($1) AS valid',[r.id])).rows[0].valid){
+   if((await tx.query(`SELECT calendar_recurrence_current($1${selectedFamilySql() ? `,${selectedFamilySql()}` : ''}) AS valid`,[r.id])).rows[0].valid){
     // Lock live inputs so approval/source revocation cannot race occurrence creation.
     await this.actor(tx,r.owner_id);const reviewer=await this.actor(tx,r.reviewer_id,true);await this.recusal(tx,reviewer,r.owner_id);
     const source=await this.source(tx,r.source_event_id,r.owner_id);

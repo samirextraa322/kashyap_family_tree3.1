@@ -1,3 +1,4 @@
+import { familySqlScopeEnabled } from '../../common/family/request-place';
 /**
  * SHRADDHA notices: what they are called and when a stored one may still be delivered or opened.
  * The family-circle check needs the graph and is done by ShraddhaService; this is the rest.
@@ -26,6 +27,7 @@ export function remembranceNoticeStillValid(outboxId: string, userId: string, to
     JOIN shraddha_people ss ON ss.person_id=sp.id AND ss.remember
     LEFT JOIN shraddha_days sd ON sd.id=sr.day_id
     WHERE sr.outbox_id=${outboxId} AND sr.user_id=${userId} AND ${remembrancePerson('sp')}
+      ${familySqlScopeEnabled() ? `AND EXISTS(SELECT 1 FROM family_memberships live_place WHERE live_place.account_id=${userId} AND live_place.family_id=sp.family_id AND live_place.status='ACTIVE')` : ''}
       AND CASE
         WHEN sr.kind='ASK' THEN NOT EXISTS(SELECT 1 FROM shraddha_days n WHERE n.person_id=sp.id AND n.date_ad>=${today})
         WHEN sr.kind='CHANGED' THEN sd.date_ad>=${today}

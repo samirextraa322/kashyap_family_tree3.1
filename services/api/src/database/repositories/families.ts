@@ -1,4 +1,4 @@
-import { accountPersonSql, selectedFamilySql } from '../../common/family/request-place';
+import { accountPersonSql, selectedFamilySql, familySqlScopeEnabled } from '../../common/family/request-place';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Role } from '@kashyap/contracts';
 
@@ -93,7 +93,7 @@ export const mayModerateSenderSql = (viewer: string, sender: string, central: st
  * Covers both normal member chats and chats inside an unplaced membership (`direct_key = 'unplaced:<id>:...'`),
  * where the unplaced sender has no person or family membership yet.
  */
-export const mayModerateMessageSql = (viewer: string, messageAlias: string, central: string, families: string): string =>
+const legacyMayModerateMessageSql = (viewer: string, messageAlias: string, central: string, families: string): string =>
   `(${mayModerateSenderSql(viewer, `${messageAlias}.sender_id`, central, families)}
     OR EXISTS (
       SELECT 1 FROM chat_conversations uc
@@ -109,6 +109,15 @@ export const mayModerateMessageSql = (viewer: string, messageAlias: string, cent
          AND ${inFamilySql(viewer, 'fj.family_id')}
          AND ((${central} AND ${firstFamilySql('fj.family_id')}) OR fj.family_id = ANY(${families}::uuid[]))
     ))`;
+
+/** A shared sender never gives a moderator the other family's group history. */
+export const mayModerateMessageSql = (viewer:string,messageAlias:string,central:string,families:string):string => {
+  const old=legacyMayModerateMessageSql(viewer,messageAlias,central,families);
+  const family=selectedFamilySql();
+  return family ? `(${old} AND EXISTS(SELECT 1 FROM chat_conversations source_chat WHERE source_chat.id=${messageAlias}.conversation_id
+    AND (source_chat.family_id=${family} OR (source_chat.conversation_type='DIRECT' AND source_chat.family_id IS NULL
+      AND source_chat.direct_key NOT LIKE 'unplaced:%' AND source_chat.direct_key NOT LIKE 'fcjoin:%'))))` : old;
+};
 
 /**
  * SQL: true when a chat message is hidden from a viewer because its sender OR the inviter of its unplaced
@@ -239,6 +248,11 @@ export async function endMembership(tx: Queryable, accountId: string, personId: 
  * row while they are away, so nobody could remove it, and it would make them an admin again on coming back.
  */
 export async function forgetBranchPlaces(tx: Queryable, accountId: string, familyId: string): Promise<void> {
+  if (familySqlScopeEnabled()) {
+    await tx.query(`UPDATE chat_participants p SET left_at=COALESCE(p.left_at,NOW())
+      FROM chat_conversations c WHERE c.id=p.conversation_id AND c.family_id=$2 AND p.user_id=$1
+        AND p.left_at IS NULL`,[accountId,familyId]);
+  }
   for (const table of ['family_branch_admins', 'family_branch_admin_offers']) {
     await tx.query(`DELETE FROM ${table} t USING family_branches b WHERE b.id = t.branch_id AND t.account_id = $1 AND b.family_id = $2`,
       [accountId, familyId]);

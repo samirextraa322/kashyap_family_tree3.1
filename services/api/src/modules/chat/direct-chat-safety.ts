@@ -1,8 +1,11 @@
+import { accountPersonSql, requestPlace } from '../../common/family/request-place';
+import { chatFamilySql } from './chat-family';
 import { PoolClient } from 'pg';
 import { DatabaseService } from '../../database/database.service';
 import { branchHidden } from '../../database/repositories/branch-wall';
 import { PrivacyEngineService } from '../genealogy/privacy/privacy-engine.service';
 
+const directPersonSql = ():string => requestPlace() ? `COALESCE(${accountPersonSql('u')},u.person_id)` : 'u.person_id';
 const privacy = new PrivacyEngineService();
 const personFields = 'person.id,person.birth_year_bs,person.birth_date_bs,person.birth_date_ad::text AS birth_date_ad,person.living_status,person.is_minor_protected,person.is_archived,person.is_claimed,person.claimed_user_id';
 function eligible(rows: any[]): boolean {
@@ -14,9 +17,10 @@ function eligible(rows: any[]): boolean {
 export async function directParticipantsEligible(db: DatabaseService, scope: string | string[], client?: PoolClient): Promise<boolean> {
   const condition = Array.isArray(scope) ? 'u.id=ANY($1::uuid[])'
     : 'u.id IN (SELECT user_id FROM chat_participants WHERE conversation_id=$1)';
+  if(client && requestPlace()) await db.query(`SELECT m.id FROM family_memberships m WHERE m.status='ACTIVE' AND m.account_id IN (SELECT u.id FROM user_accounts u WHERE ${condition}) ORDER BY m.account_id,m.family_id FOR SHARE`,[scope],client);
   const rows = (await db.query(`SELECT ${personFields},u.id AS account_id,
     EXISTS(SELECT 1 FROM user_roles role WHERE role.user_id=u.id AND role.role NOT IN ('GUEST','REGISTERED_USER')) AS account_verified
-    FROM user_accounts u JOIN persons person ON person.id=u.person_id
+    FROM user_accounts u JOIN persons person ON person.id=${directPersonSql()}
     WHERE ${condition} AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
     ORDER BY u.id${client ? ' FOR SHARE OF u,person' : ''}`, [scope], client)).rows;
   return eligible(rows);
@@ -33,14 +37,14 @@ export async function eligibleDirectConversationIds(db: DatabaseService, userId:
   do {
     const rows = (await db.query(`WITH selected AS (
       SELECT c.id FROM chat_conversations c WHERE c.conversation_type='DIRECT'
-      AND EXISTS(SELECT 1 FROM chat_participants mine WHERE mine.conversation_id=c.id AND mine.user_id=$1)
+      AND EXISTS(SELECT 1 FROM chat_participants mine WHERE mine.conversation_id=c.id AND mine.user_id=$1)${chatFamilySql('c','$1')}
       AND ($2::uuid IS NULL OR c.id>$2::uuid) ${conversationIds ? 'AND c.id=ANY($3::uuid[])' : ''}
       ORDER BY c.id LIMIT 500)
       SELECT c.id AS conversation_id,EXISTS(SELECT 1 FROM family_branches WHERE is_private) AS walled,${personFields},u.id AS account_id,
       u.is_active AS account_active,u.is_suspended AS account_suspended,u.deleted_at AS account_deleted,
       EXISTS(SELECT 1 FROM user_roles role WHERE role.user_id=u.id AND role.role NOT IN ('GUEST','REGISTERED_USER')) AS account_verified
       FROM selected c LEFT JOIN chat_participants participant ON participant.conversation_id=c.id
-      LEFT JOIN user_accounts u ON u.id=participant.user_id LEFT JOIN persons person ON person.id=u.person_id
+      LEFT JOIN user_accounts u ON u.id=participant.user_id LEFT JOIN persons person ON person.id=${directPersonSql()}
       ORDER BY c.id,u.id`, conversationIds ? [userId,after,conversationIds] : [userId,after])).rows;
     if(!behind&&rows.some(row=>row.walled))behind=new Set((await branchHidden(db,userId)).accounts);
     const conversations = new Map<string, any[]>();

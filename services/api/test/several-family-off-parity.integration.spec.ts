@@ -80,6 +80,10 @@ describe('T15 switch-off responses and database calls match 85c854a9', () => {
     await measure('calendar-detail-off','get',`/calendar/events/${event.body.id}`);
     await measure('calendar-roster-off','get',`/calendar/events/${event.body.id}/roster`);
     await measure('calendar-photos-off','get',`/calendar/events/${event.body.id}/photos`);
+    await measure('chat-list-off','get','/chat/conversations');
+    await measure('chat-blocks-off','get','/chat/blocks');
+    await measure('birthdays-off','get','/life/birthdays/upcoming');
+    await measure('shraddha-off','get','/life/shraddha/upcoming');
     if(process.env.KFT_CAPTURE_OFF_BASELINE==='1')writeFileSync(baseline,JSON.stringify(measurements,null,2)+'\n');
     else expect(measurements).toEqual(JSON.parse(readFileSync(baseline,'utf8')));
   });

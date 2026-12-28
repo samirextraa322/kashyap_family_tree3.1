@@ -1,3 +1,6 @@
+import { eachFamilyJob, runFamilyJob } from '../../common/family/family-job';
+import { familySqlScopeEnabled, requestPlace } from '../../common/family/request-place';
+import { chatFamilySql } from '../chat';
 import { anyPrivateBranch, branchHidden } from '../../database/repositories/branch-wall';
 import { FAMILY_NOTICES, isFamilyNotice } from '../../database/repositories/family-notices';
 import { randomUUID } from 'crypto';
@@ -116,6 +119,9 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
   /** Runs the batched push lane once. No-op unless the FCM batch provider is active. */
   async runPushBatchLane(now?: Date): Promise<PushBatchRun | null> {
     if (!this.pushBatch?.enabled()) return null;
+    let last:PushBatchRun|null=null;
+    const scoped=await eachFamilyJob(this.db,async()=>{last=await this.runPushBatchLane(now);return 0;});
+    if(scoped!==undefined)return last;
     const explicitNow = now ?? (this.clock ? this.clock() : undefined);
     const edges = this.reminderEdgesEnabled;
     return this.pushBatch.runOnce({
@@ -230,7 +236,13 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
     return updated.rows.length === 1;
   }
 
-  async processRecord(record: any): Promise<NotificationDispatchResult[]> {
+  async processRecord(record: any, scoped = false): Promise<NotificationDispatchResult[]> {
+    if (familySqlScopeEnabled() && !scoped) {
+      const source=(await this.db.query<{family_id:string|null;name:string|null}>(`SELECT o.family_id,
+        COALESCE(f.name_english,f.name_nepali) AS name FROM audit_outbox o LEFT JOIN families f ON f.id=o.family_id WHERE o.id=$1`,[record.id])).rows[0];
+      if(source?.family_id)return runFamilyJob(source.family_id,()=>this.processRecord({...record,family_id:source.family_id,family_name:source.name},true));
+      if(record.action.startsWith('CALENDAR_') || record.action===BIRTHDAY_ACTION || isRemembranceAction(record.action))return [];
+    }
     const action = record.action;
     const recipientUserIds: string[] = [];
 
@@ -381,7 +393,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
         JOIN chat_conversations c ON c.id=m.conversation_id
         JOIN chat_participants p ON p.conversation_id=c.id AND p.left_at IS NULL
         JOIN user_accounts u ON u.id=p.user_id AND u.is_active=true AND u.is_suspended=false AND u.deleted_at IS NULL
-        WHERE m.id=$1 AND m.deleted_at IS NULL AND m.sequence>p.history_from_sequence AND p.user_id<>m.sender_id
+        WHERE m.id=$1${chatFamilySql('c','p.user_id')} AND m.deleted_at IS NULL AND m.sequence>p.history_from_sequence AND p.user_id<>m.sender_id
           AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role NOT IN ('GUEST','REGISTERED_USER')
             AND (c.branch_id IS NULL OR r.branch_id=c.branch_id OR r.role IN ('SUPER_ADMIN','CENTRAL_ADMIN')))
           AND NOT EXISTS(SELECT 1 FROM chat_blocks b WHERE (b.blocker_id=p.user_id AND b.blocked_id=m.sender_id)
@@ -442,7 +454,8 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
         entityType: record.entity_type,
         entityId: record.entity_id,
         timestamp: new Date().toISOString(),
-        message: this.formatNotificationMessage(action, record),
+        message: record.family_id ? `${record.family_name ?? ''}: ${this.formatNotificationMessage(action, record)}` : this.formatNotificationMessage(action, record),
+        ...(record.family_id ? {familyId:record.family_id,familyName:record.family_name} : {}),
       };
 
       const channels: ('PUSH' | 'SMS' | 'EMAIL')[] = [];
@@ -620,7 +633,12 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
     return outcome?.status==='RECONCILIATION_REQUIRED'?'RECONCILIATION_REQUIRED':outcome?.status==='SIMULATED'?'SIMULATED':outcome?.status==='SKIPPED'?'SKIPPED':'SENT';
   }
 
-  private async deliverNotification(channel: string, userId: string, payload: any, dispatchId?: string, eligibilityOnly=false, leaseOwner?: string, explicitNow?: Date): Promise<any> {
+  private async deliverNotification(channel: string, userId: string, payload: any, dispatchId?: string, eligibilityOnly=false, leaseOwner?: string, explicitNow?: Date, scoped = false): Promise<any> {
+    if(familySqlScopeEnabled() && !scoped && payload.outboxId){
+      const source=(await this.db.query<{family_id:string|null}>('SELECT family_id FROM audit_outbox WHERE id=$1',[payload.outboxId])).rows[0];
+      if(source?.family_id)return runFamilyJob(source.family_id,()=>this.deliverNotification(channel,userId,payload,dispatchId,eligibilityOnly,leaseOwner,explicitNow,true));
+      if(payload.action?.startsWith('CALENDAR_') || payload.action===BIRTHDAY_ACTION || isRemembranceAction(payload.action))return {status:'SKIPPED',reason:'Source family unavailable'};
+    }
     if (!['PUSH', 'SMS', 'EMAIL'].includes(channel)) throw new Error(DELIVERY_FAILURE);
     // Recheck at the last delivery boundary, including retries and stranded jobs.
     // A saved job is not continuing permission to contact a former participant.
@@ -725,7 +743,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
         FROM chat_messages m
         JOIN chat_conversations c ON c.id=m.conversation_id
         JOIN chat_participants p ON p.conversation_id=c.id AND p.user_id=$2 AND p.left_at IS NULL
-        WHERE m.id=$1 AND m.deleted_at IS NULL AND m.sequence>p.history_from_sequence AND m.sender_id<>$2
+        WHERE m.id=$1${chatFamilySql('c','p.user_id')} AND m.deleted_at IS NULL AND m.sequence>p.history_from_sequence AND m.sender_id<>$2
           AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=$2 AND r.role NOT IN ('GUEST','REGISTERED_USER')
             AND (c.branch_id IS NULL OR r.branch_id=c.branch_id OR r.role IN ('SUPER_ADMIN','CENTRAL_ADMIN')))
           AND NOT EXISTS(SELECT 1 FROM chat_blocks b WHERE (b.blocker_id=$2 AND b.blocked_id=m.sender_id)

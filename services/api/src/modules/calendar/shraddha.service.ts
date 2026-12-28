@@ -1,3 +1,5 @@
+import { eachFamilyJob } from '../../common/family/family-job';
+import { accountPersonSql, selectedContentFamilySql, selectedAccountRolesSql } from '../../common/family/request-place';
 import { ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { DatabaseService } from '../../database/database.service';
@@ -113,10 +115,10 @@ export class ShraddhaService implements OnModuleInit, OnModuleDestroy {
 
   private async actor(userId: string, client: PoolClient): Promise<Actor> {
     const row = (await client.query<{ person_id: string | null; roles: string[]; verified: boolean; minor: boolean }>(
-      `SELECT u.person_id, ${verifiedCalendarIdentity('u')} AS verified,
-         ARRAY(SELECT r.role::text FROM user_roles r WHERE r.user_id=u.id) AS roles,
+      `SELECT ${accountPersonSql('u')} AS person_id, ${verifiedCalendarIdentity('u')} AS verified,
+         ${selectedAccountRolesSql('u.id') ?? 'ARRAY(SELECT r.role::text FROM user_roles r WHERE r.user_id=u.id)'} AS roles,
          (${accountMinorSql('u')} OR COALESCE(${livingMinorSql('p')}, FALSE)) AS minor
-       FROM user_accounts u LEFT JOIN persons p ON p.id=u.person_id
+       FROM user_accounts u LEFT JOIN persons p ON p.id=${accountPersonSql('u')}
        WHERE u.id=$1 AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL`, [userId])).rows[0];
     if (!row) throw notFound();
     return {
@@ -135,7 +137,7 @@ export class ShraddhaService implements OnModuleInit, OnModuleDestroy {
       `SELECT p.id,p.branch_id,p.profile_visibility, (${remembrancePerson('p')}) AS departed,
          (p.is_archived OR p.privacy_redacted_at IS NOT NULL) AS hidden,
          COALESCE((SELECT s.remember FROM shraddha_people s WHERE s.person_id=p.id), FALSE) AS remembered
-       FROM persons p WHERE p.id=$1${lock ? ' FOR NO KEY UPDATE OF p' : ''}`, [uuid(personId, 'person')])).rows[0];
+       FROM persons p WHERE p.id=$1${selectedContentFamilySql('p.family_id')}${lock ? ' FOR NO KEY UPDATE OF p' : ''}`, [uuid(personId, 'person')])).rows[0];
     if (!person || person.hidden) throw notFound();
     const circle = actor.personId
       ? (await this.circles.forPerson(actor.personId, actor.member, client)).seen.get(person.id) ?? null
@@ -314,7 +316,7 @@ export class ShraddhaService implements OnModuleInit, OnModuleDestroy {
       const rows = (await client.query<DayRow>(
         `SELECT ${DAY_COLUMNS} FROM shraddha_days d JOIN persons p ON p.id=d.person_id
          JOIN shraddha_people s ON s.person_id=p.id AND s.remember
-         WHERE ${remembrancePerson('p')} AND d.date_ad BETWEEN $1::date AND $2::date ORDER BY d.date_ad,d.id LIMIT 200`,
+         WHERE ${remembrancePerson('p')}${selectedContentFamilySql('p.family_id')} AND d.date_ad BETWEEN $1::date AND $2::date ORDER BY d.date_ad,d.id LIMIT 200`,
         [today, shiftCalendarDate(today, CARD_DAYS)])).rows;
       if (!rows.length) return { enabled: true, items: [] };
       const circles = await this.circles.forPerson(actor.personId, true, client);
@@ -341,11 +343,11 @@ export class ShraddhaService implements OnModuleInit, OnModuleDestroy {
   /** Verified members who see this person inside the audience. The person's own account is never one. */
   private async relatives(client: PoolClient, personId: string, audience: ShraddhaAudience) {
     const rows = (await client.query<{ id: string; person_id: string; minor: boolean }>(
-      `SELECT u.id,u.person_id,(${accountMinorSql('u')} OR ${livingMinorSql('p')}) AS minor
-       FROM user_accounts u JOIN persons p ON p.id=u.person_id
+      `SELECT u.id,${accountPersonSql('u')} AS person_id,(${accountMinorSql('u')} OR ${livingMinorSql('p')}) AS minor
+       FROM user_accounts u JOIN persons p ON p.id=${accountPersonSql('u')}
        WHERE u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL AND ${verifiedCalendarIdentity('u')}
          AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role NOT IN ('GUEST','REGISTERED_USER'))
-         AND u.person_id<>$1
+         AND ${accountPersonSql('u')}<>$1
        ORDER BY u.id LIMIT ${CANDIDATE_CAP}`, [personId])).rows;
     const seen = await this.circles.viewersOf(personId, rows.map((r) => r.person_id), client, { withLine: audience === 'LINE' });
     return rows.flatMap((r) => {
@@ -374,13 +376,14 @@ export class ShraddhaService implements OnModuleInit, OnModuleDestroy {
    * open: inside the week the first one, on the day before only the second.
    */
   async sendReminders(at?: Date): Promise<number> {
+    const scoped = await eachFamilyJob(this.db, () => this.sendReminders(at)); if (scoped !== undefined) return scoped;
     const now = this.now(at);
     if (!shraddhaRemindersEnabled() || !this.sendingHours(now)) return 0;
     const today = this.today(now);
     const kindOf = `CASE WHEN d.date_ad=$1::date+1 THEN 'DAY' ELSE 'WEEK' END`;
     const due = (await this.db.query<{ id: string }>(
       `SELECT d.id FROM shraddha_days d JOIN persons p ON p.id=d.person_id JOIN shraddha_people s ON s.person_id=p.id AND s.remember
-       WHERE ${remembrancePerson('p')} AND d.date_ad>$1::date AND d.date_ad<=$1::date+7
+       WHERE ${remembrancePerson('p')}${selectedContentFamilySql('p.family_id')} AND d.date_ad>$1::date AND d.date_ad<=$1::date+7
          AND NOT EXISTS(SELECT 1 FROM shraddha_reminders m WHERE m.day_id=d.id AND m.kind=${kindOf} AND m.marker=to_char(d.date_ad,'YYYY-MM-DD'))
        ORDER BY d.date_ad,d.id`, [today])).rows;
     let sent = 0;
@@ -409,12 +412,13 @@ export class ShraddhaService implements OnModuleInit, OnModuleDestroy {
    * without it, the next one; three at most.
    */
   async askForNextDay(at?: Date): Promise<number> {
+    const scoped = await eachFamilyJob(this.db, () => this.askForNextDay(at)); if (scoped !== undefined) return scoped;
     const now = this.now(at);
     if (!shraddhaRemindersEnabled() || !this.sendingHours(now)) return 0;
     const today = this.today(now);
     const quiet = (await this.db.query<{ person_id: string }>(
       `SELECT s.person_id FROM shraddha_people s JOIN persons p ON p.id=s.person_id
-       WHERE s.remember AND ${remembrancePerson('p')}
+       WHERE s.remember AND ${remembrancePerson('p')}${selectedContentFamilySql('p.family_id')}
          AND EXISTS(SELECT 1 FROM shraddha_days d WHERE d.person_id=p.id)
          AND NOT EXISTS(SELECT 1 FROM shraddha_days d WHERE d.person_id=p.id AND d.date_ad>=$1::date)
        ORDER BY s.person_id`, [today])).rows;

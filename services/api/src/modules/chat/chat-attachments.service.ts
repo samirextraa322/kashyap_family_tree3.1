@@ -1,3 +1,4 @@
+import { lockContentActor } from '../../common/family/content-actor';
 import { administeredFamilies } from '../../common/authority/may-administer';
 import { mayModerateMessageSql, chatMessageHiddenByBranchSql } from '../../database/repositories/families';
 import { branchHidden } from '../../database/repositories/branch-wall';
@@ -106,6 +107,7 @@ export class ChatAttachmentsService {
   const families=administeredFamilies(user),central=canModerate(user);
   if(!central&&!families.length)throw new ForbiddenException('Central moderation authority required');
   return this.db.transaction(async client=>{
+   await lockContentActor(client);
    const behind=await branchHidden(client,user.id);
    const row=(await client.query(`SELECT a.* FROM chat_message_reports r JOIN chat_messages m ON m.id=r.message_id
     JOIN chat_message_attachments link ON link.message_id=m.id JOIN media_assets a ON a.id=link.asset_id

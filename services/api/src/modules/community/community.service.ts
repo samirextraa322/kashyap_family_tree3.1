@@ -1,5 +1,5 @@
 import { lockContentActor } from '../../common/family/content-actor';
-import { accountPersonSql, selectedContentFamilySql, requestPlace, contentSourceColumnsSql, contentSourceValueSql } from '../../common/family/request-place';
+import { accountPersonSql, selectedFamilySql, selectedContentFamilySql, requestPlace, contentSourceColumnsSql, contentSourceValueSql } from '../../common/family/request-place';
 import { administeredFamilies, administersFamily } from '../../common/authority/may-administer';
 import { familyForWrite } from '../../database/repositories/families';
 import { FamilyCirclesService, PersonPhotoService, type MemberPhoto, type ViewerContext } from '../genealogy';
@@ -20,7 +20,7 @@ import { allowedFields, textField, uuid } from '../../common/validation/request-
 import { canSeeReactionCount, communityReactionConfig, storedReactionType } from '../../platform/config/community-reactions';
 import { branchAccess, canModerate, globalAdmin, member } from '../auth/membership.policy';
 import { CommunityAnswersService } from './community-answers.service';
-import { hiddenForReporterSql, inAudienceSql, NO_REASON_GIVEN, postAudience, REPORTS_THAT_HIDE, type NoRelativesReason } from './community-audience';
+import { hiddenForReporterSql, connectedPostSql, inAudienceSql, NO_REASON_GIVEN, postAudience, REPORTS_THAT_HIDE, type NoRelativesReason } from './community-audience';
 
 const POST_CATEGORIES = ['ANNOUNCEMENT', 'DISCUSSION', 'RITUAL', 'ACHIEVEMENT', 'MISSING_PERSON', 'PROPERTY_ROOM', 'ASSISTANCE', 'COMMUNITY_PROGRAM', 'MEMORY'];
 /** COM-04: money or safety risk, so these are reviewed before publication even with auto-publish on. */
@@ -138,7 +138,7 @@ export class CommunityService {
     member(user);
     if(client)await lockContentActor(client);
     const result = await this.db.query(`SELECT p.*, ${hiddenForReporterSql('p', '$2')} AS reported_by_me
-      FROM community_posts p WHERE p.id = $1 AND p.deleted_at IS NULL${selectedContentFamilySql('p.family_id')}` + (client ? ' FOR UPDATE OF p' : ''), [uuid(id), user.id], client);
+      FROM community_posts p WHERE p.id = $1 AND p.deleted_at IS NULL${client ? selectedContentFamilySql('p.family_id') : requestPlace() ? ` AND (p.family_id=${selectedFamilySql()} OR ${connectedPostSql('p','$2')})` : ''}` + (client ? ' FOR UPDATE OF p' : ''), [uuid(id), user.id], client);
     const row = result.rows[0];
     if (!row) throw new NotFoundException('Post not found');
     if (row.audience === 'RELATIVES') {

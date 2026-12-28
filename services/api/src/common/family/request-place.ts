@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from 'async_hooks';
 
 /** Request lifetime only. Authentication populates this from the canonical live reader. */
 export interface RequestPlace {
+  purpose?: 'JOB';
   accountId: string;
   familyId: string;
   personId: string | null;

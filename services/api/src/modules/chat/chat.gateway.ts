@@ -1,3 +1,4 @@
+import { runFamilyRequest } from '../../common/family/request-place';
 import { MAX_PENDING_SOCKETS_PER_ADDRESS, MAX_SOCKETS_PER_MEMBER, SocketPlaces, socketAddress, chatSocketCap } from './chat-socket-cap';
 import { Inject, Injectable, OnApplicationBootstrap, OnModuleDestroy, Optional } from '@nestjs/common';
 import { HttpAdapterHost } from '@nestjs/core';
@@ -58,17 +59,20 @@ export class ChatGateway implements OnApplicationBootstrap, OnModuleDestroy {
  /** `signedIn` gives back the address's waiting place. */
  private connect(ws:WebSocket,signedIn:()=>void=()=>undefined){
   let leave:(()=>void)|null=null;
+  let familyId:string|undefined;
   let token:string|null=null,conversation:string|null=null,lastSnapshot='',busy=false,again=false;
   let serial=Promise.resolve(),windowAt=Date.now(),frames=0;
   let unregister:(()=>void)|null=null,debounce:NodeJS.Timeout|null=null,typingTimer:NodeJS.Timeout|null=null,expTimer:NodeJS.Timeout|null=null,resync:NodeJS.Timeout|null=null,recheck:NodeJS.Timeout|null=null;
   const resyncMs=(this.config?.chat.resyncSeconds??60)*1000,degradedMs=(this.config?.chat.degradedPollSeconds??5)*1000,recheckMs=(this.config?.chat.authRecheckSeconds??10)*1000;
   const send=(value:unknown)=>{if(ws.readyState===WebSocket.OPEN){if(ws.bufferedAmount>1048576)ws.close(1008,'Slow consumer');else ws.send(JSON.stringify(value));}};
   const deadline=setTimeout(()=>{if(!token)ws.close(4401,'Authentication required');},5000);
-  const currentUser=async()=>{
+  const currentUser=async(method='GET')=>{
    if(!token)throw new Error('Authentication required');
-   const payload=await this.jwt.verifyAsync(token);const user=await this.strategy.validate(payload);member(user);return user;
+   const payload=await this.jwt.verifyAsync(token);const user=this.config?.severalFamilies.enabled
+    ? await this.strategy.validate({method,headers:familyId?{'x-family-id':familyId}:{},url:'/chat/socket'},payload)
+    : await this.strategy.validate(payload);member(user);return user;
   };
-  const snapshot=async()=>{
+  const snapshot=()=>runFamilyRequest(async()=>{
    if(!token||!conversation||ws.readyState!==WebSocket.OPEN)return;
    // A change during a running snapshot schedules exactly one more.
    if(busy){again=true;return;}busy=true;
@@ -84,18 +88,18 @@ export class ChatGateway implements OnApplicationBootstrap, OnModuleDestroy {
     const serialized=JSON.stringify(shown);
     if(serialized!==lastSnapshot){lastSnapshot=serialized;if(ws.readyState===WebSocket.OPEN){if(ws.bufferedAmount>1048576)ws.close(1008,'Slow consumer');else ws.send(serialized);}}
    }catch{ws.close(4403,'Session or conversation access expired');}finally{busy=false;if(again){again=false;request();}}
-  };
+  });
   /** Debounced snapshot: any number of signals inside the window produce one read. */
   const request=()=>{
    if(debounce||ws.readyState!==WebSocket.OPEN)return;
    debounce=setTimeout(()=>{debounce=null;void snapshot();},DEBOUNCE_MS);debounce.unref();
   };
-  const recheckAccess=async()=>{
+  const recheckAccess=()=>runFamilyRequest(async()=>{
    if(!token||!conversation)return;
    let user;try{user=await currentUser();}catch{ws.close(4401,'Session expired');return;}
    try{await this.chat.access(conversation,user);}catch{ws.close(4403,'Session or conversation access expired');return;}
    request();
-  };
+  });
   const onSignal=(kind:ChatSignalKind|'resync')=>{
    if(!conversation)return;
    if(kind==='membership'){void recheckAccess();return;}
@@ -117,28 +121,31 @@ export class ChatGateway implements OnApplicationBootstrap, OnModuleDestroy {
    expTimer=setTimeout(armExpiry,Math.min(wait,MAX_TIMER_MS));expTimer.unref();
   };
   /** Cheap authorization re-check (no message or typing reads): catches suspension, protection and role removal. */
-  const authCheck=async()=>{
+  const authCheck=()=>runFamilyRequest(async()=>{
    if(!token||!conversation||ws.readyState!==WebSocket.OPEN)return;
    let user;try{user=await currentUser();}catch{ws.close(4401,'Session expired');return;}
    try{await this.chat.access(conversation,user);}catch{ws.close(4403,'Session or conversation access expired');}
-  };
+  });
   recheck=setInterval(()=>{void authCheck();},recheckMs);recheck.unref();
   armResync();deadline.unref();
   const unState=this.subscriber.onStateChange(armResync);
   ws.on('message',(data,isBinary)=>{
    if(Date.now()-windowAt>1000){windowAt=Date.now();frames=0;}
    if(isBinary||++frames>20){ws.close(1008,'Invalid or excessive frames');return;}
-   serial=serial.then(async()=>{
+   serial=serial.then(()=>runFamilyRequest(async()=>{
     const frame=JSON.parse(data.toString());
     if(!token){
      if(frame.type!=='auth'||typeof frame.token!=='string')throw new Error('Authentication required');
-     const payload=await this.jwt.verifyAsync(frame.token);const who=await this.strategy.validate(payload);member(who);
+     if(frame.familyId!==undefined){if(typeof frame.familyId!=='string')throw new Error('Invalid family');familyId=frame.familyId;}
+     const payload=await this.jwt.verifyAsync(frame.token);const who=this.config?.severalFamilies.enabled
+      ? await this.strategy.validate({method:'GET',headers:familyId?{'x-family-id':familyId}:{},url:'/chat/socket'},payload)
+      : await this.strategy.validate(payload);member(who);
      if(ws.readyState!==WebSocket.OPEN)return;
      signedIn();leave=this.members.take(who.id);
      if(!leave){ws.close(1008,'Too many connections');return;}
      token=frame.token;clearTimeout(deadline);armExpiry();send({type:'authenticated'});return;
     }
-    const user=await currentUser();
+    const user=await currentUser(['typing','delivered','read'].includes(frame.type)?'POST':'GET');
     if(frame.type==='subscribe'){
      await this.chat.access(frame.conversationId,user);
      unregister?.();conversation=frame.conversationId;lastSnapshot='';
@@ -155,7 +162,7 @@ export class ChatGateway implements OnApplicationBootstrap, OnModuleDestroy {
      await this.chat.read(conversation,user,frame.sequence);await snapshot();
     }else if(frame.type==='ping'){send({type:'pong'});}
     else throw new Error('Unsupported frame');
-   }).catch(()=>{ws.close(4403,'Invalid request or expired authorization');});
+   })).catch(()=>{ws.close(4403,'Invalid request or expired authorization');});
   });
   ws.on('close',()=>{
    signedIn();leave?.();

@@ -1,3 +1,4 @@
+import { requestPlace } from '../../common/family/request-place';
 import { Injectable, Logger } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { AuditRepository } from './audit.repository';
@@ -49,8 +50,8 @@ export class AuditOutboxRepository {
     const sql = `
       INSERT INTO audit_outbox (
         action, entity_type, entity_id, actor_id, actor_role,
-        old_value, new_value, ip_address, user_agent, status
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'PENDING')
+        old_value, new_value, ip_address, user_agent, status${requestPlace() ? ', family_id' : ''}
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'PENDING'${requestPlace() ? `,CASE WHEN $1::varchar='CHAT_MESSAGE_CREATED' THEN (SELECT c.family_id FROM chat_messages m JOIN chat_conversations c ON c.id=m.conversation_id WHERE m.id::text=$3::varchar) ELSE '${requestPlace()!.familyId}'::uuid END` : ''})
       RETURNING *;
     `;
     const params = [

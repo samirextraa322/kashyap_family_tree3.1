@@ -1,3 +1,5 @@
+import { eachFamilyJob, runFamilyJob } from '../../common/family/family-job';
+import { accountPersonSql, selectedContentFamilySql } from '../../common/family/request-place';
 import { ForbiddenException, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { GenealogyAudienceSelection } from '@kashyap/contracts';
 import { DatabaseService } from '../../database/database.service';
@@ -100,13 +102,16 @@ export class CalendarAudienceReresolveService implements OnModuleInit, OnModuleD
 
   /** Logs EVENT_AUDIENCE_STALE (event id only, no PII) once per stale episode past 15 minutes. */
   async checkStaleAlerts(): Promise<string[]> {
+    const alerts:string[]=[];
+    const scoped=await eachFamilyJob(this.db,async()=>{alerts.push(...await this.checkStaleAlerts());return 0;});
+    if(scoped!==undefined)return alerts;
     const alerted = (
       await this.db.query<{ id: string }>(
         `UPDATE calendar_events
          SET audience_stale_alerted_at = clock_timestamp()
          WHERE id IN (
            SELECT id FROM calendar_events
-           WHERE audience_stale_since IS NOT NULL
+           WHERE audience_stale_since IS NOT NULL${selectedContentFamilySql('family_id')}
              AND audience_stale_alerted_at IS NULL
              AND audience_stale_since <= clock_timestamp() - make_interval(secs => $1)
            ORDER BY id
@@ -124,6 +129,7 @@ export class CalendarAudienceReresolveService implements OnModuleInit, OnModuleD
   }
 
   async processPendingReresolutions(): Promise<number> {
+    const scoped=await eachFamilyJob(this.db,()=>this.processPendingReresolutions());if(scoped!==undefined)return scoped;
     const claimed = (
       await this.db.query<{ event_id: string }>(
         `UPDATE calendar_audience_reresolve_jobs
@@ -131,7 +137,7 @@ export class CalendarAudienceReresolveService implements OnModuleInit, OnModuleD
          WHERE event_id IN (
            SELECT event_id
            FROM calendar_audience_reresolve_jobs
-           WHERE (lease_until IS NULL OR lease_until <= clock_timestamp())
+           WHERE TRUE${selectedContentFamilySql('(SELECT family_id FROM calendar_events WHERE id=event_id)')} AND (lease_until IS NULL OR lease_until <= clock_timestamp())
              AND next_retry_at <= clock_timestamp()
            ORDER BY enqueued_at, event_id
            LIMIT $1
@@ -168,7 +174,7 @@ export class CalendarAudienceReresolveService implements OnModuleInit, OnModuleD
     return this.db.transaction(async (tx: QueryExecutor) => {
       // Lock the event row FOR UPDATE first to preserve module lock ordering everywhere.
       const event = (
-        await tx.query<CalendarEventRow>('SELECT * FROM calendar_events WHERE id = $1 FOR UPDATE', [eventId])
+        await tx.query<CalendarEventRow>(`SELECT * FROM calendar_events WHERE id = $1${selectedContentFamilySql('family_id')} FOR UPDATE`, [eventId])
       ).rows[0];
       await tx.query<{ event_id: string }>(
         'SELECT event_id FROM calendar_audience_reresolve_jobs WHERE event_id = $1 FOR UPDATE',
@@ -282,7 +288,7 @@ export class CalendarAudienceReresolveService implements OnModuleInit, OnModuleD
                  UNION
                  SELECT u.id AS u_id
                  FROM event_invitations i
-                 JOIN user_accounts u ON u.person_id = i.invited_person_id
+                 JOIN user_accounts u ON ${accountPersonSql('u')} = i.invited_person_id
                  WHERE i.id = ANY($1::uuid[]) AND i.invited_person_id IS NOT NULL
                ) removed`,
               [removedInvitationIds],

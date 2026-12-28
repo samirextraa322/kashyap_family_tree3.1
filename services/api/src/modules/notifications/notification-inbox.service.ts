@@ -1,3 +1,4 @@
+import { familySqlScopeEnabled, selectedFamilySql } from '../../common/family/request-place';
 import { FAMILY_NOTICES, isFamilyNotice } from '../../database/repositories/family-notices';
 import { BadRequestException, Injectable, NotFoundException, Optional, Inject, forwardRef } from '@nestjs/common';
 import { AnalyticsEventName } from '@kashyap/contracts';
@@ -274,19 +275,19 @@ export class NotificationInboxService {
     return null; // Audit-only events must never create member notifications.
   }
 
-  async record(outbox: {id: string; action: string; entity_id?: string; new_value?: Record<string, unknown> | null}, recipientId: string, prefs: any): Promise<void> {
+  async record(outbox: {id: string; action: string; entity_id?: string; new_value?: Record<string, unknown> | null; family_id?: string; family_name?: string}, recipientId: string, prefs: any): Promise<void> {
     const kind = this.classify(outbox.action, outbox.new_value);
     if (!kind || prefs.in_app_enabled === false || !notificationCategoryEnabled(outbox.action, prefs)) return;
     // A message already read on screen before its notice arrived stays read.
     await this.db.query(`INSERT INTO notification_inbox
-      (outbox_id,recipient_user_id,category,action,message,destination,chat_message_id,read_at)
+      (outbox_id,recipient_user_id,category,action,message,destination,chat_message_id,read_at${familySqlScopeEnabled() ? ',family_id' : ''})
       SELECT $1,u.id,$3,$4,$5,$6,$7,
         (SELECT now() FROM chat_messages m JOIN chat_participants p ON p.conversation_id=m.conversation_id AND p.user_id=u.id
-          WHERE m.id=$7::uuid AND p.last_read_sequence>=m.sequence)
+          WHERE m.id=$7::uuid AND p.last_read_sequence>=m.sequence)${familySqlScopeEnabled() ? ',(SELECT family_id FROM audit_outbox WHERE id=$1)' : ''}
       FROM user_accounts u
       WHERE u.id=$2 AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
       ON CONFLICT (outbox_id,recipient_user_id) DO NOTHING`,
-      [outbox.id,recipientId,kind.category,outbox.action,kind.message,kind.destination,
+      [outbox.id,recipientId,kind.category,outbox.action,outbox.family_id ? `${outbox.family_name ?? ''}: ${kind.message}` : kind.message,kind.destination,
         kind.category === 'CHAT' ? outbox.entity_id : null]);
   }
 
@@ -295,7 +296,7 @@ export class NotificationInboxService {
   // Likewise a line about answers goes when nobody is left to count.
   // And, as at sending time, nothing somebody did, hosts or wrote who is now behind a private branch's wall:
   // these lines carry names and titles without the account beside them.
-  private visible(directIdsParameter: string, answeredParameter: string, hiddenParameter: string) { return `(
+  private visible(directIdsParameter: string, answeredParameter: string, hiddenParameter: string) { return `(${selectedFamilySql() ? `(n.family_id IS NULL OR n.family_id=${selectedFamilySql()}) AND` : ''}
     (cardinality(${hiddenParameter}::uuid[])=0 OR n.action IN (${Object.keys(FAMILY_NOTICES).map((action) => `'${action}'`).join(',')})
       OR NOT EXISTS(SELECT 1 FROM audit_outbox w WHERE w.id=n.outbox_id AND (w.actor_id=ANY((${hiddenParameter}::uuid[])::text[])
         OR EXISTS(SELECT 1 FROM calendar_events we WHERE we.id::text=w.entity_id AND we.host_user_id=ANY(${hiddenParameter}::uuid[]))
@@ -344,7 +345,7 @@ export class NotificationInboxService {
     // The calendar notices are caught up before anything is listed or counted.
     const [directIds, answers, hidden] = await Promise.all([eligibleDirectConversationIds(this.db,userId), postAnswers(this.db,this.circles,userId,'LINE'), this.behind(userId), syncLateClaimerCalendarInbox(this.db, userId)]);
     const answered = [...answers.keys()];
-    const [rows, count] = await Promise.all([this.db.query(`SELECT n.id,n.outbox_id,n.category,n.action,n.message,n.destination,n.created_at,n.read_at,
+    const [rows, count] = await Promise.all([this.db.query(`SELECT n.id,n.outbox_id,${familySqlScopeEnabled() ? 'n.family_id,' : ''}n.category,n.action,n.message,n.destination,n.created_at,n.read_at,
       CASE WHEN n.category='BROADCAST' AND n.action='NOTIFICATION_BROADCAST_CREATED' THEN (
         SELECT b.id FROM audit_outbox o JOIN notification_broadcasts b ON b.id::text=o.entity_id
         JOIN notification_broadcast_recipients r ON r.broadcast_id=b.id AND r.user_id=n.recipient_user_id
@@ -439,7 +440,7 @@ export class NotificationInboxService {
         ?? (asked ? { message: `${asked.messageNe} (${asked.messageEn})`, messageNe: asked.messageNe, messageEn: asked.messageEn } : null)
         ?? (join ? { message: `${join.messageNe} (${join.messageEn})`, messageNe: join.messageNe, messageEn: join.messageEn } : null)
         ?? { message: r.message, ...inboxTexts(r.message) };
-      return {id:r.id,category:r.category,action:r.action,
+      return {id:r.id,category:r.category,action:r.action,...(familySqlScopeEnabled() && r.family_id ? {familyId:r.family_id} : {}),
         message:texts.message,messageNe:texts.messageNe,messageEn:texts.messageEn,
         ...(ask?.settled ? {settled:true} : {}),
         ...(r.subject ? {subject:r.subject} : {}),...(answer ? {subject:answer.title,postId:answer.postId} : {}),destination:r.destination,createdAt:r.created_at,

@@ -1,3 +1,4 @@
+import { accountPersonSql } from '../../common/family/request-place';
 import { PoolClient } from 'pg';
 import { eventVisibility } from '../calendar';
 import type { PrivacyEngineService } from '../genealogy';
@@ -67,9 +68,9 @@ export async function followEventReply(
   )).rows[0] as { left_at: Date | null; removed_at: Date | null } | undefined;
   if (row && (!row.left_at || row.removed_at || COMING.includes(previous ?? ''))) return;
   const person = (await client.query(
-    `SELECT u.person_id, p.birth_year_bs, p.birth_date_bs, p.birth_date_ad::text AS birth_date_ad, p.living_status,
+    `SELECT ${accountPersonSql('u')} AS person_id, p.birth_year_bs, p.birth_date_bs, p.birth_date_ad::text AS birth_date_ad, p.living_status,
             p.is_minor_protected, p.is_archived
-       FROM user_accounts u LEFT JOIN persons p ON p.id = u.person_id
+       FROM user_accounts u LEFT JOIN persons p ON p.id = ${accountPersonSql('u')}
       WHERE u.id = $2 AND u.is_active = TRUE AND u.is_suspended = FALSE AND u.deleted_at IS NULL
         AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id = u.id AND r.role NOT IN ('GUEST', 'REGISTERED_USER'))
         AND EXISTS(SELECT 1 FROM calendar_events ce WHERE ce.id = $1 AND ${eventVisibility('ce', 'u')})
@@ -102,9 +103,9 @@ export async function dropRemovedGuests(client: Client, eventId: string): Promis
     `SELECT cp.user_id FROM chat_participants cp JOIN user_accounts u ON u.id = cp.user_id
       WHERE cp.conversation_id = $2 AND cp.left_at IS NULL
         AND EXISTS(SELECT 1 FROM event_invitations i WHERE i.event_id = $1 AND i.revoked_at IS NOT NULL
-          AND (i.invited_user_id = u.id OR i.invited_person_id = u.person_id))
+          AND (i.invited_user_id = u.id OR i.invited_person_id = ${accountPersonSql('u')}))
         AND NOT EXISTS(SELECT 1 FROM event_invitations i WHERE i.event_id = $1 AND i.revoked_at IS NULL
-          AND (i.invited_user_id = u.id OR i.invited_person_id = u.person_id))`,
+          AND (i.invited_user_id = u.id OR i.invited_person_id = ${accountPersonSql('u')}))`,
     [eventId, chat.id],
   )).rows as Array<{ user_id: string }>;
   for (const { user_id } of gone) {

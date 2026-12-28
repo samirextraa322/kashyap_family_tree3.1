@@ -1,3 +1,4 @@
+import { selectedContentFamilySql } from '../../common/family/request-place';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { DatabaseService } from '../../database/database.service';
@@ -76,7 +77,7 @@ export class PushBatchService {
     const nowIso = policy.now ? policy.now.toISOString() : null;
     const claimed = (await this.db.query<{ id: string }>(`UPDATE notification_dispatches SET worker_id=$1,
       lease_expires_at=clock_timestamp()+${DISPATCH_LEASE},delivery_status='PROCESSING'
-      WHERE id IN (SELECT id FROM notification_dispatches WHERE channel='PUSH' AND event_type=ANY($2::text[])
+      WHERE id IN (SELECT id FROM notification_dispatches WHERE channel='PUSH'${selectedContentFamilySql('(SELECT o.family_id FROM audit_outbox o WHERE o.id=outbox_id)')} AND event_type=ANY($2::text[])
         AND ((delivery_status='PENDING' AND (next_retry_at IS NULL OR next_retry_at<=COALESCE($4::timestamptz,clock_timestamp()))
               AND (lease_expires_at IS NULL OR lease_expires_at<clock_timestamp()))
           OR (delivery_status='PROCESSING' AND lease_expires_at<clock_timestamp()))
