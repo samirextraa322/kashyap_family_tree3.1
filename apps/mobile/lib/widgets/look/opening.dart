@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../localization/launch_copy.dart';
@@ -142,6 +143,35 @@ class _OpeningHomeTargetState extends State<OpeningHomeTarget> {
   }
 }
 
+/// Registers a startup page and whether its connection controls need revealing.
+class OpeningStartTarget extends StatefulWidget {
+  const OpeningStartTarget(
+      {super.key, required this.child, required this.showStatus});
+  final Widget child;
+  final bool showStatus;
+  @override
+  State<OpeningStartTarget> createState() => _OpeningStartTargetState();
+}
+
+class _OpeningStartTargetState extends State<OpeningStartTarget> {
+  OpeningCurtainState? _curtain;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _curtain = context.findAncestorStateOfType<OpeningCurtainState>();
+    _curtain?._startPage = this;
+  }
+
+  @override
+  void dispose() {
+    if (_curtain?._startPage == this) _curtain?._startPage = null;
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
 class OpeningCurtain extends StatefulWidget {
   const OpeningCurtain(
       {super.key,
@@ -159,13 +189,51 @@ class OpeningCurtain extends StatefulWidget {
 }
 
 class OpeningCurtainState extends State<OpeningCurtain>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   late final _time =
       AnimationController(vsync: this, duration: OpeningCurtain.length)
-        ..addListener(_tick)
-        ..addStatusListener((s) {
-          if (s == AnimationStatus.completed) dismiss();
-        });
+        ..addListener(_tick);
+  late final Ticker _frames = createTicker(_frame);
+  Timer? _deadline;
+  Duration? _firstFrame, _lastFrame;
+  int _quickFrames = 0;
+  bool _ready = false;
+  _OpeningStartTargetState? _startPage;
+  double? _dissolveAt;
+  late final _opacity = AnimationController(vsync: this, value: 1);
+
+  void _frame(Duration elapsed) {
+    if (_done) return;
+    _firstFrame ??= elapsed;
+    final delta = _lastFrame == null ? Duration.zero : elapsed - _lastFrame!;
+    _lastFrame = elapsed;
+    if (_startPage?.widget.showStatus == true) {
+      _dissolveAt ??= elapsed.inMicroseconds / 1e6;
+    }
+    if (_dissolveAt != null) {
+      final fade = 1 - (elapsed.inMicroseconds / 1e6 - _dissolveAt!) / .2;
+      _opacity.value = fade.clamp(0.0, 1.0);
+      if (fade <= 0) dismiss();
+      return;
+    }
+    if (!_ready) {
+      _quickFrames = delta > Duration.zero && delta.inMicroseconds <= 50000
+          ? _quickFrames + 1
+          : 0;
+      _ready = _quickFrames >= 2 ||
+          elapsed - _firstFrame! >= const Duration(milliseconds: 600);
+      if (!_ready) return;
+    }
+    final step = delta.inMicroseconds.clamp(0, 1000000 / 30) / 1e6;
+    var next = _time.value * 1.8 + step;
+    if (_startPage != null) {
+      final hold = OpeningPainter.holdTime(widget.session.kind);
+      if (next > hold) next = hold;
+    }
+    final value = (next / 1.8).clamp(0.0, 1.0);
+    if (value != _time.value) _time.value = value;
+  }
+
   final _canvasKey = GlobalKey();
   _OpeningHomeTargetState? _target;
   bool _started = false, _done = false;
@@ -173,13 +241,15 @@ class OpeningCurtainState extends State<OpeningCurtain>
   void _tick() {
     if (_done) return;
     if (_time.value * 1.8 >= .42) widget.session.lampsStarted();
-    // Flutter's interpolation can reach 1 before its simulation reports done.
+    // The picture clock, rather than an interpolation simulation, owns completion.
     if (_time.value >= 1) dismiss();
   }
 
   void dismiss() {
     if (_done || !mounted) return;
     _time.stop();
+    _frames.stop();
+    _deadline?.cancel();
     setState(() {
       _done = true;
       // Reveal the real header immediately, including on a tap.
@@ -195,6 +265,12 @@ class OpeningCurtainState extends State<OpeningCurtain>
   }
 
   @override
+  void didUpdateWidget(OpeningCurtain oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.playing) dismiss();
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Never replay (or leave a frozen curtain) when returning to the app.
     if (state != AppLifecycleState.resumed) dismiss();
@@ -203,13 +279,18 @@ class OpeningCurtainState extends State<OpeningCurtain>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (_done) return;
     if (!widget.playing || MediaQuery.disableAnimationsOf(context)) {
       _done = true;
       _time.stop();
+      _frames.stop();
+      _deadline?.cancel();
       _time.value = 1;
       widget.onDone?.call();
     }
     if (_done) return;
+    unawaited(precacheImage(
+        const AssetImage('assets/heritage/app_icon.png'), context));
     _painter?.dispose();
     _painter = OpeningPainter(
         time: _time,
@@ -222,7 +303,10 @@ class OpeningCurtainState extends State<OpeningCurtain>
     if (_started || _done) return;
     _started = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && !_done) _time.forward();
+      if (mounted && !_done) {
+        _deadline = Timer(const Duration(seconds: 6), dismiss);
+        _frames.start();
+      }
     });
   }
 
@@ -239,6 +323,9 @@ class OpeningCurtainState extends State<OpeningCurtain>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _deadline?.cancel();
+    _frames.dispose();
+    _opacity.dispose();
     _time.dispose();
     _painter?.dispose();
     super.dispose();
@@ -255,28 +342,32 @@ class OpeningCurtainState extends State<OpeningCurtain>
             behavior: HitTestBehavior.opaque,
             onTap: dismiss,
             child: RepaintBoundary(
-                child: CustomPaint(
-              key: _canvasKey,
-              painter: _painter,
-              child: AnimatedBuilder(
-                  animation: _time,
-                  builder: (context, _) {
-                    // The raster asset is exact on frame zero, before the vector handoff.
-                    final a = (1 - _time.value * 1.8 / .06).clamp(0.0, 1.0);
-                    return a == 0
-                        ? const SizedBox.expand()
-                        : Center(
-                            child: Opacity(
-                                opacity: a,
-                                child: ClipRRect(
-                                    borderRadius: BorderRadius.circular(44),
-                                    child: Image.asset(
-                                        'assets/heritage/app_icon.png',
-                                        width: 150,
-                                        height: 150,
-                                        excludeFromSemantics: true))));
-                  }),
-            )),
+                child: FadeTransition(
+                    opacity: _opacity,
+                    child: CustomPaint(
+                      key: _canvasKey,
+                      painter: _painter,
+                      child: AnimatedBuilder(
+                          animation: _time,
+                          builder: (context, _) {
+                            // The raster asset is exact on frame zero, before the vector handoff.
+                            final a =
+                                (1 - _time.value * 1.8 / .06).clamp(0.0, 1.0);
+                            return a == 0
+                                ? const SizedBox.expand()
+                                : Center(
+                                    child: Opacity(
+                                        opacity: a,
+                                        child: ClipRRect(
+                                            borderRadius:
+                                                BorderRadius.circular(44),
+                                            child: Image.asset(
+                                                'assets/heritage/app_icon.png',
+                                                width: 150,
+                                                height: 150,
+                                                excludeFromSemantics: true))));
+                          }),
+                    ))),
           ))),
       ]);
 }

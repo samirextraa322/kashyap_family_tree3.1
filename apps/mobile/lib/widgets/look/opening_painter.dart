@@ -55,6 +55,20 @@ class OpeningPainter extends CustomPainter {
       this.headerBottom,
       this.safeArea = EdgeInsets.zero})
       : super(repaint: time) {
+    // Dart static fields are lazy: force geometry before the first paint.
+    for (final path in [
+      _mid,
+      _low,
+      _va,
+      _flame,
+      _core,
+      _bowl,
+      _saucer,
+      ..._ridges,
+      _skyClip
+    ]) {
+      path.getBounds();
+    }
     final chars = nepali ? ['व', 'श', 'ज'] : ['B', 'a', 'n', 's', 'a', 'j'];
     for (final ch in chars) {
       final text = TextPainter(
@@ -77,6 +91,11 @@ class OpeningPainter extends CustomPainter {
       picture.dispose();
     }
   }
+  // Last lamp ignites at .88; the first rising flame starts at .94. The word
+  // finishes settling at .90, before its lift at 1.02.
+  static double holdTime(OpeningKind kind) =>
+      kind == OpeningKind.lamps ? .94 : .96;
+
   final Animation<double> time;
   final OpeningKind kind;
   final bool dark, nepali;
@@ -342,6 +361,7 @@ class OpeningPainter extends CustomPainter {
         center: const Offset(195, 422),
         width: 150 / scale,
         height: 150 / scale);
+    // Resolve on every paint: Home may only mount while the picture is held.
     final real = landing?.call();
     final target = real == null
         ? null

@@ -15,6 +15,7 @@ import 'package:kashyap_mobile/widgets/look/app_logo.dart';
 import 'package:kashyap_mobile/widgets/look/header_metrics.dart';
 import 'package:kashyap_mobile/widgets/look/opening.dart';
 import 'package:kashyap_mobile/widgets/look/page_header.dart';
+import 'package:kashyap_mobile/widgets/look/quiet_loading.dart';
 
 import 'support/pictures.dart' show loadFonts;
 import 'native_session_test.dart' show MemorySessionStore;
@@ -105,6 +106,25 @@ OpeningPainter _painter(WidgetTester tester) => tester
     .whereType<OpeningPainter>()
     .single;
 
+Future<void> _frames(WidgetTester tester, int ms) async {
+  for (var elapsed = 0; elapsed < ms; elapsed += 16) {
+    await tester.pump(const Duration(milliseconds: 16));
+  }
+}
+
+Widget _startup(ValueNotifier<bool> ready, OpeningKind kind,
+        {VoidCallback? retry}) =>
+    MaterialApp(
+      theme: AppTheme.light,
+      builder: (context, child) =>
+          OpeningCurtain(session: OpeningSession(kind: kind), child: child!),
+      home: ValueListenableBuilder<bool>(
+          valueListenable: ready,
+          builder: (context, ready, _) => ready
+              ? _Page(created: () {}, built: () {}, home: true)
+              : StartPage(onRetry: retry)),
+    );
+
 void main() {
   setUpAll(loadFonts);
   for (final enabled in [false, true]) {
@@ -140,6 +160,130 @@ void main() {
       expect(_curtain, findsNothing);
     });
   }
+
+  testWidgets('cold 1000ms frame preserves every lamp stage', (tester) async {
+    await tester.pumpWidget(
+        _app(session: OpeningSession(kind: OpeningKind.lamps), home: true));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1000));
+    expect(_painter(tester).time.value * 1.8, closeTo(1 / 30, .000001));
+    for (final stage in [
+      .42,
+      .59,
+      .61,
+      .66,
+      .70,
+      .72,
+      .74,
+      .76,
+      .79,
+      .80,
+      .82,
+      .83,
+      .85,
+      .87,
+      .88,
+      1.24,
+      1.5
+    ]) {
+      while (_painter(tester).time.value * 1.8 < stage) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(_painter(tester).time.value * 1.8, lessThan(stage + .017));
+    }
+    await tester.pumpAndSettle();
+  });
+  testWidgets('picture waits for two quick frames and caps later stalls',
+      (tester) async {
+    await tester
+        .pumpWidget(_app(session: OpeningSession(kind: OpeningKind.lamps)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(_painter(tester).time.value, 0);
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(_painter(tester).time.value, 0);
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 16));
+    final before = _painter(tester).time.value * 1.8;
+    expect(before, greaterThan(0));
+    await tester.pump(const Duration(milliseconds: 1000));
+    expect(
+        _painter(tester).time.value * 1.8 - before, closeTo(1 / 30, .000001));
+    await tester.pumpAndSettle();
+  });
+  testWidgets('600ms fallback begins picture even without quick frames',
+      (tester) async {
+    await tester
+        .pumpWidget(_app(session: OpeningSession(kind: OpeningKind.line)));
+    await tester.pump();
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(_painter(tester).time.value, 0);
+    }
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(_painter(tester).time.value * 1.8, closeTo(1 / 30, .000001));
+    await tester.pumpAndSettle();
+  });
+
+  for (final kind in OpeningKind.values) {
+    testWidgets('$kind holds opaque and still on StartPage, lands on late Home',
+        (tester) async {
+      final ready = ValueNotifier(false);
+      addTearDown(ready.dispose);
+      await tester.pumpWidget(_startup(ready, kind));
+      await _frames(tester, 2200);
+      final painter = _painter(tester);
+      expect(painter.time.value * 1.8,
+          closeTo((kind == OpeningKind.lamps ? .94 : .96), .00001));
+      expect(painter.time.value * 1.8,
+          lessThan(kind == OpeningKind.lamps ? 1.08 : 1.02));
+      expect(painter.landing!(), isNull);
+      final held = painter.time.value;
+      await _frames(tester, 300);
+      expect(painter.time.value, held);
+      ready.value = true;
+      await tester.pump();
+      expect(
+          painter.landing!(), tester.getRect(find.byType(OpeningHomeTarget)));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(painter.time.value, greaterThan(held));
+      expect(find.byType(StartPage), findsNothing);
+      await _frames(tester, 1100);
+      expect(_curtain, findsNothing);
+    });
+  }
+  testWidgets('StartPage status dissolves curtain and retry remains reachable',
+      (tester) async {
+    final ready = ValueNotifier(false);
+    addTearDown(ready.dispose);
+    var retries = 0;
+    await tester
+        .pumpWidget(_startup(ready, OpeningKind.lamps, retry: () => retries++));
+    await _frames(tester, 3900);
+    expect(_curtain, findsOneWidget);
+    await _frames(tester, 400);
+    expect(_curtain, findsNothing);
+    expect(find.byKey(const Key('start-page-status')), findsOneWidget);
+    await tester.pump(const Duration(seconds: 8));
+    await tester.tap(find.byKey(const Key('start-page-retry')));
+    expect(retries, 1);
+    await tester.pumpWidget(const SizedBox());
+  });
+  testWidgets('ready Home never holds', (tester) async {
+    await tester.pumpWidget(
+        _app(session: OpeningSession(kind: OpeningKind.lamps), home: true));
+    await _frames(tester, 2000);
+    expect(_curtain, findsNothing);
+  });
+  testWidgets('wall clock deadline removes curtain despite stalled frames',
+      (tester) async {
+    await tester
+        .pumpWidget(_app(session: OpeningSession(kind: OpeningKind.lamps)));
+    await tester.pump(const Duration(milliseconds: 5999));
+    expect(_curtain, findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(_curtain, findsNothing);
+  });
 
   test('local day chooses lamps, line, then lamps; stores only at ignition',
       () async {
@@ -186,7 +330,7 @@ void main() {
     expect(_curtain, findsOneWidget);
     await tester.pump();
     for (var i = 0; i < 18; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
+      await _frames(tester, 100);
     }
     await tester.pump();
     expect(_curtain, findsNothing);
@@ -218,7 +362,7 @@ void main() {
             clock: () => DateTime(2026, 12, 28))));
     expect(store.writes, 0);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 420));
+    await _frames(tester, 480);
     expect(store.writes, 1);
     await tester.pumpAndSettle();
   });
@@ -305,7 +449,7 @@ void main() {
               language: language));
           await tester.pump();
           for (var i = 0; i < 18; i++) {
-            await tester.pump(const Duration(milliseconds: 100));
+            await _frames(tester, 100);
           }
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox());
@@ -346,7 +490,7 @@ void main() {
               tester.element(find.text('Real page'))));
           await tester.pump();
           for (var i = 0; i <= 18; i++) {
-            if (i > 0) await tester.pump(const Duration(milliseconds: 100));
+            if (i > 0) await _frames(tester, 100);
             await tester.runAsync(() async {
               final image = await (capture.currentContext!.findRenderObject()!
                       as RenderRepaintBoundary)
