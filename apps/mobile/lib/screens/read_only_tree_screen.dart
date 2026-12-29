@@ -920,15 +920,10 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                   compact: true,
                   leading: back,
                   actions: [_menu(context), ...widget.actions],
-                  child: widget.apiService.familyPlaces.several
-                      ? FamilyPlaceTitle(
-                          api: widget.apiService,
-                          legacy: PageTitle(title, subtitle: subtitle,
-                              showLogo: back == null, compact: true))
-                      : PageTitle(title,
-                          subtitle: subtitle,
-                          showLogo: back == null,
-                          compact: true)),
+                  child: PageTitle(title, subtitle: subtitle, showLogo: back == null, compact: true)),
+          if (widget.apiService.familyPlaces.several)
+            Card(margin: const EdgeInsets.fromLTRB(20, 0, 20, 12), child: Padding(
+              padding: const EdgeInsets.all(12), child: FamilyPlaceTitle(api: widget.apiService, legacy: const SizedBox.shrink()))),
           Expanded(
               child: MediaQuery.removePadding(
                   context: context,

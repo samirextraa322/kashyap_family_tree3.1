@@ -11,6 +11,46 @@ const png='iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAPoAAAD6AG1e
 String token(String owner)=>'header.${base64Url.encode(utf8.encode(jsonEncode({'sub':owner})))}.signature';
 void main(){
  const channel=MethodChannel('kashyap/chat_attachments');
+ testWidgets('R14 family photo uses profile picker and family source upload', (tester) async {
+  Map<String, dynamic>? submitted;
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+    expect(call.method, 'pickProfile');
+    return {'mimeType': 'image/png', 'dataBase64': png};
+  });
+  addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+  final api = GenealogyApiService(client: MockClient((request) async {
+    if (request.method == 'POST') {
+      expect(request.url.path, '/families/fictional-family/picture');
+      expect(request.headers['x-family-id'], 'fictional-family');
+      submitted = jsonDecode(request.body) as Map<String, dynamic>;
+      return jsonResponse({'assetId': 'fictional-picture'});
+    }
+    return jsonResponse({'families': [
+      {'familyId': 'fictional-family', 'personId': 'fictional-person'},
+      {'familyId': 'fictional-other', 'personId': 'other-person'},
+    ]});
+  }))..setAuthToken(token('owner'));
+  addTearDown(api.dispose);
+  await api.familyPlaces.capability(true);
+  await api.familyPlaces.acceptDirectory({'families': [
+    {'familyId': 'fictional-family', 'personId': 'fictional-person'},
+    {'familyId': 'fictional-other', 'personId': 'other-person'},
+  ]});
+  await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(child: ProfilePhotoEditor(api: api, familyId: 'fictional-family')))));
+  await tester.runAsync(() async {
+    await tester.tap(find.byKey(const Key('choose-profile-photo')));
+    for (var attempt = 0; attempt < 100 && find.byKey(const Key('save-profile-photo')).evaluate().isEmpty; attempt++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20)); await tester.pump();
+    }
+  });
+  await tester.pumpAndSettle();
+  await api.familyPlaces.choose('fictional-other');
+  await tester.ensureVisible(find.byKey(const Key('save-profile-photo')));
+  await tester.tap(find.byKey(const Key('save-profile-photo')));
+  await tester.pumpAndSettle();
+  expect(submitted?['dataBase64'], png);
+  expect(submitted?['crop'], {'left': 0, 'top': 0, 'width': 10000, 'height': 10000});
+ });
  testWidgets('native photo picker previews selected bytes and sends the original with a bounded crop', (tester) async {
   Map<String,dynamic>? submitted;
   TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel,(call) async {expect(call.method,'pickProfile');return {'mimeType':'image/png','dataBase64':png};});

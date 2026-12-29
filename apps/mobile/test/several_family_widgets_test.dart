@@ -69,6 +69,9 @@ void main() {
           'personId': 'fictional-a',
           'nameEnglish': 'River family',
           'nameNepali': 'नदी परिवार',
+          'ownName': 'Mira Karki',
+          'ownNameNepali': 'मीरा कार्की',
+          'placeRole': 'OWNER',
           'isActive': true
         },
         if (count > 1)
@@ -81,6 +84,61 @@ void main() {
       ]
     });
   }
+
+  testWidgets('R14 server own name role and quiet action rows', (tester) async {
+    final api = foundation.makeApi((_) async => foundation.answer({}));
+    await directory(api, 2);
+    await pumpSmall(tester, Scaffold(body: FamilyPlacesView(api: api, profile: true)), language: 'en', dark: false, scale: 1);
+    expect(find.text('You are Mira Karki · Owner'), findsOneWidget);
+    expect(find.textContaining('unavailable'), findsNothing);
+    expect(find.text('Leave family'), findsNothing);
+    expect(find.widgetWithText(ListTile, 'Join another family'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, 'Start a family'), findsOneWidget);
+  });
+
+  testWidgets('R14 family picture removal is in owner menu only', (tester) async {
+    final calls = <String>[];
+    final api = foundation.makeApi((request) async {
+      calls.add('${request.method} ${request.url.path}');
+      return foundation.answer(request.method == 'DELETE' ? {'removed': true} : {'families': [
+        {'familyId': foundation.a, 'personId': 'fictional-a', 'nameEnglish': 'River family', 'placeRole': 'OWNER'},
+        {'familyId': foundation.b, 'personId': 'fictional-b', 'nameEnglish': 'Hill family', 'placeRole': 'MEMBER'},
+      ]});
+    });
+    await directory(api, 2);
+    await api.familyPlaces.acceptDirectory({'families': [
+      {'familyId': foundation.a, 'personId': 'fictional-a', 'nameEnglish': 'River family', 'placeRole': 'OWNER', 'pictureUrl': '/families/${foundation.a}/picture?assetId=fictional'},
+      {'familyId': foundation.b, 'personId': 'fictional-b', 'nameEnglish': 'Hill family', 'placeRole': 'MEMBER'},
+    ]});
+    await pumpSmall(tester, Scaffold(body: FamilyPlacesView(api: api, profile: true)), language: 'en', dark: false, scale: 1);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.more_horiz_outlined).last);
+    await tester.pumpAndSettle();
+    expect(find.text('Family photo'), findsNothing);
+    Navigator.pop(tester.element(find.text('Leave family')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.more_horiz_outlined).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Family photo'), findsOneWidget);
+    await tester.tap(find.text('Remove photo'));
+    await tester.pumpAndSettle();
+    expect(calls, contains('DELETE /families/${foundation.a}/picture'));
+    expect(api.familyPlaces.places.first.photoUrl, isNull);
+  });
+
+  testWidgets('R14 long Tree family title stays one line beside arrow', (tester) async {
+    final api = foundation.makeApi((_) async => foundation.answer({}));
+    await directory(api, 2);
+    await api.familyPlaces.acceptDirectory({'families': [
+      {'familyId': foundation.a, 'nameEnglish': 'A very long fictional family name across the hills'},
+      {'familyId': foundation.b, 'nameEnglish': 'Hill family'},
+    ]});
+    await pumpSmall(tester, Scaffold(body: SizedBox(width: 180, child: FamilyPlaceTitle(api: api, legacy: const Text('Tree')))), language: 'en', dark: false, scale: 1);
+    final title = tester.widget<Text>(find.text('A very long fictional family name across the hills'));
+    expect(title.maxLines, 1);
+    expect(title.overflow, TextOverflow.ellipsis);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('R14 one family keeps legacy title; join is capability gated',
       (tester) async {
@@ -101,7 +159,7 @@ void main() {
         tester, Scaffold(body: FamilyPlacesView(api: api, profile: true)),
         language: 'en', dark: false);
     expect(find.text('Join another family'), findsOneWidget);
-    expect(find.text('My families'), findsNothing);
+    expect(find.text('My families'), findsOneWidget);
     expect(find.text('Start a family'), findsNothing);
   });
   testWidgets('R14 switch while selection is saving disables further actions',
@@ -122,12 +180,7 @@ void main() {
     await tester.tap(find.text('Hill family'));
     await tester.pump();
     expect(find.text('Please wait…'), findsOneWidget);
-    expect(
-        tester
-            .widget<TextButton>(
-                find.widgetWithText(TextButton, 'Leave family').first)
-            .onPressed,
-        isNull);
+    expect(tester.widget<PopupMenuButton<String>>(find.byType(PopupMenuButton<String>).first).enabled, isFalse);
     store.pending!.complete();
     await tester.pumpAndSettle();
     expect(api.familyPlaces.chosenFamilyId, foundation.b);
@@ -296,6 +349,9 @@ void main() {
           language: 'en',
           dark: false,
           scale: 1);
+      expect(find.text('Leave family'), findsNothing);
+      await tester.tap(find.byIcon(Icons.more_horiz_outlined).first);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Leave family').first);
       await tester.pumpAndSettle();
       expect(find.textContaining('Your posts stay'), findsOneWidget);

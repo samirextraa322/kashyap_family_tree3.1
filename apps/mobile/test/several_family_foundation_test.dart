@@ -61,6 +61,48 @@ Future<void> enable(GenealogyApiService api) async {
 }
 
 void main() {
+  test('R14 capabilities versions invalidate after restart and remove vanished places', () async {
+    final selection = MemoryFamilyPlacesStore();
+    final seen = MemoryLastSeenStore();
+    final first = makeApi((_) async => answer({}), selection: selection, seen: seen);
+    await enable(first);
+    await first.familyPlaces.acceptVersions([
+      {'familyId': a, 'placeVersion': 'first-a'},
+      {'familyId': b, 'placeVersion': 'first-b'},
+    ]);
+    await first.lastSeen.put('/tree', ['saved-a']);
+    await first.withFamily(b, () => first.lastSeen.put('/tree', ['saved-b']));
+    final next = makeApi((_) async => answer({}), selection: selection, seen: seen);
+    await next.familyPlaces.capability(true);
+    await next.familyPlaces.acceptDirectory({'families': [
+      {'familyId': a, 'personId': 'fictional-a', 'isActive': true, 'placeVersion': 'second-a'},
+    ]});
+    expect(await next.lastSeen.get('/tree'), isNull);
+    expect(next.familyPlaces.ended(b), isTrue);
+    expect(next.familyPlaces.revisionOf(a), 1);
+  });
+
+  test('R14 changed opaque place version discards only that place and old operations', () async {
+    final api = makeApi((_) async => answer({}));
+    await enable(api);
+    Map<String, Object> versions(String version) => {'families': [
+      {'familyId': a, 'personId': 'fictional-a', 'isActive': true, 'placeVersion': version},
+      {'familyId': b, 'personId': 'fictional-b', 'placeVersion': 'b-unchanged'},
+    ]};
+    await api.familyPlaces.acceptDirectory(versions('first'));
+    final old = api.captureFamily();
+    final oldCache = api.lastSeen;
+    await oldCache.put('/tree', ['old-a']);
+    await api.withFamily(b, () => api.lastSeen.put('/tree', ['saved-b']));
+    await api.familyPlaces.acceptDirectory(versions('second'));
+    expect(old.isCurrent, isFalse);
+    expect(await api.lastSeen.get('/tree'), isNull);
+    await oldCache.put('/tree', ['late-a']);
+    expect(await api.lastSeen.get('/tree'), isNull);
+    expect((await api.withFamily(b, () => api.lastSeen.get('/tree')))?.value, ['saved-b']);
+    expect(api.familyPlaces.contains(a), isTrue);
+  });
+
   test(
       'T15 old server and one family keep the original request count and no header',
       () async {

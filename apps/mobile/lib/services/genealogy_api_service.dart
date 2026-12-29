@@ -169,13 +169,12 @@ class GenealogyApiService {
   void _familyChanged() {
     if (_disposed) return;
     for (final data in _phoneData.values) {
-      if (data.familyId != null && familyPlaces.ended(
-    data.familyId!)) {
+      if (data.familyId != null && (familyPlaces.ended(data.familyId!) || familyPlaces.invalidatedFamilyIds.contains(data.familyId))) {
         data.chat.stop();
         data.rsvps.stop();
       }
     }
-    for (final family in familyPlaces.endedFamilyIds) {
+    for (final family in {...familyPlaces.endedFamilyIds, ...familyPlaces.invalidatedFamilyIds}) {
       final slot = familyPlaces.slot(family);
       unawaited(FamilyPhotoStore(_photoDiskStore,
     slot,
@@ -188,7 +187,7 @@ class GenealogyApiService {
     dynamic>? pending) =>
         pending != null &&
         _intentFamily(pending) != null &&
-        familyPlaces.ended(_intentFamily(pending)!);
+        (familyPlaces.ended(_intentFamily(pending)!) || familyPlaces.invalidatedFamilyIds.contains(_intentFamily(pending)));
       if (endedIntent(_pendingCalendarCreate)) {
       _pendingCalendarCreate = null;
       removedIntent = true;
@@ -1212,6 +1211,7 @@ class GenealogyApiService {
       if (generation == _sessionGeneration) {
         await familyPlaces
             .capability(body is Map && body['severalFamilies'] == true);
+        if (body is Map) await familyPlaces.acceptVersions(body['places']);
       }
       return Capabilities.fromServer(body);
     })
@@ -2106,6 +2106,18 @@ class GenealogyApiService {
     if(response.statusCode<200||response.statusCode>=300){throw Exception(result is Map?result['message']??'Photo request failed':'Photo request failed');}
     return Map<String,dynamic>.from(result as Map);
   }
+  Future<Uint8List> downloadFamilyPicture(String familyId, String url) =>
+      withFamily(familyId, () async {
+        final uri = Uri.parse('$baseUrl/').resolve(url);
+        final expected = Uri.parse('$baseUrl/families/$familyId/picture');
+        if (uri.origin != expected.origin || uri.path != expected.path) {
+          throw const FormatException('Family picture unavailable');
+        }
+        final response = await captureFamily().run(() => _send('GET', uri, boundAccountId: chatAccountId));
+        if (response.statusCode != 200) throw StateError('Family picture unavailable');
+        return response.bodyBytes;
+      });
+
   Future<http.Response> downloadProfilePhoto(String assetId,String owner) async {
     final response=await _send('GET',Uri.parse('$baseUrl/profile/media/$assetId?variant=thumbnail'),boundAccountId:owner);
     if(response.statusCode!=200){throw Exception('Photo unavailable');}return response;

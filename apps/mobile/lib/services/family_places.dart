@@ -38,11 +38,16 @@ class FamilyPlace {
       this.nameNepali,
       this.nameEnglish,
       this.placeLabel,
-      this.photoUrl});
+      this.photoUrl, this.ownName, this.ownNameEnglish, this.ownNameNepali,
+      this.placeRole, this.placeVersion, this.membershipRole, this.visiblePeopleCount});
   final String familyId;
   final String? personId;
   final bool pinned;
   final String? nameNepali, nameEnglish, placeLabel, photoUrl;
+  final String? ownName, ownNameEnglish, ownNameNepali, placeRole, placeVersion, membershipRole;
+  final int? visiblePeopleCount;
+  String? own(bool nepali) => (nepali ? ownNameNepali : ownNameEnglish) ?? ownName;
+  bool get canEditPicture => const {'OWNER', 'ADMIN'}.contains(placeRole ?? membershipRole);
   String? name(bool nepali) {
     final value =
         nepali ? nameNepali ?? nameEnglish : nameEnglish ?? nameNepali;
@@ -63,6 +68,8 @@ class FamilyPlaces extends ChangeNotifier {
   int _epoch = 0;
   Future<void> _tail = Future.value();
   final Set<String> _ended = {};
+  final Set<String> _invalidated = {};
+  Iterable<String> get invalidatedFamilyIds => _invalidated;
   final Map<String, int> _revisions = {};
   int revisionOf(String? id) => _revisions[id] ?? 0;
 
@@ -89,6 +96,7 @@ class FamilyPlaces extends ChangeNotifier {
     _supported = _scoped = false;
     _places = const [];
     _ended.clear();
+    _invalidated.clear();
     _revisions.clear();
     _epoch++;
     notifyListeners();
@@ -97,6 +105,21 @@ class FamilyPlaces extends ChangeNotifier {
   Future<void> capability(bool enabled) async {
     _supported = enabled;
     if (enabled && _directory != null) await acceptDirectory(_directory);
+  }
+
+  Future<void> acceptVersions(Object? rows) async {
+    final directory = _directory;
+    if (!_supported || rows is! List || directory is! Map || directory['families'] is! List) return;
+    final versions = <String, String>{};
+    for (final row in rows) {
+      if (row is! Map || row['familyId'] is! String || row['placeVersion'] is! String) return;
+      versions[row['familyId'] as String] = row['placeVersion'] as String;
+    }
+    await acceptDirectory({'families': [
+      for (final row in directory['families'] as List)
+        if (row is Map && versions.containsKey(row['familyId']))
+          {...row, 'placeVersion': versions[row['familyId']]}
+    ]});
   }
 
   Future<void> acceptDirectory(Object? data) async {
@@ -119,10 +142,18 @@ class FamilyPlaces extends ChangeNotifier {
           nameNepali: row['nameNepali'] as String?,
           nameEnglish: row['nameEnglish'] as String?,
           placeLabel: row['placeLabel'] as String?,
-          photoUrl: row['photoUrl'] as String?));
+          photoUrl: row['pictureUrl'] as String?,
+          ownName: row['ownName'] as String?,
+          ownNameEnglish: row['ownNameEnglish'] as String?,
+          ownNameNepali: row['ownNameNepali'] as String?,
+          placeRole: row['placeRole'] as String?,
+          membershipRole: row['role'] as String?,
+          visiblePeopleCount: row['visiblePeopleCount'] is int ? row['visiblePeopleCount'] as int : null,
+          placeVersion: row['placeVersion'] as String?));
     }
     String? saved, savedLegacy;
     var savedScoped = false;
+    Map savedVersions = const {};
     try {
       await _tail;
       final raw = await store.read();
@@ -134,16 +165,25 @@ class FamilyPlaces extends ChangeNotifier {
           saved = entry['chosen'] as String?;
           savedLegacy = entry['legacy'] as String?;
           savedScoped = entry['scoped'] == true;
+          if (entry['versions'] is Map) savedVersions = entry['versions'] as Map;
         }
       }
     } catch (_) {/* Selection persistence is best effort. */}
     if (account != _accountId || epoch != _epoch) return;
+    _invalidated.clear();
+    for (final place in next) {
+      final previous = _places.where((p) => p.familyId == place.familyId).firstOrNull?.placeVersion ?? savedVersions[place.familyId];
+      if (place.placeVersion != null && previous != null && previous != place.placeVersion) {
+        _invalidated.add(place.familyId);
+        _revisions[place.familyId] = revisionOf(place.familyId) + 1;
+      }
+    }
     final added = next.any((place) => !contains(place.familyId));
     var removed = false;
-    for (final old in _places) {
-      if (!next.any((p) => p.familyId == old.familyId)) {
-        if (_ended.add(old.familyId)) {
-          _revisions[old.familyId] = revisionOf(old.familyId) + 1;
+    for (final oldId in {..._places.map((p) => p.familyId), ...savedVersions.keys.whereType<String>()}) {
+      if (!next.any((p) => p.familyId == oldId)) {
+        if (_ended.add(oldId)) {
+          _revisions[oldId] = revisionOf(oldId) + 1;
         }
         removed = true;
       }
@@ -163,10 +203,8 @@ class FamilyPlaces extends ChangeNotifier {
         : next.firstOrNull?.familyId;
     final changed = selected != _chosen;
     _chosen = selected;
-    if ((changed || removed || added) && _scoped) {
-      _epoch++;
-      notifyListeners();
-    }
+    if (changed || removed || added || _invalidated.isNotEmpty) _epoch++;
+    notifyListeners();
     await _persist();
   }
 
@@ -195,6 +233,7 @@ class FamilyPlaces extends ChangeNotifier {
   Future<void> _persist() {
     final account = _accountId, chosen = _chosen, legacy = _legacy;
     final scoped = _scoped;
+    final versions = {for (final place in _places) if (place.placeVersion != null) place.familyId: place.placeVersion};
     if (account == null) return Future.value();
     final work = _tail.then((_) async {
       try {
@@ -205,7 +244,8 @@ class FamilyPlaces extends ChangeNotifier {
         values['$server|$account'] = {
           'chosen': chosen,
           'legacy': legacy,
-          'scoped': scoped
+          'scoped': scoped,
+          'versions': versions
         };
         await store.write(jsonEncode(values));
       } catch (_) {/* The server remains the authority. */}
