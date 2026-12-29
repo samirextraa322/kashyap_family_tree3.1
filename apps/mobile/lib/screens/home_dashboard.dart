@@ -50,6 +50,7 @@ import 'home/home_feed_controller.dart';
 import 'home/home_feed_models.dart';
 import 'home/home_feed_slivers.dart';
 import 'home/tree_gap_store.dart';
+import 'home/several_family_home.dart';
 import 'home_cards.dart';
 import 'link_request_create_screen.dart';
 import 'link_requests_screen.dart';
@@ -184,6 +185,8 @@ class _HomeDashboardState extends State<HomeDashboard>
     'DISPUTED',
   };
   bool get _current => mounted && widget.api.pushSessionGeneration == _session;
+  bool? _severalHome;
+
   @override
   void initState() {
     super.initState();
@@ -205,18 +208,36 @@ class _HomeDashboardState extends State<HomeDashboard>
     widget.api.sessionChanges.addListener(_sessionChanged);
     WidgetsBinding.instance.addObserver(this);
     if (widget.api.authToken != null) {
-      // Show stored last-seen data immediately (same account, same privacy rules).
-      _startWithSavedProfile();
-      final first = _preloader.takeFirstView();
-      _loadProfile(initial: first);
-      _loadDates(initial: first);
-      _feed.loadLinkRequests(usePreloader: first);
-      _feed.loadInvitations(usePreloader: first);
-      _feed.loadNewlyJoined(usePreloader: first);
+      if (widget.api.familyPlaces.several) _severalHome = true;
+      if (_severalHome != true) _startWithSavedProfile();
+      unawaited(_startHome());
       unawaited(widget.api.eventRsvpOutbox.resume());
       // Messages still waiting go out from any screen, not only from a chat.
       widget.api.chatOutbox.start();
     }
+  }
+
+  Future<void> _startHome() async {
+    var several = false;
+    try { several = await _preloader.severalHome(); } catch (_) { /* Legacy fallback. */ }
+    if (!_current) return;
+    if (several) {
+      setState(() => _severalHome = true);
+      return;
+    }
+    _startLegacyHome();
+  }
+
+  void _startLegacyHome() {
+    if (!_current || _severalHome == false) return;
+    setState(() => _severalHome = false);
+    _startWithSavedProfile();
+    final first = _preloader.takeFirstView();
+    _loadProfile(initial: first);
+    _loadDates(initial: first);
+    _feed.loadLinkRequests(usePreloader: first);
+    _feed.loadInvitations(usePreloader: first);
+    _feed.loadNewlyJoined(usePreloader: first);
   }
 
   void _onCanApplyChanged() {
@@ -319,11 +340,12 @@ class _HomeDashboardState extends State<HomeDashboard>
 
   @override
   void onNewNepalDay(DateTime previous) {
-    if (_current && widget.api.authToken != null) _loadDates();
+    if (_current && _severalHome == false && widget.api.authToken != null) _loadDates();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_severalHome != false) return;
     final long = _away.backAfterLong(state, nepalNow());
     // "Today" may have changed while the app was away.
     if (state == AppLifecycleState.resumed &&
@@ -346,7 +368,7 @@ class _HomeDashboardState extends State<HomeDashboard>
     // Back from a person, a request or another page: the family may differ.
     if (onTop && !_onTop) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!_current || widget.api.authToken == null) return;
+        if (!_current || _severalHome != false || widget.api.authToken == null) return;
         _reloadFamily();
         _askForStory();
       });
@@ -489,7 +511,7 @@ class _HomeDashboardState extends State<HomeDashboard>
     try {
       // Ask at once; the copy is drawn while the answer travels.
       final asked = (initial
-          ? _preloader.myProfile()
+          ? (_preloader.takeDecisionProfile() ?? _preloader.myProfile())
           : _preloader.myProfile(refresh: true))
         ..ignore();
       if (_profile == null) await _showSavedProfile();
@@ -1007,6 +1029,20 @@ class _HomeDashboardState extends State<HomeDashboard>
   @override
   Widget build(BuildContext context) {
     if (!_current) return const SizedBox.shrink();
+    if ((_severalHome == true || (_severalHome == null && _profile == null)) && widget.api.authToken != null) {
+      final header = PageHeader(
+        actions: widget.headerActions ?? const [],
+        below: _dateHero(context), child: const AppLogo.brand());
+      if (_severalHome == null) return Column(children: [header, const QuietLoading(child: LoadingShape.line())]);
+      if (widget.searching) {
+        return Column(children: [
+          header,
+          if (widget.searchField != null) widget.searchField!,
+          ...?widget.searchResultWidgets,
+        ]);
+      }
+      return SeveralFamilyHome(api: widget.api, header: header, scrollable: widget.useSliverList, now: widget.now, onLegacy: _startLegacyHome);
+    }
     final usesNepali = context.usesNepali;
     final authenticated = widget.api.authToken != null;
     final person = _profile?['person'];

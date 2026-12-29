@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import '../services/home_preloader.dart';
+
 import '../config/app_layout.dart';
 import '../widgets/family_code.dart';
 import '../widgets/no_family_yet.dart';
@@ -167,6 +169,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     widget.apiService.sessionChanges.addListener(_sessionChanged);
     widget.apiService.localDataCleared.addListener(_familyDataChanged);
     widget.apiService.chatReads.addListener(_chatRead);
+    HomePreloader.of(widget.apiService).severalUnread.addListener(_aggregateUnreadChanged);
     widget.apiService.treeTabRequests.addListener(_onTreeTabRequested);
     if (!_shows(_tab)) _tab = _tabs.firstOrNull?.tab ?? AppTab.home;
     final pendingTree = widget.apiService.takePendingTreeTab();
@@ -255,6 +258,9 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     _unreadSession = _noticeSession = -1;
     _unreadRequest++;
     _noticeRequest++;
+    if (HomePreloader.of(widget.apiService).severalUnread.value != null) {
+      _aggregateUnreadChanged();
+    }
     if (mounted) setState(() {});
   }
 
@@ -280,10 +286,39 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     }
   }
 
+  void _aggregateUnreadChanged() {
+    if (!mounted) return;
+    final api = widget.apiService;
+    final unread = HomePreloader.of(api).severalUnread.value;
+    setState(() {
+      _unread = unread?['status'] == 'available' && unread?['chat'] is int
+          ? unread!['chat'] as int : 0;
+      _unreadNotices = unread?['status'] == 'available' && unread?['notifications'] is int &&
+          (unread!['notifications'] as int) > 0;
+      _unreadSession = _noticeSession = api.pushSessionGeneration;
+    });
+  }
+
+  Future<bool> _usesAggregateUnread() async {
+    final preload = HomePreloader.of(widget.apiService);
+    if (!preload.started && !widget.apiService.familyPlaces.supported) return false;
+    try {
+      if (await HomePreloader.of(widget.apiService).useSeveralHome()) {
+        _aggregateUnreadChanged();
+        return true;
+      }
+    } catch (_) { /* Legacy counts still work without discovery. */ }
+    return false;
+  }
+
   /// The bell's dot. Asked at the same moments as the Messages count.
   Future<void> _loadUnreadNotices() async {
     final api = widget.apiService;
     if (api.authToken == null) return;
+    if ((HomePreloader.of(api).started || api.familyPlaces.supported) &&
+        await _usesAggregateUnread()) {
+      return;
+    }
     final session = api.pushSessionGeneration;
     final request = ++_noticeRequest;
     var waiting = false;
@@ -311,6 +346,10 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
   Future<void> _loadUnread() async {
     final api = widget.apiService;
     if (api.authToken == null) return;
+    if ((HomePreloader.of(api).started || api.familyPlaces.supported) &&
+        await _usesAggregateUnread()) {
+      return;
+    }
     final session = api.pushSessionGeneration;
     final request = ++_unreadRequest;
     var count = 0;
@@ -413,6 +452,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     widget.apiService.sessionChanges.removeListener(_sessionChanged);
     widget.apiService.localDataCleared.removeListener(_familyDataChanged);
     widget.apiService.chatReads.removeListener(_chatRead);
+    HomePreloader.of(widget.apiService).severalUnread.removeListener(_aggregateUnreadChanged);
     widget.apiService.treeTabRequests.removeListener(_onTreeTabRequested);
     _searchController.dispose();
     _searchFocusNode.dispose();

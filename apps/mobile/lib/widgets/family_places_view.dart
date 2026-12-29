@@ -228,7 +228,7 @@ class _FamilyPlacesViewState extends State<FamilyPlacesView> {
         final copy = context.launchText;
         final largeText = MediaQuery.textScalerOf(context).scale(14) > 20;
         if (!places.supported) return const SizedBox.shrink();
-        return Column(
+        return SingleChildScrollView(child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -374,7 +374,7 @@ class _FamilyPlacesViewState extends State<FamilyPlacesView> {
                     child: Text(copy(
                         ne: 'परिवार सुरु गर्नुहोस्', en: 'Start a family'))),
               ],
-            ]);
+            ]));
       });
 }
 

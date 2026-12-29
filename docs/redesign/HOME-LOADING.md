@@ -84,3 +84,16 @@ Measured from `main()` to the last visible Home card on `kft-JOIN` (`apps/mobile
 | JSON payloads > 20 KB | Decoded synchronously on UI isolate | Decoded via `compute()` (`lib/services/json_decode.dart`) |
 | UI updates while opening moves | Immediate `setState` as each answer arrived | Deferred via `HomePreloader.canApplyResults` until the still moment or after the opening ends |
 
+
+## Several-family Home source update (unexecuted, 29 December 2026)
+
+With the existing several-family capability and more than one live directory place, the preload request list asserted by `several_family_home_test.dart` is `/auth/mfa/status`, `/profile/me`, `/capabilities`, `/families/mine`, `/me/home?limit=20` (five requests). The aggregate replaces the legacy dates, requests, posts, tree, culture, elder and audience loaders. The parent Home header reads the same aggregate unread values rather than adding `/notifications?limit=1` and `/chat/conversations`. Existing directory/capability answers are shared; no new discovery route is used. Aggregate decoding uses the existing large-JSON path, and network results wait for the opening's still moment before drawing.
+
+Capability-off and one-family cases assert the complete former 16-request multiset, including every path and query. An advertised capability with a missing aggregate route necessarily adds its one 404 probe before using the existing loaders; a genuinely older server with no capability uses the original list without that probe. These are source-level assertions, not new measured timings: Flutter execution was refused by read-only SDK engine-cache writes. The earlier timing table remains historical and has not been revalidated for this change.
+
+Pending owner verification from `apps/mobile` (sequential commands; no installation):
+
+```bash
+TMPDIR="$HOME/.cache/kft-flutter-tmp" ~/.cache/kft-heavy.sh ~/.cache/kft-flutter/flutter/bin/flutter analyze --no-pub --suppress-analytics
+TMPDIR="$HOME/.cache/kft-flutter-tmp" ~/.cache/kft-heavy.sh ~/.cache/kft-flutter/flutter/bin/flutter test --no-pub --suppress-analytics --concurrency=1 --reporter=failures-only --dart-define="UI_SNAPSHOT_DIR=$HOME/.cache/kft-jest-cache/app4" test/several_family_home_test.dart test/home_loading_test.dart test/last_seen_test.dart test/ux1_family_app_test.dart test/design1_family_home_test.dart test/back_arrow_guard_test.dart test/keyboard_guard_test.dart test/theme_guard_test.dart test/language_preference_test.dart
+```
