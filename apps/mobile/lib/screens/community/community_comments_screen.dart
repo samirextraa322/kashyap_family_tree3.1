@@ -131,7 +131,9 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
     }
   }
 
-  Future<void> _send() async {
+  Future<void> _send() => _draft.family.run(_sendInFamily);
+
+  Future<void> _sendInFamily() async {
     HapticFeedback.lightImpact();
     final content = _text.text.trim();
     if (content.isEmpty) return;

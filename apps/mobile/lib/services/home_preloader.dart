@@ -181,7 +181,7 @@ class HomePreloader {
         if (epoch != _epoch ||
             _api.chatAccountId != owner ||
             _api.pushSessionGeneration != generation) {
-          _futures.remove(key);
+          if (identical(_futures[key], future)) _futures.remove(key);
         }
       }
     }();

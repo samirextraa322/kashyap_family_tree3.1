@@ -826,6 +826,7 @@ class _HomeDashboardState extends State<HomeDashboard>
   }
 
   Future<void> _composePost() async {
+    final family = widget.api.captureFamily();
     final result = await Navigator.push<Map<String, dynamic>>(
       context,
       MaterialPageRoute(builder: (_) => CommunityPostEditor(api: widget.api)),
@@ -835,7 +836,7 @@ class _HomeDashboardState extends State<HomeDashboard>
     await Navigator.push(
       context,
       MaterialPageRoute<void>(
-        builder: (_) => CommunityScreen(apiService: widget.api, draft: result),
+        builder: (_) => CommunityScreen(apiService: widget.api, draft: result, draftFamily: family),
       ),
     );
     await _reloadFeed();

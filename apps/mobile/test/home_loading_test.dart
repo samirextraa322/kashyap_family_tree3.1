@@ -36,6 +36,7 @@ String _jwt(String sub) {
 class _PretendServer {
   _PretendServer({
     this.linked = true,
+    this.severalFamilies = false,
     this.familyStatus = 'LINKED',
     this.mfaRequired = false,
     this.mfaVerified = true,
@@ -45,6 +46,8 @@ class _PretendServer {
   });
 
   bool linked;
+  final bool severalFamilies;
+  final familyHeaders = <String?>[];
   String familyStatus;
   bool mfaRequired;
   bool mfaVerified;
@@ -74,6 +77,7 @@ class _PretendServer {
     final path = request.url.path +
         (request.url.query.isEmpty ? '' : '?${request.url.query}');
     paths.add(path);
+    familyHeaders.add(request.headers['x-family-id']);
     counts[path] = (counts[path] ?? 0) + 1;
     startedAt.add(DateTime.now());
 
@@ -107,6 +111,7 @@ class _PretendServer {
     if (request.url.path == '/capabilities') {
       return ok({
         'familyCodeJoin': true,
+        if (severalFamilies) 'severalFamilies': true,
         'relativeInvites': false,
         'shraddhaReminders': false,
       });
@@ -309,6 +314,23 @@ void main() {
       1,
     );
     expect(server.counts['/elder-answers/home'], 1);
+  });
+
+  test(
+      'T15 capability on with one family keeps version 57 startup request count',
+      () async {
+    final before = _PretendServer(),
+        enabled = _PretendServer(severalFamilies: true);
+    final oldApi = before.api(token: _jwt('acct-1')),
+        newApi = enabled.api(token: _jwt('acct-1'));
+    addTearDown(oldApi.dispose);
+    addTearDown(newApi.dispose);
+    await HomePreloader.of(oldApi).start();
+    await HomePreloader.of(newApi).start();
+    await Future<void>.delayed(Duration.zero);
+    expect(enabled.counts, before.counts);
+    expect(enabled.paths.length, 16);
+    expect(enabled.familyHeaders.every((header) => header == null), isTrue);
   });
 
   test('order and parallelism: Round 1 parallel, Round 2 starts without waiting for person',

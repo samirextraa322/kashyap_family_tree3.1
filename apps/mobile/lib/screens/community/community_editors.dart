@@ -223,6 +223,7 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
   }
 
   void _submit() {
+    if (_draft != null && !_draft!.family.isCurrent) return;
     if (!_form.currentState!.validate()) return;
     final content = _content.text.trim();
     final title = _title.text.trim();

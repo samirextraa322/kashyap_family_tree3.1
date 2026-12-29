@@ -42,6 +42,7 @@ class CommunityScreen extends StatefulWidget {
     this.onSignIn,
     this.messagesAction,
     this.draft,
+    this.draftFamily,
     this.now,
   });
 
@@ -53,6 +54,7 @@ class CommunityScreen extends StatefulWidget {
 
   /// A post written on another page, sent as soon as this one opens.
   final Map<String, dynamic>? draft;
+  final FamilyOperation? draftFamily;
 
   /// Clock override for tests.
   final DateTime Function()? now;
@@ -102,30 +104,52 @@ class _CommunityScreenState extends State<CommunityScreen>
   int _loadRevision = 0;
   late final int _session;
 
+  late final _family = widget.apiService.captureFamily();
+
   /// Posts not sent yet. The tab is rebuilt whenever another one was open, so
   /// its own are kept beside the session; a page opened for one draft keeps
   /// them itself.
   late final List<_Outgoing> _outgoing;
-  static final _unsent = Expando<(int, List<_Outgoing>)>('unsent posts');
+  static final _unsent = Expando<Map<String, (int, List<_Outgoing>)>>('unsent posts');
+  static final _watchingUnsent = Expando<bool>();
 
   List<_Outgoing> _keptOutgoing() {
     if (widget.draft != null) return [];
-    final kept = _unsent[widget.apiService];
+    final partitions = _unsent[widget.apiService]??= {};
+    final key = widget.apiService.familyPlaces.slot(_family.familyId);
+    if (_watchingUnsent[widget.apiService] != true) {
+      _watchingUnsent[widget.apiService] = true;
+      final api = widget.apiService;
+      void purge() {
+        partitions
+            .removeWhere((_, value) => value.$1 != api.pushSessionGeneration);
+        for (final value in partitions.values) {
+          value.$2.removeWhere((item) => !item.family.available);
+        }
+      }
+
+      api.sessionChanges.addListener(purge);
+      api.localDataCleared.addListener(purge);
+    }
+    final kept = partitions[key];
+    partitions.removeWhere((_, value) => value.$1 != _session);
     if (kept != null && kept.$1 == _session) return kept.$2;
     final fresh = <_Outgoing>[];
-    _unsent[widget.apiService] = (_session, fresh);
+    partitions[key] = (_session, fresh);
     return fresh;
   }
 
   final Map<String, Uint8List> _photoCache = {};
 
   bool get _current =>
-      mounted && widget.apiService.pushSessionGeneration == _session;
+      mounted && widget.apiService.pushSessionGeneration == _session&&
+      _family.isCurrent;
 
   @override
   void initState() {
     super.initState();
     _session = widget.apiService.pushSessionGeneration;
+    _family;
     _outgoing = _keptOutgoing();
     widget.apiService.sessionChanges.addListener(_sessionChanged);
     WidgetsBinding.instance.addObserver(this);
@@ -135,7 +159,7 @@ class _CommunityScreenState extends State<CommunityScreen>
     if (!widget.reelsOnly) unawaited(_loadRoles());
     _load();
     final draft = widget.draft;
-    if (draft != null) unawaited(_send(draft));
+    if (draft != null) unawaited(_send(draft, widget.draftFamily ?? _family));
     // On its way when the tab was left: the same post again, never a second one.
     for (final waiting in [..._outgoing]) {
       if (draft == null && waiting.error == null) {
@@ -500,6 +524,7 @@ class _CommunityScreenState extends State<CommunityScreen>
   }
 
   Future<void> _compose({String? category, bool pickPhoto = false}) async {
+    final family = widget.apiService.captureFamily();
     final result = await Navigator.push<Map<String, dynamic>>(
       context,
       MaterialPageRoute(
@@ -509,7 +534,7 @@ class _CommunityScreenState extends State<CommunityScreen>
               pickPhoto: pickPhoto)),
     );
     if (result == null || !_current) return;
-    await _send(result);
+    await _send(result, family);
   }
 
   /// The pencil: what to write, then the page for it.
@@ -563,10 +588,10 @@ class _CommunityScreenState extends State<CommunityScreen>
     );
   }
 
-  Future<void> _send(Map<String, dynamic> result) async {
+  Future<void> _send(Map<String, dynamic> result, FamilyOperation family) async {
     final copy = Map<String, dynamic>.from(result);
     final photo = copy.remove('photo') as CommunityPickedPhoto?;
-    final outgoing = _Outgoing(copy, photo);
+    final outgoing = _Outgoing(copy, photo, family);
     setState(() {
       _noticeKey = null;
       _showedAll = false;
@@ -631,7 +656,10 @@ class _CommunityScreenState extends State<CommunityScreen>
 
   /// Sends the words, then the photo. A failure keeps both on screen, so the
   /// person can try again without writing or choosing anything twice.
-  Future<void> _deliver(_Outgoing outgoing) async {
+  Future<void> _deliver(_Outgoing outgoing) =>
+      outgoing.family.run(() => _deliverInFamily(outgoing));
+
+  Future<void> _deliverInFamily(_Outgoing outgoing) async {
     final api = widget.apiService;
     final owner = api.chatAccountId;
     setState(() => outgoing.error = null);
@@ -1598,7 +1626,9 @@ class _AudienceRefused implements Exception {
 
 /// A post on its way to the server.
 class _Outgoing {
-  _Outgoing(this.data, this.photo) : clientPostId = communityUploadId();
+  _Outgoing(this.data, this.photo, this.family) : clientPostId = communityUploadId();
+
+  final FamilyOperation family;
 
   final String clientPostId;
   final Map<String, dynamic> data;

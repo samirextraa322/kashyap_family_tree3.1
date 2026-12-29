@@ -158,6 +158,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.apiService.sessionChanges.addListener(_sessionChanged);
+    widget.apiService.localDataCleared.addListener(_familyDataChanged);
     widget.apiService.chatReads.addListener(_chatRead);
     widget.apiService.treeTabRequests.addListener(_onTreeTabRequested);
     if (!_shows(_tab)) _tab = _tabs.firstOrNull?.tab ?? AppTab.home;
@@ -223,6 +224,28 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     if (!mounted) return;
     _loadUnread();
     _loadUnreadNotices();
+  }
+
+  void _familyDataChanged() {
+    _searchVersion++;
+    _treeVisit++;
+    _error = null;
+    _isLoading = false;
+    _loadingMyPersonId = false;
+    _unread = 0;
+    _unreadNotices = false;
+    _searchController.clear();
+    _results = [];
+    _directory = [];
+    _relations = const {};
+    _selectedPerson = null;
+    _treeId = _treeStart = _myPersonId = null;
+    _familyLinkConfirmed = false;
+    _myPersonSession = -1;
+    _unreadSession = _noticeSession = -1;
+    _unreadRequest++;
+    _noticeRequest++;
+    if (mounted) setState(() {});
   }
 
   void _sessionChanged() {
@@ -378,6 +401,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     widget.apiService.sessionChanges.removeListener(_sessionChanged);
+    widget.apiService.localDataCleared.removeListener(_familyDataChanged);
     widget.apiService.chatReads.removeListener(_chatRead);
     widget.apiService.treeTabRequests.removeListener(_onTreeTabRequested);
     _searchController.dispose();
@@ -595,7 +619,12 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
         data: AppTheme.tabLook(Theme.of(context)),
         child: Builder(
             builder: (context) => ColoredBox(
-                color: context.colors.background, child: _tabBody())))
+                color: context.colors.background, child: widget.apiService.familyPlaces.usesScope
+                    ? KeyedSubtree(
+                        key: ValueKey(
+                            'family-view-${widget.apiService.familyPlaces.epoch}'),
+                        child: _tabBody())
+                    : _tabBody())))
         as Widget;
     // The drawn tree ends above the bar: nobody is left under it.
     if (_tab == AppTab.tree && _treeId != null) {

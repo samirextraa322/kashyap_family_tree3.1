@@ -40,6 +40,8 @@ class _WriteArticleScreenState extends State<WriteArticleScreen> {
   ];
 
   late final String? _owner = widget.api.chatAccountId;
+  late final _family = widget.api.captureFamily();
+  late final _drafts = widget.api.articleDrafts;
   String? _category;
   String _slug = 'story-${communityUploadId()}';
   CommunityPickedPhoto? _photo;
@@ -73,11 +75,13 @@ class _WriteArticleScreenState extends State<WriteArticleScreen> {
   @override
   void initState() {
     super.initState();
+    _family;
+    _drafts;
     _start();
   }
 
   Future<void> _start() async {
-    final kept = await widget.api.articleDrafts.get(_articleId);
+    final kept = await _drafts.get(_articleId);
     if (!mounted) return;
     setState(() {
       _fill(kept ?? widget.old?.words ?? const ArticleDraft());
@@ -113,8 +117,7 @@ class _WriteArticleScreenState extends State<WriteArticleScreen> {
 
   void _keep() {
     final words = _words;
-    unawaited(widget.api.articleDrafts
-        .put(_articleId, words.isEmpty ? null : words));
+    unawaited(_drafts.put(_articleId, words.isEmpty ? null : words));
   }
 
   void _edited() {
@@ -178,7 +181,9 @@ class _WriteArticleScreenState extends State<WriteArticleScreen> {
     return null;
   }
 
-  Future<void> _send() async {
+  Future<void> _send() => _family.run(_sendInFamily);
+
+  Future<void> _sendInFamily() async {
     final missing = _missing();
     if (missing != null) {
       setState(() => _error = missing);
@@ -200,7 +205,7 @@ class _WriteArticleScreenState extends State<WriteArticleScreen> {
           old: widget.old, pictureId: _uploadedId ?? _sentPicture);
       _sent = true;
       _saving?.cancel();
-      await widget.api.articleDrafts.put(_articleId, null);
+      await _drafts.put(_articleId, null);
       if (mounted) Navigator.pop(context, true);
     } catch (error) {
       if (!mounted) return;
@@ -234,7 +239,7 @@ class _WriteArticleScreenState extends State<WriteArticleScreen> {
     if (yes != true || !mounted) return;
     _sent = true; // Nothing of it is saved again on the way out.
     _saving?.cancel();
-    await widget.api.articleDrafts.put(_articleId, null);
+    await _drafts.put(_articleId, null);
     if (mounted) Navigator.pop(context, false);
   }
 
