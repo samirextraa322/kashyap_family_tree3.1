@@ -21,6 +21,7 @@ export function rememberToken(token: string | null, userId?: string | null) {
     return;
   }
   if (userId && userId !== owner) {
+    configureFamilyScope(false, null);
     known.clear();
     owner = userId;
   }

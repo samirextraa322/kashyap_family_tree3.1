@@ -12,7 +12,7 @@ class FamiliesSwitchGuard {
   canActivate(context: ExecutionContext): boolean {
     const request = context.switchToHttp().getRequest<{method:string;originalUrl?:string;url:string;route?: {path?: string};params?:Record<string,unknown>;headers?:Record<string,unknown>;body?:unknown;query?:unknown}>();
     const path = request.route?.path ?? '';
-    if (/\/(leave|unlink|members\/:accountId)$/.test(path)) {
+    if (/\/(leave|unlink|members\/:accountId)$/.test(path) || (familySqlScopeEnabled() && request.method === 'PATCH')) {
       if (!familySqlScopeEnabled()) throw new NotFoundException(`Cannot ${request.method} ${request.originalUrl ?? request.url}`);
       const target = uuid(request.params?.id, 'family').toLowerCase();
       const familyField = (value: unknown) => value && typeof value === 'object' ? (value as Record<string,unknown>).familyId : undefined;
@@ -22,6 +22,7 @@ class FamiliesSwitchGuard {
         }
       }
     }
+    if (familySqlScopeEnabled() && ((request.method === 'GET' && (path.endsWith('/mine') || path.endsWith('/:id'))) || request.method === 'PATCH')) return true;
     assertFamiliesStartEnabled();
     return true;
   }

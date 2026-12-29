@@ -35,7 +35,7 @@ export class CapabilitiesController {
       ? (await this.db.query<{familyId:string;placeVersion:string}>(`SELECT f.id AS "familyId",${placeVersionSql()} AS "placeVersion"
           FROM families f JOIN family_memberships m ON m.family_id=f.id
           WHERE m.account_id=$1 AND m.status='ACTIVE' AND f.status='ACTIVE' ORDER BY f.id`,[user.id])).rows : undefined;
-    const payload = places ? {...base,places} : base;
+    const payload = severalFamiliesEnabled(this.config) ? {...base, severalFamilies: true, ...(places ? {places} : {})} : base;
     const etag = capabilitiesEtag(payload);
     res.setHeader('ETag', etag);
     res.setHeader('Cache-Control', 'private, no-cache');

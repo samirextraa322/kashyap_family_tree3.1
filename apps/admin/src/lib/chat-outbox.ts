@@ -1,7 +1,7 @@
 'use client';
 
 import { apiFetch, captureFamilyScope } from './session';
-import { queuedForFamily } from './portal-family';
+import { queuedForFamily, sendableForFamily } from './portal-family';
 
 export interface QueuedChatMessage {familyId?:string;id:string;conversationId:string;content:string;createdAt:number;attempts:number;nextAttemptAt:number;state:'queued'|'failed';status?:number;attachment?:{mimeType:string;dataBase64:string}}
 interface Envelope {epoch:string;owner:string;api:string;key:CryptoKey;iv:Uint8Array;data:ArrayBuffer}
@@ -94,7 +94,7 @@ export class BrowserChatOutbox {
  for(let attempt=0;attempt<100&&!this.stopped;attempt++){
  if(!navigator.onLine||document.visibilityState!=='visible')return;
  const item=await lock(async()=>{this.token();const value=await read();if(!value||value.owner!==this.owner||value.api!==this.api||epoch&&epoch!==value.epoch)return null;epoch=value.epoch;
- const rows=await decode(value),blocked=new Set(deferred);for(const row of rows){if(!queuedForFamily(row,this.scope))continue;if(blocked.has(row.conversationId))continue;if(row.state==='failed'||row.nextAttemptAt>Date.now()){blocked.add(row.conversationId);continue;}return row;}return null;});
+ const rows=await decode(value),blocked=new Set(deferred);for(const row of rows){if(!sendableForFamily(row,this.scope))continue;if(blocked.has(row.conversationId))continue;if(row.state==='failed'||row.nextAttemptAt>Date.now()){blocked.add(row.conversationId);continue;}return row;}return null;});
  if(!item)return;this.sending=item.id;let success=false,status:number|undefined;
  try{this.token();if(this.stopped)return;await this.post(item);success=true;}catch(e){if(e instanceof SendFailure)status=e.status;}finally{this.sending=null;}
  if(this.stopped)return;this.token();

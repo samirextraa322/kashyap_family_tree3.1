@@ -4,7 +4,7 @@ const ts = require('../node_modules/typescript');
 const fs = require('node:fs');
 require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, filename);
 const session = require('../src/lib/session.ts');
-const { administrableFamilies, choosePortalFamily } = require('../src/lib/portal-family.ts');
+const { administrableFamilies, choosePortalFamily } = require(process.env.R15_PORTAL_FILE || '../src/lib/portal-family.ts');
 const A = '11111111-1111-4111-8111-111111111111';
 const B = '22222222-2222-4222-8222-222222222222';
 const families = [{ familyId: A, role: 'OWNER', nameEnglish: 'Fictional Cedar' }, { familyId: B, role: 'ADMIN', nameEnglish: 'Fictional Pine' }];
@@ -109,6 +109,7 @@ test('R15 T10 persisted chat queue never displays or pumps another family', asyn
   assert.deepEqual((await legacy.list()).map(row => row.content), ['Fictional legacy draft']);
   session.configureFamilyScope(true, A);
   session.rememberToken(token, options.owner);
+  assert.deepEqual((await first.list()).map(row=>row.content), ['Fictional draft for Cedar','Fictional legacy draft']);
   const sends = [];
   global.fetch = async (_, init) => {
     sends.push({ family: new Headers(init.headers).get('x-family-id'), content: JSON.parse(init.body).content });
@@ -128,4 +129,78 @@ test('R15 T10 persisted form keys keep family drafts separate and off-mode keys 
   session.configureFamilyScope(true, B);
   assert.notEqual(session.familyStorageKey('fictional-draft'), first);
   assert.notEqual(first, 'fictional-draft');
+});
+
+const { portalBoundaryDecision, queuedForFamily } = require(process.env.R15_PORTAL_FILE || '../src/lib/portal-family.ts');
+test('R15 switch off missing slow failed or absent capabilities renders legacy immediately', () => {
+  for (const answer of [undefined, null, {}, { severalFamilies: false }, { severalFamilies: 'true' }]) {
+    assert.equal(portalBoundaryDecision(answer?.severalFamilies === true, false), 'legacy');
+  }
+  assert.equal(portalBoundaryDecision(true, false), 'pending');
+  assert.equal(portalBoundaryDecision(true, true), 'scoped');
+});
+test('R15 later lookup failure retains the last verified tab state', () => {
+  assert.equal(portalBoundaryDecision(true, true, true), 'scoped');
+  assert.equal(portalBoundaryDecision(false, false, true), 'legacy');
+  assert.equal(portalBoundaryDecision(true, false, true), 'unavailable');
+});
+test('R15 pre-update outbox rows without family remain readable with switch off', () => {
+  assert.equal(queuedForFamily({}, {enabled:false, familyId:null}), true);
+});
+
+const { localPortalRoles } = require(process.env.R15_PORTAL_FILE || '../src/lib/portal-family.ts');
+test('R15 privacy matrix local roles never follow the account into another family', () => {
+  const cedar = {...families[0], rights:{owner:false,admin:false,assignments:[{role:'BRANCH_ADMIN',branchId:A},{role:'CULTURAL_HISTORIAN',branchId:A},{role:'SUPER_ADMIN',branchId:A}]}};
+  const pine = {...families[1], rights:{owner:false,admin:false,assignments:[]}};
+  assert.deepEqual(localPortalRoles(cedar), ['BRANCH_ADMIN','CULTURAL_HISTORIAN']);
+  assert.deepEqual(localPortalRoles(pine), []);
+  assert.deepEqual(localPortalRoles(null), []);
+  assert.deepEqual(localPortalRoles({familyId:A,role:'MEMBER',placeRole:'BRANCH_ADMIN'}), []);
+});
+const { mayOpen } = require('../src/lib/nav-roles.ts');
+const { isFamilyOnlyAdmin } = require('../src/lib/family-admin.ts');
+test('R15 menu and direct page privacy matrix uses only chosen-family rights', () => {
+  const access = assignments => ({status:'ready', family:null, localRights:{owner:false,admin:false,assignments}});
+  const empty = access([]);
+  assert.equal(mayOpen('/people', ['SUPER_ADMIN'], empty), false);
+  assert.equal(mayOpen('/cultural', ['CULTURAL_HISTORIAN'], empty), false);
+  assert.equal(mayOpen('/community', ['COMMUNITY_MODERATOR'], empty), false);
+  assert.equal(mayOpen('/family-settings', ['SUPER_ADMIN'], empty), false);
+  const editor = access([{role:'CULTURAL_HISTORIAN',branchId:A}]);
+  assert.equal(mayOpen('/cultural', ['CULTURAL_HISTORIAN'], editor), true);
+  assert.equal(mayOpen('/people', ['CULTURAL_HISTORIAN'], editor), false);
+  const owner = {...empty, localRights:{...empty.localRights,owner:true}};
+  assert.equal(mayOpen('/family-settings', [], owner), true);
+  assert.equal(mayOpen('/people', [], owner), true);
+  assert.equal(mayOpen('/settings', [], owner), false);
+  assert.equal(isFamilyOnlyAdmin([], owner), true);
+  const records = access([{role:'BRANCH_VERIFIER',branchId:A}]);
+  assert.equal(mayOpen('/people', ['BRANCH_VERIFIER'], records), true);
+  assert.equal(mayOpen('/family-settings', ['BRANCH_VERIFIER'], records), false);
+  assert.equal(mayOpen('/imports', ['BRANCH_VERIFIER'], records), false);
+});
+
+require.extensions['.tsx'] = (module, filename) => module._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText, filename);
+test('R15 boundary renders the legacy page synchronously without a positive capability answer', () => {
+  const React = require('../node_modules/react');
+  const { renderToStaticMarkup } = require('../node_modules/react-dom/server');
+  const { AuthContext } = require('../src/context/auth-context.tsx');
+  const { PortalFamilyBoundary } = require(process.env.R15_BOUNDARY_FILE || '../src/components/PortalFamilyBoundary.tsx');
+  const html=renderToStaticMarkup(React.createElement(AuthContext.Provider,{value:{user:{id:'fictional',roles:[]},accessToken:'fictional'}},React.createElement(PortalFamilyBoundary,null,React.createElement('span',null,'Legacy content'))));
+  assert.equal(html, '<span>Legacy content</span>');
+});
+const { canEditFamilyRecords } = require('../src/lib/family-admin.ts');
+test('R15 records buttons require a listed branch or the local owner/admin', () => {
+  const access={status:'ready',family:null,localRights:{owner:false,admin:false,assignments:[{role:'BRANCH_VERIFIER',branchId:A}]}};
+  assert.equal(canEditFamilyRecords(['SUPER_ADMIN'],access,A),true);
+  assert.equal(canEditFamilyRecords(['SUPER_ADMIN'],access,B),false);
+  assert.equal(canEditFamilyRecords([], {...access,localRights:{...access.localRights,owner:true}}, B),true);
+  assert.equal(mayOpen('/community',['COMMUNITY_MODERATOR'],{...access,localRights:{owner:false,admin:false,assignments:[{role:'COMMUNITY_MODERATOR',branchId:A}]}}),true);
+});
+
+const { sendableForFamily } = require('../src/lib/portal-family.ts');
+test('R15 old unplaced outbox entries remain readable after activation without borrowing a family for send', () => {
+  assert.equal(queuedForFamily({}, {enabled:true,familyId:A}), true);
+  assert.equal(sendableForFamily({}, {enabled:true,familyId:A}), false);
+  assert.equal(sendableForFamily({}, {enabled:false,familyId:null}), true);
 });

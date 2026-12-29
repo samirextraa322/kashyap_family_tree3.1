@@ -46,7 +46,7 @@ export function BranchGuard({
   const family = familyAccess.status === 'ready' ? familyAccess.family : null;
   const roles = user?.roles ?? [];
 
-  if (!user || !accessToken || !familyBranchesEnabled || !family || !hasFamilyBranchPortalRole(roles)) {
+  if (!user || !accessToken || !familyBranchesEnabled || !family || !(familyAccess.localRights ? familyAccess.localRights.owner || familyAccess.localRights.admin : hasFamilyBranchPortalRole(roles))) {
     return (
       <PageContainer>
         <div className="max-w-lg space-y-4 rounded-[20px] bg-white p-6 shadow-warm">

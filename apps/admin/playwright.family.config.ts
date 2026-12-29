@@ -1,3 +1,4 @@
+// CI runs these e2e specs through the root playwright.config.ts; no separate workflow step is required.
 import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({

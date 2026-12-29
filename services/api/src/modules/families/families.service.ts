@@ -210,7 +210,7 @@ export class FamiliesService {
         ...(!summary.mayShareCode ? { codeSharers } : {}),
         admins: admins.map((a) => ({ personId: a.person_id, nameNepali: a.ne, nameEnglish: a.en, role: a.role })),
         canManageAdmins: mineToRun && summary.role === 'OWNER',
-        canEdit: mineToRun && summary.role !== 'MEMBER',
+        canEdit: (mineToRun || familySqlScopeEnabled()) && summary.role !== 'MEMBER',
         // Asked without the branch wall: somebody hidden from the owner is still a member.
         additionsCountAtOnce: mineToRun && summary.role === 'OWNER' &&
           (await tx.query("SELECT count(*)::int AS n FROM family_memberships WHERE family_id = $1 AND status = 'ACTIVE'", [id])).rows[0].n === 1,
@@ -237,7 +237,10 @@ export class FamiliesService {
         )).rows[0]?.ok;
         if (!allowed) throw new ForbiddenException({ errorCode: 'FAMILY_ADMIN_REQUIRED' });
       } else {
-        const me = await this.runner(tx, accountId, id);
+        const me = id === FIRST_FAMILY_ID && familySqlScopeEnabled() && input.codeSharing === undefined
+          ? (await tx.query<Membership>("SELECT family_id,role,person_id FROM family_memberships WHERE account_id=$1 AND family_id=$2 AND status='ACTIVE' FOR UPDATE", [accountId,id])).rows[0]
+          : await this.runner(tx, accountId, id);
+        if (!me) throw notFound();
         if (me.role === 'MEMBER') throw new ForbiddenException({ errorCode: 'FAMILY_ADMIN_REQUIRED', message: 'A family admin can change this' });
       }
       if (input.codeSharing !== undefined) {
@@ -421,7 +424,7 @@ export class FamiliesService {
       codeSharing: r.code_sharing, mayShareCode: r.code_sharing === 'EVERYBODY' || r.sharing_admin,
       canEditCodeSharing: r.id === FIRST_FAMILY_ID ? r.main_admin : r.role !== 'MEMBER',
       ...(directory ? {pictureUrl:familyPictureUrl(r.id,r.picture_asset_id)} : {}),
-      ...(directory && familySqlScopeEnabled() ? {placeVersion:r.place_version, ownName:r.own_name, ownNameEnglish:r.own_name_en, ownNameNepali:r.own_name_ne, placeRole: !r.person_id ? 'WAITING' as const : r.role !== 'MEMBER' ? r.role : r.assignments.some((a:{role:string})=>a.role==='BRANCH_ADMIN') ? 'BRANCH_ADMIN' as const : 'MEMBER' as const, visiblePeopleCount:null} : {}),
+      ...(directory && familySqlScopeEnabled() ? {placeVersion:r.place_version, ownName:r.own_name, ownNameEnglish:r.own_name_en, ownNameNepali:r.own_name_ne, placeRole: !r.person_id ? 'WAITING' as const : r.role !== 'MEMBER' ? r.role : r.assignments.some((a:{role:string})=>a.role==='BRANCH_ADMIN') ? 'BRANCH_ADMIN' as const : 'MEMBER' as const, visiblePeopleCount:null, rights: { owner:r.role==='OWNER', admin:r.role==='ADMIN', assignments:r.assignments }} : {}),
       familyId: r.id, nameNepali: r.name_nepali, nameEnglish: r.name_english, originPlace: r.origin_place, role: r.role,
       isActive: r.active, personId: r.person_id, memberCount: r.members, peopleCount: r.people, createdAt: new Date(r.created_at).toISOString(),
     }));

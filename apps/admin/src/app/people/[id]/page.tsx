@@ -6,6 +6,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { AlertTriangle, History, Mail, Network, Pencil, Trash2, User, Users } from 'lucide-react';
+import { canEditFamilyRecords } from '../../../lib/family-admin';
 import { useAuth } from '../../../context/auth-context';
 import { ApiClient } from '../../../lib/api-client';
 import { canArchivePeople } from '../../../lib/family-admin';
@@ -38,7 +39,6 @@ import {
   PersonDetailDto,
   Gender,
   LivingStatus,
-  Role,
 } from '@kashyap/contracts';
 
 
@@ -54,7 +54,7 @@ export default function PersonProfilePage() {
   const params = useParams();
   const router = useRouter();
   const id = params.id as string;
-  const { accessToken, user, isLoading: sessionLoading } = useAuth();
+  const { accessToken, user, familyAccess, isLoading: sessionLoading } = useAuth();
   const canArchive = canArchivePeople(user?.roles ?? []);
   const token = accessToken;
   const hasToken = Boolean(accessToken);
@@ -320,12 +320,7 @@ export default function PersonProfilePage() {
       !person.isClaimed &&
       !person.isArchived &&
       person.livingStatus === LivingStatus.LIVING &&
-      user.roles.some(
-        (role) =>
-          role === Role.SUPER_ADMIN ||
-          role === Role.BRANCH_ADMIN ||
-          role === Role.BRANCH_VERIFIER,
-      ),
+      canEditFamilyRecords(user.roles, familyAccess, person.branchId),
   );
 
   const tabItems: TabItem<PersonTab>[] = [

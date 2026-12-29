@@ -1,10 +1,10 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Role } from '@kashyap/contracts';
 import { AuthContext, useAuth } from '../context/auth-context';
 import { apiFetch, configureFamilyScope } from '../lib/session';
-import { administrableFamilies, choosePortalFamily, isSystemPage, type PortalFamily } from '../lib/portal-family';
+import { administrableFamilies, localPortalRoles, portalBoundaryDecision, choosePortalFamily, isSystemPage, type PortalFamily } from '../lib/portal-family';
 
 interface Scope {
   enabled: boolean;
@@ -14,6 +14,7 @@ interface Scope {
 }
 const FamilyContext = createContext<Scope | null>(null);
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:3000';
+const useBrowserLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 function destination(familyId: string, system: boolean) {
   const url = new URL(window.location.href);
@@ -37,7 +38,7 @@ export function PortalFamilySelector() {
     {scope.families.length === 1 && !scope.system ? <p className="break-words font-semibold">{scope.selected?.nameEnglish || 'Family'}</p> :
       <label className="block">Family
         <select aria-label="Family" className="mt-1 w-full min-w-0 rounded border border-[#EDE3CF] bg-white p-2" value={scope.selected?.familyId ?? ''}
-          onChange={event => { if (event.target.value) destination(event.target.value, scope.system); }}>
+          onChange={event => { const id = event.target.value; event.target.value = scope.selected?.familyId ?? ''; if (id) destination(id, scope.system); }}>
           <option value="">Choose a family</option>
           {scope.families.map(family => <option key={family.familyId} value={family.familyId}>{family.nameEnglish || 'Family'}</option>)}
         </select>
@@ -49,6 +50,7 @@ export function PortalFamilySelector() {
 export function PortalFamilyBoundary({ children }: { children: React.ReactNode }) {
   const auth = useAuth();
   const [state, setState] = useState<{ owner: string; scope: Scope } | null>(null);
+  const [activatedOwner, setActivatedOwner] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const dirty = useRef(false);
   const [renewal, setRenewal] = useState(0);
@@ -70,8 +72,10 @@ export function PortalFamilyBoundary({ children }: { children: React.ReactNode }
       if (!response.ok) throw new Error('Unavailable');
       const capabilities = await response.json();
       const enabled = capabilities.severalFamilies === true;
+      if (!enabled && !controller.signal.aborted) setActivatedOwner(null);
       let scope: Scope = { enabled, families: [], selected: null, system: false };
       if (enabled) {
+        if (!controller.signal.aborted) setActivatedOwner(userId!);
         const mine = await apiFetch(`${API}/families/mine`, { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal, cache: 'no-store' });
         if (!mine.ok) throw new Error('Unavailable');
         const families = administrableFamilies(await mine.json());
@@ -99,10 +103,10 @@ export function PortalFamilyBoundary({ children }: { children: React.ReactNode }
   }, [userId, token, auth.user?.roles, renewal]);
 
   const scope = state && state.owner === userId ? state.scope : null;
-  useEffect(() => {
+  useBrowserLayoutEffect(() => {
     if (!scope?.enabled) return;
     const onInput = (event: Event) => {
-      if (event.target instanceof HTMLElement && event.target.closest('form, main') && !(event.target instanceof HTMLSelectElement && event.target.getAttribute('aria-label') === 'Family')) dirty.current = true;
+      if (event.target instanceof HTMLElement && event.target.matches('input, textarea, select, [contenteditable]') && !(event.target instanceof HTMLSelectElement && event.target.getAttribute('aria-label') === 'Family')) dirty.current = true;
     };
     const beforeUnload = (event: BeforeUnloadEvent) => {
       if (!dirty.current) return;
@@ -154,8 +158,10 @@ export function PortalFamilyBoundary({ children }: { children: React.ReactNode }
   }, [scope, auth.user?.roles]);
 
   if (!auth.user || ['/login', '/mfa'].includes(typeof window === 'undefined' ? '' : window.location.pathname)) return <>{children}</>;
-  if (failed) return <main className="p-6">Family not available. Please reload to try again.</main>;
-  if (!scope) return <main className="p-6" aria-busy="true">Loading…</main>;
+  const decision = portalBoundaryDecision(activatedOwner === userId, Boolean(scope?.enabled), failed);
+  if (decision === 'legacy') return <>{children}</>;
+  if (decision === 'unavailable') return <main className="p-6">Family not available. Please reload to try again.</main>;
+  if (decision === 'pending' || !scope) return <main className="p-6" aria-busy="true">Loading…</main>;
   if (!scope.enabled) return <>{children}</>;
   if (!scope.selected && !scope.system) {
     const requested = typeof window !== 'undefined' && new URL(window.location.href).searchParams.has('family');
@@ -166,17 +172,17 @@ export function PortalFamilyBoundary({ children }: { children: React.ReactNode }
   }
   const selected = scope.selected;
   // The directory supplies only explicit local authority. Account roles never fill gaps.
-  const roles: Role[] = scope.system ? [Role.SUPER_ADMIN] : selected?.placeRole === 'BRANCH_ADMIN' ? [Role.BRANCH_ADMIN] : [];
-  const family = selected && (selected.role === 'OWNER' || selected.role === 'ADMIN') ? {
-    familyId: selected.familyId, name: selected.nameEnglish || 'Family', role: selected.role as 'OWNER' | 'ADMIN',
+  const roles: Role[] = scope.system ? [Role.SUPER_ADMIN] : localPortalRoles(selected) as Role[];
+  const family = selected && (selected.rights?.owner || selected.rights?.admin) ? {
+    familyId: selected.familyId, name: selected.nameEnglish || 'Family', role: selected.rights?.owner ? 'OWNER' as const : 'ADMIN' as const,
   } : null;
   const value = { ...auth, user: auth.user ? { ...auth.user, roles } : null,
-    familyAccess: { status: 'ready' as const, family }, familyAdmin: family,
-    isFamilyOnlyAdmin: Boolean(family), isFamilyRestricted: !scope.system,
-    isAdmin: scope.system || Boolean(family) || roles.includes(Role.BRANCH_ADMIN),
+    familyAccess: { status: 'ready' as const, family, localRights: scope.system ? undefined : selected?.rights ?? {owner:false,admin:false,assignments:[]} }, familyAdmin: family,
+    isFamilyOnlyAdmin: Boolean(family), isFamilyRestricted: !scope.system && Boolean(family) && roles.length === 0,
+    isAdmin: scope.system || Boolean(family) || roles.length > 0,
     hasRole: (role: Role) => roles.includes(role),
   };
   return <FamilyContext.Provider value={scope}><AuthContext.Provider value={value}>
-    <div key={selected ? `${selected.familyId}:${selected.placeVersion ?? ''}` : 'system'}>{children}</div>
+    <div onInputCapture={event => { if (!(event.target instanceof HTMLSelectElement && event.target.getAttribute('aria-label') === 'Family')) dirty.current = true; }} key={selected ? `${selected.familyId}:${selected.placeVersion ?? ''}` : 'system'}>{children}</div>
   </AuthContext.Provider></FamilyContext.Provider>;
 }
