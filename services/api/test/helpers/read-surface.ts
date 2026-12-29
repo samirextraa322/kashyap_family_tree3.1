@@ -27,6 +27,7 @@ export function readSurface(families: () => TwoFamilies, UNKNOWN: string) {
       [/^\/admin\/members\/:id/, each(A.asha.userId)],
       [/^\/change-requests\/:id\/evidence\/:/, [[i.ZalAsked, UNKNOWN]]],
       [/^\/change-requests\/:id/, each(i.ZalAsked)],
+      [/^\/families\/:familyId\/picture$/, each(A.family ?? UNKNOWN)],
       [/^\/distant-join\/families\/:familyId/, each(A.family ?? UNKNOWN)],
       [/^\/distant-join\/unplaced\/:id/, each(i.ZalUnplaced ?? UNKNOWN)],
       [/^\/claims\/:id/, each(i.ZalClaim)],

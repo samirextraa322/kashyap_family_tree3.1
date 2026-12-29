@@ -15,6 +15,8 @@ import { familyCodeJoinEnabled } from '../../platform/config/family-code-join';
 import { BS_CALENDAR_DATASET_VERSION } from '@kashyap/localization';
 
 export interface Capabilities {
+  /** Active caller places and opaque cache tokens; populated by the controller only when enabled. */
+  places?: Array<{familyId:string;placeVersion:string}>;
   /** Omitted until the complete several-family release is supported. */
   severalFamilies?: boolean;
   communityReels: boolean;

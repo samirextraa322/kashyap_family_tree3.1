@@ -1258,7 +1258,7 @@ export class ChangeRequestsService {
     // Retention/quarantine/ownership cannot change while this transaction attaches the assets.
     for (const id of [...ids].sort()) {
       const asset = (await client.query(
-        'SELECT id, uploader_user_id, bucket, is_private, quarantine_status, retention_status FROM media_assets WHERE id=$1 FOR SHARE', [id],
+        'SELECT id, uploader_user_id, bucket, is_private, quarantine_status, retention_status FROM media_assets WHERE id=$1 AND family_picture_family_id IS NULL FOR SHARE', [id],
       )).rows[0];
       if (!asset || asset.uploader_user_id !== requesterUserId || asset.bucket !== 'private-profiles' ||
           asset.is_private !== true || asset.quarantine_status !== 'CLEAN' || asset.retention_status !== 'ACTIVE') {

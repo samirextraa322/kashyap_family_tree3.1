@@ -1,3 +1,5 @@
+import { ownPlaceNameSql, placeAssignmentsSql, placeVersionSql } from '../../common/family/place-summary';
+import { familyPictureUrl } from '../../common/family/family-picture';
 import { BadRequestException, ForbiddenException, Inject, Injectable } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { Role } from '@kashyap/contracts';
@@ -17,6 +19,7 @@ import { postAnswerRowsSql, communityFeedWhereSql } from '../community/community
 
 interface Place extends SeveralCircleData {
   id: string; family_id: string; person_id: string; role: 'OWNER'|'ADMIN'|'MEMBER';
+  picture_asset_id?: string|null; place_version?: string;
   version: number; policy_version: number; own_name: string|null;
   name_english: string|null; name_nepali: string|null;
   assignments: Array<{role:string;branchId:string|null}>;
@@ -76,13 +79,9 @@ export class SeveralFeedService {
           count(*)::int AS visibility_setting_count, string_agg(setting_key||':'||version,',' ORDER BY setting_key) AS settings_version
         FROM application_settings WHERE setting_key IN ('visibility.relatives_generations','visibility.family_line_generations')),
         circle_sets AS MATERIALIZED (${severalCircleSetsSql()})
-      SELECT m.id,m.family_id,m.person_id,m.role,m.version,m.policy_version,f.name_english,f.name_nepali,
-        (SELECT full_name FROM person_names WHERE person_id=m.person_id ORDER BY is_primary DESC,id LIMIT 1) AS own_name,
-        COALESCE((SELECT jsonb_agg(jsonb_build_object('role',r.role,'branchId',r.branch_id))
-          FROM user_roles r JOIN branches b ON b.id=r.branch_id WHERE r.user_id=$1 AND b.family_id=m.family_id
-          AND (NOT r.family_grant OR m.role IN ('OWNER','ADMIN'))
-          AND r.role IN ('VERIFIED_MEMBER','BRANCH_ADMIN','BRANCH_VERIFIER','COMMUNITY_MODERATOR','CULTURAL_HISTORIAN')
-          AND (r.role<>'VERIFIED_MEMBER' OR r.branch_id=(SELECT branch_id FROM persons WHERE id=m.person_id))),'[]') AS assignments,
+      SELECT m.id,m.family_id,m.person_id,m.role,m.version,m.policy_version,f.name_english,f.name_nepali,f.picture_asset_id,${placeVersionSql()} AS place_version,
+        ${ownPlaceNameSql()} AS own_name,
+        ${placeAssignmentsSql()} AS assignments,
         reach.*, circles.links,circles.around_links,circles.subjects,
         CASE WHEN $3::boolean THEN COALESCE((SELECT jsonb_agg(birth) FROM (
           SELECT ${birthdayPersonColumnsSql},(SELECT full_name FROM person_names WHERE person_id=p.id ORDER BY is_primary DESC,id LIMIT 1) AS name
@@ -108,7 +107,7 @@ export class SeveralFeedService {
   }
   private family(place:Place):SeveralFamilyDto {
     const name=place.name_english??place.name_nepali??'';
-    return {id:place.family_id,nameEnglish:place.name_english,nameNepali:place.name_nepali,pictureUrl:null,
+    return {id:place.family_id,nameEnglish:place.name_english,nameNepali:place.name_nepali,pictureUrl:familyPictureUrl(place.family_id,place.picture_asset_id),
       letter:[...name.trim()][0]??'',personId:place.person_id,ownName:place.own_name,
       rights:{membershipRole:place.role,roles:[...new Set(['VERIFIED_MEMBER',...(place.role==='MEMBER'?[]:['BRANCH_ADMIN']),...place.assignments.map(r=>r.role)])],branchIds:[...new Set(place.assignments.flatMap(r=>r.branchId?[r.branchId]:[]))]}};
   }
@@ -117,7 +116,7 @@ export class SeveralFeedService {
   }
   private binding(accountId:string,places:Place[],options:Options,part:string):string {
     return createHash('sha256').update(JSON.stringify([1,accountId,part,options.from,options.to,options.family??null,
-      places.map(p=>[p.id,p.version,p.policy_version,p.settings_version])])).digest('hex');
+      places.map(p=>[p.id,p.version,p.policy_version,p.settings_version,p.place_version])])).digest('hex');
   }
   private cursor(raw:unknown,binding:string):Key|null {
     if(raw===undefined) return null;

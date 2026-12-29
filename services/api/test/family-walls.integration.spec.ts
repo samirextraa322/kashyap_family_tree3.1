@@ -79,6 +79,16 @@ describe('Two families that are not connected', () => {
     expect(t.planted.filter((label) => !seen.includes(label))).toEqual([]);
   }, 120000);
 
+  it('R14: missing picture asset hides family existence from members and strangers alike', async () => {
+    for (const who of [t.A.asha, t.B.member]) {
+      const real = await t.call(who, 'get', `/families/${t.A.family}/picture`);
+      const absent = await t.call(who, 'get', `/families/${UNKNOWN}/picture`);
+      expect(real.status).toBe(404);
+      expect(absent.status).toBe(404);
+      expect(real.body.message).toEqual(absent.body.message);
+    }
+  });
+
   it('SOLO-50: the new reads reach planted data for A and reveal nothing to B', async () => {
     const list = `/claims/alone-decisions?familyId=${t.A.family}`;
     const placing = `/distant-join/unplaced/${t.A.ids.ZalUnplaced}/alone?personId=${t.A.father}`;

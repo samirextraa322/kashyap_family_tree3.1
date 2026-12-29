@@ -87,7 +87,7 @@ A list failure produces `{"status":"unavailable","items":[],"nextCursor":null}` 
 
 Nonempty Home uses four sequential data statements, independent of family count: live places plus canonical bounded circle walks and birthday candidates; merged dates; merged news; requests plus unread. Events uses two. Authentication/session/MFA checks are the unchanged shared middleware and are outside this **data-handler** statement count. The tests count every `DatabaseService.query` made by the handler and assert serial execution for 1, 2, 3, 10 and 50 fictional memberships; real PostgreSQL covers one, two and three places. This is not a claim of four total SQL statements including authentication.
 
-Calendar visibility, recurrence, private-branch membership, circle classification and subject consent, birthday policy, community list policy, member names, reply notice eligibility and inbox eligibility use their existing implementations/public policy builders. No cross-family context is synthesized, and every content statement rechecks live source membership before sorting/counting/limiting. Existing indexes from 149/169 cover family feed access; no migration 172 is added.
+Calendar visibility, recurrence, private-branch membership, circle classification and subject consent, birthday policy, community list policy, member names, reply notice eligibility and inbox eligibility use their existing implementations/public policy builders. No cross-family context is synthesized, and every content statement rechecks live source membership before sorting/counting/limiting. Existing indexes from 149/169 cover family feed access; migration 172 now disables database JIT (see current settings below).
 
 ## Known remaining scope
 
@@ -154,3 +154,8 @@ Files changed in this delivery:
 - This document, corrected last.
 
 `app.module.ts`, `package.json`, the lockfile, `.github/` and migrations were not changed. The pre-existing untracked directory was left untouched. The older planner costs and timings above are historical measurements of the earlier SQL, not measurements of this added confirmation policy.
+
+## Current database settings (migration 172)
+Migration 172 uses ALTER DATABASE current_database() SET jit=off, catches insufficient_privilege with NOTICE, and its down migration RESETs jit; the database owner must apply it if permission is denied.
+Database defaults apply to new PostgreSQL connections: recycle existing API pools and Supabase/Supavisor server connections after migration; [Supavisor transaction pooling](https://supabase.com/docs/guides/integrations/build-a-supabase-oauth-integration/database-token-access-for-trusted-partners) reuses server sessions, so restarting only API clients may be insufficient (no startup jit option is used).
+Disposable clones reapply the same migration in their shared creation helper before opening test connections; startup checks SHOW jit once and warns if on, and R13-SPEED asserts off with the unchanged one-second budget and printed plan times.

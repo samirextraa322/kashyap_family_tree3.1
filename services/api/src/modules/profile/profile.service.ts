@@ -1,3 +1,4 @@
+import { familyPictureUrl } from '../../common/family/family-picture';
 import { selfPersonForUpdate } from '../../common/family/self-person';
 import { profileAssetScopeSql } from '../../common/family/profile-asset-scope';
 import { requestPlace } from '../../common/family/request-place';
@@ -12,6 +13,7 @@ import { ImageDerivativesService } from '../../media/image-derivatives.service';
 import { ImageProcessorService, validateImageCrop } from '../../media/image-processor.service';
 import {
   Injectable,
+  forwardRef,
   OnModuleInit,
   OnModuleDestroy,
   BadRequestException,
@@ -114,7 +116,8 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly emailProvider?: EmailProvider,
     @Optional() @Inject(APP_CONFIG) private readonly appConfig?: AppConfig,
     @Optional() private readonly settings?: ApplicationSettingsService,
-    @Optional() private readonly analytics?: AnalyticsService,
+    // The families -> profile -> analytics -> profile barrel cycle needs a deferred token.
+    @Optional() @Inject(forwardRef(() => AnalyticsService)) private readonly analytics?: AnalyticsService,
   ) {
     this.hmacSecret = getMediaHmacSecret();
 
@@ -617,7 +620,7 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
     return this.storeProfileImage(userId,mimeType,base64Data,cropInput);
   }
 
-  private async storeProfileImage(userId: string, mimeType: string, base64Data: string, cropInput?: unknown, evidenceType?:string): Promise<MediaUploadResult> {
+  private async storeProfileImage(userId: string, mimeType: string, base64Data: string, cropInput?: unknown, evidenceType?:string, familyId?:string): Promise<MediaUploadResult> {
     const crop = validateImageCrop(cropInput);
     const validMimes = ['image/jpeg', 'image/png', 'image/webp'];
     if (!validMimes.includes(mimeType)) {
@@ -663,20 +666,27 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
     try {
       const quarantineStatus=scanResult.status===ScanResultStatus.CLEAN?'CLEAN':scanResult.status===ScanResultStatus.INFECTED?'QUARANTINED':'SCANNER_FAILED';
       await this.db.transaction(async client=>{
+        if (familyId) await this.lockFamilyPictureAdmin(client, userId, familyId);
         const account=(await client.query('SELECT is_active,is_suspended,deleted_at FROM user_accounts WHERE id=$1 FOR UPDATE',[userId])).rows[0];
         if(!account?.is_active||account.is_suspended||account.deleted_at)throw new ForbiddenException('Active account required to upload a photo');
         await client.query(`INSERT INTO media_assets(id,uploader_user_id,storage_key,bucket,file_name,mime_type,byte_size,sha256_checksum,is_private,quarantine_status,retention_status,storage_path,scan_evidence)
           VALUES($1,$2,$3,'private-profiles',$3,$4,$5,$6,TRUE,$7,'ACTIVE',$8,$9)`,
           [assetId,userId,fileName,mimeType,buffer.length,sha256,quarantineStatus,storagePath,JSON.stringify(scanResult.evidence)]);
+        if (familyId) await client.query('UPDATE media_assets SET family_picture_family_id=$2 WHERE id=$1', [assetId,familyId]);
         if(quarantineStatus==='CLEAN'&&!evidenceType){
           if(this.images)await this.images.enqueue(client,assetId,crop);
-          await this.writePhoto(client, userId, assetId);
+          if (familyId) {
+            const previous=(await client.query<{picture_asset_id:string|null}>('SELECT picture_asset_id FROM families WHERE id=$1',[familyId])).rows[0]?.picture_asset_id;
+            await client.query('UPDATE families SET picture_asset_id=$2,updated_at=NOW() WHERE id=$1', [familyId,assetId]);
+            if(previous)await this.retireFamilyPicture(client,previous);
+            await this.auditOutboxRepo.recordAuditIntent({action:'FAMILY_PICTURE_CHANGED',entityType:'FAMILY',entityId:familyId,actorId:userId,actorRole:'MEMBER',oldValue:null,newValue:{}},client);
+          } else await this.writePhoto(client, userId, assetId);
         }
         await this.auditOutboxRepo.recordAuditIntent({action:evidenceType?'PROFILE_CLAIM_EVIDENCE_UPLOADED':'PROFILE_PHOTO_UPLOADED',entityType:'MEDIA_ASSET',entityId:assetId,actorId:userId,actorRole:'MEMBER',newValue:{quarantineStatus,sha256,...(evidenceType?{documentType:evidenceType}:{})}},client);
       });
       if(quarantineStatus==='QUARANTINED')throw new BadRequestException(`File failed security scan and was quarantined: ${scanResult.threatName||'Malware detected'}`);
       if(quarantineStatus!=='CLEAN')throw new ServiceUnavailableException('Malware scanner engine is currently unavailable. File kept inaccessible in quarantine (fail-closed).');
-      return {assetId,url:this.generateSignedMediaUrl(assetId,userId,3600),sha256,sizeBytes:buffer.length,mimeType,quarantineStatus:'CLEAN',scanEvidence:scanResult.evidence};
+      return {assetId,url:familyId ? familyPictureUrl(familyId,assetId)! : this.generateSignedMediaUrl(assetId,userId,3600),sha256,sizeBytes:buffer.length,mimeType,quarantineStatus:'CLEAN',scanEvidence:scanResult.evidence};
     } catch (error) {
       // A missing commit acknowledgement must never remove committed bytes.
       try { const stored = await this.db.query('SELECT id FROM media_assets WHERE id=$1', [assetId]);
@@ -684,6 +694,67 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
       } catch {}
       throw error;
     }
+  }
+
+  /** Same byte validation, scanner, dimensions, crop and derivatives as a personal photo. */
+  async uploadFamilyPicture(userId: string, familyId: string, body: unknown) {
+    const id = uuid(familyId,'family');
+    allowedFields(body,['mimeType','dataBase64','crop']);
+    const input = body as Record<string,unknown>;
+    if (typeof input.mimeType !== 'string' || typeof input.dataBase64 !== 'string') throw new BadRequestException('Image data required');
+    await this.db.transaction(tx=>this.lockFamilyPictureAdmin(tx,userId,id));
+    return this.storeProfileImage(userId,input.mimeType,input.dataBase64,input.crop,undefined,id);
+  }
+
+  private async lockFamilyPictureAdmin(client: import('pg').PoolClient, userId: string, familyId: string) {
+    // Lock order matches the family name editor. Membership is rechecked after processing the bytes.
+    const family = (await client.query('SELECT id FROM families WHERE id=$1 AND status=\'ACTIVE\' FOR UPDATE',[familyId])).rows[0];
+    const membership = (await client.query<{role:string}>(`SELECT m.role FROM family_memberships m
+      JOIN user_accounts u ON u.id=m.account_id WHERE m.account_id=$1 AND m.family_id=$2 AND m.status='ACTIVE'
+      AND u.is_active AND NOT u.is_suspended AND u.deleted_at IS NULL FOR UPDATE OF m FOR SHARE OF u`,[userId,familyId])).rows[0];
+    if (!family || !membership) throw new NotFoundException('Family not found');
+    if (!['OWNER','ADMIN'].includes(membership.role)) throw new ForbiddenException({errorCode:'FAMILY_ADMIN_REQUIRED'});
+  }
+
+  async removeFamilyPicture(userId: string, familyId: string) {
+    const id=uuid(familyId,'family');
+    return this.db.transaction(async tx=>{
+      await this.lockFamilyPictureAdmin(tx,userId,id);
+      const previous=(await tx.query<{picture_asset_id:string|null}>('SELECT picture_asset_id FROM families WHERE id=$1',[id])).rows[0]?.picture_asset_id;
+      if(!previous)return {removed:true};
+      await tx.query('UPDATE families SET picture_asset_id=NULL,updated_at=NOW() WHERE id=$1',[id]);
+      if(previous)await this.retireFamilyPicture(tx,previous);
+      await this.auditOutboxRepo.recordAuditIntent({action:'FAMILY_PICTURE_CHANGED',entityType:'FAMILY',entityId:id,actorId:userId,actorRole:'MEMBER',oldValue:null,newValue:{}},tx);
+      return {removed:true};
+    });
+  }
+
+  private async retireFamilyPicture(tx: import('pg').PoolClient, assetId: string) {
+    const asset=(await tx.query<{retention_status:string;storage_path:string}>('SELECT retention_status,storage_path FROM media_assets WHERE id=$1 FOR UPDATE',[assetId])).rows[0];
+    if(!asset || asset.retention_status==='LEGAL_HOLD')return;
+    await tx.query("UPDATE media_assets SET retention_status='DELETED' WHERE id=$1",[assetId]);
+    await tx.query("INSERT INTO media_deletion_queue(asset_id,storage_path,status) VALUES($1,$2,'PENDING')",[assetId,asset.storage_path]);
+  }
+
+  async getFamilyPicture(userId: string, familyId: string, assetId: string, variant='display') {
+    uuid(familyId,'family');
+    // A missing picture reference reveals nothing about the family or its membership.
+    if (assetId === undefined) throw new NotFoundException('Family picture not found');
+    uuid(assetId,'picture');
+    return this.db.transaction(async tx=>{
+      const asset=(await tx.query(`SELECT a.* FROM families f JOIN family_memberships m ON m.family_id=f.id
+        JOIN user_accounts u ON u.id=m.account_id JOIN media_assets a ON a.id=f.picture_asset_id AND a.family_picture_family_id=f.id
+        WHERE f.id=$1 AND a.id=$3 AND f.status='ACTIVE' AND m.account_id=$2 AND m.status='ACTIVE'
+        AND u.is_active AND NOT u.is_suspended AND u.deleted_at IS NULL
+        AND a.bucket='private-profiles' AND a.is_private AND a.quarantine_status='CLEAN' AND a.retention_status IN ('ACTIVE','LEGAL_HOLD')
+        FOR SHARE OF f,m,u,a`,[familyId,userId,assetId])).rows[0];
+      if(!asset)throw new NotFoundException('Family picture not found');
+      if(variant!=='original') {
+        if(!this.images)throw new ServiceUnavailableException('Image processing unavailable');
+        return this.images.read(asset,variant);
+      }
+      return {buffer:await this.storage.read(asset),fileName:asset.file_name,mimeType:asset.mime_type,byteSize:asset.byte_size};
+    });
   }
 
   async imageProcessing(assetId:string,viewer:any,retry=false) {
