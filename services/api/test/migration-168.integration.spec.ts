@@ -8,6 +8,8 @@ describe('T05 migration 168 private waiting choices and safe rollback', () => {
   beforeAll(async () => { db = await createDisposableDatabase('migration168'); }, 120000);
   afterAll(async () => { await db?.cleanup(); });
   it('drops terminal wishes, refuses pending data loss, and upgrades after rollback', async () => {
+    // Newest first: 173 owns triggers on the join_profile columns removed by 168.
+    await db.client.query(readFileSync(resolve(__dirname, '../../../database/migrations/173_family_picture_place_version.down.sql'), 'utf8'));
     const account=(await db.client.query('INSERT INTO user_accounts DEFAULT VALUES RETURNING id')).rows[0].id as string;
     const person=(await db.client.query("INSERT INTO persons(gender,living_status) VALUES('UNKNOWN','LIVING') RETURNING id")).rows[0].id as string;
     const claim=(await db.client.query("INSERT INTO profile_claims(target_person_id,claimant_user_id,status,relationship_description,statement_of_truth,join_profile) VALUES($1,$2,'PENDING_TIER1','Fictional',true,$3) RETURNING id",[person,account,{names:[]}])).rows[0].id as string;

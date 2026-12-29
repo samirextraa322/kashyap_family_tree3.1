@@ -56,8 +56,10 @@ export function privacyMatrix(shard:number,shards:number,write=false,onlyPaths?:
       const before=write&&referenceProbe?await privacyState(f):undefined;
       const answer=await send(false);
       const context=`${route.method} ${route.path} ${label} ${selected??'missing'} ${mode}`;
+      // Capabilities returns only active caller memberships and opaque place versions, so it shares
+      // the own-place permission (decision 28 / T11); unrelated families remain forbidden.
       // Account directory/export explicitly spans the caller's own places (decision 28, T11).
-      const accountScope=/^\/(families(?:\/mine)?|me\/(?:families|home|events)|auth\/me|(?:me|profile)\/export)$/.test(route.path);
+      const accountScope=/^\/(capabilities|families(?:\/mine)?|me\/(?:families|home|events)|auth\/me|(?:me|profile)\/export)$/.test(route.path);
       let wire=JSON.stringify({body:answer.body,text:Buffer.isBuffer(answer.body)?answer.body.toString('utf8'):answer.text,headers:answer.headers});
       const ownDirectory=accountScope && Boolean(foreign.ids[label]);
       const permitted:string[]=ownDirectory?[foreign.family,foreign.ids[label],foreign.ids.branchId,`${foreign.marker}-family`,`${foreign.marker}-branch`,`${foreign.marker}-${label}`].filter(Boolean):[];

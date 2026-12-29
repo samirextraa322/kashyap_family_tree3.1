@@ -13,6 +13,7 @@ import { ImageDerivativesService } from '../../media/image-derivatives.service';
 import { ImageProcessorService, validateImageCrop } from '../../media/image-processor.service';
 import {
   Injectable,
+  forwardRef,
   OnModuleInit,
   OnModuleDestroy,
   BadRequestException,
@@ -115,7 +116,8 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly emailProvider?: EmailProvider,
     @Optional() @Inject(APP_CONFIG) private readonly appConfig?: AppConfig,
     @Optional() private readonly settings?: ApplicationSettingsService,
-    @Optional() private readonly analytics?: AnalyticsService,
+    // The families -> profile -> analytics -> profile barrel cycle needs a deferred token.
+    @Optional() @Inject(forwardRef(() => AnalyticsService)) private readonly analytics?: AnalyticsService,
   ) {
     this.hmacSecret = getMediaHmacSecret();
 
@@ -735,7 +737,10 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
   }
 
   async getFamilyPicture(userId: string, familyId: string, assetId: string, variant='display') {
-    uuid(familyId,'family');uuid(assetId,'picture');
+    uuid(familyId,'family');
+    // A missing picture reference reveals nothing about the family or its membership.
+    if (assetId === undefined) throw new NotFoundException('Family picture not found');
+    uuid(assetId,'picture');
     return this.db.transaction(async tx=>{
       const asset=(await tx.query(`SELECT a.* FROM families f JOIN family_memberships m ON m.family_id=f.id
         JOIN user_accounts u ON u.id=m.account_id JOIN media_assets a ON a.id=f.picture_asset_id AND a.family_picture_family_id=f.id
