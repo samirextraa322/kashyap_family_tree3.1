@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { PortalFamilySelector } from './PortalFamilyBoundary';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   Activity,
@@ -221,6 +222,7 @@ function SidebarContent({
         {closeButton}
       </div>
 
+      <PortalFamilySelector />
       <nav
         aria-label="Administration navigation"
         className="flex-1 space-y-5 overflow-y-auto px-3 py-4"

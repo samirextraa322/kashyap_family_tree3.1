@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/auth-context';
 import { formatEnumLabel, isUuid } from '../lib/format';
+import { usePortalFamilyLabel } from './PortalFamilyBoundary';
 import { familyAdminRoleLabel } from '../lib/family-admin';
 import { mayOpen } from '../lib/nav-roles';
 
@@ -136,6 +137,7 @@ export function AdminHeader({ onOpenMenu, menuButtonRef, menuOpen }: AdminHeader
   const crumbs = getBreadcrumbs(pathname);
   const familyRoleText = familyAdminRoleLabel(familyAdmin);
   const familyName = familyAdmin?.name ?? '';
+  const portalFamilyLabel = usePortalFamilyLabel();
 
   const roleLabel = familyRoleText
     ? familyRoleText
@@ -149,7 +151,7 @@ export function AdminHeader({ onOpenMenu, menuButtonRef, menuOpen }: AdminHeader
     ? formatEnumLabel(String(user.roles[0]))
     : 'Member';
 
-  const badgeText = familyName && familyRoleText ? `${familyName} · ${familyRoleText}` : roleLabel;
+  const badgeText = portalFamilyLabel ?? (familyName && familyRoleText ? `${familyName} · ${familyRoleText}` : roleLabel);
   const canOpenSecurity = user ? mayOpen('/mfa?setup=1', user.roles, familyAccess) : false;
 
   const accountLabel = user
@@ -242,6 +244,7 @@ export function AdminHeader({ onOpenMenu, menuButtonRef, menuOpen }: AdminHeader
               );
             })}
           </ol>
+          {portalFamilyLabel && <p className="max-w-full truncate text-xs text-[#6B5F54] md:hidden" title={portalFamilyLabel}>{portalFamilyLabel}</p>}
         </nav>
       </div>
 

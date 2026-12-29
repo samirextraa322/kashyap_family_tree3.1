@@ -1,5 +1,7 @@
 'use client';
 
+import { navigateInFamily } from '../../../lib/session';
+
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
@@ -526,7 +528,7 @@ function BranchDetailContent({ accessToken, family }: BranchContextValue) {
     if (!result) return;
     setArchiveOpen(false);
     if (result.ok) {
-      router.push('/family-branches');
+      navigateInFamily('/family-branches', router.push);
     }
   };
 

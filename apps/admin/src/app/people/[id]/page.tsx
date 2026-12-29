@@ -1,5 +1,7 @@
 'use client';
 
+import { navigateInFamily } from '../../../lib/session';
+
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -233,7 +235,7 @@ export default function PersonProfilePage() {
     setArchiveError(null);
     try {
       await ApiClient.archivePerson(person.id, { reason: archiveReason.trim() }, token);
-      router.push('/people');
+      navigateInFamily('/people', router.push);
     } catch (err: unknown) {
       setArchiveError(err instanceof Error ? err.message : 'Archive failed');
       setArchiving(false);

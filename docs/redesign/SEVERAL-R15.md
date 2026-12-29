@@ -1,0 +1,15 @@
+# SEVERAL R15 — portal family context
+
+Branch `agent/SEVERAL`; no commit, push, install, deployment or migration changes. This session implements the selector/transport/compatibility slice (items 1, 2, 5). The complete rights matrix (3) and family name/picture settings (4) remain unfinished. Activation requires explicit `/capabilities.severalFamilies === true`; the existing server deliberately does not advertise it yet. This work neither changes that gate nor infers activation from `places`.
+
+The portal validates `?family=<id>` against `/families/mine` before mounting pages. Only server-listed owner/admin/branch-admin places appear. Several require a choice; one shows its name. An unavailable explicit destination never falls back or reveals another name. Super Admin system routes say “System administration · No family”. Menu/copied links and programmatic destinations retain scope. Switching starts a new document, discarding old page state; edited forms receive the browser's unsaved-change warning. Selection never uses shared storage. With the capability absent/off, existing portal behaviour remains.
+
+Transport pins `x-family-id` across renewal, rejects conflicting/missing scope, and refuses late responses/retries after account, scope or place-version changes. Account requests remain unscoped. Renewal rechecks the directory; version changes remount pages. Nested auth removes account roles from selected-family pages. Complete records-role controls need an explicit local assignment contract, never account-role inference.
+
+Files: new boundary/helper, auth context, transport/outbox, layout, shell/header, calendar/culture draft keys, navigation callers in notifications/person/culture/branch pages, unit tests, browser cases and a mocked Playwright config. No API, manifest, lockfile, architecture baseline or `.github` changes.
+
+Passed: ten focused unit tests, 15 existing permission-rule tests, seven architecture suites (25 tests), admin typecheck and production build. The header regression failed against HEAD's original transport (missing `x-family-id`), then passed on this implementation. The persisted-outbox regression also failed against the original outbox, then passed. `next lint` stops at ESLint setup: admin has no configuration; nothing was installed. Browser execution cannot bind the local Next server (`listen EPERM`). All heavy checks used `~/.cache/kft-heavy.sh`, sequentially.
+
+GitHub must run nine new browser cases covering choice/two families, another tab, late response, unsaved form, unavailable rights, switch off, phone/single family, renewal and system pages, plus portal/shell/calendar/culture neighbours:
+`node_modules/.bin/playwright test --config apps/admin/playwright.family.config.ts`.
+Focused units: `node apps/admin/test/portal-family.test.cjs`. Existing permission tests run with `R15_RULES_ONLY=true` and the two `family-*-rules.spec.ts` files. The existing real-server `e2e/chat-outbox.spec.ts` and chat suites also need GitHub execution with the normal root Playwright configuration. Browser acceptance and complete R15 remain pending; this handoff authorizes no activation.

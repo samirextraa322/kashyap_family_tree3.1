@@ -1,5 +1,7 @@
 'use client';
 
+import { familyStorageKey } from '../../lib/session';
+
 import { GenealogyAudience } from './genealogy-audience';
 import { CalendarPeriod } from './period';
 import { RecurringReminders } from './recurring-reminders';
@@ -167,7 +169,7 @@ export default function CalendarAdminPage() {
     setRsvpPending(null);
     if (sessionLoading) return;
     try {
-      const saved = sessionStorage.getItem(pendingCreateStorageKey);
+      const saved = sessionStorage.getItem(familyStorageKey(pendingCreateStorageKey));
       if (saved && user?.id) {
         const value = JSON.parse(saved);
         if (
@@ -181,10 +183,10 @@ export default function CalendarAdminPage() {
           pendingCreateRef.current = pending;
           setPendingCreate(pending);
         } else {
-          sessionStorage.removeItem(pendingCreateStorageKey);
+          sessionStorage.removeItem(familyStorageKey(pendingCreateStorageKey));
         }
       } else if (!user?.id) {
-        sessionStorage.removeItem(pendingCreateStorageKey);
+        sessionStorage.removeItem(familyStorageKey(pendingCreateStorageKey));
       }
     } catch {
       /* Storage failure blocks submission below; no private payload is stored. */
@@ -225,7 +227,7 @@ export default function CalendarAdminPage() {
   function rememberCreate(pending: PendingCreate) {
     if (!user?.id) throw new Error('Active account required');
     sessionStorage.setItem(
-      pendingCreateStorageKey,
+      familyStorageKey(pendingCreateStorageKey),
       JSON.stringify({
         owner: user.id,
         server: calendarApiBase,
@@ -235,7 +237,7 @@ export default function CalendarAdminPage() {
   }
 
   async function finishCreate(text: string) {
-    sessionStorage.removeItem(pendingCreateStorageKey);
+    sessionStorage.removeItem(familyStorageKey(pendingCreateStorageKey));
     pendingCreateRef.current = null;
     setPendingCreate(null);
     setDerivedPreview(null);

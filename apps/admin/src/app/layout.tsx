@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import './globals.css';
 import { AuthProvider } from '../context/auth-context';
+import { PortalFamilyBoundary } from '../components/PortalFamilyBoundary';
 import { AdminShell } from '../components/AdminShell';
 import { ConfirmProvider } from '../components/confirm';
 
@@ -26,7 +27,7 @@ export default async function RootLayout({
         </a>
         <AuthProvider>
           <ConfirmProvider>
-            <AdminShell>{children}</AdminShell>
+            <PortalFamilyBoundary><AdminShell>{children}</AdminShell></PortalFamilyBoundary>
           </ConfirmProvider>
         </AuthProvider>
       </body>

@@ -1,5 +1,7 @@
 'use client';
 
+import { navigateInFamily } from '../../../lib/session';
+
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -215,7 +217,7 @@ function JoinBranchesContent({ accessToken, family, isOwner }: BranchContextValu
     setConfirmOpen(false);
     setConfirmText('');
     if (result.ok) {
-      router.push(`/family-branches/${encodeURIComponent(intoBranch.branchId)}`);
+      navigateInFamily(`/family-branches/${encodeURIComponent(intoBranch.branchId)}`, router.push);
     }
   };
 
@@ -296,7 +298,7 @@ function JoinBranchesContent({ accessToken, family, isOwner }: BranchContextValu
               title="We could not join these two branches."
               message={writeError.message}
               lostAnswer={writeError.lostAnswer}
-              onRefresh={() => router.push('/family-branches')}
+              onRefresh={() => navigateInFamily('/family-branches', router.push)}
               onRetry={!writeError.lostAnswer ? clearError : undefined}
               retryLabel="Dismiss"
             />

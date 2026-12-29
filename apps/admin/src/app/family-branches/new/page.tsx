@@ -1,5 +1,7 @@
 'use client';
 
+import { navigateInFamily } from '../../../lib/session';
+
 import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -207,7 +209,7 @@ function MakeOrSplitBranchContent({ accessToken, family, isOwner }: BranchContex
     if (!result) return;
     if (result.ok) {
       setConfirmOpen(false);
-      router.push(`/family-branches/${encodeURIComponent(result.value.branchId)}`);
+      navigateInFamily(`/family-branches/${encodeURIComponent(result.value.branchId)}`, router.push);
     } else {
       setConfirmOpen(false);
     }
@@ -257,7 +259,7 @@ function MakeOrSplitBranchContent({ accessToken, family, isOwner }: BranchContex
           }
           message={writeError.message}
           lostAnswer={writeError.lostAnswer}
-          onRefresh={() => router.push('/family-branches')}
+          onRefresh={() => navigateInFamily('/family-branches', router.push)}
           onRetry={!writeError.lostAnswer ? clearError : undefined}
           retryLabel="Dismiss"
         />
