@@ -197,7 +197,7 @@ export class BirthdayService implements OnModuleInit, OnModuleDestroy {
        WHERE u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL AND ${verifiedCalendarIdentity('u')}
          AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role NOT IN ('GUEST','REGISTERED_USER'))
          ${requestPlace() ? `AND EXISTS(SELECT 1 FROM family_memberships recipient_place WHERE recipient_place.account_id=u.id AND recipient_place.family_id='${requestPlace()!.familyId}'::uuid AND recipient_place.status='ACTIVE')` : ''}
-         AND (${accountPersonSql('u')}=ANY($1::uuid[]) OR EXISTS(SELECT 1 FROM notification_follows f WHERE f.user_id=u.id AND (
+         AND (${accountPersonSql('u')}=ANY($1::uuid[]) OR EXISTS(SELECT 1 FROM notification_follows f WHERE f.user_id=u.id${requestPlace() ? ` AND f.family_id='${requestPlace()!.familyId}'::uuid` : ''} AND (
            (f.target_type='PERSON' AND f.person_id=$2)
            OR (f.target_type='IMMEDIATE_FAMILY' AND f.person_id=ANY($3::uuid[])))))
          AND (${accountPersonSql('u')} IS NULL OR ${accountPersonSql('u')}<>$2)

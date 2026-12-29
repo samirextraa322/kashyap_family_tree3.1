@@ -14,6 +14,19 @@ describe('Private media storage boundaries', () => {
   const record = (name: string, location: string) => ({bucket:'private-profiles',file_name:name,storage_key:name,storage_path:location,byte_size:bytes.length,sha256_checksum:createHash('sha256').update(bytes).digest('hex')});
   beforeEach(async () => { process.env.NODE_ENV='test';process.env.MEDIA_STORAGE_BACKEND='local';directory=await fs.mkdtemp(path.join(os.tmpdir(),'media-storage-test-'));process.env.STORAGE_PATH=directory; });
   afterEach(async () => { jest.restoreAllMocks();process.env={...original};await fs.rm(directory,{recursive:true,force:true}); });
+  it('R14/T15 family bytes have an isolated prefix with normal read, inventory and purge support', async () => {
+    const storage=new MediaStorageService(),name=file();
+    const location=await storage.put('private-family-pictures',name,bytes,'image/png');
+    expect(location).toBe(path.join(directory,'family-pictures',name));
+    const asset={...record(name,location),bucket:'private-family-pictures'};
+    expect(await storage.read(asset)).toEqual(bytes);
+    // A released profile reader accepts only private-profiles; relabeling cannot open these bytes.
+    await expect(storage.read({...asset,bucket:'private-profiles'})).rejects.toThrow();
+    let cursor=null,found=false;
+    do { const page=await storage.inventoryPage(cursor);found ||= page.objects.some((o:{location:string})=>o.location===location);cursor=page.next; } while(cursor);
+    expect(found).toBe(true);
+    await storage.remove(asset);await expect(storage.read(asset)).rejects.toThrow();
+  });
   it('requires enabled bucket versioning when configured for isolated staging', async () => {
     process.env.MEDIA_REQUIRE_BUCKET_VERSIONING = 'true';
     try {
@@ -79,7 +92,7 @@ describe('Private media storage boundaries', () => {
     const row={...record(name,location),bucket:'private-events'};
     expect(await store.read(row)).toEqual(bytes);
     expect(()=>store.location('private-community',name)).toThrow('Invalid media location');
-    const page=await store.inventoryPage({index:4});expect(page.objects.map(o=>o.location)).toEqual([location]);expect(page.next).toBeNull();
+    const page=await store.inventoryPage({index:4});expect(page.objects.map(o=>o.location)).toEqual([location]);expect(page.next).toEqual({index:5});
     expect((await store.inventoryPage()).objects.some(o=>o.location.endsWith('/events'))).toBe(false);
     await store.remove(row);await expect(store.read(row)).rejects.toThrow('not found');
   });

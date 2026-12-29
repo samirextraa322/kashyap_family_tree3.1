@@ -116,6 +116,8 @@ export function confirmationOlderSql():string {
       WHERE e.a=r.target_person_id AND e.rel=CASE r.request_type WHEN 'ADD_PARENT' THEN 'PARENT' WHEN 'ADD_CHILD' THEN 'CHILD' ELSE 'SPOUSE' END
         AND ${first('n.full_name')}<>'' AND ${first('n.full_name')}=ANY(${wanted}))
     AND NOT EXISTS(SELECT 1 FROM genealogy_change_requests earlier WHERE earlier.id<>r.id AND earlier.request_type=r.request_type
+      AND EXISTS(SELECT 1 FROM persons earlier_target JOIN persons current_target ON current_target.family_id=earlier_target.family_id
+        WHERE earlier_target.id=earlier.target_person_id AND current_target.id=r.target_person_id)
       AND (earlier.relative_state IN ('OBJECTED','ADMIN') OR earlier.status='REJECTED')
       AND (earlier.target_person_id=r.target_person_id OR earlier.requester_user_id=r.requester_user_id)
       AND ((${first("earlier.proposed_changes->>'primaryNameNepali'")}<>'' AND ${first("earlier.proposed_changes->>'primaryNameNepali'")}=ANY(${wanted}))
