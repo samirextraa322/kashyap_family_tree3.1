@@ -1,3 +1,4 @@
+import { FamiliesService } from '../src/modules/families/families.service';
 import * as request from 'supertest';
 import { mkdtempSync, rmSync } from 'fs';
 import { join } from 'path';
@@ -172,4 +173,39 @@ describe('R6/R7 T03/T07 selected family content', () => {
       expect(hidden.status).toBeGreaterThanOrEqual(400);expect(hidden.status).toBeLessThan(500);expect(hidden.status).toBe(absent.status);
     }
   });
+  it('D30/T03/T07 departed authors retain relatives posts, comments, photos and family events for remaining relatives only',async()=>{
+    const author=await f.member('Fictional Departing Author',{visibility:'PUBLIC'});
+    await f.db.query('INSERT INTO family_memberships(account_id,family_id,person_id) VALUES($1,$2,$3)',[author.userId,a,author.personId]);
+    await f.parent(author.personId,relatives[0].personId);
+    const bearer=await f.token(author.userId);
+    const send=(url:string,body:object)=>request(f.app.getHttpServer()).post(url).set('Authorization',`Bearer ${bearer}`).set('x-family-id',a).send(body);
+    const post=await send('/community/posts',{title:'Fictional retained post',content:'Fictional retained words',category:'DISCUSSION',audience:'RELATIVES'}).expect(201);
+    await f.db.query("UPDATE community_posts SET status='PUBLISHED' WHERE id=$1",[post.body.id]);
+    await send(`/community/posts/${post.body.id}/comments`,{content:'Fictional retained comment'}).expect(201);
+    const version=(await get(a,`/community/posts/${post.body.id}`,bearer)).body.version;
+    const scanner=jest.spyOn(f.app.get(MalwareScannerService),'scanFile').mockResolvedValue({status:ScanResultStatus.CLEAN,scannerVersion:'fictional-test',scannedAt:new Date(),evidence:{scanner:'fictional-test',engineVersion:'fixture',status:'CLEAN',scannedAt:new Date().toISOString(),durationMs:0,sha256:'fictional',byteSize:0}});
+    let asset:string;
+    try {
+      const photo=await send(`/community/posts/${post.body.id}/media`,{version,clientUploadId:randomUUID(),mimeType:'image/png',dataBase64:png}).expect(201);
+      asset=photo.body.assetId;
+      await f.app.get(ImageDerivativesService).processPending();
+    }finally{scanner.mockRestore();}
+    await f.db.query("UPDATE community_posts SET status='PUBLISHED' WHERE id=$1",[post.body.id]);
+    // No invitations: visibility must use the retained local host person, not an invitation fallback.
+    const event=await sqlId(`INSERT INTO calendar_events(host_user_id,family_id,title,event_type,audience_scope,starts_at,source_actor)
+      VALUES($1,$2,'Fictional retained event','GENERAL_EVENT','IMMEDIATE_FAMILY',NOW()+INTERVAL '2 days',family_content_actor($1,$2)) RETURNING id`,[author.userId,a]);
+    const paths=[`/community/posts/${post.body.id}`,`/community/posts/${post.body.id}/comments`,
+      `/community/posts/${post.body.id}/media/${asset}`,`/calendar/events/${event}`];
+    for(const path of paths)await get(a,path,relatives[0].token).expect(200);
+    await f.app.get(FamiliesService).leave(author.userId,a);
+    for(const path of paths){
+      await get(a,path,relatives[0].token).expect(200);
+      await get(a,path,bearer).expect(403);
+      await get(b,path,relatives[1].token).expect(404);
+    }
+    expect((await get(a,paths[1],relatives[0].token)).text).toContain('Fictional retained comment');
+    // Account ownership remains historical; it gives the departed account no current audience grant.
+    expect((await f.db.query('SELECT author_user_id FROM community_posts WHERE id=$1',[post.body.id])).rows[0].author_user_id).toBe(author.userId);
+  });
+
 });

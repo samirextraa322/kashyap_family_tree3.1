@@ -1,12 +1,29 @@
--- Subscriptions retain their origin; enabled readers quarantine ambiguous legacy rows.
-ALTER TABLE notification_follows ADD COLUMN family_id UUID REFERENCES families(id);
-UPDATE notification_follows f SET family_id=p.family_id FROM persons p WHERE p.id=f.person_id;
-UPDATE notification_follows f SET family_id=b.family_id FROM branches b WHERE b.id=f.branch_id;
-CREATE INDEX notification_follows_family_idx ON notification_follows(user_id,family_id,id);
-UPDATE audit_outbox o SET family_id=b.family_id FROM notification_broadcasts b
- WHERE o.entity_type='NOTIFICATION_BROADCAST' AND o.entity_id=b.id::text AND o.family_id IS NULL;
-UPDATE audit_outbox o SET family_id=p.family_id FROM profile_claims c JOIN persons p ON p.id=c.target_person_id
- WHERE o.entity_type='PROFILE_CLAIM' AND o.entity_id=c.id::text AND o.family_id IS NULL;
-UPDATE audit_outbox o SET family_id=p.family_id FROM genealogy_change_requests r JOIN persons p ON p.id=r.target_person_id
- WHERE o.entity_type IN ('CHANGE_REQUEST','GENEALOGY_CHANGE_REQUEST') AND o.entity_id=r.id::text AND o.family_id IS NULL;
-UPDATE notification_inbox n SET family_id=o.family_id FROM audit_outbox o WHERE o.id=n.outbox_id AND n.family_id IS NULL;
+SET LOCAL lock_timeout = '2s';
+SET LOCAL statement_timeout = '5s';
+-- One timed statement bounds all metadata work, not just each individual DDL.
+DO $schema$ BEGIN
+  EXECUTE $ddl$
+-- Metadata only: no historical scans or index build while the schema lock is held.
+ALTER TABLE notification_follows ADD COLUMN family_id UUID;
+ALTER TABLE notification_follows ADD CONSTRAINT notification_follows_family_id_fkey
+  FOREIGN KEY (family_id) REFERENCES families(id) NOT VALID;
+-- Version 57 and disabled writers omit family_id. Derive it for them too, including retries.
+CREATE FUNCTION infer_follow_family_source() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE source UUID;
+BEGIN
+  IF NEW.person_id IS NOT NULL THEN
+    SELECT family_id INTO source FROM persons WHERE id=NEW.person_id;
+  ELSIF NEW.branch_id IS NOT NULL THEN
+    SELECT family_id INTO source FROM branches WHERE id=NEW.branch_id;
+  END IF;
+  IF NEW.family_id IS NOT NULL AND source IS NOT NULL AND NEW.family_id<>source THEN
+    RAISE EXCEPTION 'Follow source mismatch' USING ERRCODE='23514';
+  END IF;
+  NEW.family_id := COALESCE(source,NEW.family_id);
+  RETURN NEW;
+END $$;
+CREATE TRIGGER notification_follows_source BEFORE INSERT OR UPDATE ON notification_follows
+  FOR EACH ROW EXECUTE FUNCTION infer_follow_family_source();
+-- Run database/backfills/171_family_notices.sql separately, repeatedly until all UPDATE counts are zero.
+$ddl$;
+END $schema$;
