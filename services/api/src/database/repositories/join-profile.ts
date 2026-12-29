@@ -7,7 +7,7 @@ type RequestTable = 'profile_claims' | 'family_code_join_requests' | 'relative_i
 interface Name { language: string; first_name: string; last_name: string | null; full_name: string; is_primary: boolean }
 interface Snapshot { names?: Name[]; avatar?: string | null }
 const unavailable = () => new ConflictException({ errorCode: 'JOIN_PROFILE_UNAVAILABLE', message: 'Choose your name and photo again.' });
-const cleanPhoto = `a.bucket='private-profiles' AND a.quarantine_status='CLEAN'
+const cleanPhoto = `a.family_picture_family_id IS NULL AND a.bucket='private-profiles' AND a.quarantine_status='CLEAN'
   AND a.retention_status IN ('ACTIVE','LEGAL_HOLD') AND a.file_name NOT LIKE 'evidence%'
   AND NOT EXISTS (SELECT 1 FROM claim_evidence_attachments e WHERE e.media_asset_id=a.id)
   AND NOT EXISTS (SELECT 1 FROM change_request_evidence_attachments e WHERE e.media_asset_id=a.id)`;

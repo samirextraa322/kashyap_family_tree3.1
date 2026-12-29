@@ -8,3 +8,5 @@ export { MINOR_MAX_SCOPE, scopeExceeds, minorVisibilityLocked, MINOR_VISIBILITY_
 export { readPersonalProfile } from './profile-onboarding';
 export type { MinorPrivacyField } from './minor-policy';
 export { MalwareScannerService, ScanResultStatus } from './malware-scanner.service';
+
+export { ProfileService } from './profile.service';

@@ -14,6 +14,8 @@ export interface FamilyContext {
   branchIds: string[];
   membershipVersion: number;
   policyVersion: number;
+  /** Existing account-private chat proven in the same live read; never family authority. */
+  personalConversationId?: string;
 }
 export interface FamilyScopeRequest {
   method?: string;
@@ -33,6 +35,7 @@ interface Place {
   policy_version?: number;
   valid?: boolean;
   has_history?: boolean;
+  personal_chat?: boolean; personal_chat_id?: string;
 }
 const refuse = (errorCode = 'FAMILY_CONTEXT_INVALID'): never => {
   throw new ForbiddenException({ errorCode, message: 'Choose an available family.' });
@@ -41,7 +44,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const field = (value: unknown): unknown => value && typeof value === 'object'
   ? (value as Record<string, unknown>).familyId : undefined;
 
-/** One live read; never derives a place from JWT claims or chooses the first membership. */
+/** One live read; family authority never comes from JWT claims or the first membership. */
 export async function readFamilyContext(
   db: DatabaseService, accountId: string, request: FamilyScopeRequest,
 ): Promise<FamilyContext | undefined> {
@@ -50,9 +53,22 @@ export async function readFamilyContext(
   if (supplied.some((v) => typeof v !== 'string' || !uuid.test(v))) refuse();
   const scopes = supplied.map((v) => (v as string).toLowerCase());
   if (new Set(scopes).size > 1) refuse();
+  // Only a current participant's existing personal pair chat can bypass a place.
+  // This proof shares the existing context statement; groups and creation never match.
+  const path = (request.originalUrl ?? request.url ?? '').split('?')[0];
+  const conversation = path.match(/^(?:\/api(?:\/v1)?)?\/chat\/conversations\/([0-9a-f-]{36})(?:\/|$)/i)?.[1];
+  const upload = path.match(/^(?:\/api(?:\/v1)?)?\/chat\/attachment-uploads\/([0-9a-f-]{36})$/i)?.[1];
+  const personal = conversation && uuid.test(conversation) ? conversation : null;
+  const intent = upload && uuid.test(upload) ? upload : null;
   const places = (await db.query<Place>(`
-    WITH initialized AS MATERIALIZED (SELECT initialize_family_photo($1::uuid))
+    WITH initialized AS MATERIALIZED (SELECT initialize_family_photo($1::uuid)),
+    personal AS MATERIALIZED (SELECT c.id FROM chat_conversations c JOIN chat_participants cp ON cp.conversation_id=c.id
+      WHERE c.id=COALESCE($2::uuid,(SELECT conversation_id FROM chat_attachment_uploads WHERE id=$3::uuid AND user_id=$1))
+        AND c.conversation_type='DIRECT' AND c.family_id IS NULL
+        AND c.direct_key NOT LIKE 'unplaced:%' AND c.direct_key NOT LIKE 'fcjoin:%'
+        AND cp.user_id=$1 AND cp.left_at IS NULL AND cp.removed_at IS NULL)
     SELECT m.id, m.family_id, m.person_id, m.role,
+           EXISTS (SELECT 1 FROM personal) AS personal_chat,(SELECT id FROM personal) AS personal_chat_id,
            (m.family_id = COALESCE(u.legacy_family_id, (SELECT family_id FROM persons WHERE id = u.person_id))) IS TRUE AS pinned,
            m.version, m.policy_version,
            (m.person_id IS NULL OR COALESCE(p.claimed_user_id = u.id AND p.is_claimed, FALSE)) AS valid,
@@ -68,21 +84,22 @@ export async function readFamilyContext(
                AND (r.role <> 'VERIFIED_MEMBER' OR r.branch_id = p.branch_id)), '[]'::jsonb) AS assignments
       FROM initialized CROSS JOIN user_accounts u LEFT JOIN family_memberships m ON m.account_id = u.id AND m.status = 'ACTIVE'
       LEFT JOIN persons p ON p.id = m.person_id AND p.family_id = m.family_id
-     WHERE u.id = $1`, [accountId])).rows;
+     WHERE u.id = $1`, [accountId, personal, intent])).rows;
+  const personalChat = places[0]?.personal_chat === true;
   if (places.some((p) => p.valid === false)) refuse();
   if (!places.length || !places[0].id) {
     if (scopes.length) return refuse('FAMILY_NOT_CHOSEN');
     return undefined;
   }
-  const place = scopes.length ? places.find((p) => p.family_id === scopes[0]) : places.length === 1 ? places[0] : places.find((p) => p.pinned);
+  const place = scopes.length ? places.find((p) => p.family_id === scopes[0]) : places.length === 1 ? places[0] : places.find((p) => p.pinned) ?? (personalChat ? places[0] : undefined);
   if (!place) return refuse('FAMILY_NOT_CHOSEN');
-  if (!scopes.length && places.length > 1 && !['GET', 'HEAD', 'OPTIONS'].includes(request.method ?? '')) {
+  if (!personalChat && !scopes.length && places.length > 1 && !['GET', 'HEAD', 'OPTIONS'].includes(request.method ?? '')) {
     return refuse('FAMILY_NOT_CHOSEN');
   }
   const roleAssignments = [...place.assignments];
   if (place.role !== 'MEMBER') roleAssignments.push({ role: Role.BRANCH_ADMIN, branchId: null, familyId: place.family_id });
   const roles = [...new Set([place.person_id ? Role.VERIFIED_MEMBER : Role.REGISTERED_USER, ...roleAssignments.map((r) => r.role)])];
-  return { accountId, familyId: place.family_id, membershipId: place.id, personId: place.person_id,
+  return { ...(personalChat && place.personal_chat_id ? {personalConversationId:place.personal_chat_id} : {}), accountId, familyId: place.family_id, membershipId: place.id, personId: place.person_id,
     status: 'ACTIVE', roles, roleAssignments,
     branchIds: roleAssignments.flatMap((r) => r.branchId ? [r.branchId] : []), membershipVersion: place.version ?? 1, policyVersion: place.policy_version ?? 1 };
 }

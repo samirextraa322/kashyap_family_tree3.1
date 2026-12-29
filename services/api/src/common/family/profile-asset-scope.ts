@@ -6,10 +6,11 @@ import { familySqlScopeEnabled, requestPlace } from './request-place';
  * This predicate does not grant media access: the caller still applies ownership/review policy.
  */
 export function profileAssetScopeSql(): string {
-  if (!familySqlScopeEnabled()) return '';
+  const purpose = ' AND media_assets.family_picture_family_id IS NULL';
+  if (!familySqlScopeEnabled()) return purpose;
   const place = requestPlace();
   const family = place ? `'${place.familyId}'::uuid` : 'NULL::uuid';
-  return ` AND (left(media_assets.file_name,9)='evidence_'
+  return purpose + ` AND (left(media_assets.file_name,9)='evidence_'
       OR EXISTS (SELECT 1 FROM persons p WHERE p.avatar_asset_id=media_assets.id)
       OR EXISTS (SELECT 1 FROM claim_evidence_attachments e WHERE e.media_asset_id=media_assets.id)
       OR EXISTS (SELECT 1 FROM change_request_evidence_attachments e WHERE e.media_asset_id=media_assets.id))

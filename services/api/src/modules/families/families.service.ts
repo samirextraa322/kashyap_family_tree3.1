@@ -1,3 +1,5 @@
+import { ownPlaceNameSql, placeAssignmentsSql, placeVersionSql } from '../../common/family/place-summary';
+import { familyPictureUrl } from '../../common/family/family-picture';
 import { SEVERAL_OWNER_DEFAULTS } from '../../common/family/several-owner-defaults';
 import { runFamilyRequest, setRequestPlace, requestPlace, familySqlScopeEnabled } from '../../common/family/request-place';
 import { endMembership, forgetBranchPlaces } from '../../database/repositories/families';
@@ -154,7 +156,7 @@ export class FamiliesService {
 
   async mine(accountId: string): Promise<MyFamiliesDto> {
     return this.db.transaction(async (tx) => {
-      const families = await this.summaries(tx, accountId);
+      const families = await this.summaries(tx, accountId, null, true);
       const refused = await this.refusalFor(tx, accountId);
       const appRole = await tx.query(
         `SELECT 1 FROM user_roles WHERE user_id = $1 AND NOT family_grant
@@ -383,24 +385,24 @@ export class FamiliesService {
     return null;
   }
 
-  private async summaries(tx: PoolClient, accountId: string, familyId: string | null = null): Promise<FamilySummaryDto[]> {
+  private async summaries(tx: PoolClient, accountId: string, familyId: string | null = null, directory = false): Promise<FamilySummaryDto[]> {
     if (familySqlScopeEnabled() && !familyId) {
       const places = (await tx.query<{family_id:string}>("SELECT family_id FROM family_memberships WHERE account_id=$1 AND status='ACTIVE' ORDER BY created_at,family_id", [accountId])).rows;
       const rows: FamilySummaryDto[] = [];
       for (const place of places) rows.push(...await runFamilyRequest(() => {
         setRequestPlace({accountId,familyId:place.family_id,personId:null});
-        return this.summaries(tx,accountId,place.family_id);
+        return this.summaries(tx,accountId,place.family_id,directory);
       }));
       return rows;
     }
     if (familySqlScopeEnabled() && familyId && requestPlace()?.familyId !== familyId) return runFamilyRequest(() => {
       setRequestPlace({accountId,familyId,personId:null});
-      return this.summaries(tx,accountId,familyId);
+      return this.summaries(tx,accountId,familyId,directory);
     });
     // The numbers leave out whom a private branch hides from the caller (branch-wall.ts).
     const behind = await branchHidden(tx, accountId);
     const rows = (await tx.query(
-      `SELECT f.code_sharing, ${familyCodeAdminSql('$1', 'f.id')} AS sharing_admin,
+      `SELECT f.picture_asset_id, ${familySqlScopeEnabled() ? `${placeVersionSql()} AS place_version, ${ownPlaceNameSql()} AS own_name, ${ownPlaceNameSql('m','en')} AS own_name_en, ${ownPlaceNameSql('m','ne')} AS own_name_ne, ${placeAssignmentsSql()} AS assignments,` : ''} f.code_sharing, ${familyCodeAdminSql('$1', 'f.id')} AS sharing_admin,
               EXISTS (SELECT 1 FROM user_roles sr WHERE sr.user_id = $1 AND sr.role IN ('SUPER_ADMIN', 'CENTRAL_ADMIN')) AS main_admin, f.id, f.name_nepali, f.name_english, f.origin_place, f.created_at, m.role, m.person_id,
               COALESCE(m.person_id = u.person_id, FALSE) AS active,
               (SELECT count(*)::int FROM family_memberships o WHERE o.family_id = f.id AND o.status = 'ACTIVE' AND NOT (o.account_id = ANY($3::uuid[]))) AS members,
@@ -418,6 +420,8 @@ export class FamiliesService {
       ...(reviews.has(r.id) ? { reviewsRequests: true } : {}),
       codeSharing: r.code_sharing, mayShareCode: r.code_sharing === 'EVERYBODY' || r.sharing_admin,
       canEditCodeSharing: r.id === FIRST_FAMILY_ID ? r.main_admin : r.role !== 'MEMBER',
+      ...(directory ? {pictureUrl:familyPictureUrl(r.id,r.picture_asset_id)} : {}),
+      ...(directory && familySqlScopeEnabled() ? {placeVersion:r.place_version, ownName:r.own_name, ownNameEnglish:r.own_name_en, ownNameNepali:r.own_name_ne, placeRole: !r.person_id ? 'WAITING' as const : r.role !== 'MEMBER' ? r.role : r.assignments.some((a:{role:string})=>a.role==='BRANCH_ADMIN') ? 'BRANCH_ADMIN' as const : 'MEMBER' as const, visiblePeopleCount:null} : {}),
       familyId: r.id, nameNepali: r.name_nepali, nameEnglish: r.name_english, originPlace: r.origin_place, role: r.role,
       isActive: r.active, personId: r.person_id, memberCount: r.members, peopleCount: r.people, createdAt: new Date(r.created_at).toISOString(),
     }));

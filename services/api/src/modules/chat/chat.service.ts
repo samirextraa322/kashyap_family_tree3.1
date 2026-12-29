@@ -1,4 +1,4 @@
-import { accountPersonSql, selectedFamilySql, selectedContentFamilySql, requestPlace } from '../../common/family/request-place';
+import { runFamilyRequest, familySqlScopeEnabled, accountPersonSql, selectedFamilySql, selectedContentFamilySql, requestPlace } from '../../common/family/request-place';
 import { lockContentActor } from '../../common/family/content-actor';
 import { chatFamilySql, chatSourceColumnsSql, chatSourceValuesSql } from './chat-family';
 import { branchHidden } from '../../database/repositories/branch-wall';
@@ -67,7 +67,7 @@ export class ChatService {
 
  private async participantAccess(id:string,user:AuthenticatedUser,client?:PoolClient) {
   member(user);uuid(id);
-  if(client)await lockContentActor(client);
+  if(client && requestPlace()?.personalConversationId!==id)await lockContentActor(client);
   const result=await this.db.query(`SELECT c.* FROM chat_conversations c JOIN chat_participants p ON p.conversation_id=c.id
    WHERE c.id=$1 AND p.user_id=$2 AND p.left_at IS NULL AND p.removed_at IS NULL${chatFamilySql('c','$2')}
    AND EXISTS(SELECT 1 FROM user_accounts u WHERE u.id=p.user_id AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL)

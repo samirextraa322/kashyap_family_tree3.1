@@ -107,7 +107,7 @@ export class ClaimsService {
       seen.add(att.mediaAssetId);
       if(att.description!==undefined&&(typeof att.description!=='string'||att.description.length>1000))throw new BadRequestException('Evidence description exceeds limit');
       const res = await client.query(
-        'SELECT id, uploader_user_id, bucket, quarantine_status, retention_status FROM media_assets WHERE id = $1',
+        'SELECT id, uploader_user_id, bucket, quarantine_status, retention_status FROM media_assets WHERE id = $1 AND family_picture_family_id IS NULL',
         [att.mediaAssetId],
       );
       const asset = res.rows[0];

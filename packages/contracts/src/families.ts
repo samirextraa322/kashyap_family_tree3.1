@@ -31,6 +31,14 @@ export interface UpdateFamilyRequest {
 }
 
 export interface FamilySummaryDto {
+  pictureUrl?: string | null;
+  /** Opaque place cache token; present only with several families enabled. */
+  placeVersion?: string;
+  ownName?: string | null;
+  ownNameEnglish?: string | null;
+  ownNameNepali?: string | null;
+  placeRole?: FamilyRole | 'BRANCH_ADMIN' | 'WAITING';
+  visiblePeopleCount?: number | null;
   /** Additive for older apps; EVERYBODY is the default. */
   codeSharing?: 'EVERYBODY' | 'ADMINS';
   mayShareCode?: boolean;
