@@ -100,10 +100,17 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
   int _myPersonSession = -1;
   bool _loadingMyPersonId = false;
 
-  String? get _currentMyPersonId =>
-      _myPersonSession == widget.apiService.pushSessionGeneration
-          ? _myPersonId
-          : null;
+  String? get _currentMyPersonId {
+    final places = widget.apiService.familyPlaces;
+    if (places.usesScope) {
+      return places.places
+          .where((p) => p.familyId == places.chosenFamilyId)
+          .firstOrNull?.personId;
+    }
+    return _myPersonSession == widget.apiService.pushSessionGeneration
+        ? _myPersonId
+        : null;
+  }
 
   Future<void> _loadMyPersonIdForTree() async {
     final session = widget.apiService.pushSessionGeneration;
@@ -240,6 +247,9 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     _relations = const {};
     _selectedPerson = null;
     _treeId = _treeStart = _myPersonId = null;
+    if (widget.apiService.familyPlaces.usesScope) {
+      _treeId = _currentMyPersonId;
+    }
     _familyLinkConfirmed = false;
     _myPersonSession = -1;
     _unreadSession = _noticeSession = -1;

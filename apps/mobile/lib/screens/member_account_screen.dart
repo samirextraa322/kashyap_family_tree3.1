@@ -1,3 +1,4 @@
+import '../widgets/family_places_view.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
@@ -212,6 +213,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
             canInvite: personId != null)),
       ),
       if (_familiesOn && personId != null) _familyGroupRow(context),
+      FamilyPlacesView(api: widget.api, profile: true),
       LinkRow(
         icon: Icons.assignment_outlined,
         title: copy(
@@ -393,6 +395,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
     final copy = context.launchText;
     return RowsCard(children: [
       if (_familiesOn && personId != null) _familyGroupRow(context),
+      FamilyPlacesView(api: widget.api, profile: true),
       LinkRow(
         leading: ClipOval(
             child: Image.asset('assets/heritage/village.webp',

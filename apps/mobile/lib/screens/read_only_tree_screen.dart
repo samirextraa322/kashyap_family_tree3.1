@@ -1,3 +1,4 @@
+import '../widgets/family_places_view.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -919,10 +920,15 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                   compact: true,
                   leading: back,
                   actions: [_menu(context), ...widget.actions],
-                  child: PageTitle(title,
-                      subtitle: subtitle,
-                      showLogo: back == null,
-                      compact: true)),
+                  child: widget.apiService.familyPlaces.several
+                      ? FamilyPlaceTitle(
+                          api: widget.apiService,
+                          legacy: PageTitle(title, subtitle: subtitle,
+                              showLogo: back == null, compact: true))
+                      : PageTitle(title,
+                          subtitle: subtitle,
+                          showLogo: back == null,
+                          compact: true)),
           Expanded(
               child: MediaQuery.removePadding(
                   context: context,
@@ -968,12 +974,14 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                 Expanded(
                   child: Semantics(
                     header: true,
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.headlineSmall,
-                    ),
+                    child: FamilyPlaceTitle(
+                        api: widget.apiService,
+                        legacy: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.headlineSmall,
+                        )),
                   ),
                 ),
                 _menu(context),

@@ -33,10 +33,21 @@ class MemoryFamilyPlacesStore implements FamilyPlacesStore {
 
 /// A live place from /families/mine. isActive is the legacy pin, NOT status.
 class FamilyPlace {
-  const FamilyPlace(this.familyId, this.personId, {this.pinned = false});
+  const FamilyPlace(this.familyId, this.personId,
+      {this.pinned = false,
+      this.nameNepali,
+      this.nameEnglish,
+      this.placeLabel,
+      this.photoUrl});
   final String familyId;
   final String? personId;
   final bool pinned;
+  final String? nameNepali, nameEnglish, placeLabel, photoUrl;
+  String? name(bool nepali) {
+    final value =
+        nepali ? nameNepali ?? nameEnglish : nameEnglish ?? nameNepali;
+    return value == null || value.trim().isEmpty ? null : value;
+  }
 }
 
 /// Selection is phone-local; it never changes the account's legacy person.
@@ -59,6 +70,7 @@ class FamilyPlaces extends ChangeNotifier {
   String? get chosenFamilyId => _chosen;
   String? get legacyFamilyId => _legacy;
   List<FamilyPlace> get places => List.unmodifiable(_places);
+  bool get supported => _supported;
   bool get several => _supported && _places.length > 1;
   // Once several places were observed, even the last remaining one stays scoped.
   bool get usesScope => _supported && _scoped;
@@ -103,7 +115,11 @@ class FamilyPlaces extends ChangeNotifier {
       final id = row['familyId'] as String;
       if (next.any((p) => p.familyId == id)) return;
       next.add(FamilyPlace(id, row['personId'] as String?,
-          pinned: row['isActive'] == true));
+          pinned: row['isActive'] == true,
+          nameNepali: row['nameNepali'] as String?,
+          nameEnglish: row['nameEnglish'] as String?,
+          placeLabel: row['placeLabel'] as String?,
+          photoUrl: row['photoUrl'] as String?));
     }
     String? saved, savedLegacy;
     var savedScoped = false;
@@ -122,6 +138,7 @@ class FamilyPlaces extends ChangeNotifier {
       }
     } catch (_) {/* Selection persistence is best effort. */}
     if (account != _accountId || epoch != _epoch) return;
+    final added = next.any((place) => !contains(place.familyId));
     var removed = false;
     for (final old in _places) {
       if (!next.any((p) => p.familyId == old.familyId)) {
@@ -146,7 +163,7 @@ class FamilyPlaces extends ChangeNotifier {
         : next.firstOrNull?.familyId;
     final changed = selected != _chosen;
     _chosen = selected;
-    if ((changed || removed) && _scoped) {
+    if ((changed || removed || added) && _scoped) {
       _epoch++;
       notifyListeners();
     }

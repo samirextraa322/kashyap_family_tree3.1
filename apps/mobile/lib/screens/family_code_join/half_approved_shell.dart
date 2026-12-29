@@ -41,6 +41,7 @@ class HalfApprovedShell extends StatefulWidget {
     this.initialSheetCollapsed = false,
     this.pollInterval = const Duration(seconds: 60),
     this.enablePolling = true,
+    this.preserveExistingFamily = false,
   });
 
   final GenealogyApiService api;
@@ -61,6 +62,10 @@ class HalfApprovedShell extends StatefulWidget {
   final bool initialSheetCollapsed;
   final Duration pollInterval;
   final bool enablePolling;
+
+  /// A second-family request owns only this shell's in-memory preview.
+  /// Ending it must not erase the family's existing drafts or queues.
+  final bool preserveExistingFamily;
 
   @override
   State<HalfApprovedShell> createState() => _HalfApprovedShellState();
@@ -145,7 +150,9 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
     if (_clearedForEnd) return;
     _clearedForEnd = true;
     _pollTimer?.cancel();
-    await widget.api.clearLocalFamilyData();
+    if (!widget.preserveExistingFamily) {
+      await widget.api.clearLocalFamilyData();
+    }
     if (!_current) return;
     setState(() {
       _tree = null;
