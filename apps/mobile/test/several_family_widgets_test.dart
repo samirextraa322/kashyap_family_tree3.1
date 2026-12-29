@@ -1,3 +1,4 @@
+import 'package:kashyap_mobile/screens/family_code_join/family_code_tree_view.dart';
 import 'native_session_test.dart' show jsonResponse;
 import 'package:kashyap_mobile/screens/family_code_join/half_approved_shell.dart';
 import 'package:kashyap_mobile/services/family_code_join.dart';
@@ -88,29 +89,96 @@ void main() {
   testWidgets('R14 server own name role and quiet action rows', (tester) async {
     final api = foundation.makeApi((_) async => foundation.answer({}));
     await directory(api, 2);
-    await pumpSmall(tester, Scaffold(body: FamilyPlacesView(api: api, profile: true)), language: 'en', dark: false, scale: 1);
+    await pumpSmall(
+        tester, Scaffold(body: FamilyPlacesView(api: api, profile: true)),
+        language: 'en', dark: false, scale: 1);
     expect(find.text('You are Mira Karki · Owner'), findsOneWidget);
     expect(find.textContaining('unavailable'), findsNothing);
     expect(find.text('Leave family'), findsNothing);
-    expect(find.widgetWithText(ListTile, 'Join another family'), findsOneWidget);
-    expect(find.widgetWithText(ListTile, 'Start a family'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, 'Join another'), findsOneWidget);
+    expect(find.byType(FilledButton), findsNothing);
+    expect(find.text('Open now'), findsOneWidget);
+    expect(find.text('Start a family'), findsNothing);
   });
 
-  testWidgets('R14 family picture removal is in owner menu only', (tester) async {
+  testWidgets('R14 waiting card has gold dashed circle and server people count',
+      (tester) async {
+    final api = foundation.makeApi((_) async => foundation.answer({}));
+    await directory(api, 2);
+    await api.familyPlaces.acceptDirectory({
+      'families': [
+        {
+          'familyId': foundation.a,
+          'nameEnglish': 'River family',
+          'isActive': true,
+          'visiblePeopleCount': 34
+        },
+        {
+          'familyId': foundation.b,
+          'nameEnglish': 'Hill family',
+          'placeRole': 'WAITING',
+          'visiblePeopleCount': 18
+        },
+      ]
+    });
+    await pumpSmall(tester, Scaffold(body: FamilyPlacesView(api: api)),
+        language: 'en', dark: false, scale: 1);
+    expect(find.text('Open now'), findsOneWidget);
+    expect(find.text('Waiting'), findsOneWidget);
+    expect(find.text('34 people'), findsOneWidget);
+    expect(find.text('18 people'), findsOneWidget);
+    expect(
+        tester
+            .widget<FamilyCodeFaceCircle>(find.byType(FamilyCodeFaceCircle))
+            .waiting,
+        isTrue);
+  });
+
+  testWidgets('R14 family picture removal is in owner menu only',
+      (tester) async {
     final calls = <String>[];
     final api = foundation.makeApi((request) async {
       calls.add('${request.method} ${request.url.path}');
-      return foundation.answer(request.method == 'DELETE' ? {'removed': true} : {'families': [
-        {'familyId': foundation.a, 'personId': 'fictional-a', 'nameEnglish': 'River family', 'placeRole': 'OWNER'},
-        {'familyId': foundation.b, 'personId': 'fictional-b', 'nameEnglish': 'Hill family', 'placeRole': 'MEMBER'},
-      ]});
+      return foundation.answer(request.method == 'DELETE'
+          ? {'removed': true}
+          : {
+              'families': [
+                {
+                  'familyId': foundation.a,
+                  'personId': 'fictional-a',
+                  'nameEnglish': 'River family',
+                  'placeRole': 'OWNER'
+                },
+                {
+                  'familyId': foundation.b,
+                  'personId': 'fictional-b',
+                  'nameEnglish': 'Hill family',
+                  'placeRole': 'MEMBER'
+                },
+              ]
+            });
     });
     await directory(api, 2);
-    await api.familyPlaces.acceptDirectory({'families': [
-      {'familyId': foundation.a, 'personId': 'fictional-a', 'nameEnglish': 'River family', 'placeRole': 'OWNER', 'pictureUrl': '/families/${foundation.a}/picture?assetId=fictional'},
-      {'familyId': foundation.b, 'personId': 'fictional-b', 'nameEnglish': 'Hill family', 'placeRole': 'MEMBER'},
-    ]});
-    await pumpSmall(tester, Scaffold(body: FamilyPlacesView(api: api, profile: true)), language: 'en', dark: false, scale: 1);
+    await api.familyPlaces.acceptDirectory({
+      'families': [
+        {
+          'familyId': foundation.a,
+          'personId': 'fictional-a',
+          'nameEnglish': 'River family',
+          'placeRole': 'OWNER',
+          'pictureUrl': '/families/${foundation.a}/picture?assetId=fictional'
+        },
+        {
+          'familyId': foundation.b,
+          'personId': 'fictional-b',
+          'nameEnglish': 'Hill family',
+          'placeRole': 'MEMBER'
+        },
+      ]
+    });
+    await pumpSmall(
+        tester, Scaffold(body: FamilyPlacesView(api: api, profile: true)),
+        language: 'en', dark: false, scale: 1);
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.more_horiz_outlined).last);
     await tester.pumpAndSettle();
@@ -126,15 +194,30 @@ void main() {
     expect(api.familyPlaces.places.first.photoUrl, isNull);
   });
 
-  testWidgets('R14 long Tree family title stays one line beside arrow', (tester) async {
+  testWidgets('R14 long Tree family title stays one line beside arrow',
+      (tester) async {
     final api = foundation.makeApi((_) async => foundation.answer({}));
     await directory(api, 2);
-    await api.familyPlaces.acceptDirectory({'families': [
-      {'familyId': foundation.a, 'nameEnglish': 'A very long fictional family name across the hills'},
-      {'familyId': foundation.b, 'nameEnglish': 'Hill family'},
-    ]});
-    await pumpSmall(tester, Scaffold(body: SizedBox(width: 180, child: FamilyPlaceTitle(api: api, legacy: const Text('Tree')))), language: 'en', dark: false, scale: 1);
-    final title = tester.widget<Text>(find.text('A very long fictional family name across the hills'));
+    await api.familyPlaces.acceptDirectory({
+      'families': [
+        {
+          'familyId': foundation.a,
+          'nameEnglish': 'A very long fictional family name across the hills'
+        },
+        {'familyId': foundation.b, 'nameEnglish': 'Hill family'},
+      ]
+    });
+    await pumpSmall(
+        tester,
+        Scaffold(
+            body: SizedBox(
+                width: 180,
+                child: FamilyPlaceTitle(api: api, legacy: const Text('Tree')))),
+        language: 'en',
+        dark: false,
+        scale: 1);
+    final title = tester.widget<Text>(
+        find.text('A very long fictional family name across the hills'));
     expect(title.maxLines, 1);
     expect(title.overflow, TextOverflow.ellipsis);
     expect(tester.takeException(), isNull);
@@ -158,7 +241,7 @@ void main() {
     await pumpSmall(
         tester, Scaffold(body: FamilyPlacesView(api: api, profile: true)),
         language: 'en', dark: false);
-    expect(find.text('Join another family'), findsOneWidget);
+    expect(find.text('Join another'), findsOneWidget);
     expect(find.text('My families'), findsOneWidget);
     expect(find.text('Start a family'), findsNothing);
   });
@@ -180,7 +263,12 @@ void main() {
     await tester.tap(find.text('Hill family'));
     await tester.pump();
     expect(find.text('Please wait…'), findsOneWidget);
-    expect(tester.widget<PopupMenuButton<String>>(find.byType(PopupMenuButton<String>).first).enabled, isFalse);
+    expect(
+        tester
+            .widget<PopupMenuButton<String>>(
+                find.byType(PopupMenuButton<String>).first)
+            .enabled,
+        isFalse);
     store.pending!.complete();
     await tester.pumpAndSettle();
     expect(api.familyPlaces.chosenFamilyId, foundation.b);
@@ -329,6 +417,8 @@ void main() {
           language: look.language,
           dark: look.dark);
 
+      await tester.ensureVisible(
+          find.text(look.language == 'ne' ? 'पहाड परिवार' : 'Hill family'));
       await tester.tap(
           find.text(look.language == 'ne' ? 'पहाड परिवार' : 'Hill family'));
       await tester.pumpAndSettle();
@@ -399,7 +489,7 @@ void main() {
     await pumpSmall(
         tester, Scaffold(body: FamilyPlacesView(api: api, profile: true)),
         language: 'en', dark: false, scale: 1);
-    await tester.tap(find.text('Join another family'));
+    await tester.tap(find.text('Join another'));
     await tester.pumpAndSettle();
     expect(find.byType(HalfApprovedShell), findsOneWidget);
     expect(find.byType(EnterFamilyCodeScreen), findsNothing);
@@ -414,7 +504,7 @@ void main() {
     await pumpSmall(
         tester, Scaffold(body: FamilyPlacesView(api: api, profile: true)),
         language: 'en', dark: false, scale: 1);
-    await tester.tap(find.text('Join another family'));
+    await tester.tap(find.text('Join another'));
     await tester.pumpAndSettle();
     expect(find.byType(EnterFamilyCodeScreen), findsOneWidget);
     Navigator.of(tester.element(find.byType(EnterFamilyCodeScreen)))

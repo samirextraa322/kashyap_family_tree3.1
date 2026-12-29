@@ -19,6 +19,7 @@ import '../start/start_family_screen.dart';
 import 'enter_family_code_screen.dart';
 import 'family_code_chat_screen.dart';
 import 'family_code_tree_view.dart';
+import '../tree_graph.dart' show treeGold;
 
 /// Page 5 (`code-5-waiting.png`): The half-approved app shell with all 5 tabs
 /// (Home, Events, Tree, Community, Profile) strictly read-only to what the
@@ -344,8 +345,8 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
       Expanded(child: ListView(padding: const EdgeInsets.all(20), children: [
         card([
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            HeritageAvatar(name: _request.requesterDisplayName(nepali: context.usesNepali), size: 64),
-            Padding(padding: const EdgeInsets.all(20), child: Icon(Icons.schedule_outlined, color: context.colors.muted)),
+            HeritageAvatar(name: current?.own(context.usesNepali) ?? _request.requesterDisplayName(nepali: context.usesNepali), size: 64),
+            SizedBox(width: 80, height: 40, child: Stack(alignment: Alignment.center, children: [const DottedHorizontalLine(width: 80), Icon(Icons.schedule_outlined, color: treeGold(context))])),
             HeritageAvatar(name: family.characters.first, size: 64),
           ]),
           const SizedBox(height: 16),
@@ -366,7 +367,7 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
           Text(copy(ne: 'परिवारका व्यवस्थापकले तपाईंको नाम र फोटो जाँच्नुहुन्छ।', en: 'A family admin checks your name and photo.')),
         ]),
         const SizedBox(height: 20),
-        FilledButton(onPressed: () => Navigator.maybePop(context), child: Text(copy(ne: 'आफ्नो परिवारमा फर्कनुहोस्', en: currentName == null ? 'Go back to your family' : 'Go back to $currentName'))),
+        FilledButton(onPressed: () => Navigator.maybePop(context), child: Text(copy(ne: currentName == null ? 'आफ्नो परिवारमा फर्कनुहोस्' : '$currentNameमा फर्कनुहोस्', en: currentName == null ? 'Go back to your family' : 'Go back to $currentName'))),
         const SizedBox(height: 12),
         OutlinedButton(onPressed: _busy ? null : _withdraw, child: Text(copy(ne: 'अनुरोध रद्द गर्नुहोस्', en: 'Cancel this request'))),
         const SizedBox(height: 12),

@@ -448,7 +448,7 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
                         FamilyPrimaryButton(
                           buttonKey: const Key('fcjoin-see-tree'),
                           label: copy(
-                            ne: 'वंशवृक्ष हेर्नुहोस्',
+                            ne: widget.api.familyPlaces.places.isEmpty ? 'वंशवृक्ष हेर्नुहोस्' : '${preview.familyName(nepali: true)}मा जोडिन अनुरोध गर्नुहोस्',
                             en: widget.api.familyPlaces.places.isEmpty ? 'See the family tree' : 'Ask to join ${preview.familyName(nepali: false)}',
                           ),
                           onPressed: _busy ? null : _openTree,

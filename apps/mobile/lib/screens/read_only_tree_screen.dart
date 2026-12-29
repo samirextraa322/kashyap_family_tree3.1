@@ -922,7 +922,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                   actions: [_menu(context), ...widget.actions],
                   child: PageTitle(title, subtitle: subtitle, showLogo: back == null, compact: true)),
           if (widget.apiService.familyPlaces.several)
-            Card(margin: const EdgeInsets.fromLTRB(20, 0, 20, 12), child: Padding(
+            Card(margin: const EdgeInsets.fromLTRB(20, 0, 20, 4), child: Padding(
               padding: const EdgeInsets.all(12), child: FamilyPlaceTitle(api: widget.apiService, legacy: const SizedBox.shrink()))),
           Expanded(
               child: MediaQuery.removePadding(
@@ -2103,6 +2103,11 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         shown.right, me.center.dx);
     var dy = place(math.max(0, viewport.size.height - 20), graph.size.height,
         shown.top, shown.bottom, me.center.dy);
+    // Keep a fully visible small tree close to the family switch bar.
+    if (widget.asTab && widget.apiService.familyPlaces.several &&
+        graph.size.height * scale <= viewport.size.height - 20) {
+      dy = 8;
+    }
     final canAdd =
         widget.apiService.authToken != null && _treeRoot?.nameOnly != true;
     if (canAdd) {

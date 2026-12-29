@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../screens/family_code_join/family_code_tree_view.dart';
 import 'package:flutter/material.dart';
 import 'profile_photo_editor.dart';
 import '../localization/launch_copy.dart';
@@ -117,7 +118,9 @@ class _FamilyPlacesViewState extends State<FamilyPlacesView> {
                   preserveExistingFamily: true,
                   onApproved: () async {
                     try {
-                      if (widget.api.pushSessionGeneration == session) await loadMyFamilies(widget.api);
+                      if (widget.api.pushSessionGeneration == session) {
+                        await loadMyFamilies(widget.api);
+                      }
                     } catch (error) {
                       if (mounted &&
                           widget.api.pushSessionGeneration == session) {
@@ -140,37 +143,78 @@ class _FamilyPlacesViewState extends State<FamilyPlacesView> {
     final role = switch (place.placeRole) {
       'OWNER' => context.launchText(ne: 'प्रमुख', en: 'Owner'),
       'ADMIN' => context.launchText(ne: 'व्यवस्थापक', en: 'Admin'),
-      'BRANCH_ADMIN' => context.launchText(ne: 'शाखा व्यवस्थापक', en: 'Branch admin'),
+      'BRANCH_ADMIN' =>
+        context.launchText(ne: 'शाखा व्यवस्थापक', en: 'Branch admin'),
       'MEMBER' => context.launchText(ne: 'सदस्य', en: 'Member'),
       'WAITING' => context.launchText(ne: 'पर्खँदै', en: 'Waiting'),
       _ => null,
     };
-    if (name == null || name.trim().isEmpty || role == null) return null;
+    if (name == null || name.trim().isEmpty || role == null) {
+      return place.visiblePeopleCount == null
+          ? null
+          : Text(context.launchText(
+              ne: '${localDigits('${place.visiblePeopleCount}', nepali: true)} जना',
+              en: '${place.visiblePeopleCount} people'));
+    }
     final count = place.visiblePeopleCount;
-    final people = count == null ? '' : context.launchText(ne: ' · ${localDigits('$count', nepali: true)} जना', en: ' · $count people');
-    return Text(context.launchText(ne: 'तपाईं $name · $role$people', en: 'You are $name · $role$people'),
-      style: Theme.of(context).textTheme.bodySmall?.copyWith(color: context.colors.muted));
+    final people = count == null
+        ? ''
+        : context.launchText(
+            ne: ' · ${localDigits('$count', nepali: true)} जना',
+            en: ' · $count people');
+    return Text(
+        context.launchText(
+            ne: 'तपाईं $name · $role$people',
+            en: 'You are $name · $role$people'),
+        style: Theme.of(context)
+            .textTheme
+            .bodySmall
+            ?.copyWith(color: context.colors.muted));
   }
 
   Future<void> _picture(FamilyPlace place, bool remove) async {
     final session = widget.api.pushSessionGeneration;
-    setState(() { _busy = true; _error = null; });
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
       if (remove) {
-        await widget.api.withFamily(place.familyId, () => widget.api.requestJson('/families/${place.familyId}/picture', method: 'DELETE'));
-        if (widget.api.pushSessionGeneration == session) await loadMyFamilies(widget.api);
+        await widget.api.withFamily(
+            place.familyId,
+            () => widget.api.requestJson('/families/${place.familyId}/picture',
+                method: 'DELETE'));
+        if (widget.api.pushSessionGeneration == session) {
+          await loadMyFamilies(widget.api);
+        }
       } else {
         if (!mounted) return;
-        await Navigator.push<void>(context, MaterialPageRoute(builder: (context) => Scaffold(
-          appBar: AppBar(title: Text(context.launchText(ne: 'परिवारको फोटो', en: 'Family photo'))),
-          body: SingleChildScrollView(padding: const EdgeInsets.all(20), child: ProfilePhotoEditor(
-            api: widget.api, familyId: place.familyId, displayName: place.name(context.usesNepali), friendly: true)))));
-        if (widget.api.pushSessionGeneration == session) await loadMyFamilies(widget.api);
+        await Navigator.push<void>(
+            context,
+            MaterialPageRoute(
+                builder: (context) => Scaffold(
+                    appBar: AppBar(
+                        title: Text(context.launchText(
+                            ne: 'परिवारको फोटो', en: 'Family photo'))),
+                    body: SingleChildScrollView(
+                        padding: const EdgeInsets.all(20),
+                        child: ProfilePhotoEditor(
+                            api: widget.api,
+                            familyId: place.familyId,
+                            displayName: place.name(context.usesNepali),
+                            friendly: true)))));
+        if (widget.api.pushSessionGeneration == session) {
+          await loadMyFamilies(widget.api);
+        }
       }
     } catch (error) {
-      if (mounted && widget.api.pushSessionGeneration == session) setState(() => _error = familyError(error, nepali: context.usesNepali));
+      if (mounted && widget.api.pushSessionGeneration == session) {
+        setState(() => _error = familyError(error, nepali: context.usesNepali));
+      }
     } finally {
-      if (mounted && widget.api.pushSessionGeneration == session) setState(() => _busy = false);
+      if (mounted && widget.api.pushSessionGeneration == session) {
+        setState(() => _busy = false);
+      }
     }
   }
 
@@ -180,46 +224,121 @@ class _FamilyPlacesViewState extends State<FamilyPlacesView> {
       builder: (context, _) {
         final places = widget.api.familyPlaces;
         final copy = context.launchText;
+        final largeText = MediaQuery.textScalerOf(context).scale(14) > 20;
         if (!places.supported) return const SizedBox.shrink();
         return Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (places.several || (widget.profile && places.places.isNotEmpty)) ...[
+              if (places.several ||
+                  (widget.profile && places.places.isNotEmpty)) ...[
                 Semantics(
                     header: true,
-                    child: Text(copy(ne: 'मेरा परिवारहरू', en: 'My families'),
-                        style: Theme.of(context).textTheme.titleLarge)),
+                    child: Row(children: [
+                      Expanded(
+                          child: Text(
+                              copy(ne: 'मेरा परिवारहरू', en: 'My families'),
+                              style: Theme.of(context).textTheme.titleLarge)),
+                      if (widget.profile)
+                        TextButton(
+                            onPressed: _busy ? null : _join,
+                            child: Text(copy(
+                                ne: 'अर्कोमा जोडिनुहोस्', en: 'Join another')))
+                    ])),
                 for (final place in places.places) ...[
                   Padding(
                     padding: const EdgeInsets.only(top: 14),
-                    child: Card(child: Padding(padding: const EdgeInsets.all(12), child: ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      minLeadingWidth: 48,
-                      horizontalTitleGap: 12,
-                      minVerticalPadding: 8,
-                      leading: _FamilyPicture(api: widget.api, place: place),
-                      title: Text(place.name(context.usesNepali) ?? copy(ne: 'परिवार', en: 'Family'),
-                        style: Theme.of(context).textTheme.titleMedium),
-                      subtitle: _description(context, place),
-                      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                        if (place.familyId == places.chosenFamilyId)
-                          Icon(Icons.check, size: 20, color: context.colors.muted,
-                            semanticLabel: copy(ne: 'छानिएको', en: 'Selected')),
-                        if (widget.profile) PopupMenuButton<String>(
-                          enabled: !_busy,
-                          tooltip: copy(ne: 'परिवारका विकल्प', en: 'Family options'),
-                          icon: const Icon(Icons.more_horiz_outlined, size: 24),
-                          onSelected: (value) => value == 'leave' ? _act(place, leave: true) : _picture(place, value == 'remove'),
-                          itemBuilder: (_) => [
-                            if (place.canEditPicture) ...[
-                              PopupMenuItem(value: 'picture', child: Text(copy(ne: 'परिवारको फोटो', en: 'Family photo'))),
-                              if (place.photoUrl != null) PopupMenuItem(value: 'remove', child: Text(copy(ne: 'फोटो हटाउनुहोस्', en: 'Remove photo'))),
-                            ],
-                            PopupMenuItem(value: 'leave', child: Text(copy(ne: 'परिवार छोड्नुहोस्', en: 'Leave family'))),
-                          ]),
-                      ]),
-                      onTap: _busy ? null : () => _act(place)))),
+                    child: Card(
+                        child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: ListTile(
+                                contentPadding: EdgeInsets.zero,
+                                minLeadingWidth: 48,
+                                horizontalTitleGap: 12,
+                                minVerticalPadding: 8,
+                                leading: _FamilyPicture(
+                                    api: widget.api, place: place),
+                                title: Text(
+                                    place.name(context.usesNepali) ??
+                                        copy(ne: 'परिवार', en: 'Family'),
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium),
+                                subtitle: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      if (_description(context, place)
+                                          case final description?)
+                                        description,
+                                      if (largeText &&
+                                          place.familyId ==
+                                              places.chosenFamilyId)
+                                        _PlaceStatus(
+                                            label: copy(
+                                                ne: 'अहिले खुला',
+                                                en: 'Open now')),
+                                      if (largeText &&
+                                          place.placeRole == 'WAITING' &&
+                                          place.familyId !=
+                                              places.chosenFamilyId)
+                                        _PlaceStatus(
+                                            label: copy(
+                                                ne: 'पर्खँदै', en: 'Waiting'))
+                                    ]),
+                                trailing: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (!largeText &&
+                                          place.familyId ==
+                                              places.chosenFamilyId)
+                                        _PlaceStatus(
+                                            label: copy(
+                                                ne: 'अहिले खुला',
+                                                en: 'Open now')),
+                                      if (!largeText &&
+                                          place.placeRole == 'WAITING' &&
+                                          place.familyId !=
+                                              places.chosenFamilyId)
+                                        _PlaceStatus(
+                                            label: copy(
+                                                ne: 'पर्खँदै', en: 'Waiting')),
+                                      if (widget.profile)
+                                        PopupMenuButton<String>(
+                                            enabled: !_busy,
+                                            tooltip: copy(
+                                                ne: 'परिवारका विकल्प',
+                                                en: 'Family options'),
+                                            icon: const Icon(
+                                                Icons.more_horiz_outlined,
+                                                size: 24),
+                                            onSelected: (value) => value ==
+                                                    'leave'
+                                                ? _act(place, leave: true)
+                                                : _picture(
+                                                    place, value == 'remove'),
+                                            itemBuilder: (_) => [
+                                                  if (place.canEditPicture) ...[
+                                                    PopupMenuItem(
+                                                        value: 'picture',
+                                                        child: Text(copy(
+                                                            ne: 'परिवारको फोटो',
+                                                            en: 'Family photo'))),
+                                                    if (place.photoUrl != null)
+                                                      PopupMenuItem(
+                                                          value: 'remove',
+                                                          child: Text(copy(
+                                                              ne: 'फोटो हटाउनुहोस्',
+                                                              en: 'Remove photo'))),
+                                                  ],
+                                                  PopupMenuItem(
+                                                      value: 'leave',
+                                                      child: Text(copy(
+                                                          ne: 'परिवार छोड्नुहोस्',
+                                                          en: 'Leave family'))),
+                                                ]),
+                                    ]),
+                                onTap: _busy ? null : () => _act(place)))),
                   ),
                 ],
               ],
@@ -230,11 +349,28 @@ class _FamilyPlacesViewState extends State<FamilyPlacesView> {
               if (_error != null)
                 Semantics(liveRegion: true, child: Text(_error!)),
               const SizedBox(height: 14),
-              if (!widget.profile) Padding(padding: const EdgeInsets.symmetric(vertical: 16), child: Text(copy(ne: 'प्रत्येक परिवार गोप्य र अलग रहन्छ।', en: 'Each family stays private and separate'), style: Theme.of(context).textTheme.bodySmall)),
-              FilledButton(onPressed: _busy ? null : _join, child: Text(copy(ne: 'अर्को परिवारमा जोडिनुहोस्', en: 'Join another family'))),
+              if (!widget.profile)
+                Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    child: Text(
+                        copy(
+                            ne: 'प्रत्येक परिवार गोप्य र अलग रहन्छ।',
+                            en: 'Each family stays private and separate'),
+                        style: Theme.of(context).textTheme.bodySmall)),
+              if (!widget.profile)
+                FilledButton(
+                    onPressed: _busy ? null : _join,
+                    child: Text(copy(
+                        ne: 'अर्को परिवारमा जोडिनुहोस्',
+                        en: 'Join another family'))),
               if (places.several && !widget.profile) ...[
                 const SizedBox(height: 12),
-                OutlinedButton(onPressed: _busy ? null : () => openStartFamily(context, widget.api), child: Text(copy(ne: 'परिवार सुरु गर्नुहोस्', en: 'Start a family'))),
+                OutlinedButton(
+                    onPressed: _busy
+                        ? null
+                        : () => openStartFamily(context, widget.api),
+                    child: Text(copy(
+                        ne: 'परिवार सुरु गर्नुहोस्', en: 'Start a family'))),
               ],
             ]);
       });
@@ -253,30 +389,59 @@ class FamilyPlaceTitle extends StatelessWidget {
         final chosen = places.places
             .where((p) => p.familyId == places.chosenFamilyId)
             .firstOrNull;
-        return Tooltip(
-            message: context.launchText(
-                ne: 'परिवार बदल्नुहोस्', en: 'Switch family'),
-            child: TextButton(
-                style:
-                    TextButton.styleFrom(foregroundColor: context.colors.text, padding: EdgeInsets.zero, alignment: Alignment.centerLeft),
-                onPressed: () => showModalBottomSheet<void>(
-                    context: context,
-                    isScrollControlled: true,
-                    useSafeArea: true,
-                    builder: (_) => SafeArea(
-                        child: SingleChildScrollView(
-                            padding: const EdgeInsets.all(20),
-                            child: FamilyPlacesView(api: api)))),
-                child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(child: Text(
-                          chosen?.name(context.usesNepali) ??
-                              context.launchText(ne: 'परिवार', en: 'Family'),
-                          maxLines: 1, overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleLarge)),
-                      const Icon(Icons.expand_more, size: 20)
-                    ])));
+        void open() => showModalBottomSheet<void>(
+            context: context,
+            isScrollControlled: true,
+            useSafeArea: true,
+            builder: (_) => SafeArea(
+                child: SingleChildScrollView(
+                    clipBehavior: Clip.none,
+                    padding: const EdgeInsets.fromLTRB(20, 28, 20, 20),
+                    child: FamilyPlacesView(api: api))));
+        final own = chosen?.own(context.usesNepali);
+        final role = switch (chosen?.placeRole) {
+          'OWNER' => context.launchText(ne: 'प्रमुख', en: 'Owner'),
+          'ADMIN' => context.launchText(ne: 'व्यवस्थापक', en: 'Admin'),
+          'BRANCH_ADMIN' =>
+            context.launchText(ne: 'शाखा व्यवस्थापक', en: 'Branch admin'),
+          'MEMBER' => context.launchText(ne: 'सदस्य', en: 'Member'),
+          _ => null,
+        };
+        return InkWell(
+            onTap: open,
+            child: Row(children: [
+              if (chosen != null) _FamilyPicture(api: api, place: chosen),
+              const SizedBox(width: 10),
+              Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                    Text(
+                        chosen?.name(context.usesNepali) ??
+                            context.launchText(ne: 'परिवार', en: 'Family'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleMedium),
+                    if (own != null && role != null)
+                      Text(
+                          context.launchText(
+                              ne: 'तपाईं $own · $role',
+                              en: 'You are $own · $role'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall),
+                  ])),
+              const SizedBox(width: 6),
+              TextButton(
+                  onPressed: open,
+                  style: TextButton.styleFrom(
+                      backgroundColor: context.colors.field,
+                      padding: const EdgeInsets.symmetric(horizontal: 10)),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Text(context.launchText(ne: 'बदल्नुहोस्', en: 'Switch')),
+                    const Icon(Icons.expand_more, size: 18)
+                  ])),
+            ]));
       });
 }
 
@@ -287,6 +452,7 @@ class _FamilyPicture extends StatefulWidget {
   @override
   State<_FamilyPicture> createState() => _FamilyPictureState();
 }
+
 class _FamilyPictureState extends State<_FamilyPicture> {
   MemoryImage? _image;
   Timer? _retry;
@@ -299,22 +465,34 @@ class _FamilyPictureState extends State<_FamilyPicture> {
     _image = null;
     if (url == null) return;
     try {
-      final bytes = await widget.api.downloadFamilyPicture(widget.place.familyId, url);
+      final bytes =
+          await widget.api.downloadFamilyPicture(widget.place.familyId, url);
       if (!mounted || generation != _generation) return;
       setState(() => _image = MemoryImage(bytes));
     } catch (_) {
       if (mounted && generation == _generation && attempt < 2) {
-        _retry = Timer(const Duration(seconds: 3), () => unawaited(_load(attempt + 1)));
+        _retry = Timer(
+            const Duration(seconds: 3), () => unawaited(_load(attempt + 1)));
       }
     }
   }
+
   @override
-  void initState() { super.initState(); unawaited(_load()); }
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
   @override
   void didUpdateWidget(_FamilyPicture old) {
     super.didUpdateWidget(old);
-    if (old.place.familyId != widget.place.familyId || old.place.photoUrl != widget.place.photoUrl || old.place.placeVersion != widget.place.placeVersion) unawaited(_load());
+    if (old.place.familyId != widget.place.familyId ||
+        old.place.photoUrl != widget.place.photoUrl ||
+        old.place.placeVersion != widget.place.placeVersion) {
+      unawaited(_load());
+    }
   }
+
   @override
   void dispose() {
     _generation++;
@@ -322,8 +500,27 @@ class _FamilyPictureState extends State<_FamilyPicture> {
     _image?.evict();
     super.dispose();
   }
+
   @override
-  Widget build(BuildContext context) => HeritageAvatar(
-    name: (widget.place.name(context.usesNepali) ?? '?').characters.first,
-    size: 48, photo: _image);
+  Widget build(BuildContext context) => widget.place.placeRole == 'WAITING'
+      ? FamilyCodeFaceCircle(
+          name: widget.place.name(context.usesNepali) ?? '?',
+          toneKey: widget.place.familyId,
+          size: 48,
+          waiting: true)
+      : HeritageAvatar(
+          name: (widget.place.name(context.usesNepali) ?? '?').characters.first,
+          size: 48,
+          photo: _image);
+}
+
+class _PlaceStatus extends StatelessWidget {
+  const _PlaceStatus({required this.label});
+  final String label;
+  @override
+  Widget build(BuildContext context) => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+          color: context.colors.field, borderRadius: BorderRadius.circular(20)),
+      child: Text(label, style: Theme.of(context).textTheme.labelSmall));
 }
