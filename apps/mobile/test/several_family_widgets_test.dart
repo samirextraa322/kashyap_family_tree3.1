@@ -117,6 +117,7 @@ void main() {
           'familyId': foundation.b,
           'nameEnglish': 'Hill family',
           'placeRole': 'WAITING',
+          'ownName': 'Anita Rai',
           'visiblePeopleCount': 18
         },
       ]
@@ -126,13 +127,53 @@ void main() {
     expect(find.text('Open now'), findsOneWidget);
     expect(find.text('Waiting'), findsOneWidget);
     expect(find.text('34 people'), findsOneWidget);
-    expect(find.text('18 people'), findsOneWidget);
+    expect(find.text('You are Anita Rai · 18 people'), findsOneWidget);
+    expect(find.textContaining('Anita Rai · Waiting'), findsNothing);
+    expect(find.text('H'), findsOneWidget);
+    expect(find.text('HF'), findsNothing);
     expect(
         tester
             .widget<FamilyCodeFaceCircle>(find.byType(FamilyCodeFaceCircle))
             .waiting,
         isTrue);
   });
+
+  for (final look in looks) {
+    testWidgets('R16 waiting has one label and one family letter ${look.name}',
+        (tester) async {
+      final api = foundation.makeApi((_) async => foundation.answer({}));
+      await api.familyPlaces.capability(true);
+      await api.familyPlaces.acceptDirectory({
+        'families': [
+          {
+            'familyId': foundation.a,
+            'nameEnglish': 'Karki family',
+            'nameNepali': 'कार्की परिवार',
+            'isActive': true,
+          },
+          {
+            'familyId': foundation.b,
+            'nameEnglish': 'Anita family',
+            'nameNepali': 'अनिता परिवार',
+            'ownName': 'Anita Rai',
+            'ownNameNepali': 'अनिता राई',
+            'placeRole': 'WAITING',
+            'visiblePeopleCount': 18,
+          },
+        ],
+      });
+      await pumpSmall(tester, Scaffold(body: FamilyPlacesView(api: api)),
+          language: look.language, dark: look.dark);
+      final nepali = look.language == 'ne';
+      expect(find.text(nepali ? 'पर्खँदै' : 'Waiting'), findsOneWidget);
+      expect(find.textContaining(nepali ? 'अनिता राई' : 'Anita Rai'),
+          findsOneWidget);
+      expect(find.text(nepali ? 'अ' : 'A'), findsOneWidget);
+      expect(find.text('AF'), findsNothing);
+      expect(find.text('K'), nepali ? findsNothing : findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('R14 family picture removal is in owner menu only',
       (tester) async {

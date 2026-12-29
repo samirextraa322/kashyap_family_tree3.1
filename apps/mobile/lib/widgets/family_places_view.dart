@@ -146,10 +146,11 @@ class _FamilyPlacesViewState extends State<FamilyPlacesView> {
       'BRANCH_ADMIN' =>
         context.launchText(ne: 'शाखा व्यवस्थापक', en: 'Branch admin'),
       'MEMBER' => context.launchText(ne: 'सदस्य', en: 'Member'),
-      'WAITING' => context.launchText(ne: 'पर्खँदै', en: 'Waiting'),
       _ => null,
     };
-    if (name == null || name.trim().isEmpty || role == null) {
+    if (name == null ||
+        name.trim().isEmpty ||
+        role == null && place.placeRole != 'WAITING') {
       return place.visiblePeopleCount == null
           ? null
           : Text(context.launchText(
@@ -162,10 +163,11 @@ class _FamilyPlacesViewState extends State<FamilyPlacesView> {
         : context.launchText(
             ne: ' · ${localDigits('$count', nepali: true)} जना',
             en: ' · $count people');
+    final roleLabel = role == null ? '' : ' · $role';
     return Text(
         context.launchText(
-            ne: 'तपाईं $name · $role$people',
-            en: 'You are $name · $role$people'),
+            ne: 'तपाईं $name$roleLabel$people',
+            en: 'You are $name$roleLabel$people'),
         style: Theme.of(context)
             .textTheme
             .bodySmall
@@ -506,6 +508,8 @@ class _FamilyPictureState extends State<_FamilyPicture> {
       ? FamilyCodeFaceCircle(
           name: widget.place.name(context.usesNepali) ?? '?',
           toneKey: widget.place.familyId,
+          initialsOverride:
+              (widget.place.name(context.usesNepali) ?? '?').characters.first,
           size: 48,
           waiting: true)
       : HeritageAvatar(
