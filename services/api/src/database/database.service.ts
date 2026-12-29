@@ -90,7 +90,10 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     try {
       const client = await this.pool.connect();
       this.logger.log('DATABASE_CONNECTED');
-      client.release();
+      try {
+        const setting = await client.query<{ jit: string }>('SHOW jit');
+        if (setting.rows[0]?.jit === 'on') this.logger.warn('DATABASE_JIT_ON: apply migration 172 and recycle database pool connections');
+      } finally { client.release(); }
       this.isMemoryDb = false;
       this.isConnected = true;
     } catch (err) {

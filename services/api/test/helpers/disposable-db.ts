@@ -168,6 +168,15 @@ export async function createDisposableDatabase(
     }
   }
   if (!fromTemplate) await adminClient.query(`CREATE DATABASE "${isoDbName}";`);
+  // CREATE DATABASE ... TEMPLATE does not copy pg_db_role_setting defaults.
+  // Reuse the application migration before opening any test/application connection.
+  if (!skipMigrations && (!applyMigrationsUpTo || applyMigrationsUpTo >= '172')) {
+    const settings = new Client({ host, port, user, password, database: isoDbName });
+    try {
+      await settings.connect();
+      await settings.query(fs.readFileSync(path.join(MIGRATIONS_DIR, '172_database_jit.sql'), 'utf8'));
+    } finally { await settings.end(); }
+  }
   await adminClient.end();
 
   // Synchronize DB_HOST, DB_NAME, and DATABASE_URL environment variables

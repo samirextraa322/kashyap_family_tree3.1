@@ -11,7 +11,7 @@ import { join } from 'path';
 const planners:ReadonlyArray<'default'|'hash-off'|'nest-off'|'generic'>=process.env.SEVERAL_SPEED_VARIANTS==='1'
   ? ['default','hash-off','nest-off','generic'] : ['default'];
 
-/** Fictional five-generation trees; the session must really support LLVM JIT. */
+/** Fictional five-generation trees; use the application database defaults. */
 describe.each([3,6])('R13 feed families: %i', familyCount => {
 describe.each(['fresh','empty-analyzed','analyzed'] as const)('R13 feed planner: %s', state => {
   let f: Awaited<ReturnType<typeof privacyApp>>;
@@ -75,11 +75,7 @@ describe.each(['fresh','empty-analyzed','analyzed'] as const)('R13 feed planner:
     let active=0,maxActive=0;
     try {
       await client.query("SET statement_timeout='5s'");
-      await client.query('SET jit=on');await client.query('SET jit_above_cost=0');
-      // A diagnostic run may exercise SQL without JIT, but can never be reported as JIT proof.
-      if(process.env.SEVERAL_SPEED_NO_JIT!=='1' && !(await client.query<{available:boolean}>('SELECT pg_jit_available() AS available')).rows[0].available) {
-        throw new Error('R13-SPEED requires JIT-capable PostgreSQL: pg_jit_available() is false');
-      }
+      expect((await client.query<{jit:string}>('SHOW jit')).rows[0].jit).toBe('off');
       if(planner==='hash-off')await client.query('SET enable_hashjoin=off');
       if(planner==='nest-off')await client.query('SET enable_nestloop=off');
       if(planner==='generic')await client.query('SET plan_cache_mode=force_generic_plan');
@@ -104,13 +100,10 @@ describe.each(['fresh','empty-analyzed','analyzed'] as const)('R13 feed planner:
           if(data) {
             if(directory)mkdirSync(directory,{recursive:true});
             // Keep the same five-second bound even for diagnostics of a cancelled query.
-            if(elapsed===undefined)await client.query('SET jit=off');
-            try {
-              const plan=await client.query('EXPLAIN (ANALYZE, SETTINGS, FORMAT JSON) '+sql,params);
-              const report=plan.rows[0]['QUERY PLAN'][0];
-              console.info('R13-SPEED-PLAN',familyCount,state,planner,label,JSON.stringify({planningMs:report['Planning Time'],jit:report.JIT??null,executionMs:report['Execution Time'],settings:report.Settings}));
-              if(directory)writeFileSync(join(directory,`${familyCount}-${state}-${planner}-${label}-${times.length}.json`),JSON.stringify(plan.rows[0]['QUERY PLAN'],null,2));
-            } finally {if(elapsed===undefined)await client.query('SET jit=on');}
+            const plan=await client.query('EXPLAIN (ANALYZE, SETTINGS, FORMAT JSON) '+sql,params);
+            const report=plan.rows[0]['QUERY PLAN'][0];
+            console.info('R13-SPEED-PLAN',familyCount,state,planner,label,JSON.stringify({planningMs:report['Planning Time'],jit:report.JIT??null,executionMs:report['Execution Time'],settings:report.Settings}));
+            if(directory)writeFileSync(join(directory,`${familyCount}-${state}-${planner}-${label}-${times.length}.json`),JSON.stringify(plan.rows[0]['QUERY PLAN'],null,2));
           }
         }
       });
@@ -134,7 +127,6 @@ describe.each(['fresh','empty-analyzed','analyzed'] as const)('R13 feed planner:
         FROM application_settings WHERE setting_key IN ('visibility.relatives_generations','visibility.family_line_generations'))`;
     interface CircleRow {family_id:string;links:Array<{kind:string;a:string;b:string}>;around_links:Array<{kind:string;a:string;b:string}>;subjects:Array<{id:string;profile_visibility:string;deceased:boolean;living_minor:boolean;show_in_family_line:boolean}>}
     await f.db.transaction(async tx=>{
-      await tx.query('SET LOCAL jit=off');
       const batched=(await tx.query<CircleRow>(`${prefix} SELECT * FROM (${severalCircleSetsSql()}) sets`,[account])).rows;
       const canonical=(await tx.query<CircleRow>(`${prefix} SELECT m.family_id,c.* FROM live m CROSS JOIN reach CROSS JOIN LATERAL (${severalCircleDataSql()}) c`,[account])).rows;
       const edges=(rows:CircleRow['links'])=>rows.map(r=>[r.kind,r.a,r.b].join(':')).sort();
@@ -160,8 +152,6 @@ describe.each(['fresh','empty-analyzed','analyzed'] as const)('R13 feed planner:
           setRequestPlace({accountId:reader,familyId:family,personId:reader===account?people[298]:people[299]});
           await f.db.transaction(async tx=>{
             await tx.query("SET LOCAL statement_timeout='5s'");
-            // Compare the old policy's results independently of its JIT compilation cost.
-            await tx.query('SET LOCAL jit=off');
             const canonical=(await tx.query<{person_id:string}>(hiddenPersonsSql('$1::uuid'),[reader])).rows.map(r=>r.person_id).sort();
             const batched=(await tx.query<{person_id:string}>(hiddenPersonsSql('$1::uuid',true),[reader])).rows.map(r=>r.person_id).sort();
             expect(batched).toEqual(canonical);expect(batched.length).toBeGreaterThan(0);
