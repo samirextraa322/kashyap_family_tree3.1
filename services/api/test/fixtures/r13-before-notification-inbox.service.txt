@@ -1,0 +1,305 @@
+// Verbatim imports, helpers and tested methods from 868ba6ed; class shell only.
+import { noticeFamilyAccessSql, noticeSelectedSql } from './notice-family';
+import { chatFamilySql } from '../chat';
+import { accountPersonSql, familySqlScopeEnabled, selectedFamilySql } from '../../common/family/request-place';
+import { FAMILY_NOTICES, isFamilyNotice } from '../../database/repositories/family-notices';
+import { BadRequestException, Injectable, NotFoundException, Optional, Inject, forwardRef } from '@nestjs/common';
+import { AnalyticsEventName } from '@kashyap/contracts';
+import { AnalyticsService, classifyPushKind, lagBucket } from '../analytics';
+import { DatabaseService } from '../../database/database.service';
+import { branchHidden } from '../../database/repositories/branch-wall';
+import { broadcastEligibility } from './broadcast-eligibility';
+import { calendarNoticeEligibility, syncLateClaimerCalendarInbox } from '../calendar/calendar-eligibility';
+import { BIRTHDAY_ACTION, BIRTHDAY_MESSAGE, birthdayNoticePersonId, birthdayNoticeStillValid, eventManageability, validateViewerTimeZone,
+  REMEMBRANCE_MESSAGE, isRemembranceAction, remembranceNoticeStillValid, eventNoticeDetail } from '../calendar';
+import { FamilyCirclesService } from '../genealogy';
+import { memberNames, type MemberName } from '../../common/names/member-names';
+import { relativeJoinedTexts } from './relative-joined-notices';
+import { requestNotices } from './request-notices';
+import { askingIsSettled, askingNotices, ASKING_ACTIONS } from './asking-notices';
+import { FamilyAddService } from '../change-requests';
+import { claimDisputeNotice, notificationCategoryEnabled } from './notification-policy';
+import { communityNoticeEligibility, POST_ANSWERED_ACTION, POST_COMMENTED_ACTION, postAnswers } from '../community/community-notice-eligibility';
+import { eligibleDirectConversationIds } from '../chat/direct-chat-safety';
+import { isSafetyNotice, SAFETY_NOTICES } from '../../database/repositories/safety-notices';
+import { ADDITION_FOR_ADMIN, ADDITION_FOR_BRANCH, ADDITION_NOT_CHECKED, CLAIM_FOR_ADMIN } from '../../database/repositories/addition-reviewers';
+const destinations: Record<Category, string> = { WORKFLOW: '/claims', CHAT: '/chat', EVENT: '/calendar', BROADCAST: '/broadcasts', BIRTHDAY: '/calendar', REMEMBRANCE: '/calendar' };
+function linkRequestInboxMessage(action: string): string {
+  switch (action) {
+    case 'LINK_REQUEST_REMINDER':
+      return 'एक आफन्तले अझै तपाईंको जवाफ पर्खिरहनुभएको छ। कृपया हेर्नुहोस्। (A relative is still waiting for your answer. Please look.)';
+    case 'LINK_REQUEST_PROPOSED':
+      return 'एक नातेदारले तपाईंसँग वंशवृक्षमा जोडिन अनुरोध पठाएका छन्। (A relative asked to link with you)';
+    case 'LINK_REQUEST_ACCEPTED':
+      return 'तपाईंको पारिवारिक सम्बन्ध अनुरोधमा स्वीकृति प्राप्त भएको छ। (A family link request was accepted by the other party)';
+    case 'LINK_REQUEST_COMMITTED':
+      return 'पारिवारिक सम्बन्ध अनुरोध पूरा भएको छ। (A family link request was completed)';
+    case 'LINK_REQUEST_NEEDS_REVIEW':
+      return 'पारिवारिक सम्बन्ध अनुरोध प्रमाणिकरण समीक्षाको लागि पठाइएको छ। (A family link request was sent for verifier review)';
+    case 'LINK_REQUEST_DECLINED':
+      return 'पारिवारिक सम्बन्ध अनुरोध अस्वीकार गरिएको छ। (A family link request was declined)';
+    case 'LINK_REQUEST_WITHDRAWN':
+      return 'पारिवारिक सम्बन्ध अनुरोध फिर्ता लिइएको छ। (A family link request was withdrawn)';
+    case 'LINK_REQUEST_EXPIRED':
+      return '१४ दिन पूरा भएकाले पारिवारिक सम्बन्ध अनुरोधको म्याद सकिएको छ। (A family link request expired after 14 days)';
+    case 'LINK_REQUEST_REVERTED':
+      return 'पारिवारिक सम्बन्ध समीक्षामा फिर्ता गरिएको छ। (A family link was reverted after review)';
+    default:
+      return 'पारिवारिक सम्बन्ध अनुरोधमा अपडेट छ। (A family link request has an update)';
+  }
+}
+export const FAMILY_ADD_MESSAGE =
+  'नातेदारले तपाईंको परिवारमा कसैलाई थप्न चाहन्छन्। कृपया हेर्नुहोस्। (A relative wants to add someone to your family. Please check.)';
+export const FAMILY_ADD_NOT_RIGHT_MESSAGE =
+  'तपाईंको थप अहिले थपिएको छैन। अब परिवारको व्यवस्थापकले हेर्नुहुनेछ। (Your addition is not added yet. A family admin will look at it next.)';
+export const FAMILY_ADD_CONFIRMED_MESSAGE = 'तपाईंको थप पुष्टि भयो। (Your addition was confirmed)';
+export const FAMILY_ADD_NOT_CHECKED_MESSAGE =
+  'तपाईंको अनुरोध हेर्न सक्ने कोही नभएकाले राखिएन। (Nobody could check your request, so it was not kept.)';
+export const FAMILY_ADD_FOR_ADMIN_MESSAGE =
+  'परिवारमा थप्ने एउटा अनुरोध व्यवस्थापकको जाँचको पर्खाइमा छ। (An addition is waiting for a family admin to check.)';
+export const RELATIVE_INVITE_MESSAGES: Record<string, string> = {
+  RELATIVE_INVITE_TO_CONFIRM: 'तपाईंले पठाएको निम्तो कसैले खोल्नुभयो। कृपया हेर्नुहोस्। (Someone opened your invitation. Please check.)',
+  RELATIVE_INVITE_REMINDER: 'निम्तो खोल्ने व्यक्तिले अझै तपाईंको जवाफ पर्खिरहनुभएको छ। कृपया हेर्नुहोस्। (Someone is still waiting for you to confirm your invitation. Please look.)',
+  RELATIVE_INVITE_CONFIRMED: 'स्वागत छ! तपाईं परिवारमा जोडिनुभयो। (Welcome! You have joined your family.)',
+  RELATIVE_INVITE_DECLINED: 'यो निम्तो पुष्टि भएन। आफ्नो नातेदारलाई सोध्नुहोस् र नयाँ निम्तो माग्नुहोस्। (This invitation was not confirmed. Please ask your relative, and ask for a new one.)',
+};
+export function chatNoticeMessage(newValue?: Record<string, unknown> | null): string {
+  return newValue?.voice === true
+    ? 'नयाँ आवाज सन्देश आएको छ। (You have a new voice message)'
+    : 'नयाँ सन्देश आएको छ। (You have a new message)';
+}
+const RSVP_LABELS: Record<string, { ne: string; en: string }> = {
+  GOING: { ne: 'जानेछु', en: 'Going' },
+  MAYBE: { ne: 'सायद', en: 'Maybe' },
+  DECLINED: { ne: 'जान सक्दिन', en: 'Can’t go' },
+};
+export function formatRsvpNoticeTexts(
+  member: MemberName | undefined,
+  response: string | null | undefined,
+): { message: string; messageNe: string; messageEn: string } | null {
+  if (!member || !response) return null;
+  const label = RSVP_LABELS[response];
+  if (!label) return null;
+  const clean = (v: string | null | undefined): string | null => {
+    const t = v?.trim();
+    return t ? t : null;
+  };
+  const nameNe = clean(member.nepali) ?? clean(member.name) ?? clean(member.english);
+  const nameEn = clean(member.english) ?? clean(member.name) ?? clean(member.nepali);
+  if (!nameNe || !nameEn) return null;
+  const messageNe = `${nameNe}: ${label.ne}`;
+  const messageEn = `${nameEn}: ${label.en}`;
+  return { message: `${messageNe} (${messageEn})`, messageNe, messageEn };
+}
+export function chatLineTexts(unread: number, voice: boolean): { message: string; messageNe: string; messageEn: string } {
+  const digits = String(unread).replace(/\d/g, (d) => '०१२३४५६७८९'[Number(d)]);
+  const messageNe = unread === 0 ? 'नयाँ सन्देश छैन' : unread === 1 && voice ? 'नयाँ आवाज सन्देश' : `${digits} नयाँ सन्देश`;
+  const messageEn = unread === 0 ? 'No new messages' : unread === 1 ? (voice ? 'New voice message' : '1 new message') : `${unread} new messages`;
+  return { message: `${messageNe} (${messageEn})`, messageNe, messageEn };
+}
+export function eventNoticeTexts(
+  action: string, member: MemberName | undefined, detail: { ne: string; en: string } | null | undefined,
+): { ne: string; en: string } | null {
+  const nameNe = member?.nepali ?? member?.name ?? member?.english;
+  const nameEn = member?.english ?? member?.name ?? member?.nepali;
+  const said = (by: { ne: string; en: string }, plain: { ne: string; en: string }) => nameNe && nameEn ? by : plain;
+  if (action === 'CALENDAR_EVENT_UPDATED') {
+    const what = said({ ne: `${nameNe}ले यो कार्यक्रम बदल्नुभयो।`, en: `${nameEn} changed this event.` },
+      { ne: 'यो कार्यक्रम बदलियो।', en: 'This event was changed.' });
+    return detail ? { ne: `${what.ne} ${detail.ne}`, en: `${what.en} ${detail.en}` } : what;
+  }
+  if (action === 'CALENDAR_EVENT_CREATED') return said(
+    { ne: `${nameNe}ले यो कार्यक्रम थप्नुभयो।`, en: `${nameEn} added this event.` },
+    { ne: 'नयाँ कार्यक्रम थपियो।', en: 'This event was added.' });
+  if (action === 'CALENDAR_EVENT_CANCELLED') return detail ?? { ne: 'यो कार्यक्रम रद्द भयो।', en: 'This event was cancelled.' };
+  if (action === 'CALENDAR_EVENT_PHOTOS_ADDED') return said(
+    { ne: `${nameNe}ले नयाँ फोटो थप्नुभयो।`, en: `${nameEn} added new photos.` },
+    { ne: 'नयाँ फोटो थपिए।', en: 'New photos were added.' });
+  return null;
+}
+export function postAnsweredTexts(people: number): { message: string; messageNe: string; messageEn: string } {
+  const digits = String(people).replace(/\d/g, (d) => '०१२३४५६७८९'[Number(d)]);
+  const messageNe = `${digits} जनाले तपाईंको पोस्टमा जवाफ दिनुभयो`;
+  const messageEn = people === 1 ? '1 person answered your post' : `${people} people answered your post`;
+  return { message: `${messageNe} (${messageEn})`, messageNe, messageEn };
+}
+export function inboxTexts(message: string): { messageNe: string; messageEn: string } {
+  const match = /^([^()]*\p{Script=Devanagari}[^()]*?)\s*\(((?:(?!\p{Script=Devanagari})[^()])+)\)$/u.exec(message);
+  return match ? { messageNe: match[1], messageEn: match[2] } : { messageNe: message, messageEn: message };
+}
+const UUID_PATTERN = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+const CALENDAR_NOTICE_ACTIONS = new Set([
+  'CALENDAR_EVENT_CREATED',
+  'CALENDAR_EVENT_UPDATED',
+  'CALENDAR_EVENT_CANCELLED',
+  'CALENDAR_EVENT_REMINDER_DUE',
+  'CALENDAR_EVENT_RSVP_CHANGED',
+  'CALENDAR_EVENT_DAY_REMINDER',
+  'CALENDAR_EVENT_RSVP_REMINDER',
+  'CALENDAR_EVENT_PHOTOS_ADDED',
+]);
+export class NotificationInboxService {
+private visible(directIdsParameter: string, answeredParameter: string, hiddenParameter: string) { return `((n.category NOT IN ('WORKFLOW','BROADCAST') OR ${noticeFamilyAccessSql('n.recipient_user_id','n.family_id')}) AND ${selectedFamilySql() ? `(n.family_id IS NULL OR n.family_id=${selectedFamilySql()}) AND` : ''}
+    (cardinality(${hiddenParameter}::uuid[])=0 OR n.action IN (${Object.keys(FAMILY_NOTICES).map((action) => `'${action}'`).join(',')})
+      OR NOT EXISTS(SELECT 1 FROM audit_outbox w WHERE w.id=n.outbox_id AND (w.actor_id=ANY((${hiddenParameter}::uuid[])::text[])
+        OR EXISTS(SELECT 1 FROM calendar_events we WHERE we.id::text=w.entity_id AND we.host_user_id=ANY(${hiddenParameter}::uuid[]))
+        OR EXISTS(SELECT 1 FROM community_posts wp WHERE wp.id::text=w.entity_id AND wp.author_user_id=ANY(${hiddenParameter}::uuid[]))))) AND
+    (n.action <> '${POST_ANSWERED_ACTION}' OR n.outbox_id=ANY(${answeredParameter}::uuid[])) AND
+    (n.action <> 'COMMUNITY_POST_MODERATED' OR EXISTS(SELECT 1 FROM audit_outbox o
+      JOIN community_posts p ON p.id::text=o.entity_id JOIN user_accounts u ON u.id=n.recipient_user_id
+      WHERE o.id=n.outbox_id AND ${communityNoticeEligibility()})) AND
+    (n.category <> 'REMEMBRANCE' OR ${remembranceNoticeStillValid('n.outbox_id', 'n.recipient_user_id')}) AND
+    (n.category <> 'BIRTHDAY' OR ${birthdayNoticeStillValid('n.outbox_id', 'n.recipient_user_id')}) AND
+    (n.category <> 'EVENT' OR EXISTS(
+      SELECT 1 FROM calendar_notification_recipients nr JOIN audit_outbox o ON o.id=nr.outbox_id
+      JOIN calendar_events e ON e.id=nr.event_id JOIN user_accounts u ON u.id=nr.user_id
+      WHERE nr.outbox_id=n.outbox_id AND nr.user_id=n.recipient_user_id AND ${calendarNoticeEligibility()}
+    )) AND (n.category <> 'BROADCAST' OR EXISTS (
+      SELECT 1 FROM audit_outbox o JOIN notification_broadcasts b ON o.entity_id=b.id::text
+      JOIN notification_broadcast_recipients r ON r.broadcast_id=b.id AND r.user_id=n.recipient_user_id
+      JOIN user_accounts u ON u.id=r.user_id
+      WHERE o.id=n.outbox_id AND ${broadcastEligibility()}
+    )) AND (n.category <> 'CHAT' OR EXISTS (
+      SELECT 1 FROM chat_messages m
+      JOIN chat_participants p ON p.conversation_id=m.conversation_id
+        AND p.user_id=n.recipient_user_id AND p.left_at IS NULL
+      JOIN chat_conversations c ON c.id=m.conversation_id
+      WHERE m.id=n.chat_message_id${chatFamilySql('c','n.recipient_user_id')} AND m.deleted_at IS NULL AND m.sequence>p.history_from_sequence
+        AND (c.conversation_type<>'DIRECT' OR c.id=ANY(${directIdsParameter}::uuid[]))
+        AND EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id=n.recipient_user_id
+          AND r.role NOT IN ('GUEST','REGISTERED_USER')
+          AND (c.branch_id IS NULL OR r.branch_id=c.branch_id OR r.role IN ('SUPER_ADMIN','CENTRAL_ADMIN')))
+        AND NOT EXISTS (SELECT 1 FROM chat_blocks b WHERE
+          (b.blocker_id=n.recipient_user_id AND b.blocked_id=m.sender_id)
+          OR (b.blocker_id=m.sender_id AND b.blocked_id=n.recipient_user_id))
+    )))`; }
+async list(userId: string, limitRaw?: string, cursor?: string) {
+    const number = limitRaw === undefined ? 30 : Number(limitRaw);
+    if (!Number.isInteger(number) || number < 1 || number > 50) throw new BadRequestException('limit must be 1..50');
+    let before: [string,string] | null = null;
+    if (cursor !== undefined) {
+      const parts = cursor.split('|');
+      if (parts.length !== 2 || Number.isNaN(Date.parse(parts[0])) ||
+        !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(parts[1]))
+        throw new BadRequestException('Invalid notification cursor');
+      before = [new Date(parts[0]).toISOString(), parts[1]];
+    }
+    // The calendar notices are caught up before anything is listed or counted.
+    const [directIds, answers, hidden] = await Promise.all([eligibleDirectConversationIds(this.db,userId), postAnswers(this.db,this.circles,userId,'LINE'), this.behind(userId), syncLateClaimerCalendarInbox(this.db, userId)]);
+    const answered = [...answers.keys()];
+    const [rows, count] = await Promise.all([this.db.query(`SELECT n.id,n.outbox_id,${familySqlScopeEnabled() ? `n.family_id,(SELECT COALESCE(f.name_english,f.name_nepali) FROM families f WHERE f.id=n.family_id) AS family_name,` : ''}n.category,n.action,n.message,n.destination,n.created_at,n.read_at,
+      CASE WHEN n.category='BROADCAST' AND n.action='NOTIFICATION_BROADCAST_CREATED' THEN (
+        SELECT b.id FROM audit_outbox o JOIN notification_broadcasts b ON b.id::text=o.entity_id
+        JOIN notification_broadcast_recipients r ON r.broadcast_id=b.id AND r.user_id=n.recipient_user_id
+        WHERE o.id=n.outbox_id AND o.action='NOTIFICATION_BROADCAST_CREATED' AND o.entity_type='NOTIFICATION_BROADCAST'
+          AND ${broadcastEligibility()}
+      ) END AS broadcast_id,
+      CASE WHEN n.category='BIRTHDAY' THEN ${birthdayNoticePersonId('n.outbox_id', 'n.recipient_user_id')} END AS birthday_person_id,
+      CASE WHEN n.category='REMEMBRANCE' THEN (SELECT sr.person_id FROM shraddha_notice_recipients sr
+        WHERE sr.outbox_id=n.outbox_id AND sr.user_id=n.recipient_user_id) END AS remembrance_person_id,
+      ev.calendar_event_id,
+      ev.rsvp_actor_id,
+      ev.rsvp_response,
+      ev.event_actor_id,
+      CASE WHEN n.category='EVENT' THEN ev.calendar_event_title
+      WHEN n.action='COMMUNITY_POST_MODERATED' THEN (
+        SELECT p.title FROM audit_outbox o JOIN community_posts p ON p.id::text=o.entity_id
+        JOIN user_accounts u ON u.id=n.recipient_user_id
+        WHERE o.id=n.outbox_id AND ${communityNoticeEligibility()}
+      ) END AS subject,
+      n.chat_conversation_id,n.chat_sender_id,n.chat_unread,
+      (SELECT json_build_object('type',c.conversation_type,'title',c.title) FROM chat_conversations c
+        WHERE c.id=n.chat_conversation_id) AS chat
+      FROM (
+        -- A chat is one line: its newest notice, with the number still unread.
+        SELECT n.*,m.conversation_id AS chat_conversation_id,m.sender_id AS chat_sender_id,
+          (count(*) FILTER (WHERE n.read_at IS NULL) OVER (PARTITION BY COALESCE(m.conversation_id,n.id)))::int AS chat_unread,
+          row_number() OVER (PARTITION BY COALESCE(m.conversation_id,n.id) ORDER BY n.created_at DESC,n.id DESC) AS line
+        FROM notification_inbox n LEFT JOIN chat_messages m ON n.category='CHAT' AND m.id=n.chat_message_id
+        WHERE n.recipient_user_id=$1 AND ${this.visible('$5','$6','$7')}
+      ) n JOIN user_accounts u ON u.id=n.recipient_user_id
+      LEFT JOIN LATERAL (
+        SELECT e.id AS calendar_event_id,
+               e.title AS calendar_event_title,
+               CASE WHEN n.action='CALENDAR_EVENT_RSVP_CHANGED' AND ${eventManageability('e', 'u')} THEN o.actor_id END AS rsvp_actor_id,
+               CASE WHEN n.action='CALENDAR_EVENT_RSVP_CHANGED' AND ${eventManageability('e', 'u')} THEN o.new_value->>'response' END AS rsvp_response,
+               o.actor_id AS event_actor_id
+        FROM calendar_notification_recipients nr JOIN audit_outbox o ON o.id=nr.outbox_id
+        JOIN calendar_events e ON e.id=nr.event_id JOIN user_accounts u ON u.id=nr.user_id
+        WHERE n.category='EVENT' AND nr.outbox_id=n.outbox_id AND nr.user_id=n.recipient_user_id
+          AND ${calendarNoticeEligibility()}
+        LIMIT 1
+      ) ev ON TRUE
+      WHERE n.recipient_user_id=$1 AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
+      AND n.line=1 AND ($2::timestamptz IS NULL OR (n.created_at,n.id)<($2::timestamptz,$3::uuid))
+      ORDER BY n.created_at DESC,n.id DESC LIMIT $4`,[userId,before?.[0]??null,before?.[1]??null,number+1,directIds,answered,hidden]),
+    this.db.query(`SELECT count(DISTINCT COALESCE(m.conversation_id,n.id))::int AS count FROM notification_inbox n
+      LEFT JOIN chat_messages m ON n.category='CHAT' AND m.id=n.chat_message_id
+      JOIN user_accounts u ON u.id=n.recipient_user_id WHERE n.recipient_user_id=$1
+      AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
+      AND n.read_at IS NULL AND ${this.visible('$2','$3','$4')}`,[userId,directIds,answered,hidden])]);
+    const pageRows = rows.rows.slice(0,number);
+    const rsvpActorIds = pageRows
+      .filter(r => r.category==='EVENT' && r.action==='CALENDAR_EVENT_RSVP_CHANGED' && r.rsvp_actor_id && r.rsvp_response)
+      .map(r => r.rsvp_actor_id as string);
+    const actorIds = pageRows.filter(r => ['CALENDAR_EVENT_CREATED','CALENDAR_EVENT_UPDATED','CALENDAR_EVENT_PHOTOS_ADDED'].includes(r.action) && r.event_actor_id)
+      .map(r => r.event_actor_id as string);
+    const eventNames = rsvpActorIds.length + actorIds.length ? await memberNames(this.db, [...rsvpActorIds, ...actorIds], userId) : new Map<string, MemberName>();
+    // What changed, or why it was cancelled, read now for this recipient; the lock screen keeps its plain line.
+    const eventDetails = new Map<string, {ne:string;en:string}>();
+    for (const r of pageRows) {
+      if (r.calendar_event_id && (r.action==='CALENDAR_EVENT_UPDATED' || r.action==='CALENDAR_EVENT_CANCELLED')) {
+        const detail = await eventNoticeDetail(this.db, r.calendar_event_id, userId, r.action);
+        if (detail) eventDetails.set(r.id, detail);
+      }
+    }
+    const senderIds = pageRows.filter(r => r.chat?.type==='DIRECT').map(r => r.chat_sender_id as string);
+    const senderNames = senderIds.length ? await memberNames(this.db, senderIds, userId) : new Map<string, MemberName>();
+    const requests = await requestNotices(this.db,
+      pageRows.filter(r => /^(CHANGE_REQUEST|CLAIM)_/.test(r.action) || r.action==='FAMILY_ADD_OBJECTED').map(r => r.id as string), userId,
+      async (personIds) => new Map([...await this.remembranceNames(userId, personIds)].map(([id, n]) => [id, {ne:n.subjectNe,en:n.subjectEn}])));
+    const remembered = await this.remembranceNames(userId, [...pageRows.flatMap(r => r.remembrance_person_id ?? []), ...[...requests.values()].flatMap(r => r.personId ?? [])]);
+    const joined = await relativeJoinedTexts(this.db, pageRows.filter(r => r.action==='RELATIVE_JOINED').map(r => r.id as string), userId, this.circles);
+    const asking = await askingNotices(this.db, pageRows.filter(r => ASKING_ACTIONS.includes(r.action)).map(r => r.id as string), userId, this.familyAdd);
+    const items = pageRows.map(r=>{
+      // The group's title, or in a private chat the sender's name when it may be shown.
+      const sender = r.chat?.type==='DIRECT' ? senderNames.get(r.chat_sender_id as string) : undefined;
+      const subjectNe = r.chat ? (r.chat.type==='DIRECT' ? sender?.nepali ?? sender?.name : r.chat.title) : null;
+      const subjectEn = r.chat ? (r.chat.type==='DIRECT' ? sender?.english ?? sender?.name : r.chat.title) : null;
+      const chatTexts = r.chat ? chatLineTexts(r.chat_unread as number, String(r.message).includes('voice')) : null;
+      const rsvpTexts = r.category==='EVENT' && r.action==='CALENDAR_EVENT_RSVP_CHANGED' && r.rsvp_actor_id
+        ? formatRsvpNoticeTexts(eventNames.get(r.rsvp_actor_id as string), r.rsvp_response as string | null)
+        : null;
+      const join = joined.get(r.id as string);
+      const detail = r.calendar_event_id ? eventNoticeTexts(r.action, eventNames.get(r.event_actor_id as string), eventDetails.get(r.id)) : null;
+      const asked = requests.get(r.id as string);
+      const about = asked?.personId && !asked.own ? remembered.get(asked.personId) : undefined;
+      const answer = r.action === POST_ANSWERED_ACTION ? answers.get(r.outbox_id as string) : undefined;
+      const ask = asking.get(r.id as string);
+      const texts = (ask ? { message: `${ask.ne} (${ask.en})`, messageNe: ask.ne, messageEn: ask.en } : null)
+        ?? chatTexts ?? rsvpTexts ?? (answer ? postAnsweredTexts(answer.userIds.length) : null)
+        ?? (detail ? { message: `${detail.ne} (${detail.en})`, messageNe: detail.ne, messageEn: detail.en } : null)
+        ?? (asked ? { message: `${asked.messageNe} (${asked.messageEn})`, messageNe: asked.messageNe, messageEn: asked.messageEn } : null)
+        ?? (join ? { message: `${join.messageNe} (${join.messageEn})`, messageNe: join.messageNe, messageEn: join.messageEn } : null)
+        ?? { message: r.message, ...inboxTexts(r.message) };
+      return {id:r.id,category:r.category,action:r.action,...(familySqlScopeEnabled() && r.family_id ? {familyId:r.family_id,familyName:r.family_name} : {}),
+        message:texts.message,messageNe:texts.messageNe,messageEn:texts.messageEn,
+        ...(ask?.settled ? {settled:true} : {}),
+        ...(r.subject ? {subject:r.subject} : {}),...(answer ? {subject:answer.title,postId:answer.postId} : {}),destination:r.destination,createdAt:r.created_at,
+        readAt:r.chat&&r.chat_unread>0 ? null : r.read_at,
+        ...(r.chat ? {conversationId:r.chat_conversation_id,messageCount:r.chat_unread} : {}),
+        ...(subjectEn ? {subject:subjectEn,subjectNe,subjectEn} : {}),
+        ...(r.category==='BROADCAST'&&r.broadcast_id ? {broadcastId:r.broadcast_id} : {}),
+        ...(r.category==='EVENT'&&r.calendar_event_id ? {calendarEventId:r.calendar_event_id} : {}),
+        ...(join ? {personId:join.personId} : {}),
+        // The deep link is rechecked on every list/open (NTF-04): the id disappears once access is gone.
+        ...(r.category==='BIRTHDAY'&&r.birthday_person_id ? {personId:r.birthday_person_id} : {}),
+        // Named only while this member still sees the person.
+        ...(about?.subject ? {subject:about.subject,subjectNe:about.subjectNe,subjectEn:about.subjectEn} : {}),
+        ...(remembered.get(r.remembrance_person_id) ?? {})};
+    });
+    const last = rows.rows[number-1];
+    return {items,unreadCount:count.rows[0].count,
+      nextCursor:rows.rows.length>number ? `${new Date(last.created_at).toISOString()}|${last.id}` : null};
+  }
+}

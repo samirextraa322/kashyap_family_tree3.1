@@ -1,0 +1,178 @@
+// Verbatim imports, helpers and tested methods from 868ba6ed; class shell only.
+import { branchHidden } from '../../database/repositories/branch-wall';
+import { assertNotOnTrial, onTrialSql } from '../../database/repositories/qr-trial';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  HttpException,
+  HttpStatus,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
+  Optional,
+  ServiceUnavailableException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
+import { mayAdminister } from '../../common/authority/may-administer';
+import { assertReviewerIndependence } from './reviewer-independence';
+import { createHash, randomInt } from 'crypto';
+import type { PoolClient } from 'pg';
+import {
+  AnalyticsEventName,
+  ErrorCode,
+  LinkRequestDto,
+  LinkRequestListResponseDto,
+  LinkRequestRelation,
+  LinkRequestStatus,
+  LinkReviewCandidateDto,
+  ParentType,
+  PrivacyVisibility,
+  Role,
+} from '@kashyap/contracts';
+import { MATCHING_THRESHOLDS, scoreMatch } from '../../common/matching/name-matcher';
+import { allowedFields, uuid } from '../../common/validation/request-fields';
+import { DatabaseService } from '../../database/database.service';
+import { familyOfPersonSql, startMembership } from '../../database/repositories/families';
+import { notFormerCodeFamilySql } from '../../database/repositories/family-code-waiting';
+import { alignGenerations } from '../../database/repositories/generations';
+import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
+import { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
+import { personNameKeyColumns } from '../../database/repositories/name-keys';
+import { UserRepository } from '../../database/repositories/user.repository';
+import { runsBackgroundJobs } from '../../platform/runtime/process-role';
+import { AnalyticsService, daysSince } from '../analytics';
+import { ApplicationSettingsService } from '../application-settings';
+import { AuthenticatedUser } from '../auth';
+import { MinorPolicyService, minorNotAllowed } from '../profile';
+import { accountMinorSql, livingMinorSql } from '../../common/privacy/known-minor';
+import { relativeInvitesEnabled } from '../../platform/config/relative-invites';
+import { tellCloseFamily } from './close-relatives';
+import { familyInviterPersonId } from './family-inviter';
+import { FAMILY_SUGGESTIONS_MAX_DISTANCE, nptDayWindow } from './family-suggestions.service';
+import {
+  evaluateMutualConsentInvariants,
+  ExistingVerifiedParent,
+  accountBirthRange,
+  BirthRange,
+  extractAccountAdDob,
+  isParentAgeGapValid,
+  selectLinkSample,
+  splitFullNameParts,
+} from './link-eligibility';
+import { FamilyCirclesService } from './privacy/family-circles.service';
+import { KinshipReadPort } from './privacy/kinship-read';
+import { PrivacyEngineService, ViewerContext } from './privacy/privacy-engine.service';
+const ALREADY_CONNECTED = `EXISTS (
+  SELECT 1 FROM persons a
+    JOIN persons b ON b.id = COALESCE(lr.child_person_id, (SELECT person_id FROM user_accounts WHERE id = lr.child_account_id))
+   WHERE a.id = lr.parent_person_id AND a.is_archived = FALSE AND b.is_archived = FALSE
+     AND (EXISTS (SELECT 1 FROM parent_links p WHERE p.confidence = 'VERIFIED'
+            AND ((p.parent_id = a.id AND p.child_id = b.id) OR (p.parent_id = b.id AND p.child_id = a.id)))
+       OR EXISTS (SELECT 1 FROM spouse_links s WHERE s.confidence = 'VERIFIED' AND s.status <> 'DIVORCED'
+            AND ((s.person_id = a.id AND s.spouse_id = b.id) OR (s.person_id = b.id AND s.spouse_id = a.id)))))`;
+function toIso(value: Date | string | null | undefined): string | null {
+  if (!value) return null;
+  return new Date(value).toISOString();
+}
+export class LinkService {
+private mapDto(row: LinkRequestRow, viewerAccountId: string, childName: string | null = null): LinkRequestDto {
+    const viewerSide: 'parent' | 'child' = row.parent_account_id === viewerAccountId ? 'parent' : 'child';
+    const resolvedChildName =
+      row.child_person_id === null &&
+      row.created_person_id === null &&
+      typeof childName === 'string' &&
+      childName.trim().length > 0
+        ? childName.trim()
+        : null;
+    return {
+      id: row.id,
+      kind: row.kind ?? 'parent_child',
+      parentPersonId: row.parent_person_id,
+      childPersonId: row.child_person_id,
+      childName: resolvedChildName,
+      childAccountId: row.child_account_id,
+      proposerAccountId: row.proposer_account_id,
+      proposerRelation: row.proposer_relation,
+      parentRole: row.parent_role,
+      viewerSide,
+      status: row.status,
+      parentAcceptedAt: toIso(row.parent_accepted_at),
+      childAcceptedAt: toIso(row.child_accepted_at),
+      expiresAt: new Date(row.expires_at).toISOString(),
+      committedEdgeId: row.committed_edge_id,
+      createdPersonId: row.created_person_id,
+      // A newcomer asking as a spouse, brother or sister is not told what the member's family already shows.
+      reviewReason: viewerSide === 'child' && (row.kind ?? 'parent_child') !== 'parent_child' ? null : row.review_reason,
+      createdAt: new Date(row.created_at).toISOString(),
+      updatedAt: new Date(row.updated_at).toISOString(),
+    };
+  }
+async listMine(actor: AuthenticatedUser, allRelations = false): Promise<LinkRequestListResponseDto> {
+    const res = await this.db.query<LinkRequestRow>(
+      `SELECT lr.*,
+              cp.claimed_user_id AS linked_child_account_id,
+              CASE
+                WHEN lr.child_person_id IS NULL
+                 AND lr.created_person_id IS NULL
+                 AND cu.person_id IS NULL
+                 AND cu.is_suspended = FALSE
+                 AND cu.deleted_at IS NULL
+                 AND jsonb_typeof(cu.unlinked_profile->'personalProfile'->'fullName') = 'string'
+                THEN NULLIF(BTRIM(cu.unlinked_profile->'personalProfile'->>'fullName'), '')
+                ELSE NULL
+              END AS child_name,
+              -- A newcomer cannot open the parent's record yet, but must see whom they asked.
+              (SELECT jsonb_object_agg(n.language, n.full_name)
+                 FROM (SELECT DISTINCT ON (pn.language) pn.language, pn.full_name
+                         FROM person_names pn WHERE pn.person_id = pp.id AND pn.language IN ('ne', 'en')
+                        ORDER BY pn.language, pn.is_primary DESC, pn.created_at, pn.id) n) AS parent_names,
+              -- The member who confirms a brother or sister must see under which parents they will be placed.
+              CASE WHEN lr.kind = 'sibling' AND lr.parent_account_id = $1 THEN (
+                SELECT jsonb_agg((SELECT jsonb_object_agg(n.language, n.full_name)
+                                    FROM (SELECT DISTINCT ON (pn.language) pn.language, pn.full_name
+                                            FROM person_names pn WHERE pn.person_id = c.id AND pn.language IN ('ne', 'en')
+                                           ORDER BY pn.language, pn.is_primary DESC, pn.created_at, pn.id) n) ORDER BY c.id)
+                  FROM parent_links pl JOIN persons c ON c.id = pl.parent_id AND c.is_archived = FALSE
+                 WHERE pl.child_id = lr.parent_person_id AND pl.confidence = 'VERIFIED') END AS common_parent_names,
+              lr.status IN ('proposed', 'half_accepted', 'needs_review', 'withdrawn') AND ${ALREADY_CONNECTED} AS already_connected
+       FROM link_requests lr
+       LEFT JOIN persons pp ON pp.id = lr.parent_person_id AND pp.is_archived = FALSE AND pp.privacy_redacted_at IS NULL
+         AND (lr.parent_accepted_at IS NOT NULL OR pp.profile_visibility IN ('PUBLIC', 'VERIFIED_COMMUNITY'))
+       LEFT JOIN persons cp ON cp.id = lr.child_person_id
+       LEFT JOIN user_accounts cu ON cu.id = lr.child_account_id AND lr.child_person_id IS NULL
+       WHERE (lr.parent_account_id = $1
+          OR lr.child_account_id = $1
+          OR cp.claimed_user_id = $1)
+         AND (lr.kind = 'parent_child' OR $2)
+         AND ${notFormerCodeFamilySql('$1::uuid', 'pp.family_id')}
+       ORDER BY lr.created_at DESC, lr.id DESC
+       LIMIT 100`,
+      [actor.id, allRelations && relativeInvitesEnabled()],
+    );
+    // Nearly always there is nothing to close, and then this is one query and no write.
+    const leftOver = res.rows.filter((row) => row.already_connected && ['proposed', 'half_accepted', 'needs_review'].includes(row.status));
+    if (leftOver.length) {
+      await this.closeAlreadyConnected(actor.id);
+      for (const row of leftOver) row.status = 'withdrawn';
+    }
+    const incoming: LinkRequestDto[] = [];
+    const outgoing: LinkRequestDto[] = [];
+    for (const row of res.rows) {
+      const dto = this.mapDto(row, actor.id, row.child_name ?? null);
+      if (dto.viewerSide === 'child' && row.parent_names) dto.parentNames = row.parent_names;
+      if (row.already_connected) dto.alreadyConnected = true;
+      const common = row.common_parent_names?.filter((names) => names !== null) ?? [];
+      if (common.length) dto.commonParentNames = common;
+      if (row.proposer_account_id === actor.id) {
+        outgoing.push(dto);
+      } else {
+        incoming.push(dto);
+      }
+    }
+    return { incoming, outgoing };
+  }
+}
