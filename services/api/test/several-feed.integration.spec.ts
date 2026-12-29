@@ -48,7 +48,7 @@ describe('R13 several-family Home and Events',()=>{
   it('R13-T04 a failed dates statement leaves family news readable',async()=>{
     const actual=f.db.query.bind(f.db);
     const spy=jest.spyOn(f.db,'query').mockImplementation((sql,...args)=>{
-      if(sql.includes('candidates AS (SELECT e.id'))return Promise.reject(new Error('fictional outage'));
+      if(sql.includes("'EVENT'::text AS kind"))return Promise.reject(new Error('fictional outage'));
       return actual(sql,...args);
     });
     try {const page=await home();expect(page.comingDates.status).toBe('unavailable');expect(page.news.items).toHaveLength(2);expect(page.unavailable).toContain('comingDates');}

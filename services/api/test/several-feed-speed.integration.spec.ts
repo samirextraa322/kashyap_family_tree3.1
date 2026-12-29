@@ -1,8 +1,9 @@
 import * as request from 'supertest';
 import { performance } from 'perf_hooks';
 import { privacyApp } from './support/privacy-app';
-import { hiddenPersonsSql } from '../src/database/repositories/branch-wall';
+import { hiddenPersonsSql, feedHiddenPeopleSql } from '../src/database/repositories/branch-wall';
 import { runFamilyRequest, setRequestPlace } from '../src/common/family/request-place';
+import { severalCircleSetsSql, severalCircleDataSql } from '../src/modules/genealogy';
 import { APP_CONFIG, AppConfig } from '../src/platform/config/app-config';
 import { mkdirSync, writeFileSync } from 'fs';
 import { join } from 'path';
@@ -11,6 +12,7 @@ const planners:ReadonlyArray<'default'|'hash-off'|'nest-off'|'generic'>=process.
   ? ['default','hash-off','nest-off','generic'] : ['default'];
 
 /** Fictional five-generation trees; the session must really support LLVM JIT. */
+describe.each([3,6])('R13 feed families: %i', familyCount => {
 describe.each(['fresh','empty-analyzed','analyzed'] as const)('R13 feed planner: %s', state => {
   let f: Awaited<ReturnType<typeof privacyApp>>;
   let account: string, token: string;
@@ -24,7 +26,7 @@ describe.each(['fresh','empty-analyzed','analyzed'] as const)('R13 feed planner:
     for(const table of tables)expect((await f.db.query<{n:number}>(`SELECT count(*)::int AS n FROM ${table}`)).rows[0].n).toBe(0);
     if(state==='empty-analyzed')for(const table of tables)await f.db.query(`ANALYZE ${table}`);
     account=await f.account();token=await f.token(account);
-    for(let familyIndex=0;familyIndex<3;familyIndex++) {
+    for(let familyIndex=0;familyIndex<familyCount;familyIndex++) {
       const author=await f.account();
       const family=(await f.db.query<{id:string}>("INSERT INTO families(name_english) VALUES('Fictional speed family') RETURNING id")).rows[0].id;
       const people=(await f.db.query<{id:string}>(`INSERT INTO persons(family_id,gender,living_status,profile_visibility)
@@ -99,13 +101,15 @@ describe.each(['fresh','empty-analyzed','analyzed'] as const)('R13 feed planner:
         } finally {
           if(data)active--;times.push({label,ms:elapsed??performance.now()-start});
           const directory=process.env.SEVERAL_SPEED_EXPLAIN_DIR;
-          if(directory&&data) {
-            mkdirSync(directory,{recursive:true});
+          if(data) {
+            if(directory)mkdirSync(directory,{recursive:true});
             // Keep the same five-second bound even for diagnostics of a cancelled query.
             if(elapsed===undefined)await client.query('SET jit=off');
             try {
-              const plan=await client.query('EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) '+sql,params);
-              writeFileSync(join(directory,`${state}-${planner}-${label}-${times.length}.json`),JSON.stringify(plan.rows[0]['QUERY PLAN'],null,2));
+              const plan=await client.query('EXPLAIN (ANALYZE, SETTINGS, FORMAT JSON) '+sql,params);
+              const report=plan.rows[0]['QUERY PLAN'][0];
+              console.info('R13-SPEED-PLAN',familyCount,state,planner,label,JSON.stringify({planningMs:report['Planning Time'],jit:report.JIT??null,executionMs:report['Execution Time'],settings:report.Settings}));
+              if(directory)writeFileSync(join(directory,`${familyCount}-${state}-${planner}-${label}-${times.length}.json`),JSON.stringify(plan.rows[0]['QUERY PLAN'],null,2));
             } finally {if(elapsed===undefined)await client.query('SET jit=on');}
           }
         }
@@ -113,15 +117,35 @@ describe.each(['fresh','empty-analyzed','analyzed'] as const)('R13 feed planner:
       try {
         for(const path of ['/me/home',`/me/events?fromMonth=${new Date(Date.now()+2*86400000).toISOString().slice(0,7)}`]) {
           const response=await request(f.app.getHttpServer()).get(path).set('Authorization',`Bearer ${token}`).expect(200);
-          expect(response.body.unavailable).toEqual([]);expect(response.body.families).toHaveLength(3);
+          expect(response.body.unavailable).toEqual([]);expect(response.body.families).toHaveLength(familyCount);
           if(path==='/me/home') {
             expect(response.body.comingDates.items).toHaveLength(20);expect(response.body.news.items).toHaveLength(20);
           } else expect(response.body.events.items).toHaveLength(20);
         }
         expect(maxActive).toBe(1);expect(times.filter(t=>t.label!=='auth').map(t=>t.label)).toEqual(['places','dates','news','requests','places','dates']);
         expect(times.filter(t=>t.ms>=1000)).toEqual([]);
-      } finally {console.info('R13-SPEED',state,planner,times.map(t=>`${t.label}:${t.ms.toFixed(1)}ms`).join(' '));spy.mockRestore();}
+      } finally {console.info('R13-SPEED',familyCount,state,planner,times.map(t=>`${t.label}:${t.ms.toFixed(1)}ms`).join(' '));spy.mockRestore();}
     } finally {await client.query('RESET ALL');client.release();}
+  },30000);
+  it('R13-SPEED-CIRCLES family-keyed walks equal the canonical per-place walks',async()=>{
+    const prefix=`WITH live AS MATERIALIZED (SELECT family_id,person_id FROM family_memberships WHERE account_id=$1 AND status='ACTIVE'),
+      reach AS (SELECT (max(value::text) FILTER(WHERE setting_key='visibility.relatives_generations'))::int AS relatives_generations,
+        NULLIF((max(value::text) FILTER(WHERE setting_key='visibility.family_line_generations'))::int,0) AS line_generations
+        FROM application_settings WHERE setting_key IN ('visibility.relatives_generations','visibility.family_line_generations'))`;
+    interface CircleRow {family_id:string;links:Array<{kind:string;a:string;b:string}>;around_links:Array<{kind:string;a:string;b:string}>;subjects:Array<{id:string;profile_visibility:string;deceased:boolean;living_minor:boolean;show_in_family_line:boolean}>}
+    await f.db.transaction(async tx=>{
+      await tx.query('SET LOCAL jit=off');
+      const batched=(await tx.query<CircleRow>(`${prefix} SELECT * FROM (${severalCircleSetsSql()}) sets`,[account])).rows;
+      const canonical=(await tx.query<CircleRow>(`${prefix} SELECT m.family_id,c.* FROM live m CROSS JOIN reach CROSS JOIN LATERAL (${severalCircleDataSql()}) c`,[account])).rows;
+      const edges=(rows:CircleRow['links'])=>rows.map(r=>[r.kind,r.a,r.b].join(':')).sort();
+      const subjects=(rows:CircleRow['subjects'])=>rows.map(r=>JSON.stringify([r.id,r.profile_visibility,r.deceased,r.living_minor,r.show_in_family_line])).sort();
+      expect(batched).toHaveLength(familyCount);
+      for(const row of canonical) {
+        const found=batched.find(b=>b.family_id===row.family_id)!;
+        expect(edges(found.links)).toEqual(edges(row.links));expect(edges(found.around_links)).toEqual(edges(row.around_links));
+        expect(subjects(found.subjects)).toEqual(subjects(row.subjects));
+      }
+    });
   },30000);
   it('R13-SPEED-POLICY batch branch sets preserve consent and blocks',async()=>{
     const {family,people,author}=trees[0];
@@ -141,6 +165,9 @@ describe.each(['fresh','empty-analyzed','analyzed'] as const)('R13 feed planner:
             const canonical=(await tx.query<{person_id:string}>(hiddenPersonsSql('$1::uuid'),[reader])).rows.map(r=>r.person_id).sort();
             const batched=(await tx.query<{person_id:string}>(hiddenPersonsSql('$1::uuid',true),[reader])).rows.map(r=>r.person_id).sort();
             expect(batched).toEqual(canonical);expect(batched.length).toBeGreaterThan(0);
+            const keyed=(await tx.query<{family_id:string;person_id:string}>(feedHiddenPeopleSql('$1::uuid',
+              "SELECT family_id FROM family_memberships WHERE account_id=$1 AND status='ACTIVE'"),[reader])).rows;
+            expect(keyed.filter(r=>r.family_id===family).map(r=>r.person_id).sort()).toEqual(canonical);
           });
         });
       }
@@ -150,5 +177,7 @@ describe.each(['fresh','empty-analyzed','analyzed'] as const)('R13 feed planner:
       await f.db.query('DELETE FROM family_branches WHERE id=ANY($1::uuid[])',[branches]);
     }
   },30000);
+
+});
 
 });

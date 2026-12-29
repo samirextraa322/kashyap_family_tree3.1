@@ -174,6 +174,70 @@ export function severalCircleDataSql(): string {
         FROM persons p LEFT JOIN user_accounts a ON a.id=p.claimed_user_id
         WHERE p.id IN (SELECT id FROM ids) AND p.is_archived=FALSE) s),'[]'::jsonb) AS subjects`;
 }
+/** Aggregate feed walks share one verified edge set and carry family keys through recursion. */
+export function severalCircleSetsSql():string {
+  return `WITH RECURSIVE
+    links AS MATERIALIZED (SELECT l.family_id,l.parent_id,l.child_id FROM parent_links l
+      JOIN live m ON m.family_id=l.family_id JOIN persons a ON a.id=l.parent_id AND NOT a.is_archived
+      JOIN persons b ON b.id=l.child_id AND NOT b.is_archived
+      WHERE l.confidence='VERIFIED' AND l.parent_type IN ('BIOLOGICAL','ADOPTIVE')),
+    marriages AS MATERIALIZED (SELECT s.family_id,s.person_id AS a,s.spouse_id AS b FROM spouse_links s
+      JOIN live m ON m.family_id=s.family_id JOIN persons a ON a.id=s.person_id AND NOT a.is_archived
+      JOIN persons b ON b.id=s.spouse_id AND NOT b.is_archived
+      WHERE s.confidence='VERIFIED' AND (s.status IS NULL OR s.status IN ('CURRENT','WIDOWED'))),
+    couples AS MATERIALIZED (SELECT * FROM marriages UNION SELECT family_id,b,a FROM marriages),
+    parent_map AS MATERIALIZED (SELECT COALESCE(jsonb_object_agg(id,ids),'{}'::jsonb) AS data FROM
+      (SELECT family_id::text||':'||child_id::text AS id,jsonb_agg(parent_id) AS ids FROM links GROUP BY family_id,child_id) edges),
+    child_map AS MATERIALIZED (SELECT COALESCE(jsonb_object_agg(id,ids),'{}'::jsonb) AS data FROM
+      (SELECT family_id::text||':'||parent_id::text AS id,jsonb_agg(child_id) AS ids FROM links GROUP BY family_id,parent_id) edges),
+    up(family_id,id,depth) AS (SELECT family_id,person_id,0 FROM live
+      UNION SELECT u.family_id,l.id::uuid,u.depth+1 FROM up u CROSS JOIN parent_map edges
+        CROSS JOIN LATERAL jsonb_array_elements_text(edges.data->(u.family_id::text||':'||u.id::text)) l(id) CROSS JOIN reach WHERE u.depth<GREATEST(COALESCE(reach.line_generations,40),reach.relatives_generations+1)),
+    own(family_id,id) AS (SELECT family_id,id FROM up WHERE depth=0
+      UNION SELECT o.family_id,l.id::uuid FROM own o CROSS JOIN child_map edges CROSS JOIN LATERAL jsonb_array_elements_text(edges.data->(o.family_id::text||':'||o.id::text)) l(id)),
+    near(family_id,id,room) AS (SELECT family_id,id,depth+1 FROM up CROSS JOIN reach WHERE depth BETWEEN 1 AND reach.relatives_generations
+      UNION SELECT n.family_id,l.id::uuid,n.room-1 FROM near n CROSS JOIN child_map edges CROSS JOIN LATERAL jsonb_array_elements_text(edges.data->(n.family_id::text||':'||n.id::text)) l(id) WHERE n.room>0),
+    down(family_id,id) AS (SELECT family_id,id FROM up
+      UNION SELECT d.family_id,l.id::uuid FROM down d CROSS JOIN child_map edges CROSS JOIN LATERAL jsonb_array_elements_text(edges.data->(d.family_id::text||':'||d.id::text)) l(id)),
+    blood AS MATERIALIZED (SELECT family_id,id FROM up UNION SELECT family_id,id FROM own UNION SELECT family_id,id FROM near
+      UNION SELECT m.family_id,d.id FROM live m CROSS JOIN LATERAL (SELECT id FROM down WHERE family_id=m.family_id LIMIT ${LINE_PEOPLE_CAP}) d),
+    mates AS MATERIALIZED (SELECT c.* FROM couples c JOIN blood b ON b.family_id=c.family_id AND b.id=c.a),
+    doors AS MATERIALIZED (SELECT c.family_id,c.b AS id,c.a=m.person_id AS mine FROM mates c JOIN live m USING(family_id)
+      WHERE c.a=m.person_id OR EXISTS(SELECT 1 FROM links l WHERE l.family_id=c.family_id AND l.parent_id=m.person_id AND l.child_id=c.a)),
+    in_laws AS MATERIALIZED (SELECT l.*,d.mine FROM doors d JOIN links l ON l.family_id=d.family_id AND l.child_id=d.id),
+    siblings AS MATERIALIZED (SELECT l.* FROM links l WHERE EXISTS(SELECT 1 FROM in_laws i WHERE i.family_id=l.family_id AND i.parent_id=l.parent_id AND i.mine)),
+    graph AS MATERIALIZED (
+      SELECT l.family_id,'P'::text AS kind,l.parent_id AS a,l.child_id AS b FROM links l
+        JOIN blood a ON a.family_id=l.family_id AND a.id=l.parent_id JOIN blood b ON b.family_id=l.family_id AND b.id=l.child_id
+      UNION SELECT family_id,'P',parent_id,child_id FROM in_laws
+      UNION SELECT family_id,'P',parent_id,child_id FROM siblings
+      UNION SELECT l.family_id,'P',l.parent_id,l.child_id FROM links l JOIN doors d ON d.family_id=l.family_id AND d.id=l.parent_id AND d.mine
+      UNION SELECT l.family_id,'P',l.parent_id,l.child_id FROM links l JOIN siblings s ON s.family_id=l.family_id AND s.child_id=l.parent_id
+      UNION SELECT family_id,'S',a,b FROM mates),
+    steps AS MATERIALIZED (SELECT family_id,parent_id AS a,child_id AS b FROM links UNION SELECT family_id,child_id,parent_id FROM links UNION SELECT * FROM couples),
+    step_map AS MATERIALIZED (SELECT COALESCE(jsonb_object_agg(id,ids),'{}'::jsonb) AS data FROM
+      (SELECT family_id::text||':'||a::text AS id,jsonb_agg(b) AS ids FROM steps GROUP BY family_id,a) edges),
+    walk(family_id,id,depth) AS (SELECT family_id,person_id,0 FROM live
+      UNION SELECT w.family_id,s.id::uuid,w.depth+1 FROM walk w CROSS JOIN step_map edges
+        CROSS JOIN LATERAL jsonb_array_elements_text(edges.data->(w.family_id::text||':'||w.id::text)) s(id) CROSS JOIN reach
+        WHERE w.depth<2*reach.relatives_generations+2),
+    above(family_id,id) AS (SELECT family_id,id FROM walk WHERE depth=0
+      UNION SELECT c.family_id,c.b FROM couples c JOIN live m ON m.family_id=c.family_id AND m.person_id=c.a
+      UNION SELECT a.family_id,l.id::uuid FROM above a CROSS JOIN parent_map edges CROSS JOIN LATERAL jsonb_array_elements_text(edges.data->(a.family_id::text||':'||a.id::text)) l(id)),
+    people AS MATERIALIZED (SELECT family_id,id FROM walk UNION SELECT family_id,id FROM above),
+    around_graph AS MATERIALIZED (SELECT l.family_id,'P'::text AS kind,l.parent_id AS a,l.child_id AS b FROM links l
+      JOIN people a ON a.family_id=l.family_id AND a.id=l.parent_id JOIN people b ON b.family_id=l.family_id AND b.id=l.child_id
+      UNION SELECT c.family_id,'S',c.a,c.b FROM couples c JOIN people a ON a.family_id=c.family_id AND a.id=c.a JOIN people b ON b.family_id=c.family_id AND b.id=c.b),
+    ids AS (SELECT family_id,a AS id FROM graph UNION SELECT family_id,b FROM graph UNION SELECT family_id,person_id FROM live),
+    subjects AS MATERIALIZED (SELECT ids.family_id,p.id,p.profile_visibility,p.living_status='DECEASED' AS deceased,p.show_in_family_line,
+      (${livingMinorSql('p')} OR (p.living_status<>'DECEASED' AND ${accountMinorSql('a')})) AS living_minor
+      FROM ids JOIN persons p ON p.id=ids.id AND NOT p.is_archived LEFT JOIN user_accounts a ON a.id=p.claimed_user_id)
+    SELECT m.family_id,COALESCE(g.links,'[]'::jsonb) AS links,COALESCE(a.around_links,'[]'::jsonb) AS around_links,COALESCE(s.subjects,'[]'::jsonb) AS subjects FROM live m
+      LEFT JOIN (SELECT family_id,jsonb_agg(g) AS links FROM graph g GROUP BY family_id) g USING(family_id)
+      LEFT JOIN (SELECT family_id,jsonb_agg(edge) AS around_links FROM around_graph edge GROUP BY family_id) a USING(family_id)
+      LEFT JOIN (SELECT family_id,jsonb_agg(s) AS subjects FROM subjects s GROUP BY family_id) s USING(family_id)`;
+}
+
 export interface SeveralCircleData {
   links: LinkRow[]; around_links: LinkRow[]; subjects: SubjectRow[];
   relatives_generations: number; line_generations: number | null;

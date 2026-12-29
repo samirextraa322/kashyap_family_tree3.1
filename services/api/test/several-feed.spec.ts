@@ -28,21 +28,28 @@ describe('R13 feed boundaries and fixed database budget',()=>{
     const context={switchToHttp:()=>({getRequest:()=>({method:'GET',originalUrl:'/me/home'})})} as unknown as ExecutionContext;
     expect(()=>guard.canActivate(context)).toThrow(new NotFoundException('Not Found'));
   });
-  it.each([1,2,3,10,50])('R13-T06 %i families use four sequential statements',async count=>{
+  it.each([1,2,3,6,10,50])('R13-T06 %i families use four sequential statements',async count=>{
     const accountId=randomUUID();
     const places=Array.from({length:count},()=>({id:randomUUID(),family_id:randomUUID(),person_id:randomUUID(),role:'MEMBER',
       version:1,policy_version:1,own_name:'Fictional Member',name_english:'Fictional Family',name_nepali:null,
       assignments:[],settings_version:'v1',visibility_setting_count:2,links:[],around_links:[],subjects:[],relatives_generations:2,line_generations:null,birthdays:[]}));
     let active=0,maxActive=0;
-    const query=jest.fn(async(sql:string)=>{
+    let selectedPlaces=places;
+    const query=jest.fn(async(sql:string,params?:unknown[])=>{
       active++;maxActive=Math.max(maxActive,active);await Promise.resolve();active--;
-      return sql.includes('R13 places')?{rows:places}:sql.includes('R13 requests')?{rows:[{rows:[],counts:[],answers:[]}]}:{rows:[]};
+      return sql.includes('R13 places')?{rows:selectedPlaces}:sql.includes('R13 requests')?{rows:[{rows:[],counts:[],answers:[]}]}:{rows:[]};
     });
     const service=new SeveralFeedService({query} as unknown as DatabaseService,loadAppConfig({NODE_ENV:'test'}));
     const page=await service.home(accountId,{});
     expect(page.families).toHaveLength(count);expect(page.unavailable).toEqual([]);
     expect(query).toHaveBeenCalledTimes(4);expect(maxActive).toBe(1);
     for(const [sql] of query.mock.calls)expect(sql).toContain("m.status='ACTIVE'");
+    if(count===6) {
+      const six=query.mock.calls.map(([sql,params])=>({sql,parameters:params?.length}));
+      selectedPlaces=places.slice(0,3);query.mockClear();
+      expect((await service.home(accountId,{})).unavailable).toEqual([]);
+      expect(query.mock.calls.map(([sql,params])=>({sql,parameters:params?.length}))).toEqual(six);
+    }
   });
   it('R13-T07 rejects invalid month ranges and oversized pages before content queries',async()=>{
     const query=jest.fn();const service=new SeveralFeedService({query} as unknown as DatabaseService,loadAppConfig({NODE_ENV:'test'}));
