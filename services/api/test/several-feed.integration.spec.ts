@@ -2,6 +2,8 @@ import * as request from 'supertest';
 import { twoFamilyFixture, TwoFamilyFixture } from './support/two-family-fixture';
 import { APP_CONFIG, AppConfig } from '../src/platform/config/app-config';
 import { SeveralFeedService } from '../src/modules/several-feed/several-feed.service';
+import { nameKeys } from '@kashyap/localization';
+import { confirmationNameKeysSql } from '../src/modules/change-requests/confirmation-name-sql';
 import type { SeveralHomeDto, SeveralEventsDto, SeveralPageDto } from '@kashyap/contracts';
 
 /** R13: real PostgreSQL, real HTTP authentication, fictional families only. */
@@ -61,10 +63,16 @@ describe('R13 several-family Home and Events',()=>{
           const response=await request(f.app.getHttpServer()).get(path);
           const unknown=await request(f.app.getHttpServer()).get('/r13-unknown');
           expect(response.status).toBe(unknown.status);
-          expect(response.body).toEqual({...unknown.body,message:`Cannot GET ${path}`});
+          expect(response.body).toEqual({...unknown.body,message:'Not Found'});
         }
       }
     }finally{config.severalFamilies.enabled=saved;}
+  });
+  it('R13-T15 half-approved accounts cannot read either account feed',async()=>{
+    for(const path of ['/me/home','/me/events']) {
+      const response=await request(f.app.getHttpServer()).get(path).set('Authorization',`Bearer ${f.accounts.waiting.token}`).expect(403);
+      expect(response.body.errorCode).toBe('HALF_APPROVED_ACCESS_RESTRICTED');
+    }
   });
   it('R13-T06 three families still cost at most four sequential feed queries',async()=>{
     const third=(await f.db.query<{id:string}>("INSERT INTO families(name_english) VALUES('Fictional Third') RETURNING id")).rows[0].id;
@@ -113,6 +121,130 @@ describe('R13 several-family Home and Events',()=>{
       }while(cursor);
       expect(seen.sort()).toEqual(ids.sort());
     }finally{await f.db.query('DELETE FROM link_requests WHERE id=ANY($1::uuid[])',[ids]);}
+  });
+  it('R13-T16 additions match each family confirmation route before keyset paging',async()=>{
+    const additions:string[]=[];
+    const add=async(side:TwoFamilyFixture['sides'][number],target:string,label:string,state='OPEN')=>{
+      const sender=side.marker==='AONLY'?'a':'b';
+      const row=(await f.db.query<{id:string}>(`INSERT INTO genealogy_change_requests(target_person_id,requester_user_id,request_type,proposed_changes,reason,relative_state,relative_expires_at)
+        VALUES($1,$2,'ADD_CHILD',$3,'Fictional addition',$4,NOW()+INTERVAL '7 days') RETURNING id`,
+        [target,f.accounts[sender].id,JSON.stringify({primaryNameEnglish:label,gender:'UNKNOWN'}),state])).rows[0];
+      additions.push(row.id);return row.id;
+    };
+    for(const side of f.sides) {
+      const sender=side.marker==='AONLY'?'a':'b';
+      await f.db.query("INSERT INTO parent_links(parent_id,child_id,parent_type,confidence,family_id) VALUES($1,$2,'BIOLOGICAL','VERIFIED',$3)",[side.ids.M,side.ids[sender],side.family]);
+    }
+    const side=f.sides[0];
+    const branch=(await f.db.query<{id:string}>("INSERT INTO family_branches(family_id,name_english,is_private) VALUES($1,'Fictional hidden additions',true) RETURNING id",[side.family])).rows[0].id;
+    await f.db.query('INSERT INTO family_branch_roots(person_id,branch_id,family_id,is_first) VALUES($1,$2,$3,false)',[side.ids.unclaimed,branch,side.family]);
+    try {
+      const expected=[];
+      for(const place of f.sides) expected.push(await add(place,place.ids.M,`${place.marker} proposed child`));
+      await f.db.query("INSERT INTO parent_links(parent_id,child_id,parent_type,confidence,family_id) VALUES($1,$2,'BIOLOGICAL','VERIFIED',$4),($1,$3,'BIOLOGICAL','VERIFIED',$4)",[side.ids.a,side.ids.admin,side.ids.unclaimed,side.family]);
+      const cannot=await add(side,side.ids.admin,'Fictional somebody else must answer');
+      const hidden=await add(side,side.ids.unclaimed,'Fictional hidden child');
+      const answered=await add(side,side.ids.M,'Fictional answered child','CONFIRMED');
+      await f.db.query("UPDATE genealogy_change_requests SET status='APPROVED' WHERE id=$1",[answered]);
+      const page=await home();expect(page.unavailable).toEqual([]);
+      if(page.openRequests.status!=='available')throw new Error('Requests unavailable');
+      const items=page.openRequests.items.filter(item=>item.kind==='ADDITION_TO_CONFIRM');
+      expect(items.map(item=>item.id).sort()).toEqual([...expected].sort());
+      expect(items.map(item=>item.id)).not.toEqual(expect.arrayContaining([cannot,hidden,answered]));
+      for(const place of f.sides) {
+        const old=await request(f.app.getHttpServer()).get('/change-requests/to-confirm').set('x-family-id',place.family).set('Authorization',`Bearer ${f.accounts.M.token}`).expect(200);
+        expect(items.filter(item=>item.familyId===place.family).map(item=>item.id).sort()).toEqual(old.body.map((item:{id:string})=>item.id).sort());
+        for(const item of items.filter(item=>item.familyId===place.family)) {
+          expect(item.title).toBe(old.body.find((row:{id:string})=>row.id===item.id).personName.en);
+          expect(item.date).toBeTruthy();
+        }
+      }
+      let cursor:string|undefined;const seen:string[]=[];
+      do {
+        const response=await request(f.app.getHttpServer()).get('/me/home').query({limit:'1',...(cursor?{requestsCursor:cursor}:{})}).set('Authorization',`Bearer ${f.accounts.M.token}`).expect(200);
+        const part=(response.body as SeveralHomeDto).openRequests;expect(part.status).toBe('available');
+        if(part.status!=='available')throw new Error('Requests unavailable');
+        seen.push(...part.items.filter(item=>item.kind==='ADDITION_TO_CONFIRM').map(item=>item.id));cursor=part.nextCursor??undefined;
+      }while(cursor);
+      expect(seen.sort()).toEqual([...expected].sort());
+      const service=f.app.get(SeveralFeedService),spy=jest.spyOn(f.db,'query');
+      try {expect((await service.home(f.accounts.M.id,{})).unavailable).toEqual([]);expect(spy).toHaveBeenCalledTimes(4);}
+      finally {spy.mockRestore();}
+    }finally {
+      await f.db.query('DELETE FROM genealogy_change_requests WHERE id=ANY($1::uuid[])',[additions]);
+      await f.db.query('DELETE FROM parent_links WHERE (parent_id=$1 AND child_id=$2) OR (parent_id=$1 AND child_id=$3)',[side.ids.a,side.ids.admin,side.ids.unclaimed]);
+      await f.db.query('DELETE FROM family_branch_roots WHERE branch_id=$1',[branch]);
+      await f.db.query('DELETE FROM family_branches WHERE id=$1',[branch]);
+      for(const place of f.sides) await f.db.query('DELETE FROM parent_links WHERE parent_id=$1 AND child_id=$2',[place.ids.M,place.ids[place.marker==='AONLY'?'a':'b']]);
+    }
+  });
+  it('R13-T17 SQL eligibility agrees with the released TypeScript rules',async()=>{
+    const side=f.sides[0],sender=f.accounts.a.id,viewer=f.accounts.M.id;
+    const proposal={primaryNameEnglish:'Fictional Copper Finch',gender:'UNKNOWN',birthDateAd:'2010-01-01',livingStatus:'LIVING'};
+    await f.db.query("INSERT INTO parent_links(parent_id,child_id,parent_type,confidence,family_id) VALUES($1,$2,'BIOLOGICAL','VERIFIED',$3)",[side.ids.M,side.ids.a,side.family]);
+    const id=(await f.db.query<{id:string}>(`INSERT INTO genealogy_change_requests(target_person_id,requester_user_id,request_type,proposed_changes,reason,relative_state,relative_expires_at)
+      VALUES($1,$2,'ADD_CHILD',$3,'Fictional eligibility','OPEN',NOW()+INTERVAL '7 days') RETURNING id`,[side.ids.M,sender,JSON.stringify(proposal)])).rows[0].id;
+    let duplicate:string|undefined;
+    const parity=async(expected:boolean)=>{
+      const old=await request(f.app.getHttpServer()).get('/change-requests/to-confirm').set('x-family-id',side.family).set('Authorization',`Bearer ${f.accounts.M.token}`).expect(200);
+      expect(old.body.map((item:{id:string})=>item.id).includes(id)).toBe(expected);
+      const page=await home('M',side.family);expect(page.unavailable).toEqual([]);
+      if(page.openRequests.status!=='available')throw new Error('Requests unavailable');
+      expect(page.openRequests.items.some(item=>item.id===id&&item.kind==='ADDITION_TO_CONFIRM')).toBe(expected);
+    };
+    try {
+      await parity(true);
+      await f.db.query('UPDATE genealogy_change_requests SET proposed_changes=$2 WHERE id=$1',[id,JSON.stringify({...proposal,existingPersonId:side.ids.unclaimed})]);await parity(false);
+      await f.db.query('UPDATE genealogy_change_requests SET proposed_changes=$2 WHERE id=$1',[id,JSON.stringify(proposal)]);
+      await f.db.query('INSERT INTO chat_blocks(blocker_id,blocked_id) VALUES($1,$2)',[viewer,sender]);await parity(false);
+      await f.db.query('DELETE FROM chat_blocks WHERE blocker_id=$1 AND blocked_id=$2',[viewer,sender]);
+      await f.db.query("UPDATE persons SET birth_date_ad='2020-01-01' WHERE id=$1",[side.ids.a]);await parity(false);
+      await f.db.query("UPDATE persons SET birth_date_ad='1980-01-01' WHERE id=$1",[side.ids.a]);
+      await f.db.query('UPDATE persons SET birth_date_ad=NULL,birth_year_bs=2040 WHERE id=$1',[side.ids.M]);await parity(true);
+      await f.db.query("UPDATE persons SET birth_date_ad='1980-01-01',birth_year_bs=NULL WHERE id=$1",[side.ids.M]);
+      await f.db.query('UPDATE genealogy_change_requests SET relative_state=NULL WHERE id=$1',[id]);await parity(true);
+      duplicate=(await f.db.query<{id:string}>("INSERT INTO persons(family_id,branch_id,gender,living_status,profile_visibility,birth_date_ad) VALUES($1,$2,'UNKNOWN','LIVING','PUBLIC','1980-01-01') RETURNING id",[side.family,side.ids.branchId])).rows[0].id;
+      await f.db.query("INSERT INTO person_names(person_id,language,first_name,last_name,full_name,is_primary) VALUES($1,'en','Fictional','Finch','Fictional Copper Finch',true)",[duplicate]);await parity(false);
+      await f.db.query('DELETE FROM person_names WHERE person_id=$1',[duplicate]);await f.db.query('DELETE FROM persons WHERE id=$1',[duplicate]);duplicate=undefined;
+      await f.db.query('UPDATE genealogy_change_requests SET proposed_changes=$2 WHERE id=$1',[id,JSON.stringify({...proposal,birthDateAd:'1981-01-01'})]);await parity(false);
+      await f.db.query('UPDATE genealogy_change_requests SET proposed_changes=$2 WHERE id=$1',[id,JSON.stringify({...proposal,birthDateAd:'2099-01-01'})]);await parity(false);
+    }finally {
+      if(duplicate){await f.db.query('DELETE FROM person_names WHERE person_id=$1',[duplicate]);await f.db.query('DELETE FROM persons WHERE id=$1',[duplicate]);}
+      await f.db.query('DELETE FROM chat_blocks WHERE blocker_id=$1 AND blocked_id=$2',[viewer,sender]);
+      await f.db.query("UPDATE persons SET birth_date_ad='1980-01-01',birth_year_bs=NULL WHERE id=ANY($1::uuid[])",[[side.ids.M,side.ids.a]]);
+      await f.db.query('DELETE FROM genealogy_change_requests WHERE id=$1',[id]);
+      await f.db.query('DELETE FROM parent_links WHERE parent_id=$1 AND child_id=$2',[side.ids.M,side.ids.a]);
+    }
+  });
+  it('R13-T18 SQL duplicate name keys match translit.v1 in both scripts',async()=>{
+    const names=['Fictional Copper Finch','श्री राम प्रसाद अधिकारी','ज्ञानी त्रिपाठी','क्षमा शर्मा','Dr. Fictional-Kumari Finch','Fictional Kumari Copper Finch','Śrī Rām Adhikārī','Fictional कश्यप','स्वर्गीय काल्पनिक व्यक्ति','Fictional Diya','Fictional Copper_Finch','क्‍षमा'];
+    const rows=(await f.db.query<{raw:string;nk:string;pk:string;gk:string;gp:string;fk:string;fp:string}>(confirmationNameKeysSql('SELECT raw AS id,raw FROM unnest($1::text[]) raw'),[names])).rows;
+    expect(rows).toHaveLength(names.length);
+    for(const row of rows) {
+      const keys=nameKeys(row.raw);
+      expect({raw:row.raw,nk:row.nk,pk:row.pk,gk:row.gk,gp:row.gp,fk:row.fk,fp:row.fp}).toEqual({raw:row.raw,nk:keys.nameKey,pk:keys.phoneticKey,gk:keys.givenKey,gp:keys.givenPhonetic,fk:keys.familyKey,fp:keys.familyPhonetic});
+    }
+  });
+  it('R13-T20 private-branch reviewers see the same referred additions as the old route',async()=>{
+    const side=f.sides[0],account=f.accounts.M.id;
+    const branch=(await f.db.query<{id:string}>("INSERT INTO family_branches(family_id,name_english,is_private) VALUES($1,'Fictional review branch',true) RETURNING id",[side.family])).rows[0].id;
+    await f.db.query('INSERT INTO family_branch_roots(person_id,branch_id,family_id,is_first) VALUES($1,$3,$4,true),($2,$3,$4,false)',[side.ids.M,side.ids.unclaimed,branch,side.family]);
+    await f.db.query('INSERT INTO family_branch_admins(branch_id,account_id) VALUES($1,$2)',[branch,account]);
+    const id=(await f.db.query<{id:string}>(`INSERT INTO genealogy_change_requests(target_person_id,requester_user_id,request_type,proposed_changes,reason,relative_state)
+      VALUES($1,$2,'ADD_CHILD',$3,'Fictional branch review','ADMIN') RETURNING id`,[side.ids.unclaimed,f.accounts.a.id,JSON.stringify({primaryNameNepali:'काल्पनिक नाम',gender:'UNKNOWN'})])).rows[0].id;
+    try {
+      const old=await request(f.app.getHttpServer()).get('/change-requests/to-confirm').set('x-family-id',side.family).set('Authorization',`Bearer ${f.accounts.M.token}`).expect(200);
+      expect(old.body.map((item:{id:string})=>item.id)).toContain(id);
+      const page=await home('M',side.family);expect(page.unavailable).toEqual([]);
+      expect(page.openRequests.items).toEqual(expect.arrayContaining([expect.objectContaining({id,familyId:side.family,kind:'ADDITION_TO_CONFIRM',title:'काल्पनिक नाम'})]));
+      if(page.openRequests.status!=='available')throw new Error('Requests unavailable');
+      expect(page.openRequests.items.filter(item=>item.kind==='ADDITION_TO_CONFIRM').map(item=>item.id).sort()).toEqual(old.body.map((item:{id:string})=>item.id).sort());
+    }finally {
+      await f.db.query('DELETE FROM genealogy_change_requests WHERE id=$1',[id]);
+      await f.db.query('DELETE FROM family_branch_admins WHERE branch_id=$1',[branch]);
+      await f.db.query('DELETE FROM family_branch_roots WHERE branch_id=$1',[branch]);
+      await f.db.query('DELETE FROM family_branches WHERE id=$1',[branch]);
+    }
   });
   it('R13-T11 birthdays recheck consent and verified circles',async()=>{
     const config=f.app.get<AppConfig>(APP_CONFIG),saved=config.birthdays.enabled;config.birthdays.enabled=true;

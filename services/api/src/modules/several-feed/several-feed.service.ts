@@ -11,6 +11,7 @@ import { feedLimit } from '../../common/search/feed-search';
 import { hiddenPersonsSql } from '../../database/repositories/branch-wall';
 import { severalCircleDataSql, severalCircles, severalMaySeeAuthor, linkRequestParticipantSql, type SeveralCircleData, type FamilyCircles, PrivacyEngineService } from '../genealogy';
 import { eventListVisibility, adBirthdayCelebrationDate, birthMonthDaysCelebratedOn, recipientMaySeeBirthday, nptDateString, shiftCalendarDate, remembrancePerson, withinAudience, shraddhaRemindersEnabled, verifiedCalendarIdentity, birthdayEligiblePersonSql, birthdayPersonColumnsSql, type BirthdayPersonRow } from '../calendar';
+import { confirmationFeedSql } from '../change-requests';
 import { notificationVisibleSql } from '../notifications';
 import { postAnswerRowsSql, communityFeedWhereSql } from '../community/community.module';
 
@@ -123,7 +124,7 @@ export class SeveralFeedService {
     try {value=JSON.parse(Buffer.from(raw,'base64url').toString('utf8'));}catch{throw bad();}
     if(!Array.isArray(value)||value.length!==5||value[0]!==binding||value.slice(1).some(v=>typeof v!=='string')) throw bad();
     const [,sort,kind,familyId,id]=value as string[];
-    if(!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}$/.test(sort)||!['EVENT','BIRTHDAY','REMEMBRANCE','POST','LINK_REQUEST','RELATIVE_INVITATION'].includes(kind))throw bad();
+    if(!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}$/.test(sort)||!['EVENT','BIRTHDAY','REMEMBRANCE','POST','LINK_REQUEST','RELATIVE_INVITATION','ADDITION_TO_CONFIRM'].includes(kind))throw bad();
     uuid(familyId);uuid(id);
     return {sort,kind,familyId,id};
   }
@@ -288,6 +289,13 @@ export class SeveralFeedService {
         FROM relative_invitations r JOIN persons p ON p.id=r.target_person_id JOIN live m ON m.family_id=p.family_id
         WHERE p.family_id=${family} AND r.inviter_user_id=$1 AND r.status='WAITING' AND r.expires_at>NOW()
           AND p.id NOT IN (SELECT person_id FROM ${people})`);
+      const additions=`additions_${policyCtes.length}`;
+      policyCtes.push(`${additions} AS MATERIALIZED (${confirmationFeedSql(family,'$1::uuid',people,accounts)})`);
+      requestSelects.push(`SELECT r.id,r.family_id,'ADDITION_TO_CONFIRM'::text AS kind,
+        to_char(r.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US') AS sort,
+        jsonb_build_object('id',r.id,'familyId',r.family_id,'familyName',${name}::text,'kind','ADDITION_TO_CONFIRM','date',r.created_at,
+          'title',COALESCE(NULLIF(r.proposed_changes->>'primaryNameEnglish',''),NULLIF(r.proposed_changes->>'primaryNameNepali',''))) AS item
+        FROM ${additions} r JOIN live m ON m.family_id=r.family_id`);
       countSelects.push(`SELECT ${family} AS family_id,
         count(*)::int AS notifications,count(*) FILTER(WHERE n.category='CHAT')::int AS chat
         FROM notification_inbox n JOIN live m ON m.family_id=n.family_id JOIN user_accounts u ON u.id=n.recipient_user_id

@@ -6,7 +6,7 @@ Working implementation on `agent/SEVERAL`, dormant. No rollout, mobile changes, 
 
 Both routes require the existing `Authorization: Bearer …` account session. They are account reads: without a selector they enumerate only the caller's live, claimed, unarchived places in active families. Waiting joins, ended places and unavailable accounts grant no access. Family directory data is private to this caller.
 
-`FAMILY_SEVERAL_ENABLED=true` is required. Off or missing returns the same 404 envelope/message as an unknown route, before authentication. No capability or other switch is enabled by this work. Existing routes retain their contracts.
+`FAMILY_SEVERAL_ENABLED=true` is required. Off or missing returns HTTP 404 with the message `Not Found`, before authentication, matching the other switched-off features. With the switch on, a pure half-approved account receives HTTP 403 `HALF_APPROVED_ACCESS_RESTRICTED` on both routes through the existing authentication wall. No capability or other switch is enabled by this work. Existing routes retain their contracts.
 
 ```
 GET /me/home?limit=20
@@ -54,9 +54,9 @@ Each item has:
 | `id` | Immutable source UUID, together with `kind` and `familyId` |
 | `familyId` | Original source family UUID; preserve it when opening a detail/action |
 | `familyName` | Stored English name, otherwise stored Nepali name |
-| `kind` | `EVENT`, `BIRTHDAY`, `REMEMBRANCE`, `POST`, `LINK_REQUEST`, `RELATIVE_INVITATION` |
+| `kind` | `EVENT`, `BIRTHDAY`, `REMEMBRANCE`, `POST`, `LINK_REQUEST`, `RELATIVE_INVITATION`, `ADDITION_TO_CONFIRM` |
 | `date` | Event/request/post UTC instant; birthday/remembrance civil AD `YYYY-MM-DD`; nullable |
-| `title` | Stored event/post title or permitted birthday/remembrance Person name; null for request summaries |
+| `title` | Stored event/post title, permitted birthday/remembrance Person name, or proposed addition name (English, otherwise Nepali); null for link/invitation summaries |
 | `location` | Optional stored event/remembrance location, nullable |
 | `dateBs` | Optional original BS value, nullable; never an invented conversion |
 | `lifecycleState` | Events: stored lifecycle, including cancelled Events in the month view |
@@ -91,18 +91,22 @@ Calendar visibility, recurrence, private-branch membership, circle classificatio
 
 ## Known remaining scope
 
-The request summary currently includes participant link requests and the caller's waiting relative invitations. It does **not** yet include the existing `/change-requests/to-confirm` family-addition confirmation list. That list's live independence, duplicate and private-branch review rules require a shared batch-policy refactor before it can fit this statement budget. Do not treat this document as completed R13 acceptance or enable the feature with that source missing. Legacy family-addition reads retain their existing rules and contracts.
+The request summary includes participant link requests, the caller's waiting relative invitations, and additions awaiting their confirmation (`ADDITION_TO_CONFIRM`). The addition carries the request UUID, target's source family, proposed name and creation instant. Each family's relative and private-branch review candidates are bounded (100 and 200 respectively) and materialized in the same requests/unread statement. Eligibility precedes the global descending keyset and limit. SQL checks cover verified adult identities, plain proposal shape, relationship and named-person consent, private branches, blocks and account independence, unsent-addition tree checks and visible duplicates. Approved calendar rows supply age projections; unavailable calendar data retains the legacy unknown-age behavior.
+
+The released `/change-requests/to-confirm` route continues using its existing TypeScript checks. Its extracted candidate builders retain exactly the previous SQL text and parameter arrays; frozen SQL fixtures and service-call tests verify this. Aggregate tests compare request IDs with that route in each family, including SQL equivalents of its TypeScript decisions and private-branch review. This closes the previously recorded source gap; the independent JIT acceptance limitation below remains open.
 
 No real 50-family latency/EXPLAIN benchmark or mobile rendering validation is claimed. Full launch benchmarking and P4/P7 display decisions remain rollout work.
 
-## Verification record
+## Current verification record (29 December 2026)
 
-- Affected integration batch before the memory interruption: 16 files, 202 tests passed, one worker.
-- Final R13 file after all feed changes: 13/13 passed under `NODE_OPTIONS=--max-old-space-size=1400`.
-- Final focused privacy file: 3/3 passed; runtime inventory 566 routes, no unregistered entries.
-- Unit/architecture verification: 17 files, 153 tests passed. Normal and strict API typechecks passed; contracts rebuilt with the installed TypeScript compiler (pnpm build was unavailable locally).
-- Prior `app.module.ts` registration restored temporarily for regression proof: R13-T01 failed with expected HTTP 404; current registration restored in `finally` and final R13 tests passed.
-- No commits, pushes, deployments, activation, mobile edits or migration edits. The family-addition source gap and authentication exclusion from the four-data-query budget remain as described above.
+All commands ran in this folder, one file at a time through `~/.cache/kft-heavy.sh`, with `NODE_OPTIONS=--max-old-space-size=1400`. Database files used the prescribed `API_DIR` and `~/.cache/kft-pg/dbtest.sh`; local-service sandbox access was needed. Contracts were rebuilt with the installed TypeScript compiler. Nothing was installed.
+
+- Functional/parity/architecture: 13 files, 119 tests passed. Feed unit 10; feed integration 18; feed privacy 3; m4-change-requests 16; family-code-join 33; several-shared-off-parity 14; all seven architecture files 25.
+- Normal and strict API typechecks passed. `git diff --check` passed.
+- R13-T05, T16, T17 and T20 were run with the previous feed service/controller restored temporarily: all four failed. Current files were restored in `finally`, then the complete current feed integration and unit files passed. The tests cover the exact switch-off message, two-family confirmation parity, ineligible/private/already-answered additions, cursor paging, identity/independence/unsent-addition decisions, bilingual name keys and private-branch reviewers. T15 also verifies the existing half-approved wall on both routes.
+- The default speed acceptance run failed its three prerequisites because local PostgreSQL reports `pg_jit_available() = false`; its three policy comparisons passed. This is not an all-green acceptance result.
+- Separately, the existing explicit no-JIT diagnostic with all four planner modes and all three statistics states passed 15/15. These timings are diagnostic only and do not prove JIT acceptance.
+- No commits, pushes, installs, migrations, rollout switches or deployments were made. No Flutter or mobile change was made.
 
 ## CI planner investigation (JIT proof blocked)
 
@@ -124,7 +128,7 @@ An executable names parity comparison against the pre-R13 implementation at 868b
 
 ## R13 follow-up: shared switch-off parity (29 December 2026)
 
-Partial delivery on `agent/SEVERAL`; **the Home family-addition confirmation source is still not implemented**. Its required two-family/eligibility/private-branch/already-answered/paging regression is also outstanding. The existing source-gap warning above continues to apply. No production policy or feed SQL was changed in this follow-up.
+Historical record of the earlier partial delivery on `agent/SEVERAL`: that session left the Home addition source and its regression outstanding. The current implementation and verification above supersede that source-gap status. The earlier session itself changed no production policy or feed SQL.
 
 `test/several-shared-off-parity.spec.ts` adds executable comparisons against frozen production sources from `868ba6ed`. Circles cover verified/unverified readers and forward/reverse walks with and without the family line. Link lists cover incoming/outgoing populated projections and both relation options. Inbox lists cover populated responses, unread counts and a continuation cursor. Notice eligibility covers LINE/ALERT SQL, relative eligibility and the moderation predicate. Branch-wall coverage compares all public SQL builders' default output and private/no-private hidden-set reads. Every exercised database call compares complete SQL text and argument lists. The existing names parity file remains the names comparison. No differences were found in these exercised switch-off paths; this is bounded test coverage, not a claim that every possible service input was enumerated.
 
@@ -132,4 +136,21 @@ Five `test/fixtures/r13-before-*.txt` files preserve the reference implementatio
 
 Final verification: 12 individual files / 64 tests passed: shared parity 14, existing names parity 1, feed unit 8, feed integration 13, feed privacy integration 3, and seven architecture files totaling 25. Every file ran separately through `~/.cache/kft-heavy.sh` with `NODE_OPTIONS=--max-old-space-size=1400`; database files used `API_DIR` pointing to this folder and the prescribed `dbtest.sh`. The first database attempt was blocked by the sandbox; rerunning with local-service access passed. Normal and strict API typechecks passed through the heavy wrapper. `git diff --check` passed. The final shared parity run passed after fixture reduction and after restoring the deliberate mutation. The JIT requirement remains GitHub-only; no local installation or JIT acceptance proof was attempted.
 
-Hand-off: R13 follow-up, branch `agent/SEVERAL`, no commit SHA (commits forbidden). Changed files: this document, `test/several-shared-off-parity.spec.ts`, and five `test/fixtures/r13-before-*.txt` references. No shared production file, migration, dependency, lockfile, feature switch, deployment or other checkout changed. The pre-existing untracked directory was left alone. Outstanding: all of requested part 1, including its regression and bounded shared confirmation policy; no completion of that part is claimed.
+Hand-off: R13 follow-up, branch `agent/SEVERAL`, no commit SHA (commits forbidden). Changed files: this document, `test/several-shared-off-parity.spec.ts`, and five `test/fixtures/r13-before-*.txt` references. No shared production file, migration, dependency, lockfile, feature switch, deployment or other checkout changed. The pre-existing untracked directory was left alone. That earlier hand-off left requested part 1 outstanding; the current delivery below supersedes that statement.
+
+
+## Current hand-off: R13 confirmation source and route boundaries
+
+Story R13, branch `agent/SEVERAL`; commit SHA: none (commits forbidden). The implementation is present and the functional regression files pass. Full speed acceptance remains blocked on a JIT-capable PostgreSQL runtime; no local installation or switch activation is authorized or claimed.
+
+Files changed in this delivery:
+
+- `packages/contracts/src/several-feed.ts`: addition item kind.
+- `services/api/src/modules/change-requests/family-add.service.ts` and `index.ts`: shared candidate builders and public feed-policy export.
+- `services/api/src/modules/change-requests/confirmation-sql.ts`, `confirmation-feed-sql.ts`, `confirmation-birth-sql.ts`, `confirmation-name-sql.ts`, `confirmation-older-sql.ts`: extracted released queries and bounded SQL eligibility projections.
+- `services/api/src/modules/several-feed/several-feed.service.ts` and `several-feed.controller.ts`: materialized per-family additions in the fourth statement, cursor support and exact switch-off response.
+- `services/api/test/several-feed.integration.spec.ts` and `several-feed.spec.ts`: regression, parity and query-budget coverage.
+- `services/api/test/fixtures/r13-confirmation-candidates-before.txt` and `r13-confirmation-branch-before.txt`: verbatim previous candidate SQL.
+- This document, corrected last.
+
+`app.module.ts`, `package.json`, the lockfile, `.github/` and migrations were not changed. The pre-existing untracked directory was left untouched. The older planner costs and timings above are historical measurements of the earlier SQL, not measurements of this added confirmation policy.

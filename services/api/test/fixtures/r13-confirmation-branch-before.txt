@@ -1,0 +1,3 @@
+SELECT * FROM genealogy_change_requests
+            WHERE status = 'PENDING' AND request_type IN ('ADD_PARENT', 'ADD_CHILD', 'ADD_SPOUSE') AND requester_user_id <> $1
+            ORDER BY created_at LIMIT 200

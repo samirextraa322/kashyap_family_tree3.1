@@ -13,7 +13,7 @@ export interface SeveralItemDto {
   id: string;
   familyId: string;
   familyName: string;
-  kind: 'EVENT' | 'BIRTHDAY' | 'REMEMBRANCE' | 'POST' | 'LINK_REQUEST' | 'RELATIVE_INVITATION';
+  kind: 'EVENT' | 'BIRTHDAY' | 'REMEMBRANCE' | 'POST' | 'LINK_REQUEST' | 'RELATIVE_INVITATION' | 'ADDITION_TO_CONFIRM';
   /** UTC instant for events; civil YYYY-MM-DD for birthdays/remembrances. Null means unavailable. */
   date: string | null;
   title: string | null;

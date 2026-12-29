@@ -1,3 +1,4 @@
+import { confirmationEdgesSql, confirmationCandidatesSql, confirmationBranchCandidatesSql } from './confirmation-sql';
 import { accountPersonSql } from '../../common/family/request-place';
 import { branchHidden } from '../../database/repositories/branch-wall';
 import {
@@ -84,17 +85,6 @@ export interface Proposal {
 type Query = Pick<PoolClient, 'query'>;
 
 type Route = { confirmation: 'RELATIVE' | 'ADMIN'; similarPersonExists: boolean; reason?: typeof BIRTH_DATE_MISSING };
-
-/** Verified, live parent/child/spouse steps in both directions. `rel` is what `b` is to `a`. */
-const EDGES = `
-  SELECT e.a, e.b, e.rel FROM (
-    SELECT child_id AS a, parent_id AS b, 'PARENT' AS rel FROM parent_links WHERE confidence = 'VERIFIED'
-    UNION ALL SELECT parent_id, child_id, 'CHILD' FROM parent_links WHERE confidence = 'VERIFIED'
-    UNION ALL SELECT person_id, spouse_id, 'SPOUSE' FROM spouse_links WHERE confidence = 'VERIFIED' AND status <> 'DIVORCED'
-    UNION ALL SELECT spouse_id, person_id, 'SPOUSE' FROM spouse_links WHERE confidence = 'VERIFIED' AND status <> 'DIVORCED'
-  ) e
-  JOIN persons pa ON pa.id = e.a AND pa.is_archived = FALSE
-  JOIN persons pb ON pb.id = e.b AND pb.is_archived = FALSE`;
 
 const nameKey = (name: unknown) => String(name ?? '').normalize('NFC').trim().toLowerCase().split(/\s+/)[0] ?? '';
 const bsYear = (date: unknown, year: unknown): number | null => {
@@ -729,15 +719,7 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
       const viewer = await this.adultMember(client, userId);
       if (!viewer) return [];
       const rows = (await client.query<ChangeRequestRecord>(
-        `SELECT r.* FROM genealogy_change_requests r
-          WHERE r.status = 'PENDING' AND r.request_type IN ('ADD_PARENT', 'ADD_CHILD', 'ADD_SPOUSE')
-            AND (r.relative_state IS NULL OR (r.relative_state = 'OPEN' AND r.relative_expires_at > NOW()))
-            AND r.requester_user_id <> $2
-            AND r.target_person_id IN (
-              WITH edges AS (${EDGES}),
-                   near AS (SELECT b AS id FROM edges WHERE a = $1)
-              SELECT $1::uuid UNION SELECT id FROM near UNION SELECT e.b FROM edges e JOIN near n ON e.a = n.id)
-          ORDER BY r.relative_state IS NULL, r.created_at LIMIT 100`,
+        confirmationCandidatesSql('$1', '$2'),
         [viewer.personId, userId],
       )).rows;
       // And, for an admin of a private branch, everything that waits inside it.
@@ -747,9 +729,7 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
         [userId])).rowCount;
       if (looksAfter) {
         const inside = (await client.query<ChangeRequestRecord>(
-          `SELECT * FROM genealogy_change_requests
-            WHERE status = 'PENDING' AND request_type IN ('ADD_PARENT', 'ADD_CHILD', 'ADD_SPOUSE') AND requester_user_id <> $1
-            ORDER BY created_at LIMIT 200`, [userId])).rows;
+          confirmationBranchCandidatesSql('$1'), [userId])).rows;
         for (const row of inside) {
           if (!(await this.decidesForBranch(client, userId, row.id))) continue;
           branchRows.add(row.id);
@@ -946,7 +926,7 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
   private async requesterMayPropose(client: Query, requester: Member, targetPersonId: string): Promise<boolean> {
     if (requester.personId === targetPersonId) return true;
     const found = await client.query(
-      `WITH edges AS (${EDGES})
+      `WITH edges AS (${confirmationEdgesSql})
        SELECT 1 FROM edges WHERE a = $1 AND b = $2
        UNION SELECT 1 FROM edges x JOIN edges y ON y.a = x.b AND y.rel = 'CHILD'
               WHERE x.a = $1 AND x.rel = 'PARENT' AND y.b = $2
@@ -964,7 +944,7 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
     const requester = known ?? await this.adultMember(client, p.requesterUserId);
     if (!requester || !(await this.requesterMayPropose(client, requester, p.targetPersonId!))) return false;
     const found = await client.query(
-      `WITH edges AS (${EDGES}), near AS (SELECT b AS id FROM edges WHERE a = $1)
+      `WITH edges AS (${confirmationEdgesSql}), near AS (SELECT b AS id FROM edges WHERE a = $1)
        SELECT 1 WHERE $2::uuid IN (SELECT $1::uuid UNION SELECT id FROM near UNION SELECT e.b FROM edges e JOIN near n ON e.a = n.id)`,
       [p.targetPersonId, viewer.personId],
     );
@@ -1011,7 +991,7 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
   /** The closest eligible relatives first. */
   private async confirmers(client: PoolClient, p: Proposal, limit: number, requester?: Member): Promise<string[]> {
     const rows = (await client.query(
-      `WITH edges AS (${EDGES}),
+      `WITH edges AS (${confirmationEdgesSql}),
             near AS (SELECT b AS id FROM edges WHERE a = $1),
             all_near AS (
               SELECT $1::uuid AS id, 0 AS d
@@ -1089,7 +1069,7 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
     const role = p.type === 'ADD_PARENT' ? 'PARENT' : p.type === 'ADD_CHILD' ? 'CHILD' : 'SPOUSE';
     const wanted = new Set([changes.primaryNameNepali, changes.primaryNameEnglish].map(nameKey).filter(Boolean));
     const close = (await client.query(
-      `WITH edges AS (${EDGES})
+      `WITH edges AS (${confirmationEdgesSql})
        SELECT n.full_name FROM edges e JOIN person_names n ON n.person_id = e.b WHERE e.a = $1 AND e.rel = $2`,
       [p.targetPersonId, role],
     )).rows;

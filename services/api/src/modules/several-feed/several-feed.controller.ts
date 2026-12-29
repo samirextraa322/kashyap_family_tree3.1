@@ -6,10 +6,9 @@ import { SeveralFeedService } from './several-feed.service';
 @Injectable()
 export class SeveralFeedSwitch implements CanActivate {
   constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {}
-  canActivate(context: ExecutionContext): boolean {
+  canActivate(_context: ExecutionContext): boolean {
     if (!severalFamiliesEnabled(this.config)) {
-      const req=context.switchToHttp().getRequest<{method:string;originalUrl:string}>();
-      throw new NotFoundException(`Cannot ${req.method} ${req.originalUrl}`);
+      throw new NotFoundException('Not Found');
     }
     return true;
   }
