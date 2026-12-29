@@ -37,6 +37,9 @@ const livePlaces = `SELECT m.* FROM family_memberships m JOIN families f ON f.id
     AND NOT own.is_archived AND own.privacy_redacted_at IS NULL
   WHERE m.account_id=$1 AND m.status='ACTIVE' AND ($2::uuid IS NULL OR m.family_id=$2)`;
 
+/** The canonical branch rule with a set-based household/block check for aggregate feeds. */
+const feedHiddenPersonsSql = () => hiddenPersonsSql('$1::uuid', true);
+
 @Injectable()
 export class SeveralFeedService {
   private readonly privacy=new PrivacyEngineService();
@@ -134,7 +137,7 @@ export class SeveralFeedService {
   private async readRows(accountId:string,places:Place[],options:Options,selects:string[],params:unknown[],before:Key|null,descending=false):Promise<Row[]> {
     if(!places.length)return [];
     const operator=descending?'<':'>';
-    const result=await this.db.query<Row>(`WITH live AS MATERIALIZED (${livePlaces}), candidates AS (${selects.join(' UNION ALL ')})
+    const result=await this.db.query<Row>(`WITH live AS MATERIALIZED (${livePlaces}), candidates AS (${selects.map(sql=>sql.startsWith('WITH ')?`(${sql})`:sql).join(' UNION ALL ')})
       SELECT * FROM candidates WHERE ($3::text IS NULL OR (sort,kind,family_id,id) ${operator} ($3::text,$4::text,$5::uuid,$6::uuid))
       ORDER BY sort ${descending?'DESC':'ASC'},kind ${descending?'DESC':'ASC'},family_id ${descending?'DESC':'ASC'},id ${descending?'DESC':'ASC'} LIMIT $7`,
       [accountId,options.family??null,before?.sort??null,before?.kind??null,before?.familyId??null,before?.id??null,options.limit+1,...params]);
@@ -170,7 +173,7 @@ export class SeveralFeedService {
         FROM jsonb_to_recordset(${data}::jsonb) b(id uuid,date text,name text)
         JOIN live m ON m.family_id='${place.family_id}'::uuid
         JOIN persons p ON p.id=b.id AND p.family_id=m.family_id
-        WHERE ${birthdayEligiblePersonSql} AND p.id NOT IN (${hiddenPersonsSql('$1::uuid')})`);
+        WHERE ${birthdayEligiblePersonSql} AND p.id NOT IN (${feedHiddenPersonsSql()})`);
       if(shraddhaRemindersEnabled()) {
         const close=this.param(params,[...place.circles!.seen].filter(([,circle])=>withinAudience(circle,'CLOSE')).map(([id])=>id));
         const relatives=this.param(params,[...place.circles!.seen].filter(([,circle])=>withinAudience(circle,'RELATIVES')).map(([id])=>id));
@@ -183,7 +186,7 @@ export class SeveralFeedService {
           JOIN live m ON m.family_id=p.family_id WHERE p.family_id='${place.family_id}'::uuid AND ${remembrancePerson('p')}
             AND d.date_ad >= '${options.from}'::date AND d.date_ad < '${options.to}'::date
             AND CASE WHEN d.audience='CLOSE' THEN p.id=ANY(${close}::uuid[]) WHEN d.audience='RELATIVES' THEN p.id=ANY(${relatives}::uuid[]) ELSE p.id=ANY(${line}::uuid[]) END
-            AND p.id NOT IN (${hiddenPersonsSql('$1::uuid')})`);
+            AND p.id NOT IN (${feedHiddenPersonsSql()})`);
       }
     });
     // All sources are authorized before the one global keyset and limit.
@@ -204,13 +207,18 @@ export class SeveralFeedService {
       const parameters=values.map((value,index)=>[7,14].includes(index)?'NULL':this.param(params,value));
       const predicate=communityFeedWhereSql().replace(/\$(\d+)/g,(_,n:string)=>parameters[Number(n)-1]);
       const name=this.param(params,place.name_english??place.name_nepali??'');
+      const after=before ? `AND (to_char(p.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US'),'POST'::text,p.family_id,p.id)
+        < (${this.param(params,before.sort)}::text,${this.param(params,before.kind)}::text,${this.param(params,before.familyId)}::uuid,${this.param(params,before.id)}::uuid)` : '';
       const author=memberNameRowsSql().replaceAll('$1','ARRAY[p.author_user_id]').replaceAll('$2','$1').replaceAll('$3','TRUE');
-      return `SELECT p.id,p.family_id,'POST'::text AS kind,to_char(p.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US') AS sort,
+      return `WITH hidden_people AS MATERIALIZED (${feedHiddenPersonsSql()}), permitted_posts AS MATERIALIZED (
+        SELECT p.* FROM community_posts p JOIN live m ON m.family_id=p.family_id
+        ${predicate} AND p.family_id='${place.family_id}'::uuid ${after}
+          AND NOT EXISTS(SELECT 1 FROM persons author WHERE author.claimed_user_id=p.author_user_id AND author.family_id=p.family_id AND author.id IN (SELECT person_id FROM hidden_people))
+        ORDER BY p.created_at DESC,p.id DESC LIMIT ${options.limit+1})
+        SELECT p.id,p.family_id,'POST'::text AS kind,to_char(p.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US') AS sort,
         jsonb_build_object('id',p.id,'familyId',p.family_id,'familyName',${name}::text,'kind','POST','date',p.created_at,'title',p.title,'content',p.content) AS item,
         (SELECT to_jsonb(author_row) FROM (${author}) author_row LIMIT 1) AS author_data
-        FROM community_posts p JOIN live m ON m.family_id=p.family_id
-        ${predicate} AND p.family_id='${place.family_id}'::uuid
-          AND NOT EXISTS(SELECT 1 FROM persons author WHERE author.claimed_user_id=p.author_user_id AND author.family_id=p.family_id AND author.id IN (${hiddenPersonsSql('$1::uuid')}))`;
+        FROM permitted_posts p`;
 
     }));
     const rows=await this.readRows(accountId,places,options,selects,params,before,true);
@@ -254,12 +262,17 @@ export class SeveralFeedService {
   private async requestsAndUnread(accountId:string,places:Place[],options:Options,before:Key|null):Promise<{rows:Row[];unread:SeveralUnreadDto}> {
     if(!places.length)return {rows:[],unread:{status:'available',families:[],notifications:0,chat:0}};
     const params:unknown[]=[];
-    const requestSelects:string[]=[],countSelects:string[]=[],answerSelects:string[]=[];
+    const requestSelects:string[]=[],countSelects:string[]=[],answerSelects:string[]=[],policyCtes:string[]=[];
     for(const place of places)this.scoped(accountId,place,()=>{
       const name=this.param(params,place.name_english??place.name_nepali??'');
       const family=`'${place.family_id}'::uuid`;
-      const hidden=`ARRAY(SELECT DISTINCT hidden_account.id FROM user_accounts hidden_account JOIN family_memberships hidden_place ON hidden_place.account_id=hidden_account.id
-        WHERE hidden_place.family_id=${family} AND hidden_place.person_id IN (${hiddenPersonsSql('$1::uuid')}))`;
+      const people=`hidden_people_${policyCtes.length}`,accounts=`hidden_accounts_${policyCtes.length}`;
+      // One branch walk per place and statement, shared by requests, counts and replies.
+      policyCtes.push(`${people} AS MATERIALIZED (${feedHiddenPersonsSql()})`,
+        `${accounts} AS MATERIALIZED (SELECT DISTINCT hidden_account.id FROM user_accounts hidden_account
+          JOIN family_memberships hidden_place ON hidden_place.account_id=hidden_account.id
+          WHERE hidden_place.family_id=${family} AND hidden_place.person_id IN (SELECT person_id FROM ${people}))`);
+      const hidden=`ARRAY(SELECT id FROM ${accounts})`;
       requestSelects.push(`SELECT lr.id,pp.family_id,'LINK_REQUEST'::text AS kind,
         to_char(lr.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US') AS sort,
         jsonb_build_object('id',lr.id,'familyId',pp.family_id,'familyName',${name}::text,'kind','LINK_REQUEST','date',lr.created_at,'title',NULL) AS item
@@ -267,14 +280,14 @@ export class SeveralFeedService {
         LEFT JOIN persons cp ON cp.id=lr.child_person_id
         WHERE pp.family_id=${family} AND ${linkRequestParticipantSql('$1')}
         AND lr.status IN ('proposed','half_accepted','needs_review')
-        AND pp.id NOT IN (${hiddenPersonsSql('$1::uuid')})
-        AND (cp.id IS NULL OR cp.id NOT IN (${hiddenPersonsSql('$1::uuid')}))`);
+        AND pp.id NOT IN (SELECT person_id FROM ${people})
+        AND (cp.id IS NULL OR cp.id NOT IN (SELECT person_id FROM ${people}))`);
       requestSelects.push(`SELECT r.id,p.family_id,'RELATIVE_INVITATION'::text AS kind,
         to_char(r.opened_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US') AS sort,
         jsonb_build_object('id',r.id,'familyId',p.family_id,'familyName',${name}::text,'kind','RELATIVE_INVITATION','date',r.opened_at,'title',NULL) AS item
         FROM relative_invitations r JOIN persons p ON p.id=r.target_person_id JOIN live m ON m.family_id=p.family_id
         WHERE p.family_id=${family} AND r.inviter_user_id=$1 AND r.status='WAITING' AND r.expires_at>NOW()
-          AND p.id NOT IN (${hiddenPersonsSql('$1::uuid')})`);
+          AND p.id NOT IN (SELECT person_id FROM ${people})`);
       countSelects.push(`SELECT ${family} AS family_id,
         count(*)::int AS notifications,count(*) FILTER(WHERE n.category='CHAT')::int AS chat
         FROM notification_inbox n JOIN live m ON m.family_id=n.family_id JOIN user_accounts u ON u.id=n.recipient_user_id
@@ -290,7 +303,7 @@ export class SeveralFeedService {
     interface Work { rows:Row[]; counts:Array<{family_id:string;notifications:number;chat:number}>;
       answers:Array<{outbox_id:string;family_id:string;audience:string;person_id:string|null}> }
     const work=(await this.db.query<Work>(`/* R13 requests and unread, one batched statement */
-      WITH live AS MATERIALIZED (${livePlaces}), candidates AS (${requestSelects.join(' UNION ALL ')}),
+      WITH live AS MATERIALIZED (${livePlaces}), ${policyCtes.join(',')}, candidates AS (${requestSelects.join(' UNION ALL ')}),
       page AS (SELECT * FROM candidates WHERE ($3::text IS NULL OR (sort,kind,family_id,id)<($3::text,$4::text,$5::uuid,$6::uuid))
         ORDER BY sort DESC,kind DESC,family_id DESC,id DESC LIMIT $7),
       counts AS (${countSelects.join(' UNION ALL ')}),

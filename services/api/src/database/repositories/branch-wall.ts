@@ -52,7 +52,7 @@ export const branchMembershipCtes = (families: string): string => `
        AND NOT EXISTS (SELECT 1 FROM bdown own WHERE own.person_id = s.other AND own.sure))`;
 
 /** One branch graph and set-based household expansion for the supplied readers. */
-function hiddenReadersSql(readers: string, targets?: string): string {
+function hiddenReadersSql(readers: string, targets?: string, batch = false): string {
   const family = selectedFamilySql();
   return `WITH RECURSIVE
   readers AS MATERIALIZED (${readers}),
@@ -88,16 +88,25 @@ function hiddenReadersSql(readers: string, targets?: string): string {
     UNION SELECT sib.viewer_id,c.other FROM couples c JOIN sib ON sib.id=c.one
     UNION SELECT kid.viewer_id,c.other FROM couples c JOIN kid ON kid.id=c.one
     UNION SELECT kid.viewer_id,l.parent_id FROM couples c JOIN kid ON kid.id=c.one JOIN plinks l ON l.child_id=c.other),
-  connected AS (SELECT n.viewer_id,n.id FROM near n WHERE NOT ${blockedBetweenSql('(SELECT n.viewer_id AS id)', accountsOfPersonsSql('n.id'))})
+  ${batch ? `near_accounts AS MATERIALIZED (
+    SELECT n.viewer_id,n.id,p.claimed_user_id AS account_id FROM near n JOIN persons p ON p.id=n.id WHERE p.claimed_user_id IS NOT NULL
+    UNION SELECT n.viewer_id,n.id,m.account_id FROM near n JOIN family_memberships m ON m.person_id=n.id WHERE m.status='ACTIVE'),
+  blocked_near AS MATERIALIZED (
+    SELECT DISTINCT n.viewer_id,n.id FROM near_accounts n JOIN chat_blocks bl
+      ON (bl.blocker_id=n.viewer_id AND bl.blocked_id=n.account_id) OR (bl.blocker_id=n.account_id AND bl.blocked_id=n.viewer_id)),
+  connected AS MATERIALIZED (SELECT n.viewer_id,n.id FROM near n
+    WHERE NOT EXISTS(SELECT 1 FROM blocked_near b WHERE b.viewer_id=n.viewer_id AND b.id=n.id))`
+    : `connected AS (SELECT n.viewer_id,n.id FROM near n WHERE NOT ${blockedBetweenSql('(SELECT n.viewer_id AS id)', accountsOfPersonsSql('n.id'))})`}
   SELECT b.viewer_id,b.person_id FROM behind b
    WHERE b.person_id NOT IN (SELECT person_id FROM broots WHERE is_first)
      AND NOT EXISTS(SELECT 1 FROM me WHERE me.viewer_id=b.viewer_id AND me.id=b.person_id)
      AND NOT EXISTS(SELECT 1 FROM connected c WHERE c.viewer_id=b.viewer_id AND c.id=b.person_id)`;
 }
 
-/** SQL that selects the person ids a private branch hides from the account (NULL: a visitor). */
-export function hiddenPersonsSql(account: string): string {
-  return `SELECT person_id FROM (${hiddenReadersSql(`SELECT ${account} AS id`)}) hidden_reader`;
+/** SQL that selects the person ids a private branch hides from the account (NULL: a visitor).
+ * Batch feeds materialize household accounts before checking blocks, instead of repeating correlated sets. */
+export function hiddenPersonsSql(account: string, batch = false): string {
+  return `SELECT person_id FROM (${hiddenReadersSql(`SELECT ${account} AS id`, undefined, batch)}) hidden_reader`;
 }
 
 /** The graph SQL stays here with the other branch rules. All runtime values are
