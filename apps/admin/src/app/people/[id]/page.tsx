@@ -345,7 +345,7 @@ export default function PersonProfilePage() {
   return (
     <PageContainer>
       {/* Person Header */}
-      <div className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-5 sm:flex-row sm:items-start">
+      <div className="flex flex-col justify-between gap-4 border-b border-[#EDE3CF] pb-5 sm:flex-row sm:items-start">
         <div className="min-w-0 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             <h1 lang="ne" className="break-words text-2xl font-bold text-slate-900 sm:text-3xl">
@@ -372,7 +372,7 @@ export default function PersonProfilePage() {
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           <Link
             href={`/tree?focus=${person.id}`}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 sm:min-h-[38px]"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[#F3F0EB] px-4 py-2 text-sm font-medium text-[#3D352E] hover:bg-[#E9E3DA] sm:min-h-[38px]"
           >
             <Network className="h-4 w-4" aria-hidden="true" />
             <span>View tree</span>
@@ -515,7 +515,7 @@ export default function PersonProfilePage() {
                   {person.parents.map((p) => (
                     <div
                       key={p.id}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm"
+                      className="flex items-center justify-between gap-2 rounded-xl bg-[#FAF8F5] p-3 text-sm"
                     >
                       <div className="min-w-0">
                         <Link
@@ -562,7 +562,7 @@ export default function PersonProfilePage() {
                   {person.spouses.map((s) => (
                     <div
                       key={s.id}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm"
+                      className="flex items-center justify-between gap-2 rounded-xl bg-[#FAF8F5] p-3 text-sm"
                     >
                       <div className="min-w-0">
                         <Link
@@ -608,7 +608,7 @@ export default function PersonProfilePage() {
                   {person.children.map((c) => (
                     <div
                       key={c.id}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm"
+                      className="flex items-center justify-between gap-2 rounded-xl bg-[#FAF8F5] p-3 text-sm"
                     >
                       <div className="min-w-0">
                         <Link

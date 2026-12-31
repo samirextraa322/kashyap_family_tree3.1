@@ -706,6 +706,9 @@ export default function CalendarAdminPage() {
 
           <TableWrapper className="hidden md:block">
             <Table>
+              <caption className="px-5 py-2.5 text-left text-xs font-medium text-[#6B5F54]">
+                Calendar events
+              </caption>
               <TableHead>
                 <TableRow>
                   <TableHeaderCell>Event</TableHeaderCell>

@@ -105,7 +105,7 @@ test('rejecting a claim asks first and names the person', async ({ page }) => {
   });
   await page.goto('/claims');
   await page.getByRole('button', { name: /Fictional Asker/ }).click();
-  await page.getByRole('button', { name: 'Reject', exact: true }).click();
+  await page.getByRole('button', { name: 'Reject claim', exact: true }).click();
   await expect(page.getByRole('dialog')).toContainText('Fictional Record');
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   expect(decisions).toBe(0);

@@ -90,7 +90,7 @@ test.describe('Milestone 4: real API/browser governed workflow acceptance', () =
       expect((await download).suggestedFilename()).toContain(image.assetId);
       await reviewer.locator('textarea').fill('Independent branch reviewer verified this fictional fixture.');
       const tier1Response = reviewer.waitForResponse(r => r.url().endsWith(`/claims/${claim.id}/tier1-review`) && r.request().method() === 'POST');
-      await reviewer.getByRole('button', { name: /Vouch/ }).click();
+      await reviewer.getByRole('button', { name: 'Approve first review', exact: true }).click();
       expect((await tier1Response).ok()).toBeTruthy();
       await expect(reviewer.getByText('First review recorded: Vouched')).toBeVisible();
       const tier1 = await checkedJson(await api.get(`${API_BASE}/claims/${claim.id}`, { headers: auth(member.accessToken) }));
@@ -99,7 +99,7 @@ test.describe('Milestone 4: real API/browser governed workflow acceptance', () =
       await page.getByRole('button').filter({ hasText: person.primaryNameEnglish }).click();
       await page.locator('textarea').fill('Independent final approval of fictional acceptance record.');
       const tier2Response = page.waitForResponse(r => r.url().endsWith(`/claims/${claim.id}/tier2-review`) && r.request().method() === 'POST');
-      await page.getByRole('button', { name: 'Approve: link and make verified member', exact: true }).click();
+      await page.getByRole('button', { name: 'Approve and link', exact: true }).click();
       await page.getByRole('button', { name: 'Yes, link them' }).click();
       expect((await tier2Response).ok()).toBeTruthy();
       await expect(page.getByText('Final approval decision recorded: Approved')).toBeVisible();

@@ -399,7 +399,7 @@ export default function BroadcastsPage() {
           )}
 
           {scope === 'DEFINED' && (
-            <fieldset className="space-y-3 rounded-lg border border-slate-200 p-4">
+            <fieldset className="space-y-3 rounded-xl bg-[#FAF8F5] p-4">
               <legend className="px-1 text-sm font-semibold text-slate-900">
                 Choose verified members
               </legend>
@@ -500,7 +500,7 @@ export default function BroadcastsPage() {
             />
           </Field>
 
-          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+          <div className="rounded-xl bg-[#FAF8F5] p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-sm text-slate-700">
                 {preview !== null ? (

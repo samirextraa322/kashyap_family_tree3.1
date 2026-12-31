@@ -326,14 +326,31 @@ export default function ChatPage() {
     };
   }, [selected?.id, accessToken, isLoading]);
 
-  async function action(work: () => Promise<void>, isCurrent: () => boolean = () => mountedRef.current) {
+  function upsertConversation(next: Conversation) {
+    setConversations((prev) => {
+      const idx = prev.findIndex((item) => item.id === next.id);
+      if (idx === -1) return [next, ...prev];
+      const copy = [...prev];
+      copy[idx] = { ...copy[idx], ...next };
+      return copy;
+    });
+  }
+
+  async function action(
+    work: () => Promise<boolean | void>,
+    isCurrent: () => boolean = () => mountedRef.current,
+    options?: { reloadOnError?: boolean },
+  ) {
     setBusy(true);
     setError('');
     try {
-      await work();
-      if (isCurrent()) await load();
+      const needsReload = await work();
+      if (needsReload === true && isCurrent()) await load();
     } catch (e) {
-      if (isCurrent()) setError((e as Error).message);
+      if (isCurrent()) {
+        setError((e as Error).message);
+        if (options?.reloadOnError !== false) await load();
+      }
     } finally {
       if (isCurrent()) setBusy(false);
     }
@@ -347,9 +364,16 @@ export default function ChatPage() {
     setAttachment(undefined);
     setAttachmentName('');
     await action(async () => {
-      if (!c.isParticipant) await call(`/conversations/${c.id}/join`, 'POST');
+      let nextConversation: Conversation = { ...c, isParticipant: true, unreadCount: 0 };
+      if (!c.isParticipant) {
+        const joined = await call(`/conversations/${c.id}/join`, 'POST');
+        if (joined && typeof joined === 'object' && !Array.isArray(joined)) {
+          nextConversation = { ...nextConversation, ...joined, isParticipant: true, unreadCount: 0 };
+        }
+      }
       if (!isCurrent()) return;
-      setSelected({ ...c, isParticipant: true });
+      upsertConversation(nextConversation);
+      setSelected(nextConversation);
       setMessages([]);
       const loadedMessages = await call(`/conversations/${c.id}/messages`);
       if (!isCurrent()) return;
@@ -421,7 +445,7 @@ export default function ChatPage() {
       link.download = m.attachment!.fileName;
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-    });
+    }, () => mountedRef.current, { reloadOnError: false });
   }
 
   async function queuedAction(row: QueuedChatMessage, discard: boolean) {
@@ -462,7 +486,7 @@ export default function ChatPage() {
                   <div
                     key={row.id}
                     data-queued-id={row.id}
-                    className="space-y-1.5 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs"
+                    className="space-y-1.5 rounded-xl bg-[#F8F1E1] p-2.5 text-xs"
                   >
                     <p className="break-words text-slate-900">{row.content}</p>
                     <p className="text-amber-900">
@@ -571,7 +595,7 @@ export default function ChatPage() {
                     <div
                       key={row.id}
                       data-queued-id={row.id}
-                      className="space-y-1.5 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs"
+                      className="space-y-1.5 rounded-xl bg-[#F8F1E1] p-2.5 text-xs"
                     >
                       <p className="break-words text-slate-900">{row.content}</p>
                       <p className="text-amber-900">
@@ -612,10 +636,10 @@ export default function ChatPage() {
                       type="button"
                       aria-pressed={selected?.id === c.id}
                       onClick={() => void open(c)}
-                      className={`block w-full rounded-lg border p-3 text-left text-sm transition ${
+                      className={`block w-full rounded-xl p-3 text-left text-sm transition ${
                         selected?.id === c.id
-                          ? 'border-maroon-600 bg-maroon-50'
-                          : 'border-slate-200 bg-white hover:bg-slate-50'
+                          ? 'bg-[#F9ECED] ring-1 ring-inset ring-[#E7C2C8]'
+                          : 'bg-white hover:bg-[#FAF8F5]'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
@@ -639,9 +663,9 @@ export default function ChatPage() {
                   void action(async () => {
                     const result = await ApiClient.searchPersons({ query }, accessToken);
                     setPeople(result.items);
-                  });
+                  }, () => mountedRef.current, { reloadOnError: false });
                 }}
-                className="space-y-2 border-t border-slate-200 pt-3"
+                className="space-y-2 border-t border-[#EDE3CF] pt-3"
               >
                 <Field label="Start direct message" htmlFor="chat-find-person">
                   <div className="flex gap-2">
@@ -677,6 +701,7 @@ export default function ChatPage() {
                             personId: p.id,
                           });
                           if (!isCurrent()) return;
+                          if (c && typeof c === 'object' && c.id) upsertConversation(c);
                           setSelected(c);
                           setMessages([]);
                           const loadedMessages = await call(`/conversations/${c.id}/messages`);
@@ -701,7 +726,7 @@ export default function ChatPage() {
           <Card className="flex flex-col overflow-hidden lg:h-[calc(100vh-260px)] lg:min-h-[520px]">
             {selected ? (
               <>
-                <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3.5 sm:px-5">
+                <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#EDE3CF] px-4 py-3.5 sm:px-5">
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <h2 className="min-w-0 break-words text-base font-semibold text-slate-900">{selected.title}</h2>
                     <Badge variant={live ? 'success' : 'neutral'}>
@@ -714,9 +739,18 @@ export default function ChatPage() {
                       variant="outline"
                       onClick={() =>
                         void action(async () => {
-                          await call(`/conversations/${selected.id}/leave`, 'POST');
+                          const leftId = selected.id;
+                          const result = await call(`/conversations/${leftId}/leave`, 'POST');
                           setSelected(null);
                           setMessages([]);
+                          if (result && typeof result === 'object' && 'isParticipant' in result) {
+                            setConversations((prev) =>
+                              prev.map((item) => (item.id === leftId ? { ...item, ...result } : item)),
+                            );
+                            return false;
+                          }
+                          setConversations((prev) => prev.filter((item) => item.id !== leftId));
+                          return false;
                         })
                       }
                     >
@@ -734,8 +768,11 @@ export default function ChatPage() {
                         onClick={async () => {
                           if ((await ask({ title: 'Block direct messages from this person?', confirmLabel: 'Block', danger: true })) !== null) {
                             void action(async () => {
-                              await call(`/conversations/${selected.id}/block`, 'POST');
+                              const blockedId = selected.id;
+                              await call(`/conversations/${blockedId}/block`, 'POST');
                               setSelected(null);
+                              setMessages([]);
+                              setConversations((prev) => prev.filter((item) => item.id !== blockedId));
                             });
                           }
                         }}
@@ -766,7 +803,7 @@ export default function ChatPage() {
                             );
                             if (!isCurrent()) return;
                             setMessages((previous) => [...older, ...previous]);
-                          }, isCurrent);
+                          }, isCurrent, { reloadOnError: false });
                         }}
                       >
                         Load earlier messages
@@ -828,14 +865,22 @@ export default function ChatPage() {
                                     threadSeqRef.current === seq &&
                                     selectedIdRef.current === conversationId;
                                   void action(async () => {
-                                    await call(
+                                    const updated = await call(
                                       `/conversations/${conversationId}/messages/${messageId}`,
                                       'DELETE',
                                     );
                                     if (!isCurrent()) return;
-                                    const refreshed = await call(`/conversations/${conversationId}/messages`);
-                                    if (!isCurrent()) return;
-                                    setMessages(refreshed);
+                                    const patch =
+                                      updated && typeof updated === 'object' && !Array.isArray(updated)
+                                        ? (updated as Partial<Message>)
+                                        : { isDeleted: true };
+                                    setMessages((prev) =>
+                                      prev.map((item) =>
+                                        item.id === messageId
+                                          ? { ...item, ...patch, isDeleted: true }
+                                          : item,
+                                      ),
+                                    );
                                   }, isCurrent);
                                 }}
                               >
@@ -870,7 +915,7 @@ export default function ChatPage() {
                 </div>
 
                 {/* Anchored composer at bottom */}
-                <div className="shrink-0 space-y-2 border-t border-slate-200 bg-slate-50 px-4 py-3 sm:px-5">
+                <div className="shrink-0 space-y-2 border-t border-[#EDE3CF] bg-[#FAF8F5] px-4 py-3 sm:px-5">
                   <FilePicker
                     id="chat-attachment"
                     accept="image/png,image/jpeg,image/webp,application/pdf"
@@ -970,11 +1015,12 @@ export default function ChatPage() {
                   });
                   setNewGroupOpen(false);
                   setGroupTitle('');
+                  if (c && typeof c === 'object' && c.id) upsertConversation(c);
                   setSelected(c);
                   setMessages(await call(`/conversations/${c.id}/messages`));
                 });
               }}
-              className="space-y-3 border-t border-slate-200 pt-4"
+              className="space-y-3 border-t border-[#EDE3CF] pt-4"
             >
               <h3 className="text-sm font-semibold text-slate-900">Create branch group</h3>
               <Field label="Branch" htmlFor="chat-branch-select">
@@ -1063,10 +1109,22 @@ export default function ChatPage() {
           call={call}
           onClose={() => setManaging(false)}
           onChanged={(info) => {
+            if (!info || !info.id) {
+              void load();
+              return;
+            }
             setSelected((current) =>
               current && current.id === info.id ? { ...current, title: info.title } : current,
             );
-            void load();
+            setConversations((prev) => {
+              if (!prev.some((item) => item.id === info.id)) {
+                void load();
+                return prev;
+              }
+              return prev.map((item) =>
+                item.id === info.id ? { ...item, title: info.title } : item,
+              );
+            });
           }}
         />
       )}

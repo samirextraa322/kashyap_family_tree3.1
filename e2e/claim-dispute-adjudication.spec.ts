@@ -79,7 +79,7 @@ test('Super Admin inspects and adjudicates disputes while non-adjudicators canno
       await page.getByRole('button').filter({ hasText: person.primaryNameEnglish }).click();
       const panel = page.getByRole('region', { name: 'Claim disputes' });
       await expect(panel.getByText(reason, { exact: true })).toBeVisible();
-      const button = panel.getByRole('button', { name: decision === 'DISMISSED' ? /Dismiss dispute/ : /Uphold dispute/ });
+      const button = panel.getByRole('button', { name: decision === 'DISMISSED' ? /Keep claim linked/ : /Remove link/ });
       await button.scrollIntoViewIfNeeded();
       await expect(button).toBeInViewport();
       await expect(button).toBeDisabled();

@@ -88,6 +88,8 @@ export default function MediaOperations() {
     return result;
   }
 
+  const canOpen = Boolean(!isLoading && accessToken && user && mayOpen('/media-operations', user.roles));
+
   useEffect(() => {
     const mine = ++generation.current;
     setReport(null);
@@ -96,7 +98,7 @@ export default function MediaOperations() {
     setNotice('');
     setError('');
     setBusy(false);
-    if (!accessToken) {
+    if (!canOpen) {
       setRuns([]);
       return;
     }
@@ -110,7 +112,7 @@ export default function MediaOperations() {
     return () => {
       generation.current++;
     };
-  }, [accessToken, user?.id]);
+  }, [accessToken, user?.id, canOpen]);
 
   async function operate(work: () => Promise<any>, runId?: string, cursor = '0') {
     if (busy) return;
@@ -185,6 +187,7 @@ export default function MediaOperations() {
   if (!user || !accessToken) {
     return (
       <PageContainer width="reading">
+        <PageHeader eyebrow="Operations" title="Media operations" />
         <Alert variant="info">Sign in to continue.</Alert>
       </PageContainer>
     );
@@ -192,7 +195,7 @@ export default function MediaOperations() {
   if (!mayOpen('/media-operations', user.roles)) {
     return (
       <PageContainer width="reading">
-        <PageHeader title="Media operations" />
+        <PageHeader eyebrow="Operations" title="Media operations" />
         <Alert variant="info">Only a Super Admin can check photo and file storage.</Alert>
       </PageContainer>
     );
@@ -245,7 +248,7 @@ export default function MediaOperations() {
                 type="button"
                 disabled={busy}
                 onClick={() => void operate(() => request(`/${run.id}`), run.id)}
-                className="flex min-h-[44px] w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-left text-sm hover:border-maroon-400 disabled:opacity-50"
+                className="flex min-h-[44px] w-full flex-wrap items-center justify-between gap-2 rounded-[20px] bg-white px-4 py-3 text-left text-sm shadow-warm transition-colors hover:bg-[#FAF8F5] disabled:opacity-50"
               >
                 <span className="min-w-0 break-words font-medium text-slate-900">
                   {formatEnumLabel(run.status)} · {formatEnumLabel(run.phase)} ·{' '}
@@ -264,7 +267,7 @@ export default function MediaOperations() {
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-lg font-semibold text-slate-900">
-              {report.run.status} · {report.run.phase}
+              {formatEnumLabel(report.run.status)} · {formatEnumLabel(report.run.phase)}
             </h2>
             {report.run.status === 'RUNNING' && (
               <div className="flex flex-wrap gap-2">
@@ -282,9 +285,16 @@ export default function MediaOperations() {
                   size="sm"
                   variant="danger"
                   disabled={busy}
-                  onClick={() =>
-                    void operate(() => request(`/${report.run.id}/cancel`, 'POST', {}), report.run.id)
-                  }
+                  onClick={async () => {
+                    const answer = await ask({
+                      title: 'Cancel this inventory?',
+                      message: 'The scan will stop after the current step. Findings already saved will stay.',
+                      confirmLabel: 'Yes, cancel',
+                      danger: true,
+                    });
+                    if (answer === null) return;
+                    void operate(() => request(`/${report.run.id}/cancel`, 'POST', {}), report.run.id);
+                  }}
                 >
                   Cancel inventory
                 </Button>
@@ -343,38 +353,38 @@ export default function MediaOperations() {
                         </p>
                       )}
                     </div>
-                    <dl className="grid grid-cols-1 gap-1.5 border-t border-slate-100 pt-2">
+                    <dl className="grid grid-cols-1 gap-1.5 border-t border-[#EDE3CF] pt-2">
                       <div>
-                        <dt className="text-slate-500">Asset</dt>
-                        <dd className="break-all font-mono text-slate-800">
+                        <dt className="text-[#6B5F54]">File reference</dt>
+                        <dd className="break-all font-mono text-[#2B2520]">
                           {item.asset_id || item.item_key.slice(0, 12)}
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-slate-500">Area</dt>
-                        <dd className="break-words text-slate-800">{item.bucket}</dd>
+                        <dt className="text-[#6B5F54]">Storage area</dt>
+                        <dd className="break-words text-[#2B2520]">{item.bucket}</dd>
                       </div>
                       <div>
-                        <dt className="text-slate-500">Upload / cleanup</dt>
-                        <dd className="space-y-1 break-words text-slate-800">
+                        <dt className="text-[#6B5F54]">Status</dt>
+                        <dd className="space-y-1 break-words text-[#2B2520]">
                           <p>
                             {formatEnumLabel(
                               item.migration_status || item.cleanup_status || item.upload_state,
                             )}
                           </p>
                           {item.expected_type && (
-                            <p className="text-slate-600">
-                              {item.expected_type} · {item.expected_bytes} bytes
+                            <p className="text-[#574D44]">
+                              Expected file: {item.expected_type} · {item.expected_bytes} bytes
                             </p>
                           )}
                           {item.expected_checksum && (
-                            <p className="break-all font-mono text-slate-600">
-                              SHA256 {item.expected_checksum}
+                            <p className="break-all font-mono text-[#574D44]">
+                              Check code: {item.expected_checksum}
                             </p>
                           )}
-                          {item.cleanup_error && <p className="text-red-700">{item.cleanup_error}</p>}
+                          {item.cleanup_error && <p className="text-[#8A1224]">{item.cleanup_error}</p>}
                           {item.migration_error && (
-                            <p className="text-red-700">{item.migration_error}</p>
+                            <p className="text-[#8A1224]">{item.migration_error}</p>
                           )}
                         </dd>
                       </div>
@@ -394,9 +404,9 @@ export default function MediaOperations() {
                 <TableRow>
                   <TableHeaderCell>Select</TableHeaderCell>
                   <TableHeaderCell>Finding</TableHeaderCell>
-                  <TableHeaderCell>Asset</TableHeaderCell>
-                  <TableHeaderCell>Area</TableHeaderCell>
-                  <TableHeaderCell>Upload / cleanup</TableHeaderCell>
+                  <TableHeaderCell>File reference</TableHeaderCell>
+                  <TableHeaderCell>Storage area</TableHeaderCell>
+                  <TableHeaderCell>Status</TableHeaderCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -442,13 +452,13 @@ export default function MediaOperations() {
                         item.migration_status || item.cleanup_status || item.upload_state,
                       )}
                       {item.expected_type && (
-                        <p className="text-slate-600">
-                          {item.expected_type} · {item.expected_bytes} bytes
+                        <p className="text-[#574D44]">
+                          Expected file: {item.expected_type} · {item.expected_bytes} bytes
                         </p>
                       )}
                       {item.expected_checksum && (
-                        <p className="break-all font-mono text-slate-600">
-                          SHA256 {item.expected_checksum}
+                        <p className="break-all font-mono text-[#574D44]">
+                          Check code: {item.expected_checksum}
                         </p>
                       )}
                       {item.cleanup_error && <p className="text-red-700">{item.cleanup_error}</p>}

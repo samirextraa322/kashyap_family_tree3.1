@@ -187,6 +187,7 @@ test('R15 family settings saves name and previews sets replaces removes a privat
   await expect.poll(()=>uploads).toBe(2);
   await expect(page.getByRole('button',{name:'Remove picture',exact:true})).toBeEnabled();
   await page.getByRole('button',{name:'Remove picture',exact:true}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'Yes, remove',exact:true}).click();
   await expect.poll(()=>removed).toBe(true);
   await expect(page.getByAltText('Family picture preview')).toHaveCount(0);
 });

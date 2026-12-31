@@ -170,7 +170,7 @@ export default function ClaimDisputesPanel({
                     disabled={saving || !(notes[dispute.id] || '').trim()}
                     onClick={() => void resolve(dispute, 'DISMISSED')}
                   >
-                    Dismiss dispute
+                    Keep claim linked
                   </Button>
                   <Button
                     size="sm"
@@ -178,7 +178,7 @@ export default function ClaimDisputesPanel({
                     disabled={saving || !(notes[dispute.id] || '').trim()}
                     onClick={() => void resolve(dispute, 'RESOLVED')}
                   >
-                    Uphold dispute
+                    Remove link
                   </Button>
                 </div>
               </div>

@@ -165,10 +165,10 @@ function TreeCanvasContent() {
             e.stopPropagation();
             setSelectedNode(node);
           }}
-          className={`flex min-w-[168px] max-w-[210px] cursor-pointer flex-col items-center rounded-xl border-2 px-4 py-3 text-center shadow-sm transition-all motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-maroon-600 ${
+          className={`flex min-w-[168px] max-w-[210px] cursor-pointer flex-col items-center rounded-[20px] px-4 py-3 text-center transition-all motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8182D] ${
             isSelected
-              ? 'border-maroon-600 bg-maroon-50 shadow-md ring-2 ring-maroon-200'
-              : 'border-slate-300 bg-white hover:border-maroon-300 hover:shadow'
+              ? 'bg-[#F9ECED] shadow-warm-lg ring-2 ring-[#A8182D]'
+              : 'bg-white shadow-warm hover:bg-[#FAF8F5] hover:shadow-warm-lg'
           }`}
         >
           <div className="mb-1 flex items-center gap-1.5">
@@ -242,7 +242,7 @@ function TreeCanvasContent() {
             {searchResults.length > 0 && (
               <div
                 data-testid="tree-search-results"
-                className="absolute left-0 right-0 top-full z-30 mt-1 max-h-60 divide-y overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-lg"
+                className="absolute left-0 right-0 top-full z-30 mt-1 max-h-60 divide-y divide-[#EDE3CF] overflow-y-auto rounded-[20px] bg-white shadow-warm-lg"
               >
                 {searchResults.map((r) => (
                   <button
@@ -274,7 +274,7 @@ function TreeCanvasContent() {
       <div className="relative flex flex-1 flex-col gap-4 lg:flex-row">
         <div className="flex flex-1 flex-col gap-2">
           {/* Legend — separate bar on phones so it never covers the tree */}
-          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-[11px] font-medium text-slate-700 shadow-sm sm:hidden">
+          <div className="flex flex-wrap items-center gap-3 rounded-xl bg-white px-3 py-2 text-[11px] font-medium text-[#3D352E] shadow-warm sm:hidden">
             <span className="inline-flex items-center gap-1.5">
               <span className="h-2.5 w-2.5 rounded-full bg-green-600" aria-hidden="true" />
               Living
@@ -302,10 +302,10 @@ function TreeCanvasContent() {
             onTouchMove={handleTouchMove}
             onTouchEnd={handleTouchEnd}
             onTouchCancel={handleTouchEnd}
-            className="relative flex min-h-[380px] flex-1 cursor-grab select-none items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-slate-100/70 touch-none active:cursor-grabbing sm:min-h-[520px] lg:min-h-[620px]"
+            className="relative flex min-h-[380px] flex-1 cursor-grab select-none items-center justify-center overflow-hidden rounded-[20px] bg-[#F3F0EB]/60 touch-none active:cursor-grabbing sm:min-h-[520px] lg:min-h-[620px]"
           >
             {/* Legend overlay on tablet/desktop */}
-            <div className="pointer-events-none absolute left-3 top-3 z-20 hidden flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-white/95 px-3 py-1.5 text-[11px] font-medium text-slate-700 shadow-sm sm:flex">
+            <div className="pointer-events-none absolute left-3 top-3 z-20 hidden flex-wrap items-center gap-3 rounded-xl bg-white/95 px-3 py-1.5 text-[11px] font-medium text-[#3D352E] shadow-warm sm:flex">
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-2.5 w-2.5 rounded-full bg-green-600" aria-hidden="true" />
                 Living
@@ -326,7 +326,7 @@ function TreeCanvasContent() {
 
             {/* Canvas zoom controls overlay on tablet/desktop */}
             <div
-              className="absolute bottom-3 right-3 z-20 hidden items-center gap-1 rounded-xl border border-slate-200 bg-white/95 p-1 shadow-sm sm:flex"
+              className="absolute bottom-3 right-3 z-20 hidden items-center gap-1 rounded-full bg-white/95 p-1 shadow-warm sm:flex"
               onMouseDown={(e) => e.stopPropagation()}
             >
               <Button
@@ -404,7 +404,7 @@ function TreeCanvasContent() {
           </div>
 
           {/* Mobile zoom bar below canvas so it never covers nodes */}
-          <div className="flex flex-wrap items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white p-1.5 shadow-sm sm:hidden">
+          <div className="flex flex-wrap items-center justify-center gap-1 rounded-full bg-white p-1.5 shadow-warm sm:hidden">
             <Button
               size="sm"
               variant="ghost"
@@ -442,7 +442,7 @@ function TreeCanvasContent() {
         </div>
 
         {selectedNode && (
-          <aside className="flex w-full flex-col justify-between overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:w-80">
+          <aside className="flex w-full flex-col justify-between overflow-y-auto rounded-[20px] bg-white p-5 shadow-warm lg:w-80">
             <div className="space-y-4">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-500">

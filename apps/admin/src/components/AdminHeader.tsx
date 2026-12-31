@@ -48,6 +48,13 @@ function getBreadcrumbs(pathname: string): Crumb[] {
   if (pathname === '/removal-requests') return [{ label: 'Family records' }, { label: 'Removal requests' }];
   if (pathname === '/invitations') return [{ label: 'Family records' }, { label: 'Family invitations' }];
   if (pathname === '/claims') return [{ label: 'Family records' }, { label: 'Claims' }];
+  if (pathname.startsWith('/claims/family-code/')) {
+    return [
+      { label: 'Family records' },
+      { label: 'Claims', href: '/claims' },
+      { label: 'Family code check' },
+    ];
+  }
   if (pathname === '/change-requests') {
     return [{ label: 'Family records' }, { label: 'Change requests' }];
   }
@@ -81,6 +88,9 @@ function getBreadcrumbs(pathname: string): Crumb[] {
       { label: 'Branch details' },
     ];
   }
+  if (pathname === '/family-settings') {
+    return [{ label: 'Family records' }, { label: 'Family settings' }];
+  }
   if (pathname === '/imports') return [{ label: 'Family records' }, { label: 'Imports' }];
   if (pathname === '/lookup') return [{ label: 'Family records' }, { label: 'ID lookup' }];
   if (pathname === '/community') return [{ label: 'Community' }, { label: 'Community' }];
@@ -95,6 +105,23 @@ function getBreadcrumbs(pathname: string): Crumb[] {
       { label: 'Culture', href: '/cultural' },
       { label: 'Rule proposals' },
     ];
+  }
+  if (pathname === '/cultural/new') {
+    return [
+      { label: 'Community' },
+      { label: 'Culture', href: '/cultural' },
+      { label: 'New story' },
+    ];
+  }
+  if (pathname.startsWith('/cultural/')) {
+    return [
+      { label: 'Community' },
+      { label: 'Culture', href: '/cultural' },
+      { label: 'Story' },
+    ];
+  }
+  if (pathname === '/how-it-is-going') {
+    return [{ label: 'Owner summary' }, { label: 'How it is going' }];
   }
   if (pathname === '/map') return [{ label: 'Community' }, { label: 'Household map' }];
   if (pathname === '/follows') return [{ label: 'Community' }, { label: 'Following' }];

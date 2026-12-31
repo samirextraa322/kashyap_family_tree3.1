@@ -107,3 +107,103 @@ test('PORTAL-59 #8: Family invitations retry re-fetches in place instead of relo
   assert.match(source, /retryTick/);
   assert.match(source, /onRetry=\{\(\)\s*=>\s*setRetryTick\(/);
 });
+
+test('PORTAL-59 #9: Family settings uses shared UI components and asks before removing the picture', () => {
+  const source = read('src/app/family-settings/page.tsx');
+  for (const comp of ['PageContainer', 'PageHeader', 'Card', 'Field', 'FilePicker', 'Input', 'Button', 'Alert', 'useAsk']) {
+    assert.match(source, new RegExp(`\\b${comp}\\b`), `family-settings must use ${comp}`);
+  }
+  const removeIdx = source.indexOf("if (kind === 'remove')");
+  assert.ok(removeIdx > 0, 'remove confirmation branch must exist');
+  const snippet = source.slice(removeIdx, removeIdx + 400);
+  assert.match(snippet, /await ask\(/);
+  assert.match(snippet, /danger:\s*true/);
+  assert.match(snippet, /if \(answer === null\) return;/);
+
+  const header = read('src/components/AdminHeader.tsx');
+  for (const route of ['/family-settings', '/how-it-is-going', '/cultural/new', '/cultural/', '/claims/family-code/']) {
+    assert.ok(header.includes(route), `AdminHeader must define breadcrumb for ${route}`);
+  }
+});
+
+test('PORTAL-59 #10: Media operations uses friendly labels, confirms cancel, and waits for rights before fetching', () => {
+  const source = read('src/app/media-operations/page.tsx');
+  assert.doesNotMatch(source, /\{report\.run\.status\} · \{report\.run\.phase\}/);
+  assert.match(source, /\{formatEnumLabel\(report\.run\.status\)\} · \{formatEnumLabel\(report\.run\.phase\)\}/);
+  assert.doesNotMatch(source, /SHA256 \{item\.expected_checksum\}/);
+  assert.match(source, /canOpen = Boolean\(!isLoading && accessToken && user && mayOpen\('\/media-operations', user\.roles\)\)/);
+  assert.match(source, /if \(!canOpen\) \{\s*setRuns\(\[\]\);\s*return;\s*\}/s);
+  const cancelIdx = source.indexOf('Cancel inventory');
+  assert.ok(cancelIdx > 0, 'Cancel inventory button must exist');
+  const snippet = source.slice(Math.max(0, cancelIdx - 500), cancelIdx + 40);
+  assert.match(snippet, /await ask\(/);
+  assert.match(snippet, /danger:\s*true/);
+  assert.match(snippet, /\/cancel/);
+});
+
+test('PORTAL-59 #13: Claims and disputes use plain-English button labels', () => {
+  const claims = read('src/app/claims/page.tsx');
+  assert.doesNotMatch(claims, /Vouch \(first review\)/);
+  assert.doesNotMatch(claims, /Approve: link and make verified member/);
+  assert.match(claims, /Approve first review/);
+  assert.match(claims, /Approve and link/);
+  assert.match(claims, /Reject claim/);
+  assert.doesNotMatch(claims, />\s*Reject\s*</);
+
+  const disputes = read('src/app/claims/claim-disputes-panel.tsx');
+  assert.doesNotMatch(disputes, /Dismiss dispute/);
+  assert.doesNotMatch(disputes, /Uphold dispute/);
+  assert.match(disputes, /Keep claim linked/);
+  assert.match(disputes, /Remove link/);
+});
+
+test('PORTAL-59 #14: Named pages avoid slate card outlines, include table captions, and revoke export URLs', () => {
+  const filesWithoutCardOutlines = [
+    'src/app/imports/FamilyPreview.tsx',
+    'src/app/imports/page.tsx',
+    'src/app/people/page.tsx',
+    'src/app/people/[id]/page.tsx',
+    'src/app/follows/page.tsx',
+    'src/app/notifications/page.tsx',
+    'src/app/settings/page.tsx',
+    'src/app/tree/page.tsx',
+    'src/app/broadcasts/page.tsx',
+    'src/app/chat/page.tsx',
+    'src/app/chat/group-controls.tsx',
+    'src/app/chat/report-controls.tsx',
+    'src/app/map/page.tsx',
+  ];
+  for (const file of filesWithoutCardOutlines) {
+    const src = read(file);
+    assert.doesNotMatch(src, /border border-slate-200/, `${file} must not have border border-slate-200`);
+    assert.doesNotMatch(src, /border border-slate-300/, `${file} must not have border border-slate-300`);
+    assert.doesNotMatch(src, /border-2 border-slate-300/, `${file} must not have border-2 border-slate-300`);
+  }
+  const people = read('src/app/people/page.tsx');
+  assert.match(people, /URL\.revokeObjectURL\(url\)/);
+  assert.match(people, /<caption[\s\S]*?>\s*People directory\s*<\/caption>/);
+  const calendar = read('src/app/calendar/page.tsx');
+  assert.match(calendar, /<caption[\s\S]*?>\s*Calendar events\s*<\/caption>/);
+  const audit = read('src/app/audit/page.tsx');
+  assert.match(audit, /<caption[\s\S]*?>/);
+  const mediaOps = read('src/app/media-operations/page.tsx');
+  assert.match(mediaOps, /<caption[\s\S]*?>/);
+});
+
+test('PORTAL-59 #15 (second half): Community and chat update single items from server answers instead of always reloading lists', () => {
+  const community = read('src/app/community/page.tsx');
+  assert.match(community, /function applyPostUpdate\(/);
+  assert.match(community, /function removePostFromList\(/);
+  const communityAction = community.match(/async function action\([\s\S]*?\n  \}/);
+  assert.ok(communityAction, 'community action() must exist');
+  assert.match(communityAction[0], /if \(needsReload === true\)/);
+  assert.match(communityAction[0], /if \(options\?\.reloadOnError !== false\)/);
+
+  const chat = read('src/app/chat/page.tsx');
+  assert.match(chat, /function upsertConversation\(/);
+  const chatAction = chat.match(/async function action\([\s\S]*?\n  \}/);
+  assert.ok(chatAction, 'chat action() must exist');
+  assert.match(chatAction[0], /if \(needsReload === true && isCurrent\(\)\)/);
+  assert.match(chatAction[0], /if \(options\?\.reloadOnError !== false\)/);
+  assert.doesNotMatch(chat, /const refreshed = await call\(`\/conversations\/\$\{conversationId\}\/messages`\)/);
+});

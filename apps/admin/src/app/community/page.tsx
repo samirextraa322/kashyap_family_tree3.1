@@ -148,7 +148,7 @@ export default function CommunityPage() {
       );
       setCaseCursor({ report: reportCursor, escalation });
       setCasePost(p);
-    });
+    }, { reloadOnError: false });
   }
 
   async function downloadImage(postId: string, m: Media, variant = 'display') {
@@ -162,7 +162,7 @@ export default function CommunityPage() {
       a.download = variant === 'original' ? m.fileName : 'community-display.webp';
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-    });
+    }, { reloadOnError: false });
   }
 
   const load = useCallback(async () => {
@@ -194,15 +194,68 @@ export default function CommunityPage() {
       .catch(() => setBranches([]));
   }, []);
 
-  async function action(work: () => Promise<void>) {
+  /**
+   * Apply a server response to a single post in memory.
+   * Returns false when the server answer has no usable post update and the list should reload.
+   */
+  function applyPostUpdate(postId: string, answer: unknown): boolean {
+    if (!answer || typeof answer !== 'object' || Array.isArray(answer)) return false;
+    const patch = answer as Partial<CommunityPost> & { changed?: boolean; reloaded?: boolean };
+    if (patch.changed === true || patch.reloaded === true) return false;
+    if (typeof patch.moderationStatus === 'string') {
+      const stillInQueue = queue
+        ? patch.moderationStatus === 'PENDING' ||
+          (patch.moderationStatus === 'PUBLISHED' && (patch.reportsCount ?? 0) > 0)
+        : patch.moderationStatus === 'PUBLISHED';
+      if (!stillInQueue) {
+        setPosts((prev) => {
+          const next = prev.filter((item) => item.id !== postId);
+          if (queue) setModCount(next.length);
+          else setFeedCount(next.length);
+          return next;
+        });
+        return true;
+      }
+    }
+    const hasFields = Object.keys(patch).length > 0;
+    if (!hasFields) return false;
+    let found = false;
+    setPosts((prev) =>
+      prev.map((item) => {
+        if (item.id !== postId) return item;
+        found = true;
+        return { ...item, ...patch };
+      }),
+    );
+    return found;
+  }
+
+  function removePostFromList(postId: string) {
+    setPosts((prev) => {
+      const next = prev.filter((item) => item.id !== postId);
+      if (queue) setModCount(next.length);
+      else setFeedCount(next.length);
+      return next;
+    });
+  }
+
+  async function action(
+    work: () => Promise<boolean | void>,
+    options?: { reloadOnError?: boolean },
+  ) {
     setBusy(true);
     setError('');
     setNotice('');
     try {
-      await work();
-      await load();
+      const needsReload = await work();
+      if (needsReload === true) {
+        await load();
+      }
     } catch (e) {
       setError((e as Error).message);
+      if (options?.reloadOnError !== false) {
+        await load();
+      }
     } finally {
       setBusy(false);
     }
@@ -212,7 +265,7 @@ export default function CommunityPage() {
     e.preventDefault();
     if (!accessToken) return;
     await action(async () => {
-      const created = await ApiClient.community<{ moderationStatus?: string }>(
+      const created = await ApiClient.community<Partial<CommunityPost>>(
         '/posts',
         accessToken,
         'POST',
@@ -236,6 +289,19 @@ export default function CommunityPage() {
       } else {
         setNotice('Post saved.');
       }
+      if (created && created.id && created.title && created.moderationStatus) {
+        const belongsHere = queue ? created.moderationStatus === 'PENDING' : created.moderationStatus === 'PUBLISHED';
+        if (belongsHere && typeof created.content === 'string') {
+          setPosts((prev) => {
+            const next = [created as CommunityPost, ...prev.filter((item) => item.id !== created.id)];
+            if (queue) setModCount(next.length);
+            else setFeedCount(next.length);
+            return next;
+          });
+        }
+        return false;
+      }
+      return true;
     });
   }
 
@@ -274,7 +340,7 @@ export default function CommunityPage() {
         setReplyTo(null);
         setComment('');
       }
-    });
+    }, { reloadOnError: false });
   }
 
   if (isLoading) {
@@ -430,13 +496,14 @@ export default function CommunityPage() {
                             const reason = await ask({ title: 'Appeal this decision', confirmLabel: 'Send appeal', reason: { label: 'Why should it be looked at again?', minLength: 5 } });
                             if (reason !== null) {
                               void action(async () => {
-                                await ApiClient.community(
+                                const updated = await ApiClient.community(
                                   `/posts/${p.id}/appeal`,
                                   accessToken,
                                   'POST',
                                   { version: p.version, reason },
                                 );
                                 setNotice('Appeal submitted for independent review.');
+                                return !applyPostUpdate(p.id, updated);
                               });
                             }
                           }}
@@ -453,12 +520,13 @@ export default function CommunityPage() {
                             aria-pressed={p.isLiked}
                             onClick={() =>
                               void action(async () => {
-                                await ApiClient.community(
+                                const updated = await ApiClient.community(
                                   `/posts/${p.id}/like`,
                                   accessToken,
                                   'PUT',
                                   { liked: !p.isLiked },
                                 );
+                                return !applyPostUpdate(p.id, updated);
                               })
                             }
                           >
@@ -517,13 +585,14 @@ export default function CommunityPage() {
                             const reason = await ask({ title: 'Send to the central reviewers', confirmLabel: 'Send', reason: { label: 'Why does it need them?', minLength: 5 } });
                             if (reason !== null) {
                               void action(async () => {
-                                await ApiClient.community(
+                                const updated = await ApiClient.community(
                                   `/posts/${p.id}/escalate`,
                                   accessToken,
                                   'POST',
                                   { version: p.version, reason },
                                 );
                                 setNotice('Escalated for independent central review.');
+                                return !applyPostUpdate(p.id, updated);
                               });
                             }
                           }}
@@ -562,7 +631,7 @@ export default function CommunityPage() {
                                 );
                                 setHistoryPage(1);
                                 setHistory(p);
-                              })
+                              }, { reloadOnError: false })
                             }
                           >
                             Revision history
@@ -580,7 +649,7 @@ export default function CommunityPage() {
                                   ),
                                 );
                                 setDecisionPost(p);
-                              })
+                              }, { reloadOnError: false })
                             }
                           >
                             Moderation history
@@ -615,12 +684,15 @@ export default function CommunityPage() {
                             disabled={busy}
                             onClick={() =>
                               void action(async () => {
-                                await ApiClient.community(
+                                const updated = await ApiClient.community(
                                   `/posts/${p.id}/media/${p.media!.assetId}/retry`,
                                   accessToken,
                                   'POST',
                                 );
                                 setNotice('Image processing scheduled.');
+                                if (updated && typeof updated === 'object') {
+                                  applyPostUpdate(p.id, updated);
+                                }
                               })
                             }
                           >
@@ -634,12 +706,13 @@ export default function CommunityPage() {
                               const reason = await ask({ title: 'Remove this image?', confirmLabel: 'Remove image', danger: true, ...(changesAreReviewed(p) ? { reason: { label: 'Why remove it?', minLength: 5 } } : {}) });
                               if (reason !== null) {
                                 void action(async () => {
-                                  await ApiClient.community(
+                                  const updated = await ApiClient.community(
                                     `/posts/${p.id}/media`,
                                     accessToken,
                                     'DELETE',
                                     { version: p.version, ...(reason ? { reason } : {}) },
                                   );
+                                  return !applyPostUpdate(p.id, updated);
                                 });
                               }
                             }}
@@ -691,6 +764,7 @@ export default function CommunityPage() {
                             if ((await ask({ title: 'Remove this post?', confirmLabel: 'Remove post', danger: true })) !== null) {
                               void action(async () => {
                                 await ApiClient.community(`/posts/${p.id}`, accessToken, 'DELETE');
+                                removePostFromList(p.id);
                               });
                             }
                           }}
@@ -785,6 +859,13 @@ export default function CommunityPage() {
                                           setComments(page.items);
                                           setCommentCursor(page.nextBefore);
                                           setReplyTo(null);
+                                          setPosts((prev) =>
+                                            prev.map((item) =>
+                                              item.id === p.id
+                                                ? { ...item, commentsCount: Math.max(0, (item.commentsCount ?? 0) - 1) }
+                                                : item,
+                                            ),
+                                          );
                                           setNotice('Comment removed.');
                                         });
                                       }
@@ -841,6 +922,13 @@ export default function CommunityPage() {
                               if (session.current !== accessToken) return;
                               setComments(page.items);
                               setCommentCursor(page.nextBefore);
+                              setPosts((prev) =>
+                                prev.map((item) =>
+                                  item.id === p.id
+                                    ? { ...item, commentsCount: (item.commentsCount ?? 0) + 1 }
+                                    : item,
+                                ),
+                              );
                             });
                           }}
                         >
@@ -973,7 +1061,8 @@ export default function CommunityPage() {
         setShareContact={setShareContact}
         setSharingReason={setSharingReason}
         onClose={() => setSharingPost(null)}
-        onSuccess={() => {
+        onSuccess={(result) => {
+          if (sharingPost) applyPostUpdate(sharingPost.id, result);
           setNotice(sharingPost && !changesAreReviewed(sharingPost) ? 'Sharing changes saved.' : 'Sharing changes sent for review.');
           setSharingPost(null);
         }}
@@ -992,7 +1081,8 @@ export default function CommunityPage() {
         setImageReason={setImageReason}
         setUploadBody={setUploadBody}
         onClose={() => setMediaPost(null)}
-        onSuccess={() => {
+        onSuccess={(result) => {
+          if (mediaPost) applyPostUpdate(mediaPost.id, result);
           setNotice(mediaPost && !changesAreReviewed(mediaPost) ? 'Image added.' : 'Image sent for review.');
           setMediaPost(null);
         }}
@@ -1010,7 +1100,8 @@ export default function CommunityPage() {
         setEditContent={setEditContent}
         setEditReason={setEditReason}
         onClose={() => setEditing(null)}
-        onSuccess={() => {
+        onSuccess={(result) => {
+          if (editing) applyPostUpdate(editing.id, result);
           setNotice(editing && !changesAreReviewed(editing) ? 'Changes saved.' : 'Changes sent for review.');
           setEditing(null);
         }}
@@ -1061,6 +1152,9 @@ export default function CommunityPage() {
           setReview(null);
           setReport(null);
         }}
+        onResolved={(postId, result, kind) =>
+          kind === 'moderate' ? applyPostUpdate(postId, result) : true
+        }
         runAction={action}
       />
     </PageContainer>

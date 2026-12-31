@@ -135,8 +135,8 @@ export function CommunitySharingDialog({
   setShareContact: (v: boolean) => void;
   setSharingReason: (v: string) => void;
   onClose: () => void;
-  onSuccess: () => void;
-  runAction: (work: () => Promise<void>) => Promise<void>;
+  onSuccess: (result?: unknown) => void;
+  runAction: (work: () => Promise<boolean | void>, options?: { reloadOnError?: boolean }) => Promise<void>;
 }) {
   return (
     <Dialog
@@ -153,7 +153,7 @@ export function CommunitySharingDialog({
           onSubmit={(e) => {
             e.preventDefault();
             void runAction(async () => {
-              await ApiClient.community(`/posts/${post.id}/sharing`, accessToken, 'PUT', {
+              const result = await ApiClient.community(`/posts/${post.id}/sharing`, accessToken, 'PUT', {
                 version: post.version,
                 ...(changesAreReviewed(post) ? { reason: sharingReason } : {}),
                 locality: district.trim() || municipality.trim() ? { district, municipality } : null,
@@ -161,7 +161,7 @@ export function CommunitySharingDialog({
                 contactVisibility: shareContact ? 'VERIFIED_COMMUNITY' : 'PRIVATE',
                 contactConsent: shareContact,
               });
-              onSuccess();
+              onSuccess(result);
             });
           }}
         >
@@ -268,8 +268,8 @@ export function CommunityMediaDialog({
   setImageReason: (v: string) => void;
   setUploadBody: (b: Record<string, unknown> | null) => void;
   onClose: () => void;
-  onSuccess: () => void;
-  runAction: (work: () => Promise<void>) => Promise<void>;
+  onSuccess: (result?: unknown) => void;
+  runAction: (work: () => Promise<boolean | void>, options?: { reloadOnError?: boolean }) => Promise<void>;
 }) {
   return (
     <Dialog
@@ -311,8 +311,8 @@ export function CommunityMediaDialog({
                 };
                 setUploadBody(body);
               }
-              await ApiClient.community(`/posts/${post.id}/media`, accessToken, 'POST', body);
-              onSuccess();
+              const result = await ApiClient.community(`/posts/${post.id}/media`, accessToken, 'POST', body);
+              onSuccess(result);
             });
           }}
         >
@@ -384,8 +384,8 @@ export function CommunityEditDialog({
   setEditContent: (v: string) => void;
   setEditReason: (v: string) => void;
   onClose: () => void;
-  onSuccess: () => void;
-  runAction: (work: () => Promise<void>) => Promise<void>;
+  onSuccess: (result?: unknown) => void;
+  runAction: (work: () => Promise<boolean | void>, options?: { reloadOnError?: boolean }) => Promise<void>;
 }) {
   return (
     <Dialog
@@ -403,14 +403,14 @@ export function CommunityEditDialog({
           onSubmit={(e) => {
             e.preventDefault();
             void runAction(async () => {
-              await ApiClient.community(`/posts/${post.id}`, accessToken, 'PUT', {
+              const result = await ApiClient.community(`/posts/${post.id}`, accessToken, 'PUT', {
                 title: editTitle,
                 content: editContent,
                 category: post.category,
                 version: post.version,
                 ...(changesAreReviewed(post) ? { reason: editReason } : {}),
               });
-              onSuccess();
+              onSuccess(result);
             });
           }}
         >
@@ -785,6 +785,7 @@ export function CommunityReviewReportDialog({
   accessToken,
   setNotes,
   onClose,
+  onResolved,
   runAction,
 }: {
   review: CommunityPost | null;
@@ -794,7 +795,8 @@ export function CommunityReviewReportDialog({
   accessToken: string;
   setNotes: (v: string) => void;
   onClose: () => void;
-  runAction: (work: () => Promise<void>) => Promise<void>;
+  onResolved?: (postId: string, result: unknown, kind: 'moderate' | 'flag') => boolean;
+  runAction: (work: () => Promise<boolean | void>, options?: { reloadOnError?: boolean }) => Promise<void>;
 }) {
   const target = review || report;
   return (
@@ -831,12 +833,13 @@ export function CommunityReviewReportDialog({
                   disabled={busy || notes.trim().length < 5}
                   onClick={() =>
                     void runAction(async () => {
-                      await ApiClient.community(`/posts/${review.id}/moderate`, accessToken, 'POST', {
+                      const result = await ApiClient.community(`/posts/${review.id}/moderate`, accessToken, 'POST', {
                         decision,
                         notes,
                         version: review.version,
                       });
                       onClose();
+                      return onResolved ? !onResolved(review.id, result, 'moderate') : true;
                     })
                   }
                 >
@@ -850,10 +853,11 @@ export function CommunityReviewReportDialog({
                 disabled={busy || notes.trim().length < 5}
                 onClick={() =>
                   void runAction(async () => {
-                    await ApiClient.community(`/posts/${report!.id}/flag`, accessToken, 'POST', {
+                    const result = await ApiClient.community(`/posts/${report!.id}/flag`, accessToken, 'POST', {
                       reason: notes,
                     });
                     onClose();
+                    return onResolved ? !onResolved(report!.id, result, 'flag') : false;
                   })
                 }
               >
