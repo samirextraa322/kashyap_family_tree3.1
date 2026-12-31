@@ -152,7 +152,7 @@ class _EventRosterScreenState extends State<EventRosterScreen>
         en: 'List copied. You can now paste it in a chat.');
     await Clipboard.setData(ClipboardData(
         text: rosterShareText(context, roster,
-            title: widget.event['title'] as String,
+            title: (widget.event['title'] as String? ?? context.launchText(ne: 'परिवारको कार्यक्रम', en: 'Family event')),
             dateLine: calendarEventDateLine(context, widget.event),
             over: _over)));
     if (mounted && checkCalendarSession()) _say(done);
@@ -309,7 +309,7 @@ class _EventRosterScreenState extends State<EventRosterScreen>
           onSelected: (_) => setState(() => _only = group),
         );
     return [
-      Text(widget.event['title'] as String, style: theme.textTheme.titleLarge),
+      Text((widget.event['title'] as String? ?? context.launchText(ne: 'परिवारको कार्यक्रम', en: 'Family event')), style: theme.textTheme.titleLarge),
       Text(calendarEventDateLine(context, widget.event),
           style: theme.textTheme.bodySmall),
       const SizedBox(height: 8),

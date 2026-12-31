@@ -1567,7 +1567,16 @@ class _HomeDashboardState extends State<HomeDashboard>
               // Keep keyed cards attached to their existing state when an
               // earlier request, greeting or news row appears/disappears.
               // The list delegate still builds/layouts children lazily.
-              sliver: SliverList.list(children: topBlocks),
+              sliver: SliverList(
+                delegate: SliverChildBuilderDelegate(
+                  (context, index) => topBlocks[index],
+                  childCount: topBlocks.length,
+                  findChildIndexCallback: (key) {
+                    final index = topBlocks.indexWhere((child) => child.key == key);
+                    return index < 0 ? null : index;
+                  },
+                ),
+              ),
             ),
             // The last line ends above the floating bar.
             SliverToBoxAdapter(

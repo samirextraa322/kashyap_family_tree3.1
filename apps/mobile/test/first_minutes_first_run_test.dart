@@ -1,3 +1,4 @@
+import 'chat_outbox_test.dart' show MemoryChatOutboxStore;
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -38,7 +39,7 @@ GenealogyApiService memberApi({
   bool parent = false,
   bool sent = false,
 }) {
-  final api = GenealogyApiService(client: MockClient((request) async {
+  final api = GenealogyApiService(chatOutboxStore: MemoryChatOutboxStore(), client: MockClient((request) async {
     return switch (request.url.path) {
       '/profile/me' => reply({
           'id': 'u-1',

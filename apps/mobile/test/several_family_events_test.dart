@@ -283,7 +283,7 @@ void main() {
     final api = f.makeApi((request) async {
       calls.add(request);
       if (request.url.path.endsWith('/roster')) {
-        return jsonResponse({'people': [{
+        return jsonResponse({'eventId': 'ev-b', 'people': [{
           'personId': 'fictional-guest', 'displayName': 'Fictional guest',
           'photoVersion': '1', 'response': 'GOING', 'hasApp': false,
         }]});
@@ -328,7 +328,8 @@ void main() {
 
   testWidgets('new post send button follows target family soft colour',
       (tester) async {
-    final api = f.makeApi((_) async => jsonResponse({}));
+    final api = f.makeApi((request) async => jsonResponse(
+        request.url.path == '/capabilities' ? {'severalFamilies': true} : {}));
     await _enableTwo(api);
     await pumpSmall(tester, CommunityPostEditor(api: api),
         language: 'en', dark: false, width: 390, height: 844, scale: 1);
@@ -345,7 +346,8 @@ void main() {
   testWidgets('slow draft storage cannot erase words typed after target switch',
       (tester) async {
     final words = _HeldWords();
-    final api = f.makeApi((_) async => f.answer({}), words: words);
+    final api = f.makeApi((request) async => f.answer(
+        request.url.path == '/capabilities' ? {'severalFamilies': true} : {}), words: words);
     await _enableTwo(api);
     await pumpSmall(tester, CommunityPostEditor(api: api),
         language: 'en', dark: false, width: 390, height: 844, scale: 1);
