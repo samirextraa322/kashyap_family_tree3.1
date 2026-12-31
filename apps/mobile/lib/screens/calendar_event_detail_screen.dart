@@ -11,11 +11,13 @@ import '../theme/app_theme.dart';
 import '../widgets/content_report_dialog.dart';
 import '../widgets/event_party_size.dart';
 import '../widgets/event_photos_section.dart';
+import '../widgets/family_places_view.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
 import '../widgets/messages_icon_button.dart';
 import '../widgets/stale_notice.dart';
 import '../services/event_rsvp_outbox.dart';
+import '../services/last_seen.dart';
 import '../widgets/notification_invite.dart';
 import '../services/friendly_error.dart';
 import 'calendar_event_card.dart';
@@ -33,6 +35,9 @@ import '../widgets/pull_to_refresh.dart';
 class CalendarEventDetailScreen extends StatefulWidget {
   final GenealogyApiService api;
   final String eventId;
+  /// Source family when opened from an aggregate several-family list.
+  /// Leaves the user's selected family unchanged.
+  final String? familyId;
   final Future<void> Function(Map<String, dynamic>)? onEdit, onCancel;
   final bool openAnswerFor;
   final String? focusPersonId;
@@ -43,6 +48,7 @@ class CalendarEventDetailScreen extends StatefulWidget {
       {super.key,
       required this.api,
       required this.eventId,
+      this.familyId,
       this.onEdit,
       this.onCancel,
       this.openAnswerFor = false,
@@ -57,6 +63,16 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     with CalendarSessionGuard<CalendarEventDetailScreen>, WidgetsBindingObserver {
   @override
   GenealogyApiService get calendarApi => widget.api;
+  FamilyOperation? _familyOp;
+
+  Future<T> _inFamily<T>(Future<T> Function() work) {
+    final op = _familyOp;
+    return op == null ? work() : op.run(work);
+  }
+
+  LastSeenCache get _lastSeen => _familyOp?.lastSeen ?? widget.api.lastSeen;
+  EventRsvpOutbox get _rsvpOutbox =>
+      _familyOp?.eventRsvpOutbox ?? widget.api.eventRsvpOutbox;
   Map<String, dynamic>? _event;
 
   /// What happened to the event while this reader was looking at it.
@@ -115,10 +131,14 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
   @override
   void initState() {
     super.initState();
+    final fid = widget.familyId;
+    if (fid != null && widget.api.familyPlaces.contains(fid)) {
+      _familyOp = widget.api.captureFamilyFor(fid);
+    }
     WidgetsBinding.instance.addObserver(this);
     widget.api.eventNotices.addListener(_reload);
     _rsvpOutboxSub =
-        widget.api.eventRsvpOutbox.changes.listen((_) => _syncQueuedRsvp());
+        _rsvpOutbox.changes.listen((_) => _syncQueuedRsvp());
     unawaited(_syncQueuedRsvp());
     _load();
   }
@@ -126,7 +146,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
   Future<void> _syncQueuedRsvp() async {
     if (!mounted || !calendarSessionCurrent) return;
     final previous = _queuedRsvp;
-    final next = await widget.api.eventRsvpOutbox.forEvent(widget.eventId);
+    final next = await _rsvpOutbox.forEvent(widget.eventId);
     if (!mounted || !calendarSessionCurrent) return;
     setState(() => _queuedRsvp = next);
     // Just sent successfully in the background: refresh the event from server.
@@ -225,14 +245,14 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     });
     try {
       if (_event == null) {
-        final saved = await widget.api.lastSeen.get(key);
+        final saved = await _lastSeen.get(key);
         if (!checkCalendarSession() || epoch != _epoch) return;
         if (saved != null) {
           setState(
               () => _event = Map<String, dynamic>.from(saved.value as Map));
         }
       }
-      final event = await widget.api.getCalendarEvent(widget.eventId);
+      final event = await _inFamily(() => widget.api.getCalendarEvent(widget.eventId));
       if (!checkCalendarSession() || epoch != _epoch) return;
       setState(() {
         _newsKey = _difference(_event, event) ?? _newsKey;
@@ -266,7 +286,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
         });
       }
     } catch (_) {
-      final saved = await widget.api.lastSeen.get(key);
+      final saved = await _lastSeen.get(key);
       if (checkCalendarSession() && epoch == _epoch) {
         setState(() {
           if (saved != null && _event != null) {
@@ -301,7 +321,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
       _rosterFailed = false;
     });
     try {
-      final json = await widget.api.getCalendarEventRoster(widget.eventId);
+      final json = await _inFamily(() => widget.api.getCalendarEventRoster(widget.eventId));
       if (!mounted || !checkCalendarSession() || epoch != _epoch) return;
       setState(() => _roster = EventRoster.fromJson(json));
     } catch (error) {
@@ -322,7 +342,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     final event = _event;
     if (_busy || event == null || !checkCalendarSession()) return;
     await Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => EventRosterScreen(api: widget.api, event: event)));
+        builder: (_) => EventRosterScreen(api: widget.api, event: event, family: _familyOp)));
     if (mounted && checkCalendarSession()) {
       await _load();
     }
@@ -354,11 +374,11 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
       }
     }
     try {
-      await widget.api.rsvpEvent(
+      await _inFamily(() => widget.api.rsvpEvent(
         widget.eventId,
         response,
         onBehalfOfPersonId: personId,
-      );
+      ));
       markNotificationWorthyAct(widget.api);
       if (!mounted || !checkCalendarSession()) {
         return (
@@ -370,7 +390,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
           isError: false,
         );
       }
-      final updated = await widget.api.getCalendarEvent(widget.eventId);
+      final updated = await _inFamily(() => widget.api.getCalendarEvent(widget.eventId));
       if (!mounted || !checkCalendarSession()) {
         return (
           targets: const <ProxyTarget>[],
@@ -414,7 +434,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
       }
       if (!isConnectionProblem(error) && mounted && checkCalendarSession()) {
         try {
-          final refreshed = await widget.api.getCalendarEvent(widget.eventId);
+          final refreshed = await _inFamily(() => widget.api.getCalendarEvent(widget.eventId));
           if (mounted && checkCalendarSession()) {
             setState(() {
               _event = refreshed;
@@ -451,6 +471,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
       context: context,
       isScrollControlled: true,
       builder: (_) => AnswerForSheet(
+        family: _familyOp,
         api: widget.api,
         targets: targets,
         total: total,
@@ -476,22 +497,22 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     });
     final seenVersion = _event?['version'] as int?;
     try {
-      await widget.api.rsvpEvent(
+      await _inFamily(() => widget.api.rsvpEvent(
         widget.eventId,
         response,
         seenVersion: seenVersion,
         partySize: partySize,
         clearPartySize: clearPartySize,
-      );
+      ));
       markNotificationWorthyAct(widget.api);
-      await widget.api.eventRsvpOutbox.discard(widget.eventId);
+      await _rsvpOutbox.discard(widget.eventId);
       if (checkCalendarSession()) {
         setState(() => _queuedRsvp = null);
         await _load();
       }
     } catch (error) {
       if (isConnectionProblem(error) && widget.api.chatAccountId != null) {
-        final queued = await widget.api.eventRsvpOutbox.enqueue(
+        final queued = await _rsvpOutbox.enqueue(
           eventId: widget.eventId,
           response: response,
           seenVersion: seenVersion,
@@ -509,7 +530,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
       final status = error is ApiRequestException ? error.statusCode : null;
       // Refused: the event is not what this page shows. Read it and say what.
       if (status == 409 || status == 403 || status == 404) {
-        await widget.api.eventRsvpOutbox.discard(widget.eventId);
+        await _rsvpOutbox.discard(widget.eventId);
         if (!checkCalendarSession()) return;
         setState(() => _queuedRsvp = null);
         await _load();
@@ -557,11 +578,11 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
       _eventGroupErrorStatus = null;
     });
     try {
-      final conversation = await widget.api.requestJson(
+      final conversation = await _inFamily(() => widget.api.requestJson(
         '/chat/event-organizers/${Uri.encodeComponent(widget.eventId)}',
         method: 'POST',
         boundAccountId: userId,
-      );
+      ));
       if (!mounted || !checkCalendarSession()) return;
       if (conversation is! Map ||
           conversation['id'] is! String ||
@@ -656,11 +677,11 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
       _eventGroupErrorStatus = null;
     });
     try {
-      final conversation = await widget.api.requestJson(
+      final conversation = await _inFamily(() => widget.api.requestJson(
         '/chat/event-groups/${Uri.encodeComponent(widget.eventId)}',
         method: 'POST',
         boundAccountId: userId,
-      );
+      ));
       if (!mounted || !checkCalendarSession()) return;
       if (conversation is! Map ||
           conversation['id'] is! String ||
@@ -722,15 +743,15 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     switch (action) {
       case 'edit':
         _manage(widget.onEdit ??
-            (event) => manageCalendarEvent(context, widget.api, event));
+            (event) => manageCalendarEvent(context, widget.api, event, family: _familyOp));
       case 'cancel':
         _manage(widget.onCancel ??
             (event) =>
-                manageCalendarEvent(context, widget.api, event, cancel: true));
+                manageCalendarEvent(context, widget.api, event, cancel: true, family: _familyOp));
       case 'history':
         Navigator.of(context).push(MaterialPageRoute<void>(
             builder: (_) => CalendarEventHistoryScreen(
-                api: widget.api, eventId: widget.eventId)));
+                api: widget.api, eventId: widget.eventId, family: _familyOp)));
       case 'report':
         _reportEvent();
     }
@@ -753,11 +774,11 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
       _errorKey = null;
     });
     try {
-      await widget.api.requestJson(
+      await _inFamily(() => widget.api.requestJson(
         '/calendar/events/${Uri.encodeComponent(widget.eventId)}/report',
         method: 'POST',
         data: {'reason': reason},
-      );
+      ));
       if (!mounted) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(sentText)));
@@ -968,7 +989,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
               ),
               TextButton(
                 onPressed: () async {
-                  await widget.api.eventRsvpOutbox.discard(widget.eventId);
+                  await _rsvpOutbox.discard(widget.eventId);
                   if (mounted) setState(() => _queuedRsvp = null);
                 },
                 child: Text(copy(ne: 'रद्द', en: 'Cancel')),
@@ -1054,6 +1075,22 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
               if (!_busy) await _load();
             }),
       // The summary already says it is cancelled.
+      if (widget.familyId != null && widget.api.familyPlaces.several)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: FamilyTag(
+              api: widget.api,
+              familyId: widget.familyId!,
+              label: widget.api.familyPlaces.places
+                      .where((p) => p.familyId == widget.familyId)
+                      .firstOrNull
+                      ?.name(context.usesNepali) ??
+                  copy(ne: 'परिवार', en: 'Family'),
+            ),
+          ),
+        ),
       if (!cancelled || _newsKey != 'cancelled')
         if (_news(context) case final news?) ...[
         Semantics(
@@ -1153,6 +1190,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
       KeyedSubtree(
         key: _album,
         child: EventPhotosSection(
+          family: _familyOp,
           key: ValueKey('event-photos-${widget.eventId}'),
           api: widget.api,
           eventId: widget.eventId,

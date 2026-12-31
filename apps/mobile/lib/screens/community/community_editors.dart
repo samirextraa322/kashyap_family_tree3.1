@@ -9,8 +9,10 @@ import '../../services/friendly_time.dart';
 import '../../localization/launch_copy.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../services/post_audience.dart';
+import '../../services/several_events.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/draft_keeper.dart';
+import '../../widgets/family_places_view.dart';
 import 'community_audience.dart';
 import 'community_filters.dart';
 import 'community_format.dart';
@@ -80,8 +82,15 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
   /// A new post being written is kept until it is sent or thrown away.
   DraftKeeper? _draft;
 
+  /// Chosen destination family when the account belongs to several families.
+  String? _targetFamilyId;
+  bool _targetPickedByUser = false;
+
   /// The words in the box were written earlier.
   bool _broughtBack = false;
+
+  bool get _severalNew =>
+      widget.post == null && widget.api.familyPlaces.several;
 
   Map<String, dynamic>? _words() =>
       _content.text.trim().isEmpty && _title.text.trim().isEmpty
@@ -92,9 +101,13 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
               'category': _category,
             };
 
-  Future<void> _restore() async {
-    final kept = await _draft!.read();
-    if (!mounted || kept == null || _words() != null) return;
+  Future<void> _restore([DraftKeeper? keeper]) async {
+    final draft = keeper ?? _draft;
+    if (draft == null) return;
+    final kept = await draft.read();
+    if (!mounted || !identical(draft, _draft) || kept == null || _words() != null) {
+      return;
+    }
     final category = kept['category'];
     setState(() {
       _title.text = '${kept['title'] ?? ''}';
@@ -107,6 +120,53 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
       }
       _broughtBack = true;
     });
+  }
+
+  void _attachDraft(String? familyId) {
+    final previous = _draft;
+    if (previous != null) {
+      _title.removeListener(previous.changed);
+      _content.removeListener(previous.changed);
+      previous.cancel();
+      previous.dispose();
+    }
+    final op = familyId != null && widget.api.familyPlaces.contains(familyId)
+        ? widget.api.captureFamilyFor(familyId)
+        : null;
+    final next = DraftKeeper(widget.api, 'post', _words, family: op);
+    _draft = next;
+    _title.addListener(next.changed);
+    _content.addListener(next.changed);
+  }
+
+  Future<void> _selectTargetFamily(String familyId,
+      {bool byUser = true}) async {
+    if (!widget.api.familyPlaces.contains(familyId)) return;
+    if (familyId == _targetFamilyId) return;
+    if (byUser) _targetPickedByUser = true;
+    // Save any words written for the previous family inside its own partition
+    // before clearing the controllers, and cancel the old timer so nothing
+    // overwrites the saved draft with null.
+    final oldDraft = _draft;
+    final savedWords = _words();
+    if (oldDraft != null) {
+      _title.removeListener(oldDraft.changed);
+      _content.removeListener(oldDraft.changed);
+      oldDraft.cancel();
+      if (savedWords != null) {
+        oldDraft.family.unsentWords.write('post', savedWords).ignore();
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _targetFamilyId = familyId;
+      _title.clear();
+      _content.clear();
+      _broughtBack = false;
+      _category = widget.category ?? 'DISCUSSION';
+    });
+    _attachDraft(familyId);
+    await _restore(_draft);
   }
 
   void _discard() {
@@ -173,10 +233,28 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
     } else {
       _category = widget.category ?? _category;
       PostAudienceChoice.of(widget.api).load().ignore();
-      _draft = DraftKeeper(widget.api, 'post', _words);
-      _restore();
-      _title.addListener(_draft!.changed);
-      _content.addListener(_draft!.changed);
+      if (_severalNew) {
+        final places = widget.api.familyPlaces;
+        _targetFamilyId =
+            places.chosenFamilyId ?? places.places.firstOrNull?.familyId;
+        _attachDraft(_targetFamilyId);
+        _restore();
+        loadLastPostFamily(widget.api).then((suggested) {
+          if (!mounted ||
+              suggested == null ||
+              _targetPickedByUser ||
+              _words() != null ||
+              suggested == _targetFamilyId) {
+            return;
+          }
+          _selectTargetFamily(suggested, byUser: false);
+        });
+      } else {
+        _draft = DraftKeeper(widget.api, 'post', _words);
+        _restore();
+        _title.addListener(_draft!.changed);
+        _content.addListener(_draft!.changed);
+      }
       if (widget.pickPhoto) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) _pickPhoto();
@@ -223,16 +301,28 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
   }
 
   void _submit() {
-    if (_draft != null && !_draft!.family.isCurrent) return;
+    final draft = _draft;
+    if (draft != null) {
+      if (_severalNew) {
+        if (!draft.family.available) return;
+      } else if (!draft.family.isCurrent) {
+        return;
+      }
+    }
     if (!_form.currentState!.validate()) return;
     final content = _content.text.trim();
     final title = _title.text.trim();
     final audience = PostAudienceChoice.of(widget.api);
-    _draft?.drop();
+    final targetFamilyId = _severalNew ? _targetFamilyId : null;
+    if (targetFamilyId != null) {
+      rememberLastPostFamily(widget.api, targetFamilyId).ignore();
+    }
+    draft?.drop();
     Navigator.pop(context, <String, dynamic>{
       'title': title.isEmpty ? communityTitleFrom(content) : title,
       'content': content,
       'category': _category,
+      if (targetFamilyId != null) 'familyId': targetFamilyId,
       if (widget.post != null) 'version': widget.post!['version'],
       if (_reviewed) 'reason': _reason.text.trim(),
       if (widget.post == null && audience.supported)
@@ -305,6 +395,22 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
     final copy = context.launchText;
     final needsPreReviewNote = isReviewedCommunityCategory(_category);
     final editing = widget.post != null;
+    final targetFamilyId = _severalNew ? _targetFamilyId : null;
+    final targetName = targetFamilyId == null
+        ? null
+        : widget.api.familyPlaces.places
+                .where((p) => p.familyId == targetFamilyId)
+                .firstOrNull
+                ?.name(context.usesNepali) ??
+            copy(ne: 'परिवार', en: 'Family');
+    final targetTone = targetFamilyId == null
+        ? null : familyTone(context, widget.api, targetFamilyId);
+    final submitLabel = targetName != null
+        ? copy(
+            ne: '$targetNameमा पोस्ट गर्नुहोस्',
+            en: 'Post to $targetName',
+          )
+        : copy(ne: 'पोस्ट गर्नुहोस्', en: 'Post');
     // Words are kept by themselves; only what cannot be kept is asked about.
     return PopScope(
         canPop: false,
@@ -333,8 +439,10 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
               onPressed: _submit,
               style: FilledButton.styleFrom(
                 minimumSize: const Size.fromHeight(52),
+                backgroundColor: targetTone?.wash,
+                foregroundColor: targetTone?.ink,
               ),
-              child: Text(copy(ne: 'पोस्ट गर्नुहोस्', en: 'Post')),
+              child: Text(submitLabel),
             ),
           ),
         ),
@@ -344,6 +452,16 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
           children: [
+            if (targetFamilyId != null) ...[
+              FamilyTargetPicker(
+                api: widget.api,
+                selectedFamilyId: targetFamilyId,
+                titleNe: 'कहाँ पोस्ट गर्ने',
+                titleEn: 'Post to',
+                onSelect: (id) => _selectTargetFamily(id),
+              ),
+              const SizedBox(height: 14),
+            ],
             // The question sits above the box, so large text never cuts it.
             Text(
               editing
@@ -354,6 +472,21 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
                     ),
               style: Theme.of(context).textTheme.titleMedium,
             ),
+            if (targetFamilyId != null && targetName != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6, bottom: 4),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: FamilyTag(
+                    api: widget.api,
+                    familyId: targetFamilyId,
+                    label: copy(
+                      ne: '$targetNameले मात्र यो देख्नेछ',
+                      en: 'Only $targetName sees this',
+                    ),
+                  ),
+                ),
+              ),
             // The kind it was opened for is said, not hidden under "More".
             if (widget.category != null)
               if (communityTypeLabel(_category, nepali: context.usesNepali)
@@ -416,6 +549,15 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
               ),
             const SizedBox(height: 12),
             if (!editing) _photoArea(context),
+            if (targetFamilyId != null) ...[
+              const SizedBox(height: 12),
+              FamilyPrivacyNotice(
+                api: widget.api,
+                selectedFamilyId: targetFamilyId,
+                itemNe: 'पोस्ट',
+                itemEn: 'post',
+              ),
+            ],
             if (_reviewed) ...[
               const CommunityReviewNote(),
               const SizedBox(height: 8),

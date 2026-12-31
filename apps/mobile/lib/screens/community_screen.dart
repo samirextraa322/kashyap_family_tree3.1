@@ -159,7 +159,15 @@ class _CommunityScreenState extends State<CommunityScreen>
     if (!widget.reelsOnly) unawaited(_loadRoles());
     _load();
     final draft = widget.draft;
-    if (draft != null) unawaited(_send(draft, widget.draftFamily ?? _family));
+    if (draft != null) {
+      final copy = Map<String, dynamic>.from(draft);
+      final target = copy.remove('familyId');
+      final family = target is String &&
+              widget.apiService.familyPlaces.contains(target)
+          ? widget.apiService.captureFamilyFor(target)
+          : (widget.draftFamily ?? _family);
+      unawaited(_send(copy, family));
+    }
     // On its way when the tab was left: the same post again, never a second one.
     for (final waiting in [..._outgoing]) {
       if (draft == null && waiting.error == null) {
@@ -534,7 +542,13 @@ class _CommunityScreenState extends State<CommunityScreen>
               pickPhoto: pickPhoto)),
     );
     if (result == null || !_current) return;
-    await _send(result, family);
+    final copy = Map<String, dynamic>.from(result);
+    final target = copy.remove('familyId');
+    final targetFamily = target is String &&
+            widget.apiService.familyPlaces.contains(target)
+        ? widget.apiService.captureFamilyFor(target)
+        : family;
+    await _send(copy, targetFamily);
   }
 
   /// The pencil: what to write, then the page for it.
@@ -560,13 +574,15 @@ class _CommunityScreenState extends State<CommunityScreen>
   }
 
   Future<void> _addEvent() async {
-    final id = await addCalendarEvent(context, widget.apiService);
+    String? createdFamily;
+    final id = await addCalendarEvent(context, widget.apiService,
+        onCreatedFamily: (id) => createdFamily = id);
     if (id == null || !mounted || !_current) return;
     await Navigator.push(
         context,
         MaterialPageRoute<void>(
             builder: (_) => CalendarEventDetailScreen(
-                api: widget.apiService, eventId: id)));
+                api: widget.apiService, eventId: id, familyId: createdFamily)));
   }
 
   /// The empty list's own way to write.

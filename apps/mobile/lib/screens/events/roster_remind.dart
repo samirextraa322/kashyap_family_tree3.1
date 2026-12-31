@@ -27,9 +27,10 @@ class RosterRemindButton extends StatefulWidget {
       {super.key,
       required this.api,
       required this.eventId,
-      required this.waiting});
+      required this.waiting, this.family});
 
   final GenealogyApiService api;
+  final FamilyOperation? family;
   final String eventId;
 
   /// How many with the app have not replied.
@@ -54,7 +55,10 @@ class _RosterRemindButtonState extends State<RosterRemindButton> {
     String message;
     var done = true;
     try {
-      final sent = await widget.api.remindCalendarGuests(widget.eventId);
+      final family = widget.family;
+      final sent = family == null
+          ? await widget.api.remindCalendarGuests(widget.eventId)
+          : await family.run(() => widget.api.remindCalendarGuests(widget.eventId));
       final count = localDigits('$sent', nepali: nepali);
       message = sent == 0
           ? copy(

@@ -33,11 +33,13 @@ class CalendarAudiencePicker extends StatefulWidget {
   const CalendarAudiencePicker(
       {super.key,
       required this.api,
+      this.familyId,
       this.initial,
       this.startWithPeople = false,
       this.editingGuests = false});
 
   final GenealogyApiService api;
+  final String? familyId;
   final AudienceChoice? initial;
 
   /// Opened by "Choose people": that choice is marked already.
@@ -71,9 +73,20 @@ class _CalendarAudiencePickerState extends State<CalendarAudiencePicker>
   @override
   GenealogyApiService get calendarApi => widget.api;
 
+  FamilyOperation? _familyOp;
+
+  Future<T> _inFamily<T>(Future<T> Function() work) {
+    final op = _familyOp;
+    return op == null ? work() : op.run(work);
+  }
+
   @override
   void initState() {
     super.initState();
+    final fid = widget.familyId;
+    if (fid != null && widget.api.familyPlaces.contains(fid)) {
+      _familyOp = widget.api.captureFamilyFor(fid);
+    }
     final choice = widget.initial;
     if (choice == null) {
       if (widget.startWithPeople) _type = 'PEOPLE';
@@ -193,7 +206,8 @@ class _CalendarAudiencePickerState extends State<CalendarAudiencePicker>
   }
 
   Future<void> _loadBranches() => _run((epoch) async {
-        final result = await widget.api.requestJson('/genealogy/branches');
+        final result =
+            await _inFamily(() => widget.api.requestJson('/genealogy/branches'));
         if (epoch != _epoch || !checkCalendarSession()) return;
         setState(() => _branches = [
               for (final branch in result as List)
@@ -245,12 +259,12 @@ class _CalendarAudiencePickerState extends State<CalendarAudiencePicker>
     }
     FocusScope.of(context).unfocus();
     await _run((epoch) async {
-      final result = await widget.api.requestJson('/calendar/events/preview',
+      final result = await _inFamily(() => widget.api.requestJson('/calendar/events/preview',
           method: 'POST',
           data: {
             'audienceScope': 'INVITED_ONLY',
             'audienceSelection': selection,
-          });
+          }));
       if (epoch != _epoch || !checkCalendarSession()) return;
       setState(() => _preview = Map<String, dynamic>.from(result as Map));
       WidgetsBinding.instance.addPostFrameCallback((_) {

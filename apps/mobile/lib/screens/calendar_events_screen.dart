@@ -6,6 +6,8 @@ import '../services/bs_calendar.dart';
 import '../services/event_names.dart';
 import '../services/calendar_time.dart';
 import '../services/friendly_time.dart';
+import '../services/several_events.dart';
+import '../widgets/family_places_view.dart';
 import 'calendar_event_card.dart';
 import 'event_card_preview_sheet.dart';
 import 'calendar_event_form_widgets.dart';
@@ -57,7 +59,7 @@ Future<void> _rememberAudience(GenealogyApiService api,
 /// null when nothing was added.
 Future<String?> addCalendarEvent(
     BuildContext context, GenealogyApiService api,
-    {String title = ''}) async {
+    {String title = '', ValueSetter<String?>? onCreatedFamily}) async {
   // An earlier save with an unknown outcome is settled on the full screen.
   if (api.hasPendingCalendarCreate) {
     await Navigator.push(
@@ -66,18 +68,20 @@ Future<String?> addCalendarEvent(
             builder: (_) => CalendarEventsScreen(apiService: api)));
     return null;
   }
-  return Navigator.push(context, 
-      _formRoute(CalendarEventsScreen._form(api, title: title)));
+  return Navigator.push(
+      context,
+      _formRoute(CalendarEventsScreen._form(api,
+          title: title, onCreatedFamily: onCreatedFamily)));
 }
 
 /// Opens the edit or cancel form for one event from any screen.
 Future<void> manageCalendarEvent(
     BuildContext context, GenealogyApiService api, Map<String, dynamic> event,
-    {bool cancel = false}) async {
+    {bool cancel = false, FamilyOperation? family}) async {
   await Navigator.push(
       context,
       _formRoute(
-          CalendarEventsScreen._form(api, event: event, cancel: cancel)));
+          CalendarEventsScreen._form(api, event: event, cancel: cancel, family: family)));
 }
 
 /// See-through, so the screen the member came from stays behind the form.
@@ -101,20 +105,30 @@ class CalendarEventsScreen extends StatefulWidget {
       : _formOnly = false,
         _title = '',
         _event = null,
-        _cancel = false;
+        _cancel = false,
+        _onCreatedFamily = null,
+        _family = null;
 
   const CalendarEventsScreen._form(this.apiService,
-      {Map<String, dynamic>? event, bool cancel = false, String title = ''})
+      {Map<String, dynamic>? event,
+      bool cancel = false,
+      String title = '',
+      ValueSetter<String?>? onCreatedFamily,
+      FamilyOperation? family})
       : preferredAdDate = null,
         _title = title,
         _formOnly = true,
         _event = event,
-        _cancel = cancel;
+        _cancel = cancel,
+        _onCreatedFamily = onCreatedFamily,
+        _family = family;
 
   /// Shows one form over the previous screen, then closes itself.
   final bool _formOnly;
   final Map<String, dynamic>? _event;
   final bool _cancel;
+  final ValueSetter<String?>? _onCreatedFamily;
+  final FamilyOperation? _family;
 
   /// Words already filled in for a new event.
   final String _title;
@@ -357,8 +371,18 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
     final location = TextEditingController();
     var eventType = 'GENERAL_EVENT';
     String? quick, filledTitle;
+    final several = widget.apiService.familyPlaces.several;
+    String? targetFamilyId = several
+        ? await loadLastPostFamily(widget.apiService)
+        : null;
+    if (!mounted || !checkCalendarSession()) return;
+    FamilyOperation? targetOp = targetFamilyId != null
+        ? widget.apiService.captureFamilyFor(targetFamilyId)
+        : null;
     // Family or chosen people, unless the member kept to private last time.
-    var privateEvent = await _lastWasPrivate(widget.apiService);
+    var privateEvent = targetOp != null
+        ? await targetOp.run(() => _lastWasPrivate(widget.apiService))
+        : await _lastWasPrivate(widget.apiService);
     if (!mounted || !checkCalendarSession()) return;
     var community = false;
     DateTime? selected;
@@ -419,6 +443,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                     .push<Map<String, dynamic>>(MaterialPageRoute(
                         builder: (_) => CalendarAudiencePicker(
                             api: widget.apiService,
+                            familyId: targetFamilyId,
                             startWithPeople: true,
                             initial:
                                 audience?['choice'] as AudienceChoice?)));
@@ -481,6 +506,38 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          if (targetFamilyId != null) ...[
+                            FamilyTargetPicker(
+                              api: widget.apiService,
+                              selectedFamilyId: targetFamilyId!,
+                              enabled: !busy && !submitted,
+                              titleNe: 'कहाँ थप्ने',
+                              titleEn: 'Add in',
+                              onSelect: (id) async {
+                                if (id == targetFamilyId ||
+                                    busy ||
+                                    submitted) {
+                                  return;
+                                }
+                                final nextOp = widget.apiService
+                                    .captureFamilyFor(id);
+                                final nextPrivate = await nextOp.run(
+                                    () => _lastWasPrivate(widget.apiService));
+                                if (!dialogContext.mounted ||
+                                    !checkCalendarSession()) {
+                                  return;
+                                }
+                                update(() {
+                                  targetFamilyId = id;
+                                  targetOp = nextOp;
+                                  audience = null;
+                                  audienceError = null;
+                                  privateEvent = nextPrivate;
+                                });
+                              },
+                            ),
+                            const SizedBox(height: 14),
+                          ],
                           // A shortcut for typing, never required. It fills the
                           // title and one of the two everyday event types.
                           Wrap(spacing: 8, runSpacing: 4, children: [
@@ -961,9 +1018,9 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                         error = null;
                                       });
                                       try {
-                                        final created = await widget
-                                            .apiService
-                                            .createCalendarEvent({
+                                        final chosenTarget = targetFamilyId;
+                                        final chosenOp = targetOp;
+                                        final eventPayload = {
                                           'title': title.text.trim(),
                                           'description':
                                               description.text.trim(),
@@ -987,14 +1044,36 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                               reminder ? [60] : <int>[],
                                           if (!privateEvent)
                                             if (askPartySize) 'askPartySize': true,
-                                        });
+                                        };
+                                        final created = chosenOp != null
+                                            ? await chosenOp.run(() => widget
+                                                .apiService
+                                                .createCalendarEvent(
+                                                    eventPayload))
+                                            : await widget.apiService
+                                                .createCalendarEvent(
+                                                    eventPayload);
                                         if (!checkCalendarSession()) return;
                                         markNotificationWorthyAct(
                                             widget.apiService);
-                                        await _rememberAudience(
-                                            widget.apiService,
-                                            private: privateEvent,
-                                            community: community);
+                                        if (chosenOp != null) {
+                                          await chosenOp.run(() =>
+                                              _rememberAudience(
+                                                  widget.apiService,
+                                                  private: privateEvent,
+                                                  community: community));
+                                        } else {
+                                          await _rememberAudience(
+                                              widget.apiService,
+                                              private: privateEvent,
+                                              community: community);
+                                        }
+                                        if (chosenTarget != null) {
+                                          await rememberLastPostFamily(
+                                              widget.apiService, chosenTarget);
+                                          widget._onCreatedFamily
+                                              ?.call(chosenTarget);
+                                        }
                                         _createdId = created is Map
                                             ? created['id']?.toString()
                                             : null;
@@ -1012,7 +1091,9 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                         if (dialogContext.mounted) {
                                           Navigator.pop(dialogContext);
                                         }
-                                        await _loadEvents();
+                                        if (!widget._formOnly) {
+                                          await _loadEvents();
+                                        }
                                       } catch (failure) {
                                         if (dialogContext.mounted &&
                                             checkCalendarSession()) {
@@ -1221,12 +1302,18 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
             if(invalid != null) { reveal(invalid); return; }
             update(() {busy=true; error=null;});
             try {
-              await widget.apiService.requestJson('/calendar/events/${event['id']}${cancel ? '/cancel' : ''}', method: cancel ? 'POST' : 'PATCH',
+              Future<dynamic> save() => widget.apiService.requestJson('/calendar/events/${event['id']}${cancel ? '/cancel' : ''}', method: cancel ? 'POST' : 'PATCH',
                 data: {'version': event['version'],
                   if (!cancel || title.text.trim().isNotEmpty) (cancel ? 'reason' : 'title'): title.text.trim(),
                   if(ordinary) 'description': description.text.trim(), if(ordinary) 'location': location.text.trim(),
                   if(ordinary && event['audienceScope'] != 'PRIVATE' && askPartySize != (event['askPartySize'] == true)) 'askPartySize': askPartySize,
                   if(updatedStart != null) 'startsAt': updatedStart});
+              final family = widget._family;
+              if (family == null) {
+                await save();
+              } else {
+                await family.run(save);
+              }
               if(!checkCalendarSession()) return;
               if(dialogContext.mounted) Navigator.pop(dialogContext);
               await _loadEvents();

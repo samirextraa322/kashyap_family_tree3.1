@@ -1,7 +1,12 @@
+import 'events/several_remembrance_screen.dart';
 import 'package:flutter/material.dart';
 
+import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
 import '../services/family_dates.dart';
+import '../services/friendly_time.dart';
+import '../services/several_events.dart';
+import '../widgets/family_places_view.dart';
 import '../widgets/stale_notice.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
@@ -46,6 +51,15 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
     with WidgetsBindingObserver, NepalDayWatcher {
   late int _session;
   FamilyDatesLoadResult? _dates;
+  SeveralEventsPage? _severalPage;
+  List<SeveralEventItem> _severalItems = [];
+  bool _severalLoading = false;
+  bool _severalLoadingMore = false;
+  bool _severalFailed = false;
+  bool _severalUnsupported = false;
+  String? _filterFamilyId;
+  late String _fromMonth;
+  late String _toMonth;
 
   /// Set while the list is the saved copy and the server could not be reached.
   DateTime? _staleAt;
@@ -58,11 +72,19 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
   /// Told when an event was added, for the month view.
   final _added = ValueNotifier<int>(0);
 
+  bool get _useSeveral =>
+      widget.api.familyPlaces.several && !_severalUnsupported;
+
   @override
   void initState() {
     super.initState();
     _session = widget.api.pushSessionGeneration;
+    final range =
+        defaultSeveralEventsMonths(widget.now?.call() ?? DateTime.now());
+    _fromMonth = range.fromMonth;
+    _toMonth = range.toMonth;
     widget.api.sessionChanges.addListener(_sessionChanged);
+    widget.api.familyPlaces.addListener(_placesChanged);
     WidgetsBinding.instance.addObserver(this);
     _load();
   }
@@ -70,11 +92,27 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
   @override
   void dispose() {
     widget.api.sessionChanges.removeListener(_sessionChanged);
+    widget.api.familyPlaces.removeListener(_placesChanged);
     WidgetsBinding.instance.removeObserver(this);
     _listScroll.dispose();
     _monthScroll.dispose();
     _added.dispose();
     super.dispose();
+  }
+
+  void _placesChanged() {
+    if (!mounted) return;
+    if (_filterFamilyId != null &&
+        !widget.api.familyPlaces.contains(_filterFamilyId!)) {
+      _filterFamilyId = null;
+    }
+    if (!widget.api.familyPlaces.several) {
+      _severalPage = null;
+      _severalItems = [];
+      _severalFailed = false;
+      _severalUnsupported = false;
+    }
+    _load();
   }
 
   @override
@@ -93,12 +131,21 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
     setState(() {
       _session = widget.api.pushSessionGeneration;
       _dates = null;
+      _severalPage = null;
+      _severalItems = [];
+      _severalFailed = false;
+      _severalUnsupported = false;
+      _filterFamilyId = null;
       _staleAt = null;
     });
     _load();
   }
 
   Future<void> _load() async {
+    if (_useSeveral) {
+      await _loadSeveral();
+      return;
+    }
     final request = ++_request;
     if (widget.api.authToken == null) return;
     final session = widget.api.pushSessionGeneration;
@@ -125,6 +172,145 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
     });
   }
 
+  Future<void> _loadSeveral({bool loadMore = false}) async {
+    if (widget.api.authToken == null) return;
+    if (loadMore && (_severalLoadingMore || !(_severalPage?.hasMore ?? false))) {
+      return;
+    }
+    final request = ++_request;
+    final session = widget.api.pushSessionGeneration;
+    final filter = _filterFamilyId;
+    final fromMonth = _fromMonth;
+    final toMonth = _toMonth;
+    final cursor = loadMore ? _severalPage?.nextCursor : null;
+    bool current() =>
+        mounted &&
+        request == _request &&
+        widget.api.pushSessionGeneration == session &&
+        _filterFamilyId == filter &&
+        _fromMonth == fromMonth &&
+        _toMonth == toMonth;
+
+    if (loadMore) {
+      setState(() => _severalLoadingMore = true);
+    } else {
+      setState(() {
+        _severalLoading = _severalItems.isEmpty;
+        _severalFailed = false;
+      });
+      if (_severalItems.isEmpty) {
+        final saved = await loadSavedSeveralEvents(
+          widget.api,
+          fromMonth: fromMonth,
+          toMonth: toMonth,
+          filterFamilyId: filter,
+        );
+        if (!current()) return;
+        if (saved != null) {
+          setState(() {
+            _severalPage = saved.page;
+            _severalItems = saved.page.items;
+            _severalLoading = false;
+            _staleAt = saved.at;
+          });
+        }
+      }
+    }
+
+    final result = await loadSeveralEvents(
+      widget.api,
+      fromMonth: fromMonth,
+      toMonth: toMonth,
+      cursor: cursor,
+      filterFamilyId: filter,
+    );
+    if (!current()) return;
+
+    if (result.unsupported) {
+      setState(() {
+        _severalUnsupported = true;
+        _severalLoading = false;
+        _severalLoadingMore = false;
+        _severalPage = null;
+        _severalItems = [];
+      });
+      await _load();
+      return;
+    }
+
+    if (result.staleCursor) {
+      setState(() => _severalLoadingMore = false);
+      await _loadSeveral(loadMore: false);
+      return;
+    }
+
+    final page = result.page;
+    if (page != null) {
+      setState(() {
+        _severalPage = page;
+        _severalItems = loadMore
+            ? mergeSeveralEventItems(_severalItems, page.items)
+            : page.items;
+        _severalLoading = false;
+        _severalLoadingMore = false;
+        _severalFailed = false;
+        _staleAt = null;
+      });
+      return;
+    }
+
+    // Request failed: show saved offline copy if available for page 1.
+    if (!loadMore) {
+      final saved = await loadSavedSeveralEvents(
+        widget.api,
+        fromMonth: fromMonth,
+        toMonth: toMonth,
+        filterFamilyId: filter,
+      );
+      if (!current()) return;
+      if (saved != null) {
+        setState(() {
+          _severalPage = saved.page;
+          _severalItems = saved.page.items;
+          _severalLoading = false;
+          _severalLoadingMore = false;
+          _severalFailed = false;
+          _staleAt = saved.at;
+        });
+        return;
+      }
+    }
+    setState(() {
+      _severalLoading = false;
+      _severalLoadingMore = false;
+      _severalFailed = true;
+    });
+  }
+
+  void _selectFamilyFilter(String? familyId) {
+    if (_filterFamilyId == familyId) return;
+    setState(() {
+      _filterFamilyId = familyId;
+      _severalPage = null;
+      _severalItems = [];
+      _staleAt = null;
+      _severalFailed = false;
+    });
+    if (!_calendar) _loadSeveral();
+  }
+
+  void _shiftMonths(int delta) {
+    setState(() {
+      _fromMonth = shiftAdMonth(_fromMonth, delta);
+      _toMonth = shiftAdMonth(_toMonth, delta);
+      _severalPage = null;
+      _severalItems = [];
+      _staleAt = null;
+      _severalFailed = false;
+    });
+    _loadSeveral();
+  }
+
   Future<void> _open(Widget screen) async {
     await Navigator.push(
         context, MaterialPageRoute<void>(builder: (_) => screen));
@@ -133,11 +319,20 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
 
   /// The new event opens at once, so it can be shared with the family.
   Future<void> _add() async {
-    final id = await addCalendarEvent(context, widget.api);
+    String? createdFamilyId;
+    final id = await addCalendarEvent(
+      context,
+      widget.api,
+      onCreatedFamily: (fid) => createdFamilyId = fid,
+    );
     if (!mounted) return;
     _added.value++;
     if (id == null) return _load();
-    await _open(CalendarEventDetailScreen(api: widget.api, eventId: id));
+    await _open(CalendarEventDetailScreen(
+      api: widget.api,
+      eventId: id,
+      familyId: createdFamilyId,
+    ));
   }
 
   /// A white pill on a grey track; the chosen side is also bolder.
@@ -238,9 +433,14 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
   Widget build(BuildContext context) {
     final copy = context.launchText;
     final signedIn = widget.api.authToken != null;
-    final dates = _dates?.asOf(widget.now?.call());
+    final useSeveral = _useSeveral;
+    final dates = useSeveral ? null : _dates?.asOf(widget.now?.call());
     // Any signed-in member may create an event; hide it until events load.
-    final canCreate = signedIn && dates != null && !dates.eventsFailed;
+    final canCreate = useSeveral
+        ? signedIn &&
+            _severalPage != null &&
+            !_severalPage!.directoryUnavailable
+        : signedIn && dates != null && !dates.eventsFailed;
     final endRoom = canCreate ? pageButtonRoom : 0.0;
     final view = _calendar
         ? NepaliCalendarScreen(
@@ -252,6 +452,16 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
             scroll: _monthScroll,
             endRoom: endRoom,
             changed: _added,
+            now: widget.now,
+            filterFamilyId: useSeveral ? _filterFamilyId : null,
+            onFilterFamilyChanged:
+                useSeveral ? _selectFamilyFilter : null,
+            onSeveralUnsupported: useSeveral
+                ? () {
+                    setState(() => _severalUnsupported = true);
+                    _load();
+                  }
+                : null,
           )
         : RefreshIndicator(
         onRefresh: _load,
@@ -286,6 +496,8 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
                         child:
                             Text(copy(ne: 'साइन इन गर्नुहोस्', en: 'Sign in'))),
               )
+            else if (useSeveral)
+              ..._severalList(context)
             else if (dates == null)
               const LoadingRows(count: 5)
             else
@@ -321,6 +533,339 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
             return false;
           },
           child: KeyedSubtree(key: _page, child: view),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _severalList(BuildContext context) {
+    final copy = context.launchText;
+    final theme = Theme.of(context);
+    final colors = context.colors;
+    final page = _severalPage;
+    final nepali = context.usesNepali;
+    final children = <Widget>[
+      _clear(FamilyFilterChips(
+        api: widget.api,
+        selectedFamilyId: _filterFamilyId,
+        allCount: _filterFamilyId == null &&
+                page != null &&
+                !page.eventsUnavailable &&
+                !page.directoryUnavailable
+            ? _severalItems.length
+            : null,
+        onSelect: _selectFamilyFilter,
+      )),
+      const SizedBox(height: 10),
+      _clear(Row(
+        children: [
+          IconButton(
+            key: const ValueKey('events-month-prev'),
+            tooltip: copy(ne: 'अघिल्लो महिना', en: 'Previous month'),
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            onPressed: () => _shiftMonths(-1),
+            icon: const AppIcon(AppGlyph.back),
+          ),
+          Expanded(
+            child: Text(
+              adMonthRangeLabel(_fromMonth, _toMonth, nepali: nepali),
+              key: const ValueKey('events-month-range'),
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleMedium
+                  ?.copyWith(fontWeight: FontWeight.w700),
+            ),
+          ),
+          IconButton(
+            key: const ValueKey('events-month-next'),
+            tooltip: copy(ne: 'अर्को महिना', en: 'Next month'),
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            onPressed: () => _shiftMonths(1),
+            icon: const AppIcon(AppGlyph.next),
+          ),
+        ],
+      )),
+    ];
+
+    if (_severalLoading) {
+      children.add(const LoadingRows(count: 4));
+      return children;
+    }
+
+    if (page?.directoryUnavailable == true) {
+      children.add(_clear(HeritageEmpty(
+        icon: Icons.group_off_outlined,
+        message: copy(
+          ne: 'परिवारको सूची अहिले उपलब्ध छैन।',
+          en: 'Your family list is temporarily unavailable.',
+        ),
+        action: TextButton(
+          onPressed: _loadSeveral,
+          child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry')),
+        ),
+      )));
+    } else if (_severalFailed && _severalItems.isEmpty) {
+      children.add(_clear(HeritageEmpty(
+        icon: Icons.event_busy_outlined,
+        message: copy(
+          ne: 'कार्यक्रम अहिले उपलब्ध छैन।',
+          en: 'Events are temporarily unavailable.',
+        ),
+        action: TextButton(
+          onPressed: _loadSeveral,
+          child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry')),
+        ),
+      )));
+    } else if (page?.eventsUnavailable == true) {
+      children.add(_clear(HeritageEmpty(
+        icon: Icons.event_busy_outlined,
+        message: copy(
+          ne: 'कार्यक्रम अहिले उपलब्ध छैन।',
+          en: 'Events could not be loaded right now.',
+        ),
+        action: TextButton(
+          onPressed: _loadSeveral,
+          child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry')),
+        ),
+      )));
+    } else if (_severalItems.isEmpty) {
+      children.add(HeritageEmpty(
+        icon: Icons.event_outlined,
+        message: copy(
+          ne: 'यी महिनामा कुनै पारिवारिक कार्यक्रम छैन।',
+          en: 'No family events in these months.',
+        ),
+      ));
+    } else {
+      String? previousMonth;
+      for (final item in _severalItems) {
+        final month = item.adMonth ?? _fromMonth;
+        if (month != previousMonth) {
+          previousMonth = month;
+          children.add(Padding(
+            padding: const EdgeInsets.only(top: 14, bottom: 6),
+            child: Semantics(
+              header: true,
+              child: Text(
+                nepali
+                    ? adMonthHeading(month, nepali: true)
+                    : adMonthHeading(month, nepali: false).toUpperCase(),
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: colors.marigoldInk,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ));
+        }
+        children.add(_severalEventCard(context, item));
+      }
+
+      if (_severalFailed) {
+        children.add(Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Text(
+            copy(
+              ne: 'थप कार्यक्रम ल्याउन सकिएन।',
+              en: 'Could not load more events right now.',
+            ),
+            style: theme.textTheme.bodySmall?.copyWith(color: colors.accent),
+          ),
+        ));
+      }
+
+      if (page?.hasMore == true) {
+        children.add(Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: _clear(SizedBox(
+            width: double.infinity,
+            child: OutlinedButton(
+              key: const ValueKey('events-load-more'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(48),
+              ),
+              onPressed: _severalLoadingMore
+                  ? null
+                  : () => _loadSeveral(loadMore: true),
+              child: Text(_severalLoadingMore
+                  ? copy(ne: 'पर्खनुहोस्…', en: 'Please wait…')
+                  : copy(ne: 'अझै हेर्नुहोस्', en: 'Show more')),
+            ),
+          )),
+        ));
+      }
+    }
+
+    children.add(Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: colors.marigoldSoft,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                copy(
+                  ne: 'जन्मदिन र पूजाका मिति आफैं देखिन्छन्',
+                  en: 'Birthdays and puja dates show automatically',
+                ),
+                style: theme.textTheme.bodySmall
+                    ?.copyWith(color: colors.text, fontWeight: FontWeight.w600),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Icon(Icons.notifications_outlined,
+                size: 20, color: colors.marigoldInk),
+          ],
+        ),
+      ),
+    ));
+    return children;
+  }
+
+  Widget _severalEventCard(BuildContext context, SeveralEventItem item) {
+    final copy = context.launchText;
+    final theme = Theme.of(context);
+    final colors = context.colors;
+    final nepali = context.usesNepali;
+    final tone = familyTone(context, widget.api, item.familyId);
+    final familyLabel = severalFamilyLabel(
+      widget.api,
+      item.familyId,
+      item.familyName,
+      nepali: nepali,
+    );
+    final bs = item.bsDay;
+    final ymd = item.nepalDateYmd;
+    final monthShort = bs != null
+        ? context.bsMonthName(bs.month)
+        : (ymd != null
+            ? adMonthHeading(ymd.substring(0, 7), nepali: nepali)
+            : '');
+    final dayNumber = bs != null
+        ? context.bsNumber(bs.day)
+        : (ymd != null
+            ? localDigits('${int.tryParse(ymd.substring(8, 10)) ?? ''}',
+                nepali: nepali)
+            : '–');
+    final title = item.title ??
+        switch (item.kind) {
+          SeveralEventKind.birthday =>
+            copy(ne: 'जन्मदिन', en: 'Birthday'),
+          SeveralEventKind.remembrance =>
+            copy(ne: 'सम्झना दिन', en: 'Remembrance day'),
+          SeveralEventKind.event =>
+            copy(ne: 'पारिवारिक कार्यक्रम', en: 'Family event'),
+        };
+    final dateText = item.isEvent && item.date != null && item.date!.contains('T')
+        ? friendlyEventDateTime(item.date!, nepali: nepali)
+        : (ymd != null ? friendlyDateOnly(ymd, nepali: nepali) : null);
+    final details = <String>[
+      if (item.isBirthday) copy(ne: 'जन्मदिन', en: 'Birthday'),
+      if (item.isRemembrance) copy(ne: 'सम्झना दिन', en: 'Remembrance day'),
+      if (dateText != null && dateText.isNotEmpty) dateText,
+      if (item.location != null) item.location!,
+    ].join(' · ');
+
+    return SoftCard(
+      key: ValueKey('several-event-${item.uniqueKey}'),
+      margin: const EdgeInsets.symmetric(vertical: 5),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => _open(
+          item.isEvent
+              ? CalendarEventDetailScreen(
+                  api: widget.api,
+                  eventId: item.id,
+                  familyId: item.familyId,
+                )
+              : item.isRemembrance
+                  ? SeveralRemembranceScreen(api: widget.api, item: item)
+                  : PersonDetailScreen(
+                  personId: item.id,
+                  apiService: widget.api,
+                  familyId: item.familyId,
+                ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                constraints: const BoxConstraints(minWidth: 56, minHeight: 56),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                decoration: BoxDecoration(
+                  color: tone.wash,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    if (monthShort.isNotEmpty)
+                      Text(
+                        monthShort,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: tone.ink,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    Text(
+                      dayNumber,
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        color: tone.ink,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    FamilyTag(
+                      api: widget.api,
+                      familyId: item.familyId,
+                      label: familyLabel,
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      title,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: item.isCancelled ? colors.muted : colors.text,
+                        decoration: item.isCancelled
+                            ? TextDecoration.lineThrough
+                            : null,
+                      ),
+                    ),
+                    if (item.isCancelled)
+                      Text(
+                        copy(ne: 'कार्यक्रम रद्द भयो', en: 'Cancelled'),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.accent,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    if (details.isNotEmpty)
+                      Text(
+                        details,
+                        style: theme.textTheme.bodySmall
+                            ?.copyWith(color: colors.muted),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -528,3 +528,386 @@ class _PlaceStatus extends StatelessWidget {
           color: context.colors.field, borderRadius: BorderRadius.circular(20)),
       child: Text(label, style: Theme.of(context).textTheme.labelSmall));
 }
+
+/// Deterministic tonal colors for a family dot/tag, safe in light and dark.
+({Color wash, Color ink}) familyTone(
+    BuildContext context, GenealogyApiService api, String familyId) {
+  final tone = faceToneFor(familyId,
+      dark: Theme.of(context).brightness == Brightness.dark);
+  return (wash: tone.bg, ink: tone.ink);
+}
+
+/// Small colored circle and family name pill matching the approved Events and
+/// New Post designs.
+class FamilyTag extends StatelessWidget {
+  const FamilyTag({
+    super.key,
+    required this.api,
+    required this.familyId,
+    required this.label,
+  });
+
+  final GenealogyApiService api;
+  final String familyId;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final tone = familyTone(context, api, familyId);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+      decoration: BoxDecoration(
+        color: tone.wash,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: tone.ink,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: tone.ink,
+                    fontWeight: FontWeight.w700,
+                  ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Filter pills for "All families / one family" on Events and Calendar.
+class FamilyFilterChips extends StatelessWidget {
+  const FamilyFilterChips({
+    super.key,
+    required this.api,
+    required this.selectedFamilyId,
+    required this.onSelect,
+    this.allCount,
+  });
+
+  final GenealogyApiService api;
+  final String? selectedFamilyId;
+  final ValueChanged<String?> onSelect;
+  final int? allCount;
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final places = api.familyPlaces.places;
+    final countText = allCount == null
+        ? ''
+        : ' (${localDigits('$allCount', nepali: context.usesNepali)})';
+
+    Widget pill({
+      required Key key,
+      required String label,
+      required bool selected,
+      required VoidCallback onTap,
+      ({Color wash, Color ink})? tone,
+    }) =>
+        Semantics(
+          button: true,
+          selected: selected,
+          inMutuallyExclusiveGroup: true,
+          child: Material(
+            key: key,
+            color: selected
+                ? tone?.wash ?? context.colors.marigoldSoft
+                : context.colors.field,
+            borderRadius: BorderRadius.circular(999),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (tone != null) ...[
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            color: tone.ink,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 5),
+                      ],
+                      Flexible(
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style:
+                              Theme.of(context).textTheme.labelLarge?.copyWith(
+                                    color: selected
+                                        ? tone?.ink ?? context.colors.marigoldInk
+                                        : context.colors.text,
+                                    fontWeight: selected
+                                        ? FontWeight.w700
+                                        : FontWeight.w600,
+                                  ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+    return Semantics(
+      label: copy(
+        ne: 'परिवारअनुसार छान्नुहोस्',
+        en: 'Filter by family',
+      ),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          pill(
+            key: const ValueKey('events-filter-all'),
+            label: '${copy(ne: 'सबै', en: 'All')}$countText',
+            selected: selectedFamilyId == null,
+            onTap: () => onSelect(null),
+          ),
+          for (final place in places)
+            pill(
+              key: ValueKey('events-filter-${place.familyId}'),
+              label: place.name(context.usesNepali) ??
+                  copy(ne: 'परिवार', en: 'Family'),
+              selected: selectedFamilyId == place.familyId,
+              tone: familyTone(context, api, place.familyId),
+              onTap: () => onSelect(place.familyId),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "Post to" / "Add in" selector card matching the approved New Post screen.
+class FamilyTargetPicker extends StatelessWidget {
+  const FamilyTargetPicker({
+    super.key,
+    required this.api,
+    required this.selectedFamilyId,
+    required this.onSelect,
+    required this.titleNe,
+    required this.titleEn,
+    this.enabled = true,
+  });
+
+  final GenealogyApiService api;
+  final String selectedFamilyId;
+  final ValueChanged<String> onSelect;
+  final String titleNe;
+  final String titleEn;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final places = api.familyPlaces.places;
+    final colors = context.colors;
+    final theme = Theme.of(context);
+    return Container(
+      key: const ValueKey('family-target-picker'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              Text(
+                copy(ne: titleNe, en: titleEn),
+                style: theme.textTheme.titleMedium
+                    ?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              Text(
+                copy(ne: 'एउटा छान्नुहोस्', en: 'Choose one'),
+                style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          for (final place in places) ...[
+            Builder(builder: (context) {
+              final selected = place.familyId == selectedFamilyId;
+              final name = place.name(context.usesNepali) ??
+                  copy(ne: 'परिवार', en: 'Family');
+              final tone = familyTone(context, api, place.familyId);
+              final count = place.visiblePeopleCount;
+              final own = place.own(context.usesNepali);
+              final parts = <String>[
+                if (count != null)
+                  copy(
+                    ne: '${localDigits('$count', nepali: true)} जना',
+                    en: '$count people',
+                  ),
+                if (own != null && own.trim().isNotEmpty) own.trim(),
+              ];
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Semantics(
+                  button: true,
+                  selected: selected,
+                  inMutuallyExclusiveGroup: true,
+                  child: Material(
+                    key: ValueKey('family-target-${place.familyId}'),
+                    color: selected ? tone.wash : colors.field,
+                    borderRadius: BorderRadius.circular(16),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: enabled ? () => onSelect(place.familyId) : null,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 56),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 10),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 40,
+                                height: 40,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: colors.surface,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Text(
+                                  name.characters.first,
+                                  style: theme.textTheme.titleMedium?.copyWith(
+                                    color: tone.ink,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      name,
+                                      style: theme.textTheme.titleSmall
+                                          ?.copyWith(
+                                              fontWeight: FontWeight.w700),
+                                    ),
+                                    if (parts.isNotEmpty)
+                                      Text(
+                                        parts.join(' · '),
+                                        style: theme.textTheme.bodySmall
+                                            ?.copyWith(color: colors.muted),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Icon(
+                                selected
+                                    ? Icons.radio_button_checked
+                                    : Icons.radio_button_unchecked,
+                                color: selected ? tone.ink : colors.muted,
+                                size: 22,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Quiet reminder that the other family will not see this post or event.
+class FamilyPrivacyNotice extends StatelessWidget {
+  const FamilyPrivacyNotice({
+    super.key,
+    required this.api,
+    required this.selectedFamilyId,
+    required this.itemNe,
+    required this.itemEn,
+  });
+
+  final GenealogyApiService api;
+  final String selectedFamilyId;
+  final String itemNe;
+  final String itemEn;
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final colors = context.colors;
+    final tone = familyTone(context, api, selectedFamilyId);
+    final others = api.familyPlaces.places
+        .where((p) => p.familyId != selectedFamilyId)
+        .toList();
+    final text = others.length == 1
+        ? copy(
+            ne: '${others.single.name(true) ?? 'अर्को परिवार'}ले यो $itemNe देख्ने छैन।',
+            en: '${others.single.name(false) ?? 'Your other family'} will not see this $itemEn.',
+          )
+        : copy(
+            ne: 'अरू परिवारले यो $itemNe देख्ने छैनन्।',
+            en: 'Other families will not see this $itemEn.',
+          );
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: tone.wash,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.lock_outline, size: 20, color: tone.ink),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              text,
+              style: Theme.of(context)
+                  .textTheme
+                  .bodySmall
+                  ?.copyWith(color: colors.text),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
