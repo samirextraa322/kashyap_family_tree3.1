@@ -352,6 +352,7 @@ export default function PeoplePage() {
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err: unknown) {
       setExportError(err instanceof Error ? err.message : 'Export failed');
     } finally {
@@ -424,12 +425,12 @@ export default function PeoplePage() {
         description="Search, add, and manage genealogy records across branches and generations."
         actions={
           <>
-            <div className="inline-flex overflow-hidden rounded-lg border border-slate-300 bg-white">
+            <div className="inline-flex overflow-hidden rounded-full bg-white shadow-warm">
               <button
                 type="button"
                 onClick={() => void handleExport('json')}
                 disabled={exporting}
-                className="inline-flex min-h-[44px] items-center gap-1.5 border-r border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 sm:min-h-[34px]"
+                className="inline-flex min-h-[44px] items-center gap-1.5 border-r border-[#EDE3CF] px-3.5 py-2 text-xs font-medium text-[#3D352E] hover:bg-[#FAF8F5] disabled:opacity-50 sm:min-h-[34px]"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Export JSON</span>
@@ -438,7 +439,7 @@ export default function PeoplePage() {
                 type="button"
                 onClick={() => void handleExport('csv')}
                 disabled={exporting}
-                className="inline-flex min-h-[44px] items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 sm:min-h-[34px]"
+                className="inline-flex min-h-[44px] items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#3D352E] hover:bg-[#FAF8F5] disabled:opacity-50 sm:min-h-[34px]"
               >
                 <span>Export CSV</span>
               </button>
@@ -647,6 +648,9 @@ export default function PeoplePage() {
           {/* Desktop / tablet table */}
           <TableWrapper className="hidden sm:block">
             <Table>
+              <caption className="px-5 py-2.5 text-left text-xs font-medium text-[#6B5F54]">
+                People directory
+              </caption>
               <TableHead>
                 <TableRow>
                   <TableHeaderCell>Full name</TableHeaderCell>
@@ -695,13 +699,13 @@ export default function PeoplePage() {
                     <TableCell className="space-x-2 whitespace-nowrap text-right">
                       <Link
                         href={`/people/${person.id}`}
-                        className="inline-flex rounded-md bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-200"
+                        className="inline-flex min-h-[34px] items-center rounded-full bg-[#F3F0EB] px-3 py-1 text-xs font-medium text-[#3D352E] hover:bg-[#E9E3DA]"
                       >
                         Profile
                       </Link>
                       <Link
                         href={`/tree?focus=${person.id}`}
-                        className="inline-flex rounded-md bg-maroon-50 px-2.5 py-1 text-xs font-medium text-maroon-800 hover:bg-maroon-100"
+                        className="inline-flex min-h-[34px] items-center rounded-full bg-[#F9ECED] px-3 py-1 text-xs font-medium text-[#8A1224] hover:bg-[#F3DFE2]"
                       >
                         Tree
                       </Link>
@@ -712,7 +716,7 @@ export default function PeoplePage() {
             </Table>
           </TableWrapper>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[20px] bg-white px-4 py-3 text-xs text-[#574D44] shadow-warm">
             <div>
               Showing <strong>{total === 0 ? 0 : (page - 1) * limit + 1}</strong>–
               <strong>{Math.min(page * limit, total)}</strong> of <strong>{total}</strong>

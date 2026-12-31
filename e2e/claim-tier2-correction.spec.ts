@@ -45,7 +45,7 @@ test('tier 2 correction returns to the claimant and resubmission requires indepe
     await reviewer.getByRole('button').filter({ hasText: person.primaryNameEnglish }).click();
     await reviewer.getByLabel('Reviewer notes', { exact: true }).fill('Independent first-tier fictional review');
     const vouch = reviewer.waitForResponse(r => r.url().endsWith(`/claims/${claim.id}/tier1-review`) && r.request().method() === 'POST');
-    await reviewer.getByRole('button', { name: 'Vouch (first review)', exact: true }).click();
+    await reviewer.getByRole('button', { name: 'Approve first review', exact: true }).click();
     expect((await vouch).ok()).toBeTruthy();
     const pending = await checked(await api.get(`${API}/claims/${claim.id}`, { headers: memberHeaders }));
     expect(pending.status).toBe('PENDING_TIER2');
@@ -67,8 +67,8 @@ test('tier 2 correction returns to the claimant and resubmission requires indepe
     await page.getByRole('button').filter({ hasText: person.primaryNameEnglish }).click();
     await expect(page.getByText(notes, { exact: true })).toBeVisible();
     await expect(page.getByText('Times sent again', { exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /Approve: link and make verified member/ })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /Vouch/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Approve and link/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Approve first review/ })).toHaveCount(0);
     const resubmitted = await checked(await api.post(`${API}/claims/${claim.id}/resubmit`, {
       headers: memberHeaders, data: { relationshipDescription: 'Corrected fictional relationship', statementOfTruth: true, expectedVersion: corrected.version },
     }));
@@ -94,7 +94,7 @@ test('tier 2 correction returns to the claimant and resubmission requires indepe
     await page.getByRole('button').filter({ hasText: person.primaryNameEnglish }).click();
     await expect(page.locator('dd').filter({ hasText: /^Corrected fictional relationship$/ })).toBeVisible();
     await expect(page.getByText('Times sent again', { exact: true }).locator('..').locator('dd')).toHaveText('1');
-    await expect(page.getByRole('button', { name: /Approve: link and make verified member/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Approve and link/ })).toHaveCount(0);
     expect((await checked(await api.get(`${API}/profile/me`, { headers: memberHeaders }))).personId).toBeUndefined();
   } finally {
     await reviewerContext.close();

@@ -438,7 +438,7 @@ export default function SettingsPage() {
                       <option value="some">Choose branches</option>
                     </Select>
                     {branchMode === 'some' && (
-                      <div className="space-y-1.5 rounded-lg border border-slate-200 bg-white p-3">
+                      <div className="space-y-1.5 rounded-xl bg-[#FAF8F5] p-3">
                         {branches.length === 0 ? (
                           <p className="text-xs text-slate-500">No branches available.</p>
                         ) : (
@@ -548,7 +548,7 @@ export default function SettingsPage() {
             {history && (
               <section
                 aria-label="Setting history"
-                className="space-y-3 border-t border-slate-200 pt-5"
+                className="space-y-3 border-t border-[#EDE3CF] pt-5"
               >
                 <h3 className="text-sm font-semibold text-slate-900">Change history</h3>
                 {history.items.length === 0 ? (
@@ -557,7 +557,7 @@ export default function SettingsPage() {
                   history.items.map((r) => (
                     <div
                       key={r.version}
-                      className="space-y-1 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm"
+                      className="space-y-1 rounded-xl bg-[#FAF8F5] p-3 text-sm"
                     >
                       <p className="text-xs font-semibold text-slate-900">
                         {formatSingleValue(selected, r.oldValue, branchNames)} →{' '}

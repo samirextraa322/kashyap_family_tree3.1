@@ -977,21 +977,21 @@ export default function ImportsPage() {
           </CardDescription>
         </CardHeader>
         <CardContent className="grid grid-cols-1 gap-3 text-sm text-slate-700 sm:grid-cols-3">
-          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+          <div className="rounded-xl bg-[#FAF8F5] p-3">
             <p className="font-semibold text-slate-900">1. Fill in rows</p>
             <p className="mt-1 text-xs leading-relaxed text-slate-600">
               Up to 2,000 people in one file. BS birth year (e.g. 2040) or full BS date (2040-05-12)
               is saved as given — never converted. Leave blank if unknown.
             </p>
           </div>
-          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+          <div className="rounded-xl bg-[#FAF8F5] p-3">
             <p className="font-semibold text-slate-900">2. Link families by row</p>
             <p className="mt-1 text-xs leading-relaxed text-slate-600">
               Put row numbers in Father&apos;s row, Mother&apos;s row, and Husband/wife&apos;s row.
               Notes stay with the batch for reviewers only.
             </p>
           </div>
-          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+          <div className="rounded-xl bg-[#FAF8F5] p-3">
             <p className="font-semibold text-slate-900">3. Two people approve</p>
             <p className="mt-1 text-xs leading-relaxed text-slate-600">
               A Branch Admin or Super Admin checks and sends; a different Super Admin approves and
@@ -1044,10 +1044,10 @@ export default function ImportsPage() {
               type="button"
               disabled={busy}
               onClick={() => void select(b.id)}
-              className={`flex min-h-[44px] w-full flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-3.5 text-left text-sm transition disabled:opacity-50 ${
+              className={`flex min-h-[44px] w-full flex-wrap items-center justify-between gap-2 rounded-[20px] px-4 py-3.5 text-left text-sm shadow-warm transition disabled:opacity-50 ${
                 detail?.id === b.id
-                  ? 'border-maroon-500 bg-maroon-50/50'
-                  : 'border-slate-200 bg-white hover:border-maroon-300'
+                  ? 'bg-[#F9ECED] ring-1 ring-inset ring-[#E7C2C8]'
+                  : 'bg-white hover:bg-[#FAF8F5]'
               }`}
             >
               <div className="min-w-0">
@@ -1088,7 +1088,7 @@ export default function ImportsPage() {
                 <section aria-label="Import reports" className="space-y-2">
                   <ul className="space-y-2 text-xs text-slate-700">
                     {runs.items.map((run) => (
-                      <li key={run.id} className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+                      <li key={run.id} className="rounded-xl bg-[#FAF8F5] p-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="font-medium text-slate-900">
                             Run #{run.sequence} · {formatDateTimeNepal(run.createdAt)}
@@ -1140,7 +1140,7 @@ export default function ImportsPage() {
               <p className="break-words text-slate-700">{detail.sourceDescription}</p>
 
               {/* Step-by-step history showing who did each step and when */}
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+              <div className="rounded-xl bg-[#FAF8F5] p-4">
                 <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-600">
                   Progress and approvals
                 </h3>
@@ -1382,7 +1382,7 @@ export default function ImportsPage() {
                         >
                           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             {/* Source row */}
-                            <div className="min-w-0 rounded-md border border-slate-200 bg-slate-50 p-2.5">
+                            <div className="min-w-0 rounded-xl bg-[#FAF8F5] p-2.5">
                               <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                                 In your spreadsheet · {item.sourceId}
                               </p>
@@ -1428,10 +1428,10 @@ export default function ImportsPage() {
                                 return (
                                   <div
                                     key={cand.personId}
-                                    className={`rounded-md border p-2.5 ${
+                                    className={`rounded-xl p-2.5 ${
                                       isSelected
-                                        ? 'border-maroon-500 bg-maroon-50/40'
-                                        : 'border-slate-200 bg-white'
+                                        ? 'bg-[#F9ECED] ring-1 ring-inset ring-[#E7C2C8]'
+                                        : 'bg-white'
                                     }`}
                                   >
                                     <div className="flex flex-wrap items-center gap-1.5">
@@ -1549,11 +1549,11 @@ export default function ImportsPage() {
               )}
 
               {runs.items.length > 0 && (
-                <section aria-label="Import reports" className="space-y-2 border-t border-slate-200 pt-4">
+                <section aria-label="Import reports" className="space-y-2 border-t border-[#EDE3CF] pt-4">
                   <h3 className="text-sm font-semibold text-slate-900">Check history</h3>
                   <ul className="space-y-2 text-xs text-slate-700">
                     {runs.items.map((run) => (
-                      <li key={run.id} className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+                      <li key={run.id} className="rounded-xl bg-[#FAF8F5] p-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="font-medium text-slate-900">
                             Run #{run.sequence} · {formatDateTimeNepal(run.createdAt)}
@@ -1570,14 +1570,14 @@ export default function ImportsPage() {
               )}
 
               {/* Family-by-family preview */}
-              <div className="space-y-2 border-t border-slate-200 pt-4">
+              <div className="space-y-2 border-t border-[#EDE3CF] pt-4">
                 <h3 className="text-sm font-semibold text-slate-900">Family preview</h3>
                 <FamilyPreview families={stagedPreview.families} />
               </div>
 
               {/* Remove staged copy (Super Admin only, kept secondary) */}
               {isSuperAdmin && (
-                <details className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
+                <details className="rounded-xl bg-[#FAF8F5] p-3 text-xs">
                   <summary className="flex min-h-[44px] cursor-pointer items-center font-medium text-slate-700 sm:min-h-0">
                     Remove staged copy and reviewer notes
                   </summary>
@@ -1666,7 +1666,7 @@ export default function ImportsPage() {
 
               {parsedSheet && (
                 <div className="space-y-4">
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-sm">
+                  <div className="rounded-xl bg-[#FAF8F5] p-3.5 text-sm">
                     <p className="font-semibold text-slate-900">
                       {formatSummaryLine(
                         activeRows.length,
@@ -1772,7 +1772,7 @@ export default function ImportsPage() {
                   </Field>
 
                   {needsConsent && (
-                    <label className="flex min-h-[44px] items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+                    <label className="flex min-h-[44px] items-start gap-2 rounded-xl bg-[#FAF8F5] p-3 text-xs text-slate-700">
                       <input
                         type="checkbox"
                         checked={livingConsentConfirmed}
@@ -1787,7 +1787,7 @@ export default function ImportsPage() {
                   )}
 
                   {csvErrors.length === 0 && activeRows.length > 0 && (
-                    <details className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                    <details className="rounded-xl bg-[#FAF8F5] p-3">
                       <summary className="flex min-h-[44px] cursor-pointer items-center text-xs font-semibold text-slate-900 sm:min-h-0">
                         Preview family groups ({parsedSheet.families.length})
                       </summary>

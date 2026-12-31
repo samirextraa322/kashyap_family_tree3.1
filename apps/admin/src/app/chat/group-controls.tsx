@@ -65,7 +65,7 @@ export function PrivateGroupCreator({
   }
 
   return (
-    <fieldset className="space-y-2.5 border-t border-slate-200 pt-3">
+    <fieldset className="space-y-2.5 border-t border-[#EDE3CF] pt-3">
       <legend className="text-sm font-semibold text-slate-900">{labels.create}</legend>
       {error && <Alert variant="error">{error}</Alert>}
       <Field label={labels.privateTitle} htmlFor="private-group-title">
@@ -309,7 +309,7 @@ export function GroupManager({
                 <li
                   key={m.userId}
                   data-user-id={m.userId}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 p-3 text-sm"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#FAF8F5] p-3 text-sm"
                 >
                   <span className="min-w-0 break-words">
                     {m.name} · {formatEnumLabel(m.role)}

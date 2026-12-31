@@ -66,7 +66,7 @@ export function FamilyPreview({ families }: { families: FamilyGroupPreview[] }) 
         return (
           <div
             key={family.key}
-            className="rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4"
+            className="rounded-[20px] bg-white p-3.5 shadow-warm sm:p-4"
           >
             {isStandalone ? (
               <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-500">

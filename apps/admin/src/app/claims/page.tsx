@@ -606,7 +606,7 @@ export default function ClaimsAdminPage() {
                           onClick={() => void (aloneClaims.includes(activeClaim.id) ? handleTier2('APPROVED') : handleTier1('VOUCHED'))}
                           disabled={actionLoading}
                         >
-                          {aloneClaims.includes(activeClaim.id) ? 'Yes, confirm now' : 'Vouch (first review)'}
+                          {aloneClaims.includes(activeClaim.id) ? 'Yes, confirm now' : 'Approve first review'}
                         </Button>
                         <Button
                           variant="secondary"
@@ -622,7 +622,7 @@ export default function ClaimsAdminPage() {
                           onClick={() => void handleTier1('REJECTED')}
                           disabled={actionLoading}
                         >
-                          Reject
+                          Reject claim
                         </Button>
                       </>
                     )}
@@ -635,7 +635,7 @@ export default function ClaimsAdminPage() {
                           onClick={() => void handleTier2('APPROVED')}
                           disabled={actionLoading}
                         >
-                          Approve: link and make verified member
+                          Approve and link
                         </Button>
                         <Button
                           variant="secondary"
@@ -651,7 +651,7 @@ export default function ClaimsAdminPage() {
                           onClick={() => void handleTier2('REJECTED')}
                           disabled={actionLoading}
                         >
-                          Reject
+                          Reject claim
                         </Button>
                       </>
                     )}

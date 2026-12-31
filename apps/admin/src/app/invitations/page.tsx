@@ -52,6 +52,7 @@ export default function FamilyInvitationsPage() {
   const [cursor, setCursor] = useState<string | null>(null);
   const [off, setOff] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [retryTick, setRetryTick] = useState(0);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -80,7 +81,7 @@ export default function FamilyInvitationsPage() {
       else setFailed(true);
     });
     return () => { current = false; };
-  }, [accessToken, allowed, fetchPage]);
+  }, [accessToken, allowed, fetchPage, retryTick]);
 
   async function more() {
     if (!cursor) return;
@@ -156,7 +157,7 @@ export default function FamilyInvitationsPage() {
         ))}
       </div>
       {message && <Alert variant={message.type}>{message.text}</Alert>}
-      {failed && <ErrorState title="Invitations could not load" message="Please try again." onRetry={() => window.location.reload()} />}
+      {failed && <ErrorState title="Invitations could not load" message="Please try again." onRetry={() => setRetryTick((n) => n + 1)} />}
       {!items && !failed && <Skeleton className="h-64 w-full rounded-xl" />}
       {items?.length === 0 && (
         <EmptyState icon={MailOpen} title="No invitations here" description="Invitations sent by members appear here." />

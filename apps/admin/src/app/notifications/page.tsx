@@ -44,6 +44,19 @@ type Options = {
 };
 
 const BASE = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:3000';
+const ALLOWED_DESTINATIONS: Record<string, string> = {
+  '/claims': 'Open claims',
+  '/change-requests': 'Open change requests',
+  '/chat': 'Open messages',
+  '/calendar': 'Open calendar',
+  '/broadcasts': 'Open notices',
+  '/community': 'Open community',
+};
+
+function destinationLabel(destination: string): string {
+  return ALLOWED_DESTINATIONS[destination] ?? 'View update';
+}
+
 const settings: { key: keyof Options; label: string }[] = [
   { key: 'inAppEnabled', label: 'In app notifications' },
   { key: 'workflowEnabled', label: 'Claims and change requests' },
@@ -109,14 +122,11 @@ export default function NotificationsPage() {
   async function open(item: Notice) {
     await task(async () => {
       await request(`/${item.id}/read`, 'POST');
-      await load();
-      if (
-        ['/claims', '/change-requests', '/chat', '/calendar', '/broadcasts', '/community'].includes(
-          item.destination,
-        )
-      ) {
+      if (item.destination in ALLOWED_DESTINATIONS) {
         navigateInFamily(item.destination, router.push);
+        return;
       }
+      await load();
     });
   }
 
@@ -144,7 +154,7 @@ export default function NotificationsPage() {
         description="View workflow alerts, message notices, and update your notification preferences."
         actions={
           <Link
-            className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 sm:min-h-[34px] sm:text-xs"
+            className="inline-flex min-h-[44px] items-center rounded-full bg-[#F3F0EB] px-4 py-2 text-sm font-medium text-[#3D352E] hover:bg-[#E9E3DA] sm:min-h-[34px] sm:text-xs"
             href="/follows"
           >
             Manage follows
@@ -194,7 +204,7 @@ export default function NotificationsPage() {
                 {settings.filter(({ key }) => key in options).map(({ key, label }) => (
                   <label
                     key={key}
-                    className="flex min-h-[44px] items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-800"
+                    className="flex min-h-[44px] items-center gap-2 rounded-xl bg-[#FAF8F5] px-3 py-2 text-sm text-[#2B2520]"
                   >
                     <input
                       type="checkbox"
@@ -221,8 +231,8 @@ export default function NotificationsPage() {
         {inbox?.items.map((item) => (
           <li
             key={item.id}
-            className={`rounded-xl border p-4 shadow-sm ${
-              item.readAt ? 'border-slate-200 bg-white' : 'border-gold-300 bg-gold-100/40'
+            className={`rounded-[20px] p-4 shadow-warm ${
+              item.readAt ? 'bg-white' : 'bg-[#F8F1E1]'
             }`}
           >
             <button
@@ -233,8 +243,8 @@ export default function NotificationsPage() {
             >
               <span className="block text-sm font-semibold text-slate-900">{item.message}</span>
               <span className="mt-1 block text-xs text-slate-600">
-                {formatDateTimeNepal(item.createdAt)} · {item.readAt ? 'Read' : 'Unread'} · Open{' '}
-                {item.destination}
+                {formatDateTimeNepal(item.createdAt)} · {item.readAt ? 'Read' : 'Unread'} ·{' '}
+                {destinationLabel(item.destination)}
               </span>
             </button>
             {item.readAt && (

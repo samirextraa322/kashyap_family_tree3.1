@@ -154,7 +154,7 @@ export default function FollowsPage() {
             {follows.map((f) => (
               <li
                 key={f.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-[20px] bg-white px-4 py-3 text-sm shadow-warm"
               >
                 <span className="min-w-0 break-words">
                   {formatEnumLabel(f.targetType)} ·{' '}
