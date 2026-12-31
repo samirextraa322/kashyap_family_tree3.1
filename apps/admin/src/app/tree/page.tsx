@@ -39,6 +39,7 @@ function TreeCanvasContent() {
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
 
   const [selectedNode, setSelectedNode] = useState<TreeNodeDto | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
   const searchSeqRef = useRef(0);
 
   useEffect(() => {
@@ -80,7 +81,7 @@ function TreeCanvasContent() {
     return () => {
       active = false;
     };
-  }, [rootPersonId, token, sessionLoading]);
+  }, [rootPersonId, token, sessionLoading, reloadTick]);
 
   const handleSearch = async (q: string) => {
     setSearchQuery(q);
@@ -385,7 +386,7 @@ function TreeCanvasContent() {
                 <ErrorState
                   title="Tree could not load"
                   message={error}
-                  onRetry={() => setRootPersonId((prev) => prev)}
+                  onRetry={() => setReloadTick((n) => n + 1)}
                 />
               </div>
             ) : treeData ? (

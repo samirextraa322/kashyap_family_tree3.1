@@ -44,6 +44,19 @@ type Options = {
 };
 
 const BASE = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:3000';
+const ALLOWED_DESTINATIONS: Record<string, string> = {
+  '/claims': 'Open claims',
+  '/change-requests': 'Open change requests',
+  '/chat': 'Open messages',
+  '/calendar': 'Open calendar',
+  '/broadcasts': 'Open notices',
+  '/community': 'Open community',
+};
+
+function destinationLabel(destination: string): string {
+  return ALLOWED_DESTINATIONS[destination] ?? 'View update';
+}
+
 const settings: { key: keyof Options; label: string }[] = [
   { key: 'inAppEnabled', label: 'In app notifications' },
   { key: 'workflowEnabled', label: 'Claims and change requests' },
@@ -109,14 +122,11 @@ export default function NotificationsPage() {
   async function open(item: Notice) {
     await task(async () => {
       await request(`/${item.id}/read`, 'POST');
-      await load();
-      if (
-        ['/claims', '/change-requests', '/chat', '/calendar', '/broadcasts', '/community'].includes(
-          item.destination,
-        )
-      ) {
+      if (item.destination in ALLOWED_DESTINATIONS) {
         navigateInFamily(item.destination, router.push);
+        return;
       }
+      await load();
     });
   }
 
@@ -233,8 +243,8 @@ export default function NotificationsPage() {
             >
               <span className="block text-sm font-semibold text-slate-900">{item.message}</span>
               <span className="mt-1 block text-xs text-slate-600">
-                {formatDateTimeNepal(item.createdAt)} · {item.readAt ? 'Read' : 'Unread'} · Open{' '}
-                {item.destination}
+                {formatDateTimeNepal(item.createdAt)} · {item.readAt ? 'Read' : 'Unread'} ·{' '}
+                {destinationLabel(item.destination)}
               </span>
             </button>
             {item.readAt && (
