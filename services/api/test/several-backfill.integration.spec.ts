@@ -63,7 +63,7 @@ describe('SEVERAL hosted runner database recovery', () => {
     expect((await iso.client.query('SELECT count(*)::int AS n FROM notification_follows WHERE user_id=$1 AND family_id IS NULL', [account])).rows[0].n).toBe(0);
     // Same insert shape as the old binary, after completion.
     const person = (await iso.client.query("INSERT INTO persons(gender,living_status) VALUES('UNKNOWN','LIVING') RETURNING id,family_id")).rows[0];
-    const follow = await iso.client.query("INSERT INTO notification_follows(user_id,target_type,target_key,person_id) VALUES($1,'PERSON',$2::text,$2) RETURNING family_id", [account, person.id]);
+    const follow = await iso.client.query("INSERT INTO notification_follows(user_id,target_type,target_key,person_id) VALUES($1,'PERSON',$2::text,$2::uuid) RETURNING family_id", [account, person.id]);
     expect(follow.rows[0].family_id).toBe(person.family_id);
     const broadcast = (await iso.client.query(`INSERT INTO notification_broadcasts(created_by_user_id,request_id,title,body,scope,family_id)
       VALUES($1,$2,'Fictional notice','Fictional notice','ALL',$3) RETURNING id`, [account, randomUUID(), person.family_id])).rows[0].id as string;
@@ -96,7 +96,7 @@ describe('SEVERAL hosted runner database recovery', () => {
         VALUES($1,$2,$3) RETURNING id,family_id`, [action,type,id])).rows[0];
       expect(outbox.family_id).toBe(person.family_id);
       const inbox = (await iso.client.query(`INSERT INTO notification_inbox(outbox_id,recipient_user_id,category,action,message,destination)
-        VALUES($1,$2,'WORKFLOW',$3,'Fictional notice','/') RETURNING family_id`, [outbox.id,account,action])).rows[0];
+        VALUES($1,$2,'WORKFLOW',$3,'Fictional notice','/calendar') RETURNING family_id`, [outbox.id,account,action])).rows[0];
       expect(inbox.family_id).toBe(person.family_id);
     }
   });
@@ -104,7 +104,7 @@ describe('SEVERAL hosted runner database recovery', () => {
   it('a legacy writer locking the last pending row cannot cause false completion', async () => {
     const account = (await iso.client.query('INSERT INTO user_accounts DEFAULT VALUES RETURNING id')).rows[0].id as string;
     const person = (await iso.client.query("INSERT INTO persons(gender,living_status) VALUES('UNKNOWN','LIVING') RETURNING id")).rows[0].id as string;
-    const row = (await iso.client.query("INSERT INTO notification_follows(user_id,target_type,target_key,person_id) VALUES($1,'PERSON',$2::text,$2) RETURNING id", [account, person])).rows[0].id as string;
+    const row = (await iso.client.query("INSERT INTO notification_follows(user_id,target_type,target_key,person_id) VALUES($1,'PERSON',$2::text,$2::uuid) RETURNING id", [account, person])).rows[0].id as string;
     await iso.client.query('ALTER TABLE notification_follows DISABLE TRIGGER notification_follows_source');
     try { await iso.client.query('UPDATE notification_follows SET family_id=NULL WHERE id=$1', [row]); }
     finally { await iso.client.query('ALTER TABLE notification_follows ENABLE TRIGGER notification_follows_source'); }

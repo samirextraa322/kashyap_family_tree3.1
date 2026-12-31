@@ -1,4 +1,5 @@
 import {SeveralBackfillService} from '../../src/database/several-backfill.service';
+import {completeSeveralBackfills} from '../helpers/family-fixture';
 import {Test} from '@nestjs/testing';
 import {ValidationPipe} from '@nestjs/common';
 import {JwtService} from '@nestjs/jwt';
@@ -24,8 +25,7 @@ export async function privacyApp(name:string) {
  await app.init();
  const db=moduleRef.get(DatabaseService);
  await assertDatabaseIsolation(db,isolation.dbName);
- const backfills=moduleRef.get(SeveralBackfillService);
- await backfills.tick(); await backfills.tick();
+ await completeSeveralBackfills(db,moduleRef.get<AppConfig>(APP_CONFIG),moduleRef.get(SeveralBackfillService));
  const branchId=(await db.query<{id:string}>("INSERT INTO branches(code,name_nepali,name_english) VALUES('AONLY-fixture','AONLY-branch','AONLY-branch') RETURNING id")).rows[0].id;
  let phone=0;
  const account=async()=> (await db.query<{id:string}>('INSERT INTO user_accounts(phone_number,is_phone_verified,unlinked_profile) VALUES($1,true,\'{}\') RETURNING id',[`+97798000${String(++phone).padStart(5,'0')}`])).rows[0].id;
