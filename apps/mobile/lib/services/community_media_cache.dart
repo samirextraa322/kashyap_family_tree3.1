@@ -31,20 +31,25 @@ class CommunityPostMediaCache {
   int _epoch = 0;
   String? _owner;
 
-  String _key(String postId, String assetId, String variant) =>
-      '$postId $assetId $variant';
+  String _key(String postId, String assetId, String variant, String? familyId) =>
+      familyId == null
+          ? '$postId $assetId $variant'
+          : '$familyId $postId $assetId $variant';
 
   /// The viewer may no longer see this post: its photos leave the memory, also
   /// one that is still on its way.
   void forget(String postId) {
     _dropped[postId] = (_dropped[postId] ?? 0) + 1;
-    _photos.removeWhere((key, _) => key.startsWith('$postId '));
-    _pending.removeWhere((key, _) => key.startsWith('$postId '));
+    bool matches(String key) =>
+        key.startsWith('$postId ') || key.contains(' $postId ');
+    _photos.removeWhere((key, _) => matches(key));
+    _pending.removeWhere((key, _) => matches(key));
   }
 
-  Uint8List? peek(String postId, String assetId, {String variant = 'display'}) {
+  Uint8List? peek(String postId, String assetId,
+      {String variant = 'display', String? familyId}) {
     _followAccount();
-    final key = _key(postId, assetId, variant);
+    final key = _key(postId, assetId, variant, familyId);
     final bytes = _photos.remove(key);
     if (bytes != null) {
       _photos[key] = bytes;
@@ -56,13 +61,14 @@ class CommunityPostMediaCache {
     String postId,
     String assetId, {
     String variant = 'display',
+    String? familyId,
   }) {
-    final ready = peek(postId, assetId, variant: variant);
+    final ready = peek(postId, assetId, variant: variant, familyId: familyId);
     final owner = _owner;
     if (ready != null || owner == null) {
       return Future.value(ready);
     }
-    final key = _key(postId, assetId, variant);
+    final key = _key(postId, assetId, variant, familyId);
     return _pending[key] ??=
         _download(key, postId, assetId, variant, owner, _epoch);
   }

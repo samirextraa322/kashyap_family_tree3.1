@@ -57,4 +57,52 @@ describe('R13 feed boundaries and fixed database budget',()=>{
       await expect(service.events(randomUUID(),filter)).rejects.toThrow();
     expect(query).not.toHaveBeenCalled();
   });
+  it('R13-NEWS includes post media, counts, mine, and privacy-checked authorPhoto in 4 statements',async()=>{
+    const accountId=randomUUID(),famA=randomUUID(),famB=randomUUID(),pA=randomUUID(),pB=randomUUID();
+    const authorAcc=randomUUID(),authorPersonA=randomUUID(),authorPersonB=randomUUID(),postA=randomUUID(),postB=randomUUID(),assetA=randomUUID();
+    const places=[
+      {id:randomUUID(),family_id:famA,person_id:pA,role:'MEMBER',version:1,policy_version:1,own_name:'Member A',name_english:'Alpha',name_nepali:null,assignments:[],settings_version:'v1',visibility_setting_count:2,links:[],around_links:[],subjects:[],relatives_generations:2,line_generations:null,birthdays:[]},
+      {id:randomUUID(),family_id:famB,person_id:pB,role:'MEMBER',version:1,policy_version:1,own_name:'Member B',name_english:'Beta',name_nepali:null,assignments:[],settings_version:'v1',visibility_setting_count:2,links:[],around_links:[],subjects:[],relatives_generations:2,line_generations:null,birthdays:[]},
+    ];
+    const query=jest.fn(async(sql:string)=>{
+      if(sql.includes('R13 places'))return {rows:places};
+      if(sql.includes('R13 requests'))return {rows:[{rows:[],counts:[],answers:[]}]};
+      if(sql.includes("'POST'::text"))return {rows:[
+        {
+          id:postA,family_id:famA,kind:'POST',sort:'2027-01-01T10:00:00.000000',
+          item:{id:postA,familyId:famA,familyName:'Alpha',kind:'POST',date:'2027-01-01T10:00:00Z',title:'Hello',content:'World',
+            category:'DISCUSSION',moderationStatus:'PUBLISHED',fullMembersOnly:false,commentsEnabled:true,
+            media:{assetId:assetA,mimeType:'image/png',fileName:'community_a.png'},likesCount:3,isLiked:true,commentsCount:2},
+          author_data:{id:authorAcc,person:{id:authorPersonA,profile_visibility:'PUBLIC',living_status:'LIVING',is_minor_protected:false,birth_year_bs:2040},name:'Fictional Author',name_ne:null,name_en:'Fictional Author'},
+          author_photo_data:{id:authorPersonA,family_id:famA,branch_id:null,living_status:'LIVING',birth_year_bs:2040,birth_date_bs:null,birth_date_ad:'1984-01-01',is_minor_protected:false,is_archived:false,claimed_user_id:authorAcc,profile_visibility:'PUBLIC',address_visibility:'PUBLIC',dob_visibility:'PUBLIC',phone_visibility:'PRIVATE',asset_id:assetA,thumbnail_id:randomUUID(),thumbnail_checksum:'abc'},
+        },
+        {
+          id:postB,family_id:famB,kind:'POST',sort:'2027-01-01T09:00:00.000000',
+          item:{id:postB,familyId:famB,familyName:'Beta',kind:'POST',date:'2027-01-01T09:00:00Z',title:'Minor post',content:'Hidden photo',
+            category:'DISCUSSION',moderationStatus:'PUBLISHED',fullMembersOnly:false,commentsEnabled:true,
+            media:null,likesCount:0,isLiked:false,commentsCount:0},
+          author_data:{id:authorAcc,person:{id:authorPersonB,profile_visibility:'PUBLIC',living_status:'LIVING',is_minor_protected:true,birth_year_bs:2075},name:'Fictional Minor',name_ne:null,name_en:'Fictional Minor'},
+          author_photo_data:{id:authorPersonB,family_id:famB,branch_id:null,living_status:'LIVING',birth_year_bs:2075,birth_date_bs:null,birth_date_ad:'2018-01-01',is_minor_protected:true,is_archived:false,claimed_user_id:authorAcc,profile_visibility:'PUBLIC',address_visibility:'PRIVATE',dob_visibility:'PRIVATE',phone_visibility:'PRIVATE',asset_id:randomUUID(),thumbnail_id:randomUUID(),thumbnail_checksum:'def'},
+        },
+      ]};
+      return {rows:[]};
+    });
+    const service=new SeveralFeedService({query} as unknown as DatabaseService,loadAppConfig({NODE_ENV:'test'}));
+    const home=await service.home(accountId,{});
+    expect(query).toHaveBeenCalledTimes(4);
+    expect(home.news.status).toBe('available');
+    const [first,second]=home.news.items;
+    expect(first.media?.assetId).toBe(assetA);
+    expect(first.likesCount).toBe(3);
+    expect(first.isLiked).toBe(true);
+    expect(first.commentsCount).toBe(2);
+    expect(first.authorPhoto?.personId).toBe(authorPersonA);
+    expect(first.authorPhoto?.version).toMatch(/^[a-f0-9]{16}$/);
+    expect(second.authorPhoto).toBeUndefined();
+    const newsSql=query.mock.calls.find(([sql])=>sql.includes("'POST'::text"))?.[0]??'';
+    expect(newsSql).toContain('community_post_media');
+    expect(newsSql).toContain('community_reactions');
+    expect(newsSql).toContain('community_comments');
+    expect(newsSql).toContain('author_photo_data');
+  });
 });

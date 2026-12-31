@@ -1,6 +1,6 @@
 /** Public surface of the genealogy module. */
-export { PersonPhotoService } from './person-photo.service';
-export type { MemberPhoto } from './person-photo.service';
+export { PersonPhotoService, authorPhotoSubquerySql, canSeePersonPhoto, photoVersionOf } from './person-photo.service';
+export type { MemberPhoto, PersonPhotoRow } from './person-photo.service';
 export { PrivacyEngineService } from './privacy/privacy-engine.service';
 export type { ViewerContext } from './privacy/privacy-engine.service';
 export { GenealogyService } from './genealogy.service';

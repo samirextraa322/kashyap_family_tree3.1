@@ -87,4 +87,43 @@ class Capabilities {
       shraddhaReminders: body['shraddhaReminders'] == true,
     );
   }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Capabilities &&
+          communityReels == other.communityReels &&
+          chatCalls == other.chatCalls &&
+          chatVoiceMessages == other.chatVoiceMessages &&
+          bsConversionApproved == other.bsConversionApproved &&
+          familyCodes == other.familyCodes &&
+          relativeInvites == other.relativeInvites &&
+          qrJoin == other.qrJoin &&
+          familiesStart == other.familiesStart &&
+          familiesConnect == other.familiesConnect &&
+          familyBranches == other.familyBranches &&
+          familyDistantJoin == other.familyDistantJoin &&
+          familyCodeJoin == other.familyCodeJoin &&
+          accessInvitesEnforced == other.accessInvitesEnforced &&
+          publicHelpEmail == other.publicHelpEmail &&
+          shraddhaReminders == other.shraddhaReminders;
+
+  @override
+  int get hashCode => Object.hashAll([
+        communityReels,
+        chatCalls,
+        chatVoiceMessages,
+        bsConversionApproved,
+        familyCodes,
+        relativeInvites,
+        qrJoin,
+        familiesStart,
+        familiesConnect,
+        familyBranches,
+        familyDistantJoin,
+        familyCodeJoin,
+        accessInvitesEnforced,
+        publicHelpEmail,
+        shraddhaReminders,
+      ]);
 }

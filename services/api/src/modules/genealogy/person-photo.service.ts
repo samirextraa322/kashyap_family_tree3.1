@@ -74,6 +74,69 @@ export function photoVersionOf(row: Pick<PersonPhotoRow, 'asset_id' | 'thumbnail
   return createHash('sha256').update(`person-photo:${row.asset_id}:${row.thumbnail_checksum}`).digest('hex').slice(0, 16);
 }
 
+/** Pure privacy check matching {@link PersonPhotoService.canSeePhoto}. */
+export function canSeePersonPhoto(
+  person: PersonPhotoRow,
+  viewer: ViewerContext | undefined,
+  privacyEngine: PrivacyEngineService,
+): boolean {
+  const record = { ...person, branch_id: person.branch_id ?? undefined, claimed_user_id: person.claimed_user_id ?? undefined };
+  if (!viewer?.userId || person.is_archived || !privacyEngine.isRecordVisible(record, viewer)) return false;
+  const profile = {
+    id: person.id,
+    branchId: person.branch_id ?? undefined,
+    livingStatus: person.living_status,
+    birthYearBs: person.birth_year_bs ?? undefined,
+    birthDateBs: person.birth_date_bs ?? undefined,
+    birthDateAd: person.birth_date_ad ?? undefined,
+    isMinorProtected: person.is_minor_protected,
+    claimedByUserId: person.claimed_user_id,
+    avatarUrl: PROBE,
+    privacy: {
+      phoneVisibility: person.phone_visibility,
+      addressVisibility: person.address_visibility,
+      dobVisibility: person.dob_visibility,
+      profileVisibility: person.profile_visibility,
+    },
+  } as unknown as PersonDetailDto;
+  return privacyEngine.filterPersonDetail(profile, viewer).avatarUrl === PROBE;
+}
+
+/**
+ * Single-family-scoped author avatar subquery matching {@link candidatesSql}
+ * for aggregate feeds. Never reads a photo from another family or a departed place.
+ */
+export function authorPhotoSubquerySql(familyExpr: string, authorExpr: string, viewerParam: string): string {
+  return `SELECT pp.id, pp.family_id, pp.branch_id, pp.living_status,
+      pp.birth_year_bs, pp.birth_date_bs, pp.birth_date_ad::text AS birth_date_ad,
+      pp.is_minor_protected, pp.is_archived, pp.claimed_user_id,
+      pp.profile_visibility, pp.address_visibility, pp.dob_visibility, pp.phone_visibility,
+      a.id AS asset_id, t.id AS thumbnail_id, t.sha256_checksum AS thumbnail_checksum
+    FROM persons pp
+    JOIN user_accounts u ON u.id = pp.claimed_user_id
+      AND EXISTS (SELECT 1 FROM family_memberships photo_place
+                  WHERE photo_place.account_id = u.id AND photo_place.person_id = pp.id
+                    AND photo_place.family_id = pp.family_id AND photo_place.status = 'ACTIVE')
+    JOIN media_assets a ON a.id = pp.avatar_asset_id AND a.uploader_user_id = u.id
+    JOIN media_image_jobs j ON j.source_asset_id = a.id AND j.status = 'READY'
+    JOIN media_derivatives d ON d.source_asset_id = a.id AND d.kind = 'thumbnail'
+         AND d.source_checksum = a.sha256_checksum
+    JOIN media_assets t ON t.id = d.asset_id
+    WHERE pp.family_id = ${familyExpr} AND pp.claimed_user_id = ${authorExpr}
+      AND pp.is_archived = FALSE AND pp.is_claimed = TRUE
+      AND u.is_active = TRUE AND u.is_suspended = FALSE AND u.deleted_at IS NULL
+      AND a.bucket = 'private-profiles' AND a.quarantine_status = 'CLEAN'
+      AND a.retention_status IN ('ACTIVE','LEGAL_HOLD') AND a.file_name NOT LIKE 'evidence%'
+      AND NOT EXISTS (SELECT 1 FROM claim_evidence_attachments c WHERE c.media_asset_id = a.id)
+      AND NOT EXISTS (SELECT 1 FROM change_request_evidence_attachments e WHERE e.media_asset_id = a.id)
+      AND t.bucket = 'private-derivatives' AND t.mime_type = 'image/webp' AND t.quarantine_status = 'CLEAN'
+      AND t.retention_status IN ('ACTIVE','LEGAL_HOLD')
+      AND NOT EXISTS (SELECT 1 FROM chat_blocks b
+        WHERE (b.blocker_id = ${viewerParam} AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = ${viewerParam}))
+      AND NOT EXISTS (SELECT 1 FROM hidden_people h WHERE h.family_id = ${familyExpr} AND h.person_id = pp.id)
+    LIMIT 1`;
+}
+
 /**
  * Relatives' photos. Permission is the privacy engine's answer for the Person's normal profile, decided on
  * every request: nothing about it is stored or cached here.
@@ -89,26 +152,7 @@ export class PersonPhotoService {
 
   /** True only when the full profile the viewer would get for this Person keeps its avatar. */
   canSeePhoto(person: PersonPhotoRow, viewer: ViewerContext | undefined): boolean {
-    const record = { ...person, branch_id: person.branch_id ?? undefined, claimed_user_id: person.claimed_user_id ?? undefined };
-    if (!viewer?.userId || person.is_archived || !this.privacyEngine.isRecordVisible(record, viewer)) return false;
-    const profile = {
-      id: person.id,
-      branchId: person.branch_id ?? undefined,
-      livingStatus: person.living_status,
-      birthYearBs: person.birth_year_bs ?? undefined,
-      birthDateBs: person.birth_date_bs ?? undefined,
-      birthDateAd: person.birth_date_ad ?? undefined,
-      isMinorProtected: person.is_minor_protected,
-      claimedByUserId: person.claimed_user_id,
-      avatarUrl: PROBE,
-      privacy: {
-        phoneVisibility: person.phone_visibility,
-        addressVisibility: person.address_visibility,
-        dobVisibility: person.dob_visibility,
-        profileVisibility: person.profile_visibility,
-      },
-    } as unknown as PersonDetailDto;
-    return this.privacyEngine.filterPersonDetail(profile, viewer).avatarUrl === PROBE;
+    return canSeePersonPhoto(person, viewer, this.privacyEngine);
   }
 
   /** photoVersion for each of the given Persons whose photo this viewer may see now. One batch query. */

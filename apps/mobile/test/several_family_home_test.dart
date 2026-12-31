@@ -10,6 +10,7 @@ import 'package:kashyap_mobile/config/app_layout.dart';
 import 'package:kashyap_mobile/screens/home_dashboard.dart';
 import 'package:kashyap_mobile/screens/person_search_screen.dart';
 import 'package:kashyap_mobile/widgets/messages_icon_button.dart';
+import 'package:kashyap_mobile/screens/home/home_feed_cards.dart';
 import 'package:kashyap_mobile/screens/home/several_family_home.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'package:kashyap_mobile/services/home_preloader.dart';
@@ -415,6 +416,71 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('No family dates in the next 30 days.'), findsOneWidget);
     expect(find.text('Nothing here right now.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('R14 news uses HomePostCard and fetches post and author photos with the item family', (tester) async {
+    final png = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEUlEQVQImWMQCdYVCdZlgFAAD9oCUV/9UZEAAAAASUVORK5CYII=',
+    );
+    final mediaHeaders = <String, String?>{};
+    final rich = {
+      'families': [
+        {'id': f.a, 'nameEnglish': 'Karki family', 'nameNepali': 'कार्की परिवार', 'letter': 'K', 'pictureUrl': null},
+        {'id': f.b, 'nameEnglish': 'Adhikari family', 'nameNepali': 'अधिकारी परिवार', 'letter': 'A', 'pictureUrl': null},
+      ],
+      'comingDates': page([]),
+      'news': page([
+        {
+          'id': 'post-b-1', 'familyId': f.b, 'familyName': 'Adhikari family',
+          'kind': 'POST', 'date': '2026-12-29T11:30:00Z',
+          'title': 'Courtyard tea', 'content': 'Warm tea together in the courtyard.',
+          'category': 'MEMORY', 'moderationStatus': 'PUBLISHED',
+          'authorName': 'Nira Adhikari',
+          'authorPhoto': {'personId': 'author-b', 'version': 'v1b'},
+          'media': {'assetId': 'asset-b', 'mimeType': 'image/png', 'fileName': 'tea.png'},
+          'likesCount': 4, 'isLiked': true, 'commentsCount': 2, 'commentsEnabled': true,
+        },
+        {
+          'id': 'post-ended', 'familyId': '10000000-0000-4000-8000-000000000099', 'familyName': 'Ended family',
+          'kind': 'POST', 'date': '2026-12-28T11:30:00Z',
+          'title': 'No leak', 'content': 'Must not fetch photos with wrong family.',
+          'category': 'DISCUSSION', 'moderationStatus': 'PUBLISHED',
+          'authorName': 'Fictional Ended',
+          'authorPhoto': {'personId': 'author-ended', 'version': 'v1e'},
+          'media': {'assetId': 'asset-ended', 'mimeType': 'image/png', 'fileName': 'ended.png'},
+          'likesCount': 1, 'isLiked': false, 'commentsCount': 0, 'commentsEnabled': true,
+        },
+      ]),
+      'openRequests': page([]),
+      'unread': {'status': 'available', 'notifications': 0, 'chat': 0, 'families': []},
+      'unavailable': [],
+    };
+    final api = f.makeApi((request) async {
+      final path = request.url.path;
+      if (path.contains('/media/') || path.contains('/photo')) {
+        mediaHeaders[path] = request.headers['x-family-id'];
+        return http.Response.bytes(png, 200, headers: {'content-type': 'image/png'});
+      }
+      if (path == '/me/home') return answer(rich);
+      return answer(switch (path) {
+        '/auth/mfa/status' => {'required': false},
+        '/profile/me' => {'personId': 'fictional-a', 'onboarding': {'completed': true}},
+        '/capabilities' => {'severalFamilies': true},
+        '/families/mine' => f.directory(2),
+        _ => {},
+      });
+    }, seen: MemoryLastSeenStore());
+    await pumpSmall(tester, Builder(builder: (context) => Theme(
+      data: AppTheme.tabLook(Theme.of(context)),
+      child: Scaffold(extendBody: true, body: dashboard(api),
+        bottomNavigationBar: HeritageNavigation(selected: AppTab.home, onSelect: (_) {})))),
+      language: 'en', dark: false, width: 390, height: 844, scale: 1);
+    await tester.pumpAndSettle();
+    expect(find.byType(HomePostCard), findsNWidgets(2));
+    expect(find.byKey(const ValueKey('post-liked-post-b-1')), findsOneWidget);
+    expect(mediaHeaders['/community/posts/post-b-1/media/asset-b'], f.b);
+    expect(mediaHeaders['/genealogy/people/author-b/photo'], f.b);
+    expect(mediaHeaders.keys.any((k) => k.contains('ended')), isFalse);
     expect(tester.takeException(), isNull);
   });
   for (final ne in [false, true]) {
