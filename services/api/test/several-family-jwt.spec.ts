@@ -12,12 +12,16 @@ describe('R3 JWT contract adapter', () => {
   const mfaEnforce = jest.fn().mockResolvedValue(undefined);
   const records: Array<{role:Role;branch_id:string|null;family_id:string|null}> = [{ role: Role.BRANCH_ADMIN, branch_id: 'branch-a', family_id: A }];
   const payload = { sub: user.id, sid: 'fictional-session', tokenType: 'access' } as JwtPayload;
-  const strategy = (enabled: boolean) => Reflect.construct(JwtStrategy, [
+  const strategy = (enabled: boolean) => {
+    const config = loadAppConfig({ NODE_ENV: 'test', FAMILY_SEVERAL_ENABLED: String(enabled) });
+    config.severalFamilies.backfillsReady = true;
+    return Reflect.construct(JwtStrategy, [
     { findById: async () => user, getUserRoles: async () => records },
     { findById: async () => ({ id: payload.sid, user_id: user.id, revoked_at: null, expires_at: new Date(Date.now()+60000), authenticated_at: new Date() }) },
     { readFactor: async () => null, enforce: mfaEnforce },
-    { query }, loadAppConfig({ NODE_ENV: 'test', FAMILY_SEVERAL_ENABLED: String(enabled) }),
+    { query }, config,
   ]) as JwtStrategy;
+  };
   beforeEach(() => {
     process.env.JWT_SECRET = 'fictional-test-signing-secret-32-characters';
     mfaEnforce.mockClear();

@@ -83,7 +83,7 @@ const schema = z.object({
 }).passthrough();
 
 export interface AppConfig {
-  severalFamilies: { enabled: boolean };
+  severalFamilies: { enabled: boolean; backfillsReady?: boolean };
   nodeEnv: NodeEnv;
   /** staging or production: real users or real-like data; strictest rules apply. */
   deployed: boolean;
@@ -186,7 +186,7 @@ export function loadAppConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 
   const data = parsed.success ? parsed.data : ({} as z.infer<typeof schema>);
   return Object.freeze({
-    severalFamilies: { enabled: env.FAMILY_SEVERAL_ENABLED === 'true' },
+    severalFamilies: { enabled: env.FAMILY_SEVERAL_ENABLED === 'true', backfillsReady: false },
     nodeEnv,
     deployed,
     port: data.PORT ?? 3000,
@@ -228,5 +228,5 @@ export const APP_CONFIG = Symbol('APP_CONFIG');
 
 /** Missing configuration keeps the several-family rollout switched off. */
 export function severalFamiliesEnabled(config: Pick<Partial<AppConfig>, 'severalFamilies'> | undefined): boolean {
-  return config?.severalFamilies?.enabled === true;
+  return config?.severalFamilies?.enabled === true && config.severalFamilies.backfillsReady === true;
 }

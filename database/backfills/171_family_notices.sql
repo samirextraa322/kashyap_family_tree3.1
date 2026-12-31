@@ -1,8 +1,10 @@
 -- Run with autocommit, never inside the schema migration transaction.
 SET lock_timeout = '2s';
 SET statement_timeout = '5s';
-WITH batch AS (SELECT id FROM notification_follows WHERE family_id IS NULL
-  AND (person_id IS NOT NULL OR branch_id IS NOT NULL) ORDER BY id LIMIT 500 FOR UPDATE SKIP LOCKED)
+WITH batch AS (SELECT f.id FROM notification_follows f
+  LEFT JOIN persons p ON p.id=f.person_id LEFT JOIN branches b ON b.id=f.branch_id
+  WHERE f.family_id IS NULL AND COALESCE(p.family_id,b.family_id) IS NOT NULL
+  ORDER BY f.id LIMIT 500 FOR UPDATE OF f SKIP LOCKED)
 UPDATE notification_follows f SET family_id=COALESCE(p.family_id,b.family_id)
 FROM batch x LEFT JOIN notification_follows old ON old.id=x.id
 LEFT JOIN persons p ON p.id=old.person_id LEFT JOIN branches b ON b.id=old.branch_id

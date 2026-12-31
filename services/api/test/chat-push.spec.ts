@@ -30,12 +30,12 @@ function setup(opts: { exp?: number; accessFails?: boolean; degraded?: boolean }
   const redis = { getClient: () => null };
   const events = { publish: jest.fn(async () => undefined) };
   const jwt = { verifyAsync: jest.fn(async () => ({})), decode: jest.fn(() => (opts.exp === undefined ? null : { exp: opts.exp })) };
-  const strategy = { validate: jest.fn(async () => ({ id: 'u1', roles: ['VERIFIED_MEMBER'] })) };
+  const strategy = { validate: jest.fn(async (..._args: unknown[]) => ({ id: 'u1', roles: ['VERIFIED_MEMBER'] })) };
   const config = loadAppConfig({ NODE_ENV: 'test' } as NodeJS.ProcessEnv);
   const gateway = new ChatGateway({} as never, jwt as never, strategy as never, chat as never, redis as never, events as never, subscriber as never, config);
   const ws = new FakeWs();
   (gateway as unknown as { connect(w: unknown): void }).connect(ws);
-  return { ws, chat, fire, setDegraded, events, subscriber, listeners };
+  return { ws, chat, fire, setDegraded, events, subscriber, listeners, config, strategy };
 }
 
 async function join(ctx: ReturnType<typeof setup>, conversation = 'c1') {
@@ -46,6 +46,24 @@ async function join(ctx: ReturnType<typeof setup>, conversation = 'c1') {
 describe('E0-5 chat push', () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());
+
+  it('SEVERAL: sockets use legacy authentication until backfills finish, including live rechecks', async () => {
+    const ctx = setup();
+    ctx.config.severalFamilies.enabled = true;
+    await join(ctx);
+    expect(ctx.strategy.validate.mock.calls.length).toBeGreaterThan(0);
+    expect(ctx.strategy.validate.mock.calls.every(call => call.length === 1)).toBe(true);
+    ctx.strategy.validate.mockClear();
+    ctx.config.severalFamilies.backfillsReady = true;
+    ctx.ws.frame({type:'ping'}); await flush();
+    expect(ctx.strategy.validate.mock.calls[0]).toHaveLength(2);
+    ctx.ws.emit('close');
+    const next = setup();
+    next.config.severalFamilies.enabled = true; next.config.severalFamilies.backfillsReady = true;
+    await join(next);
+    expect(next.strategy.validate.mock.calls.every(call => call.length === 2)).toBe(true);
+    next.ws.emit('close');
+  });
 
   it('14: terminates a half-open socket after a missed pong and clears heartbeat on close', async () => {
     const ctx=setup();await join(ctx);

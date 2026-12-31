@@ -17,7 +17,7 @@ describe('R15 explicit capability and live local rights', () => {
   it.each([false,true])('R15 capability switch %s preserves off payload bytes', async enabled => {
     let body: unknown;
     const response = {setHeader: jest.fn(), status: jest.fn().mockReturnThis(), json: (value:unknown) => {body=value;} } as unknown as Response;
-    const config={minAppVersion:'1.0.0',severalFamilies:{enabled}} as AppConfig;
+    const config={minAppVersion:'1.0.0',severalFamilies:{enabled,backfillsReady:true}} as AppConfig;
     await new CapabilitiesController(config).get({headers:{}} as Request,response);
     const original=capabilities(process.env,'1.0.0',false,true,null);
     expect(JSON.stringify(body)).toBe(JSON.stringify(enabled ? {...original,severalFamilies:true} : original));

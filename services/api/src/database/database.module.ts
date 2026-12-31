@@ -13,6 +13,7 @@ import { SessionRepository } from './repositories/session.repository';
 import { BranchRepository } from './repositories/branch.repository';
 import { AuditOutboxRepository } from './repositories/audit-outbox.repository';
 import { BootstrapService } from './bootstrap.service';
+import { SeveralBackfillService } from './several-backfill.service';
 import { NameKeyBackfillService } from './name-key-backfill.service';
 
 @Global()
@@ -33,6 +34,7 @@ import { NameKeyBackfillService } from './name-key-backfill.service';
     BranchRepository,
     BootstrapService,
     NameKeyBackfillService,
+    SeveralBackfillService,
   ],
   exports: [
     DatabaseService,
