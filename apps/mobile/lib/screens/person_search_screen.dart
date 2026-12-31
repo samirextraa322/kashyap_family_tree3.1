@@ -89,6 +89,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
   int _unreadSession = -1;
   int _unreadRequest = 0;
   bool _unreadNotices = false;
+  int? _noticeCount;
   int _noticeSession = -1;
   int _noticeRequest = 0;
   String? _treeId;
@@ -244,6 +245,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     _loadingMyPersonId = false;
     _unread = 0;
     _unreadNotices = false;
+    _noticeCount = null;
     _searchController.clear();
     _results = [];
     _directory = [];
@@ -290,11 +292,13 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     if (!mounted) return;
     final api = widget.apiService;
     final unread = HomePreloader.of(api).severalUnread.value;
+    final available = unread != null && unread['status'] == 'available';
+    final notices = available ? unread['notifications'] : null;
     setState(() {
-      _unread = unread?['status'] == 'available' && unread?['chat'] is int
-          ? unread!['chat'] as int : 0;
-      _unreadNotices = unread?['status'] == 'available' && unread?['notifications'] is int &&
-          (unread!['notifications'] as int) > 0;
+      _unread = available && unread['chat'] is int
+          ? unread['chat'] as int : 0;
+      _noticeCount = notices is int ? notices : null;
+      _unreadNotices = notices is int && notices > 0;
       _unreadSession = _noticeSession = api.pushSessionGeneration;
     });
   }
@@ -337,6 +341,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     }
     setState(() {
       _unreadNotices = waiting;
+      _noticeCount = null;
       _noticeSession = session;
     });
   }
@@ -562,8 +567,59 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
   Widget? _accountButton() {
     final copy = context.launchText;
     if (widget.apiService.authToken != null) {
-      final waiting = _unreadNotices &&
+      const badgeColor = AppTheme.sindoor;
+      final current =
           _noticeSession == widget.apiService.pushSessionGeneration;
+      final waiting = _unreadNotices && current;
+      final count = current ? _noticeCount : null;
+      final showCount = count != null && count > 0;
+      Future<void> openInbox() async {
+        await Navigator.push(
+            context,
+            MaterialPageRoute<void>(
+                builder: (_) => NotificationInboxScreen(
+                    apiService: widget.apiService,
+                    onEnablePush: widget.onEnablePush,
+                    onDisablePush: widget.onDisablePush)));
+        // A chat may have been read from there.
+        if (mounted) {
+          await Future.wait([_loadUnread(), _loadUnreadNotices()]);
+        }
+      }
+      if (showCount) {
+        final label = copy(ne: 'सूचनाहरू', en: 'Notifications');
+        final semanticsLabel = copy(
+          ne: 'सूचनाहरू, ${context.bsNumber(count)} नपढिएका',
+          en: 'Notifications, $count unread',
+        );
+        final button = IconButton(
+          key: const ValueKey('appbar-notifications-button'),
+          tooltip: label,
+          style: roundIconStyle(context),
+          onPressed: openInbox,
+          icon: AppIcon(AppGlyph.bell, size: 24, color: context.colors.text),
+        );
+        return Semantics(
+          container: true,
+          label: semanticsLabel,
+          button: true,
+          onTap: openInbox,
+          child: ExcludeSemantics(
+            child: Badge(
+              key: const Key('notifications-dot'),
+              backgroundColor: badgeColor,
+              textStyle: Theme.of(context)
+                  .textTheme
+                  .labelSmall
+                  ?.copyWith(height: 1.2),
+              offset: const Offset(2, -4),
+              label: MediaQuery.withNoTextScaling(
+                  child: Text(context.bsNumber(count))),
+              child: button,
+            ),
+          ),
+        );
+      }
       return IconButton(
           tooltip: waiting
               ? copy(ne: 'नयाँ सूचनाहरू', en: 'New notifications')
@@ -580,22 +636,10 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                     width: 10,
                     height: 10,
                     decoration: const BoxDecoration(
-                        color: AppTheme.sindoor, shape: BoxShape.circle)),
+                        color: badgeColor, shape: BoxShape.circle)),
               ),
           ]),
-          onPressed: () async {
-            await Navigator.push(
-                context,
-                MaterialPageRoute<void>(
-                    builder: (_) => NotificationInboxScreen(
-                        apiService: widget.apiService,
-                        onEnablePush: widget.onEnablePush,
-                        onDisablePush: widget.onDisablePush)));
-            // A chat may have been read from there.
-            if (mounted) {
-              await Future.wait([_loadUnread(), _loadUnreadNotices()]);
-            }
-          });
+          onPressed: openInbox);
     }
     if (widget.onSignIn == null) return null;
     return IconButton(

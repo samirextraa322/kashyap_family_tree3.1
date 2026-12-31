@@ -1041,7 +1041,18 @@ class _HomeDashboardState extends State<HomeDashboard>
           ...?widget.searchResultWidgets,
         ]);
       }
-      return SeveralFamilyHome(api: widget.api, header: header, scrollable: widget.useSliverList, now: widget.now, onLegacy: _startLegacyHome);
+      return SeveralFamilyHome(
+        api: widget.api,
+        header: header,
+        scrollable: widget.useSliverList,
+        now: widget.now,
+        onLegacy: _startLegacyHome,
+        onPerson: widget.onPerson,
+        onTree: widget.onTree,
+        onEvents: widget.onEvents ?? widget.onCalendar,
+        onCommunity: widget.onCommunity,
+        onCulture: widget.onCulture,
+      );
     }
     final usesNepali = context.usesNepali;
     final authenticated = widget.api.authToken != null;

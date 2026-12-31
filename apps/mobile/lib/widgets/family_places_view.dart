@@ -228,7 +228,7 @@ class _FamilyPlacesViewState extends State<FamilyPlacesView> {
         final copy = context.launchText;
         final largeText = MediaQuery.textScalerOf(context).scale(14) > 20;
         if (!places.supported) return const SizedBox.shrink();
-        return SingleChildScrollView(child: Column(
+        return SingleChildScrollView(clipBehavior: Clip.none, child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

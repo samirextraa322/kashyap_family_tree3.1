@@ -14,6 +14,7 @@ import 'package:kashyap_mobile/screens/home/several_family_home.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'package:kashyap_mobile/services/home_preloader.dart';
 import 'package:kashyap_mobile/services/last_seen.dart';
+import 'package:kashyap_mobile/theme/app_theme.dart';
 import 'package:kashyap_mobile/widgets/heritage.dart';
 import 'package:kashyap_mobile/widgets/stale_notice.dart';
 import 'support/pictures.dart';
@@ -114,8 +115,10 @@ Widget dashboard(GenealogyApiService api) => HomeDashboard(
   headerActions: const [Icon(Icons.notifications_outlined), Icon(Icons.chat_outlined)],
 );
 Future<void> showHome(WidgetTester tester, Server server, {bool dark = false, double scale = 1}) async {
-  await pumpSmall(tester, Scaffold(body: dashboard(server.api),
-    bottomNavigationBar: HeritageNavigation(selected: AppTab.home, onSelect: (_) {})),
+  await pumpSmall(tester, Builder(builder: (context) => Theme(
+    data: AppTheme.tabLook(Theme.of(context)),
+    child: Scaffold(extendBody: true, body: dashboard(server.api),
+      bottomNavigationBar: HeritageNavigation(selected: AppTab.home, onSelect: (_) {})))),
     language: server.ne ? 'ne' : 'en', dark: dark, width: 390, height: 844, scale: scale);
   await tester.pumpAndSettle();
 }
@@ -169,8 +172,29 @@ void main() {
     expect(s.paths, isNot(contains('/chat/conversations')));
     expect(s.paths, isNot(contains('/notifications?limit=1')));
     expect(tester.widget<MessagesIconButton>(find.byType(MessagesIconButton).first).unreadCount, 2);
+    expect(find.byKey(const Key('notifications-dot')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('notifications-dot')), matching: find.text('7')), findsOneWidget);
+    expect(find.text('Notifications: 7 · Chat: 2'), findsNothing);
     expect(s.paths.where((p) => p == '/me/home?limit=20'), hasLength(1));
     expect(tester.takeException(), isNull);
+    if (pictureDir.isNotEmpty) {
+      debugDisableShadows = false;
+      try {
+        tester.view.devicePixelRatio = 2;
+        tester.view.physicalSize = const Size(780, 1688);
+        await tester.pumpAndSettle();
+        final boundary = tester.renderObject<RenderRepaintBoundary>(find.byType(RepaintBoundary).first);
+        await tester.runAsync(() async {
+          final image = await boundary.toImage(pixelRatio: 2);
+          final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+          await Directory(pictureDir).create(recursive: true);
+          await File('$pictureDir/real-home-en.png').writeAsBytes(bytes!.buffer.asUint8List());
+          image.dispose();
+        });
+      } finally {
+        debugDisableShadows = true;
+      }
+    }
   });
   testWidgets('R14 one family keeps the legacy Home widgets', (tester) async {
     final s = Server(families: 1);
@@ -189,7 +213,13 @@ void main() {
     expect(find.text('Karki family'), findsWidgets);
     expect(find.text('Adhikari family'), findsWidgets);
     expect(find.text('Family gathering'), findsOneWidget);
-    expect(find.text('Notifications: 7 · Chat: 2'), findsOneWidget);
+    expect(find.text('Notifications: 7 · Chat: 2'), findsNothing);
+    expect(find.byKey(const ValueKey('several-home-my-family')), findsOneWidget);
+    expect(find.byKey(const ValueKey('several-home-switch-family')), findsOneWidget);
+    expect(find.byKey(const ValueKey('several-home-composer')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-our-roots')), findsOneWidget);
+    expect(find.byKey(const ValueKey('several-home-culture')), findsOneWidget);
+    expect(find.widgetWithText(TextButton, '2 families'), findsNothing);
     expect(find.byKey(const Key('home-date')), findsOneWidget);
     expect(s.paths.where((p) => p.startsWith('/me/home')), hasLength(1));
     expect(s.paths, isNot(contains('/calendar/events')));
@@ -285,6 +315,213 @@ void main() {
     await refresh;
     expect(find.byType(StaleNotice), findsNothing);
   });
+  for (final switchBeforeAnswer in [false, true]) {
+    testWidgets('R14 chosen relatives use saved then scoped person; late switch $switchBeforeAnswer', (tester) async {
+      Map<String, Object?> person(String id, String relative) => {
+        'id': id, 'primaryNameEnglish': 'Fictional self',
+        'livingStatus': 'LIVING',
+        'parents': [{'id': 'edge-$relative', 'personId': relative,
+          'person': {'id': relative, 'primaryNameEnglish': relative,
+            'livingStatus': 'LIVING'}}],
+        'children': [], 'siblings': [], 'spouses': [],
+      };
+      final pending = Completer<http.Response>();
+      final requests = <String?>[];
+      final api = f.makeApi((request) async {
+        if (request.url.path == '/me/home') return answer(home());
+        if (request.url.path == '/genealogy/people/fictional-a') {
+          requests.add(request.headers['x-family-id']);
+          return pending.future;
+        }
+        if (request.url.path == '/genealogy/people/fictional-b') {
+          requests.add(request.headers['x-family-id']);
+          return answer(person('fictional-b', 'Birch'));
+        }
+        return answer({});
+      }, seen: MemoryLastSeenStore());
+      await f.enable(api);
+      await api.withFamily(f.a, () => api.lastSeen.put(
+        '/genealogy/people/fictional-a', person('fictional-a', 'Cedar')));
+      await pumpSmall(tester, Scaffold(body: SeveralFamilyHome(
+        api: api, header: const Text('Header'), onPerson: (_) {})),
+        language: 'en', dark: false, width: 320, height: 844, scale: 2);
+      await tester.pumpAndSettle();
+      expect(find.text('Cedar'), findsOneWidget);
+      expect(find.text('Coming up'), findsOneWidget,
+        reason: 'Opening does not wait for the person request');
+      expect(requests, [f.a]);
+      expect(find.byKey(const ValueKey('several-home-add-family')), findsNothing);
+      if (switchBeforeAnswer) {
+        await api.familyPlaces.choose(f.b);
+        await tester.pumpAndSettle();
+        expect(find.text('Cedar'), findsNothing);
+        expect(find.text('Birch'), findsOneWidget);
+        expect(requests, [f.a, f.b]);
+      }
+      pending.complete(answer(person('fictional-a', 'Maple')));
+      await tester.pumpAndSettle();
+      expect(find.text('Maple'), switchBeforeAnswer ? findsNothing : findsOneWidget);
+      expect(find.text('Cedar'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+  testWidgets('R14 Nepali home uses Nepali family letters and badges, never K or A', (tester) async {
+    final s = Server(ne: true);
+    await showHome(tester, s, dark: true);
+    expect(find.text('का'), findsWidgets);
+    expect(find.text('अ'), findsWidgets);
+    expect(find.text('K'), findsNothing);
+    expect(find.text('A'), findsNothing);
+    expect(find.text('सूचना: ७ · कुराकानी: २'), findsNothing);
+    expect(find.byKey(const ValueKey('several-home-my-family')), findsOneWidget);
+    expect(find.byKey(const ValueKey('several-home-switch-family')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('R14 empty sections and long names render cleanly at 2x text', (tester) async {
+    final empty = {
+      'families': [
+        {'id': f.a, 'nameEnglish': 'Very Long Mountain Valley Karki Extended Family Name', 'nameNepali': 'धेरै लामो पहाडी उपत्यका कार्की विस्तारित परिवार नाम', 'letter': 'V', 'pictureUrl': null},
+        {'id': f.b, 'nameEnglish': 'Second Very Long Adhikari Heritage Family Name', 'nameNepali': 'दोस्रो धेरै लामो अधिकारी सम्पदा परिवार नाम', 'letter': 'S', 'pictureUrl': null},
+      ],
+      'comingDates': page([]),
+      'news': page([
+        {
+          ...item('post-long', f.a, 'Long story from the valley'),
+          'kind': 'POST',
+          'authorName': 'Grandmother Tara Kumari Karki Adhikari',
+          'date': '2026-12-29T11:30:00Z',
+          'content': 'We cleaned the courtyard and shared warm tea with relatives who arrived from far away.',
+        },
+      ]),
+      'openRequests': page([]),
+      'unread': {'status': 'available', 'notifications': 0, 'chat': 0, 'families': []},
+      'unavailable': [],
+    };
+    final api = f.makeApi((request) async {
+      if (request.url.path == '/me/home') return answer(empty);
+      return answer(switch (request.url.path) {
+        '/auth/mfa/status' => {'required': false},
+        '/profile/me' => {'personId': 'fictional-a', 'onboarding': {'completed': true}},
+        '/capabilities' => {'severalFamilies': true},
+        '/families/mine' => f.directory(2),
+        _ => {},
+      });
+    }, seen: MemoryLastSeenStore());
+    await pumpSmall(tester, Builder(builder: (context) => Theme(
+      data: AppTheme.tabLook(Theme.of(context)),
+      child: Scaffold(extendBody: true, body: dashboard(api),
+        bottomNavigationBar: HeritageNavigation(selected: AppTab.home, onSelect: (_) {})))),
+      language: 'en', dark: false, width: 320, height: 844, scale: 2.0);
+    await tester.pumpAndSettle();
+    expect(find.text('No family dates in the next 30 days.'), findsOneWidget);
+    expect(find.text('Nothing here right now.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+  for (final ne in [false, true]) {
+    testWidgets('R14 rich Home snapshot ${ne ? 'Nepali dark' : 'English light'}', (tester) async {
+      final rich = {
+        'families': [
+          {'id': f.a, 'nameEnglish': 'Karki family', 'nameNepali': 'कार्की परिवार', 'letter': 'K', 'pictureUrl': null},
+          {'id': f.b, 'nameEnglish': 'Adhikari family', 'nameNepali': 'अधिकारी परिवार', 'letter': 'A', 'pictureUrl': null},
+        ],
+        'comingDates': page([
+          {
+            'id': 'ev-1', 'familyId': f.b, 'familyName': ne ? 'अधिकारी परिवार' : 'Adhikari family',
+            'kind': 'EVENT', 'title': ne ? 'अनिलको जन्मदिन' : 'Anil’s gathering',
+            'date': '2027-01-02T12:15:00Z', 'dateBs': '2083-09-18',
+            'location': ne ? 'पाटन' : 'Patan',
+          },
+          {
+            'id': 'ev-2', 'familyId': f.a, 'familyName': ne ? 'कार्की परिवार' : 'Karki family',
+            'kind': 'EVENT', 'title': ne ? 'परिवारको भेटघाट' : 'Family gathering',
+            'date': '2027-01-15T06:00:00Z', 'dateBs': '2083-10-01',
+            'location': ne ? 'पोखरा' : 'Pokhara',
+          },
+        ]),
+        'news': page([
+          {
+            'id': 'post-1', 'familyId': f.a, 'familyName': ne ? 'कार्की परिवार' : 'Karki family',
+            'kind': 'POST',
+            'authorName': ne ? 'तारा कार्की' : 'Tara Karki',
+            'date': '2026-12-29T11:30:00Z',
+            'location': ne ? 'लमजुङ' : 'Lamjung',
+            'content': ne
+                ? 'अर्को हप्ता आउने सबैका लागि आँगन सफा गरियो र तिलको लड्डु तयार पारेका छौं।'
+                : 'We cleaned the old stone courtyard and prepared sesame laddoos for everyone coming home next week.',
+            'likesCount': 14, 'commentsCount': 5,
+          },
+          {
+            'id': 'post-2', 'familyId': f.b, 'familyName': ne ? 'अधिकारी परिवार' : 'Adhikari family',
+            'kind': 'POST',
+            'authorName': ne ? 'अनिल अधिकारी' : 'Anil Adhikari',
+            'date': '2026-12-28T10:00:00Z',
+            'location': ne ? 'पाटन' : 'Patan',
+            'content': ne
+                ? 'बिहीबार साँझ ६ बजे पारिवारिक खाना छ।'
+                : 'Family dinner is at 6 pm on Thursday. Please tell us who is coming.',
+            'likesCount': 9, 'commentsCount': 3,
+          },
+        ]),
+        'openRequests': page([
+          {
+            'id': 'req-1', 'familyId': f.b, 'familyName': ne ? 'अधिकारी परिवार' : 'Adhikari family',
+            'kind': 'ADDITION_TO_CONFIRM', 'title': ne ? 'मीरा अधिकारी' : 'Mira Adhikari',
+            'date': '2026-12-29T08:00:00Z',
+          },
+        ]),
+        'unread': {'status': 'available', 'notifications': 7, 'chat': 2, 'families': []},
+        'unavailable': [],
+      };
+      final api = f.makeApi((request) async {
+        if (request.url.path == '/me/home') return answer(rich);
+        return answer(switch (request.url.path) {
+          '/auth/mfa/status' => {'required': false},
+          '/profile/me' => {'personId': 'fictional-a', 'onboarding': {'completed': true}},
+          '/capabilities' => {'severalFamilies': true},
+          '/families/mine' => {
+            'families': [
+              {'familyId': f.a, 'personId': 'fictional-a', 'nameEnglish': 'Karki family', 'nameNepali': 'कार्की परिवार', 'ownName': 'Mira Karki', 'ownNameNepali': 'मीरा कार्की', 'placeRole': 'OWNER', 'visiblePeopleCount': 34, 'isActive': true},
+              {'familyId': f.b, 'personId': 'fictional-b', 'nameEnglish': 'Adhikari family', 'nameNepali': 'अधिकारी परिवार', 'ownName': 'Mira Adhikari', 'ownNameNepali': 'मीरा अधिकारी', 'placeRole': 'MEMBER', 'visiblePeopleCount': 18},
+            ],
+          },
+          _ => {},
+        });
+      }, seen: MemoryLastSeenStore());
+      await HomePreloader.of(api).start();
+      await pumpSmall(tester, PersonSearchScreen(apiService: api),
+        language: ne ? 'ne' : 'en', dark: ne, width: 390, height: 844, scale: 1);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      if (pictureDir.isNotEmpty) {
+        debugDisableShadows = false;
+        try {
+          tester.view.devicePixelRatio = 2;
+          tester.view.physicalSize = const Size(780, 1688);
+          await tester.pumpAndSettle();
+          final boundary = tester.renderObject<RenderRepaintBoundary>(find.byType(RepaintBoundary).first);
+          await tester.runAsync(() async {
+            final image = await boundary.toImage(pixelRatio: 2);
+            final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+            await Directory(pictureDir).create(recursive: true);
+            await File('$pictureDir/rich-home-${ne ? 'ne' : 'en'}.png').writeAsBytes(bytes!.buffer.asUint8List());
+            image.dispose();
+          });
+          // Also capture the scrolled lower half (Family news, Needs your reply, Culture, Our roots).
+          await tester.drag(find.byType(ListView).first, const Offset(0, -640));
+          await tester.pumpAndSettle();
+          final lower = tester.renderObject<RenderRepaintBoundary>(find.byType(RepaintBoundary).first);
+          await tester.runAsync(() async {
+            final image = await lower.toImage(pixelRatio: 2);
+            final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+            await File('$pictureDir/rich-home-${ne ? 'ne' : 'en'}-lower.png').writeAsBytes(bytes!.buffer.asUint8List());
+            image.dispose();
+          });
+        } finally {
+          debugDisableShadows = true;
+        }
+      }
+    });
+  }
   for (final ne in [false, true]) {
     for (final scale in [1.0, 2.0]) {
       testWidgets('R14 Home ${ne ? 'Nepali dark' : 'English light'} text $scale', (tester) async {
@@ -295,17 +532,22 @@ void main() {
         expect(find.text(ne ? 'आउने कार्यक्रम' : 'Coming up'), findsOneWidget);
         expect(tester.takeException(), isNull);
         if (scale == 1 && pictureDir.isNotEmpty) {
-          tester.view.devicePixelRatio = 2;
-          tester.view.physicalSize = const Size(780, 1688);
-          await tester.pumpAndSettle();
-          final boundary = tester.renderObject<RenderRepaintBoundary>(find.byType(RepaintBoundary).first);
-          await tester.runAsync(() async {
-            final image = await boundary.toImage(pixelRatio: 2);
-            final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-            await Directory(pictureDir).create(recursive: true);
-            await File('$pictureDir/home-${ne ? 'ne' : 'en'}.png').writeAsBytes(bytes!.buffer.asUint8List());
-            image.dispose();
-          });
+          debugDisableShadows = false;
+          try {
+            tester.view.devicePixelRatio = 2;
+            tester.view.physicalSize = const Size(780, 1688);
+            await tester.pumpAndSettle();
+            final boundary = tester.renderObject<RenderRepaintBoundary>(find.byType(RepaintBoundary).first);
+            await tester.runAsync(() async {
+              final image = await boundary.toImage(pixelRatio: 2);
+              final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+              await Directory(pictureDir).create(recursive: true);
+              await File('$pictureDir/home-${ne ? 'ne' : 'en'}.png').writeAsBytes(bytes!.buffer.asUint8List());
+              image.dispose();
+            });
+          } finally {
+            debugDisableShadows = true;
+          }
         }
       });
     }
