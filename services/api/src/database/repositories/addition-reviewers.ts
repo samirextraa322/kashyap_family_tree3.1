@@ -3,7 +3,7 @@ import { ConflictException } from '@nestjs/common';
 import { anyPrivateBranch, type RequestBranch, requestBranch, seesRequest } from './branch-wall';
 import { inFamilySql, requestFamilySql } from './families';
 import { mayDecideAlone } from './second-person';
-import { accountMinorSql } from '../../common/privacy/known-minor';
+import { accountMinorSql, livingMinorSql } from '../../common/privacy/known-minor';
 import type { PoolClient } from 'pg';
 import type { AuditOutboxRepository } from './audit-outbox.repository';
 
@@ -108,8 +108,7 @@ export async function claimReviewers(db: Query, claimId: string): Promise<string
 export async function claimDecidableAlone(db: Query, claimId: string, actorId: string): Promise<boolean> {
   const claim = (await db.query(
     `SELECT t.family_id AS id, c.claimant_user_id AS claimant,
-            (t.is_minor_protected OR COALESCE(t.birth_date_ad > CURRENT_DATE - INTERVAL '18 years', FALSE)
-              OR ${accountMinorSql('u')}) AS child
+            (${livingMinorSql('t')} OR ${accountMinorSql('u')}) AS child
        FROM profile_claims c JOIN persons t ON t.id = c.target_person_id JOIN user_accounts u ON u.id = c.claimant_user_id
       WHERE c.id = $1 AND c.status IN ('PENDING_TIER1', 'PENDING_TIER2', 'RESUBMITTED', 'ESCALATED')`,
     [claimId],

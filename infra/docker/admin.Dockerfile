@@ -3,8 +3,9 @@ WORKDIR /build
 RUN corepack enable && corepack prepare pnpm@9.15.9 --activate
 COPY . .
 ARG NEXT_PUBLIC_API_URL
-ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL} NEXT_TELEMETRY_DISABLED=1
-RUN node -e "const s=process.env.NEXT_PUBLIC_API_URL;const u=new URL(s);if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash||u.pathname!=='/'||s.endsWith('/'))throw Error('Explicit HTTPS API origin required')" \
+ARG ADMIN_API_ORIGIN
+ENV ADMIN_API_ORIGIN=${ADMIN_API_ORIGIN} NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL} NEXT_TELEMETRY_DISABLED=1
+RUN node -e "const s=process.env.NEXT_PUBLIC_API_URL;const origin=s==='/backend'?process.env.ADMIN_API_ORIGIN:s;const u=new URL(origin);if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash||u.pathname!=='/'||origin.endsWith('/'))throw Error('Explicit HTTPS API origin required; /backend needs ADMIN_API_ORIGIN')" \
     && pnpm install --frozen-lockfile --store-dir /pnpm/store \
     && pnpm run build:packages \
     && pnpm --filter @kashyap/admin run build \
@@ -14,6 +15,8 @@ RUN node -e "const s=process.env.NEXT_PUBLIC_API_URL;const u=new URL(s);if(u.pro
     && cp apps/admin/next.config.js /runtime/next.config.js
 
 FROM node:20-bookworm-slim AS runtime
+ARG ADMIN_API_ORIGIN
+ENV ADMIN_API_ORIGIN=${ADMIN_API_ORIGIN}
 ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0 NEXT_TELEMETRY_DISABLED=1
 WORKDIR /app
 COPY --from=build --chown=node:node /runtime/ ./

@@ -10,11 +10,15 @@ root = Path(__file__).resolve().parents[1]
 class PreviewBuildTests(unittest.TestCase):
     def test_release_and_profile_reject_flags_and_alternate_entry(self):
         for mode in ['release', 'Release', 'profile']:
-            for flag in ['ENABLE_DEV_PREVIEW=true', 'ENABLE_DEV_PREVIEW=false', 'ENABLE_DEV_FULL_STACK=true']:
+            for flag in ['ENABLE_DEV_PREVIEW=true', 'ENABLE_DEV_FULL_STACK=true']:
                 with self.assertRaises(ValueError): guard.validate(mode, defines=base64.b64encode(flag.encode()).decode())
             with self.assertRaises(ValueError): guard.validate(mode, target='lib/main_dev_preview.dart')
             with self.assertRaises(ValueError): guard.validate(mode, preview_identity='true')
             guard.validate(mode, target='lib/main.dart', defines=base64.b64encode(b'API_BASE_URL=https://api.synthetic.invalid').decode())
+        for flag in ['ENABLE_DEV_PREVIEW=false', 'ENABLE_DEV_FULL_STACK=false']:
+            guard.validate('release', defines=base64.b64encode(flag.encode()).decode())
+        with self.assertRaisesRegex(ValueError, 'base64-encoded'):
+            guard.validate('release', defines='not!base64')
         guard.validate('debug', target='lib/main_dev_preview.dart', defines=base64.b64encode(b'ENABLE_DEV_PREVIEW=true').decode())
     def test_production_import_graph_excludes_synthetic_repository(self):
         start = root/'apps/mobile/lib/main.dart'

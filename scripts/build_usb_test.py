@@ -24,19 +24,9 @@ def inspect_badging(text):
 
 def verify_build_source(root):
     changed = subprocess.check_output(['git', 'diff', 'HEAD', '--name-only'], cwd=root, text=True).splitlines()
-    allowed = 'apps/mobile/android/gradle.properties'
-    if not changed:
-        return None
-    if changed != [allowed]:
+    if changed:
         raise ValueError('USB distribution must use committed application source')
-    original = subprocess.check_output(['git', 'show', 'HEAD:' + allowed], cwd=root, text=True)
-    actual = (root / allowed).read_text()
-    capped = re.sub(r'^org.gradle.jvmargs=.*$',
-        'org.gradle.jvmargs=-Xmx3G -XX:MaxMetaspaceSize=1G -XX:ReservedCodeCacheSize=256m', original, flags=re.M)
-    if actual != capped:
-        raise ValueError('Unreviewed Gradle configuration change')
-    return {'path': allowed, 'purpose': 'existing CI memory cap',
-            'sha256': hashlib.sha256(actual.encode()).hexdigest()}
+    return None
 
 
 def main():

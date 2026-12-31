@@ -1,6 +1,7 @@
 import { Injectable, OnModuleInit, OnModuleDestroy, Logger } from '@nestjs/common';
 import { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
 import type { IMemoryDb } from 'pg-mem';
+import { requestQueryTimeout } from './request-query-budget';
 import { databasePoolMax, databaseSsl } from './pool-config';
 
 // Preserve useful failure classes without echoing server messages, SQL, values or stacks.
@@ -18,7 +19,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
 
   async onModuleInit() {
     const dbUrl = process.env.DATABASE_URL;
-    const isProduction = process.env.NODE_ENV === 'production';
+    const isProduction = ['production', 'staging'].includes(process.env.NODE_ENV || '');
     const isExplicitMemory = process.env.USE_PG_MEM === 'true';
 
     // 1. In production, pg-mem is strictly forbidden
@@ -154,7 +155,14 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     }
     const start = Date.now();
     try {
-      const res = await this.pool.query<R>(text, params);
+      let res: QueryResult<R>;
+      if (requestQueryTimeout() && !this.isMemoryDb) {
+        const connection = await this.getClient();
+        try { res = await connection.query<R>(text, params); }
+        finally { connection.release(); }
+      } else {
+        res = await this.pool.query<R>(text, params);
+      }
       const duration = Date.now() - start;
       if (duration > 100) {
         this.logger.warn(`DATABASE_QUERY_SLOW durationMs=${duration}`);
@@ -181,7 +189,26 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     if (!this.pool) {
       throw new Error('Database pool is not initialized');
     }
-    return this.pool.connect();
+    const client = await this.pool.connect();
+    if (!requestQueryTimeout() || this.isMemoryDb) return client;
+    try { await client.query('SET statement_timeout = 15000'); }
+    catch (error) { client.release(true); throw error; }
+    // Reset before returning the physical connection to the pool. Failed reset destroys it.
+    let released = false;
+    return new Proxy(client, {
+      get(target, property) {
+        if (property === 'release') return (error?: Error | boolean): void => {
+          if (released) return;
+          released = true;
+          if (error) { target.release(error); return; }
+          void target.query('RESET statement_timeout').then(
+            () => target.release(), () => target.release(true),
+          );
+        };
+        const value: unknown = Reflect.get(target, property);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
   }
 
   async transaction<T>(callback: (client: PoolClient) => Promise<T>): Promise<T> {

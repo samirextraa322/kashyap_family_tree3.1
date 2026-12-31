@@ -1,3 +1,4 @@
+import { birthDateAtAge } from './helpers/date-fixture';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
@@ -456,8 +457,7 @@ describe('E1-3 Access invites integration (IAM-09, AC-IAM-08-4)', () => {
   });
 
   it('AC-IAM-08-4: minors cannot issue invites when MIN_AGE_ENFORCEMENT_ENABLED is on', async () => {
-    const nptNow = new Date(Date.now() + (5 * 60 + 45) * 60_000);
-    const minorDob = `${String(nptNow.getUTCFullYear() - 17).padStart(4, '0')}-${String(nptNow.getUTCMonth() + 1).padStart(2, '0')}-${String(nptNow.getUTCDate()).padStart(2, '0')}`;
+    const minorDob = birthDateAtAge(17, 0);
 
     const minorPersonId = (
       await db.client.query<{ id: string }>(

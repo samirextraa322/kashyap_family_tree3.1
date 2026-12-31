@@ -203,4 +203,19 @@ describe('R1-8 birthday notifications (PostgreSQL)', () => {
     const after = await svc().upcoming({ id: acct.chiran.id, roles: [Role.VERIFIED_MEMBER], roleAssignments: [], branchIds: [branch] } as never, '30');
     expect(after.items.find(i => i.personId === ids.noapp)?.canMessage).toBe(false);
   });
+  it('LIFE-01: January 1 sends exact birthdays, never a year-only birth or a deceased person', async () => {
+    const previous = clock;
+    clock = new Date('2027-01-01T02:15:00Z');
+    await person('departedJan1', '1950-01-01', { living: 'DECEASED' });
+    try {
+      expect(await svc().materializeToday(clock)).toBe(5);
+      const people = (await db.query("SELECT person_id FROM birthday_occurrences WHERE celebrate_on='2027-01-01'")).rows.map(r => r.person_id);
+      expect(people.sort()).toEqual(['gopal', 'prem', 'rita', 'chiran', 'sona'].map(k => ids[k]).sort());
+      expect(people).not.toContain(ids.bsOnly);
+      expect(people).not.toContain(ids.departedJan1);
+      await svc().emitDue(clock);
+      expect((await db.query('SELECT 1 FROM birthday_notification_recipients r JOIN birthday_occurrences o ON o.id=r.occurrence_id WHERE o.person_id=$1', [ids.bsOnly])).rows).toHaveLength(0);
+    } finally { clock = previous; }
+  });
+
 });

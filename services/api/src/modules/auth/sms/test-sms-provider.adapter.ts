@@ -13,13 +13,13 @@ export class TestSmsProviderAdapter implements ISmsProvider {
   private static sentMessages: SentMessageRecord[] = [];
 
   constructor() {
-    if (process.env.NODE_ENV === 'production') {
+    if (['production', 'staging'].includes(process.env.NODE_ENV || '')) {
       throw new Error('FATAL SECURITY CONFIGURATION: TestSmsProviderAdapter is strictly prohibited in production mode.');
     }
   }
 
   async sendOtp(phoneNumber: string, otp: string): Promise<SmsSendResult> {
-    if (process.env.NODE_ENV === 'production') {
+    if (['production', 'staging'].includes(process.env.NODE_ENV || '')) {
       throw new Error('FATAL SECURITY CONFIGURATION: TestSmsProviderAdapter cannot execute in production.');
     }
 
@@ -47,7 +47,7 @@ export class TestSmsProviderAdapter implements ISmsProvider {
   }
 
   async sendNotification(_phoneNumber: string, _message: string): Promise<SmsSendResult> {
-    if (process.env.NODE_ENV === 'production') {
+    if (['production', 'staging'].includes(process.env.NODE_ENV || '')) {
       throw new Error('FATAL SECURITY CONFIGURATION: TestSmsProviderAdapter cannot execute in production.');
     }
     // Notification text is never an authentication code and never enters OTP inspection history.
@@ -64,7 +64,7 @@ export class TestSmsProviderAdapter implements ISmsProvider {
   }
 
   static getLastOtpStatic(phoneNumber: string): string | null {
-    if (process.env.NODE_ENV === 'production') {
+    if (['production', 'staging'].includes(process.env.NODE_ENV || '')) {
       throw new Error('Test OTP extraction is forbidden in production');
     }
     const matching = TestSmsProviderAdapter.sentMessages.filter((m) => m.phoneNumber === phoneNumber);

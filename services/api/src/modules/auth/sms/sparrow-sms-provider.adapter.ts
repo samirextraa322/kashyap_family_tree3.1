@@ -8,7 +8,7 @@ export class SparrowSmsProviderAdapter implements ISmsProvider, OnModuleInit {
 
   async onModuleInit() {
     if (emailPilotEnabled()) return;
-    const isProduction = process.env.NODE_ENV === 'production';
+    const isProduction = ['production', 'staging'].includes(process.env.NODE_ENV || '');
     const isExplicitSparrow = process.env.USE_SPARROW_SMS === 'true';
 
     if (isProduction || isExplicitSparrow) {
@@ -40,7 +40,7 @@ export class SparrowSmsProviderAdapter implements ISmsProvider, OnModuleInit {
         'SMS Gateway Activation Blocker: SPARROW_SMS_TOKEN is not configured. Live SMS dispatch is blocked pending commercial gateway contract and credentials (HG-007 Gate).';
       this.logger.error(blockerMsg);
 
-      if (process.env.NODE_ENV === 'production') {
+      if (['production', 'staging'].includes(process.env.NODE_ENV || '')) {
         throw new ServiceUnavailableException(blockerMsg);
       }
 

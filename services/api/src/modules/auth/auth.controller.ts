@@ -62,8 +62,8 @@ function getRefreshTokenFromReq(req: Request, dto?: { refreshToken?: string }): 
 function setRefreshTokenCookie(res: Response, token: string) {
   res.cookie('refreshToken', token, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: process.env.NODE_ENV === 'production' ? 'strict' : 'lax',
+    secure: ['production', 'staging'].includes(process.env.NODE_ENV || ''),
+    sameSite: ['production', 'staging'].includes(process.env.NODE_ENV || '') ? 'strict' : 'lax',
     path: '/',
     maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days
   });
@@ -72,8 +72,8 @@ function setRefreshTokenCookie(res: Response, token: string) {
 function clearRefreshTokenCookie(res: Response) {
   res.clearCookie('refreshToken', {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: process.env.NODE_ENV === 'production' ? 'strict' : 'lax',
+    secure: ['production', 'staging'].includes(process.env.NODE_ENV || ''),
+    sameSite: ['production', 'staging'].includes(process.env.NODE_ENV || '') ? 'strict' : 'lax',
     path: '/',
   });
 }

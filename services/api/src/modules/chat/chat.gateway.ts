@@ -1,3 +1,4 @@
+import { originAllowed } from '../../platform/security/request-settings';
 import { runFamilyRequest } from '../../common/family/request-place';
 import { MAX_PENDING_SOCKETS_PER_ADDRESS, MAX_SOCKETS_PER_MEMBER, SocketPlaces, socketAddress, chatSocketCap } from './chat-socket-cap';
 import { Inject, Injectable, OnApplicationBootstrap, OnModuleDestroy, Optional } from '@nestjs/common';
@@ -9,7 +10,7 @@ import { ChatService } from './chat.service';
 import { RedisService } from '../../redis/redis.service';
 import { member } from '../auth/membership.policy';
 import { APP_CONFIG, AppConfig } from '../../platform/config/app-config';
-import { ChatEvents, ChatSignalKind } from './chat-events';
+import { ChatEvents, ChatSignalKind, chatTypingKey } from './chat-events';
 import { ChatEventsSubscriber } from './chat-events-subscriber';
 
 /** Coalescing window: a burst of signals becomes one snapshot per socket. */
@@ -40,9 +41,9 @@ export class ChatGateway implements OnApplicationBootstrap, OnModuleDestroy {
   this.server=new WebSocketServer({noServer:true,maxPayload:16384,perMessageDeflate:false});
   this.upgrade=(req:any,socket:any,head:any)=>{
    if((req.url||'').split('?')[0]!=='/chat/socket')return;
-   const allowed=(process.env.CORS_ORIGINS||'http://127.0.0.1:3002,http://localhost:3002').split(',').map(s=>s.trim());
+   const policy=this.config ?? {deployed:['production','staging'].includes(process.env.NODE_ENV||''),corsOrigins:process.env.CORS_ORIGINS?.split(',').map(s=>s.trim()).filter(Boolean)};
    // Browser clients must come from an approved origin. Native clients omit Origin.
-   if(req.headers.origin&&!allowed.includes(req.headers.origin)){socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');socket.destroy();return;}
+   if(!originAllowed(req.headers.origin,policy)){socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');socket.destroy();return;}
    if(req.url.includes('?')){socket.write('HTTP/1.1 400 Bad Request\r\n\r\n');socket.destroy();return;}
    if(this.server.clients.size>=chatSocketCap()){socket.write('HTTP/1.1 503 Service Unavailable\r\n\r\n');socket.destroy();return;}
    const signedIn=this.pending.take(socketAddress(req.socket?.remoteAddress,req.headers['x-forwarded-for'],this.config?.trustProxy??false));
@@ -65,6 +66,12 @@ export class ChatGateway implements OnApplicationBootstrap, OnModuleDestroy {
   let unregister:(()=>void)|null=null,debounce:NodeJS.Timeout|null=null,typingTimer:NodeJS.Timeout|null=null,expTimer:NodeJS.Timeout|null=null,resync:NodeJS.Timeout|null=null,recheck:NodeJS.Timeout|null=null;
   const resyncMs=(this.config?.chat.resyncSeconds??60)*1000,degradedMs=(this.config?.chat.degradedPollSeconds??5)*1000,recheckMs=(this.config?.chat.authRecheckSeconds??10)*1000;
   const send=(value:unknown)=>{if(ws.readyState===WebSocket.OPEN){if(ws.bufferedAmount>1048576)ws.close(1008,'Slow consumer');else ws.send(JSON.stringify(value));}};
+  let alive=true;
+  ws.on('pong',()=>{alive=true;});
+  const heartbeat=setInterval(()=>{
+   if(!alive){ws.terminate();return;}
+   alive=false;if(ws.readyState===WebSocket.OPEN)ws.ping();
+  },30_000);heartbeat.unref();
   const deadline=setTimeout(()=>{if(!token)ws.close(4401,'Authentication required');},5000);
   const currentUser=async(method='GET')=>{
    if(!token)throw new Error('Authentication required');
@@ -79,7 +86,7 @@ export class ChatGateway implements OnApplicationBootstrap, OnModuleDestroy {
    try {
     let user;try{user=await currentUser();}catch{ws.close(4401,'Session expired');return;}
     const messages=await this.chat.messages(conversation,user);
-    const key=`chat:typing:${process.env.DB_NAME}:${conversation}`;
+    const key=chatTypingKey(conversation);
     const typing=await this.redis.getClient()?.hgetall(key)||{};
     const recent=Object.keys(typing).filter(id=>id!==user.id&&Number(typing[id])>Date.now()-5000);
     // Looked up only when somebody else is typing: a block or a closed group hides it.
@@ -153,7 +160,7 @@ export class ChatGateway implements OnApplicationBootstrap, OnModuleDestroy {
     }else if(frame.type==='typing'&&conversation){
      // Silently dropped across a block, so the frame does not tell the sender about it.
      if(!await this.chat.mayShowTyping(conversation,user))return;
-     const key=`chat:typing:${process.env.DB_NAME}:${conversation}`;
+     const key=chatTypingKey(conversation);
      const client=this.redis.getClient();if(client){await client.hset(key,user.id,Date.now().toString());await client.expire(key,10);}
      await this.events.publish(conversation,'typing');
     }else if(frame.type==='delivered'&&conversation){
@@ -165,7 +172,7 @@ export class ChatGateway implements OnApplicationBootstrap, OnModuleDestroy {
    })).catch(()=>{ws.close(4403,'Invalid request or expired authorization');});
   });
   ws.on('close',()=>{
-   signedIn();leave?.();
+   clearInterval(heartbeat);signedIn();leave?.();
    unregister?.();unState();
    for(const t of [debounce,typingTimer,expTimer])if(t)clearTimeout(t);
    if(resync)clearInterval(resync);if(recheck)clearInterval(recheck);clearTimeout(deadline);

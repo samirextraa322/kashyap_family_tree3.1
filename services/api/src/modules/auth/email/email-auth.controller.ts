@@ -131,8 +131,8 @@ export class EmailAuthController {
 
   private browserSession<T extends { refreshToken?: string }>(session: T, res: Response): Omit<T, 'refreshToken'> {
     res.cookie('refreshToken', session.refreshToken, { httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: process.env.NODE_ENV === 'production' ? 'strict' : 'lax',
+      secure: ['production', 'staging'].includes(process.env.NODE_ENV || ''),
+      sameSite: ['production', 'staging'].includes(process.env.NODE_ENV || '') ? 'strict' : 'lax',
       path: '/', maxAge: 30 * 24 * 60 * 60 * 1000 });
     const { refreshToken: _refreshToken, ...rest } = session;
     return rest;

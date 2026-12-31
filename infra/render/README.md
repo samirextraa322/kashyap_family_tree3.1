@@ -81,7 +81,7 @@ SELECT user_id, 'SUPER_ADMIN', NULL, NULL
 FROM account_email_identities WHERE email = lower('you@example.com');
 ```
 
-3. Sign in again so your new role is in your token. Admin actions may ask you to set up MFA first.
+3. Sign in again so your new role is in your token. The fictional test server keeps MFA off with `AUTH_ADMIN_MFA_ENFORCED=false`; enable it before using real family data.
 4. New people sign in the same way. Their accounts start unlinked; an admin links them to a family record on the admin website (Step 7).
 
 **To close open testing:** set `AUTH_EMAIL_PILOT_OPEN` to `false` and `AUTH_ACCESS_INVITES_ENFORCED` to `true`. Existing accounts keep access; new people then need an invite from **My account → Invite family member**. Resend's sending limits also apply to sign-in codes, so check your plan before sharing widely.

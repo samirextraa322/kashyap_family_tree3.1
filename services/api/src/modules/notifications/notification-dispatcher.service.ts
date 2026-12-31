@@ -804,8 +804,8 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
           (await this.deliverNotification('PUSH',userId,payload,dispatchId,true,leaseOwner)).status==='ELIGIBLE');
       }
       // Unverified user-ID proxy acknowledgements are not production provider evidence.
-      if (process.env.NODE_ENV==='production') throw new Error(DELIVERY_FAILURE);
-      const pushGateway = notificationGatewayUrl(process.env.PUSH_GATEWAY_URL, process.env.NODE_ENV === 'production');
+      if (['production', 'staging'].includes(process.env.NODE_ENV || '')) throw new Error(DELIVERY_FAILURE);
+      const pushGateway = notificationGatewayUrl(process.env.PUSH_GATEWAY_URL, ['production', 'staging'].includes(process.env.NODE_ENV || ''));
       if (pushGateway) {
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 8000);
@@ -827,7 +827,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
           throw new Error(DELIVERY_FAILURE);
         }
       }
-      if (process.env.NODE_ENV !== 'production' && process.env.ALLOW_SIMULATED_NOTIFICATIONS === 'true') {
+      if (!['production', 'staging'].includes(process.env.NODE_ENV || '') && process.env.ALLOW_SIMULATED_NOTIFICATIONS === 'true') {
         this.logger.log('NOTIFICATION_PUSH_SIMULATED');
         return { status: 'SIMULATED', provider: 'SIMULATED_PUSH_GATEWAY', messageId: `sim_push_${Date.now()}`, simulated: true };
       }
@@ -835,7 +835,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
     }
 
     if (channel === 'EMAIL') {
-      const emailGateway = notificationGatewayUrl(process.env.EMAIL_GATEWAY_URL, process.env.NODE_ENV === 'production');
+      const emailGateway = notificationGatewayUrl(process.env.EMAIL_GATEWAY_URL, ['production', 'staging'].includes(process.env.NODE_ENV || ''));
       if (emailGateway) {
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 8000);
@@ -857,7 +857,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
           throw new Error(DELIVERY_FAILURE);
         }
       }
-      if (process.env.NODE_ENV !== 'production' && process.env.ALLOW_SIMULATED_NOTIFICATIONS === 'true') {
+      if (!['production', 'staging'].includes(process.env.NODE_ENV || '') && process.env.ALLOW_SIMULATED_NOTIFICATIONS === 'true') {
         this.logger.log('NOTIFICATION_EMAIL_SIMULATED');
         return { status: 'SIMULATED', provider: 'SIMULATED_EMAIL_GATEWAY', messageId: `sim_email_${Date.now()}`, simulated: true };
       }

@@ -21,6 +21,11 @@ describe('External notification metadata privacy', () => {
     const warn = jest.spyOn((service as any).logger, 'warn').mockImplementation(() => undefined);
     return { query, sms, service, log, warn };
   }
+  it.each(['PUSH','EMAIL'])('2: staging refuses simulated %s delivery',async channel=>{
+    const {service}=setup();process.env.NODE_ENV='staging';process.env.ALLOW_SIMULATED_NOTIFICATIONS='true';
+    delete process.env[`${channel}_GATEWAY_URL`];delete process.env.PUSH_PROVIDER;
+    await expect((service as unknown as {deliverNotification(c:string,u:string,p:unknown):Promise<unknown>}).deliverNotification(channel,'owner',payload)).rejects.toThrow('NOTIFICATION_DELIVERY_UNAVAILABLE');
+  });
   it('redacts initial failure results, durable errors and logs', async () => {
     const { query, sms, service, warn } = setup();
     sms.sendNotification.mockRejectedValue(new Error(secret));

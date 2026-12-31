@@ -1,3 +1,4 @@
+import { birthDateAtAge } from './helpers/date-fixture';
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -21,10 +22,8 @@ describe('E1-2 minor defaults with real PostgreSQL (AC-IAM-08-3/4/5)', () => {
   const on = { minAge: { enforcementEnabled: true, years: 16 } };
   const off = { minAge: { enforcementEnabled: false, years: 16 } };
   const setSwitch = (cfg: typeof on) => { (service as any).appConfig = cfg; (policy as any).appConfig = cfg; };
-  const dayOffset = (days: number) => new Date(Date.now() + (5 * 60 + 45) * 60000 + days * 86400000);
-  const ymd = (years: number, d: Date) => `${String(d.getUTCFullYear() - years).padStart(4, '0')}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
-  const turns18Tomorrow = () => ymd(18, dayOffset(1));
-  const turned18Yesterday = () => ymd(18, dayOffset(-1));
+  const turns18Tomorrow = () => birthDateAtAge(18, 1);
+  const turned18Yesterday = () => birthDateAtAge(18, -1);
   const profile = (dob: string) => ({ fullName: 'Fictional Maya', nameLanguage: 'en', birthDate: { calendar: 'AD', value: dob } });
 
   async function account(dob?: string): Promise<string> {

@@ -6,9 +6,12 @@ import os
 def validate(mode, target='', defines='', preview_identity=''):
     if mode.lower() == 'debug':
         return
-    decoded = [base64.b64decode(item, validate=True).decode() for item in defines.split(',') if item]
+    try:
+        decoded = [base64.b64decode(item, validate=True).decode() for item in defines.split(',') if item]
+    except (ValueError, UnicodeError) as error:
+        raise ValueError('dart-defines must contain base64-encoded KEY=value entries') from error
     if ('dev_preview' in target.replace('\\', '/').lower() or preview_identity.lower() == 'true' or
-            any(item.partition('=')[0] in {'ENABLE_DEV_PREVIEW', 'ENABLE_DEV_FULL_STACK'} for item in decoded)):
+            any(item.partition('=')[0] in {'ENABLE_DEV_PREVIEW', 'ENABLE_DEV_FULL_STACK'} and item.partition('=')[2] != 'false' for item in decoded)):
         raise ValueError('Development preview is debug-only and forbidden in release/profile builds')
 
 if __name__ == '__main__':
