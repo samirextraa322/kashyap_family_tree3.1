@@ -1,3 +1,4 @@
+import { hiddenPersonsSql } from '../../database/repositories/branch-wall';
 import { connectedPostSql } from '../../database/repositories/connected-content';
 import { accountPersonSql, selectedFamilySql } from '../../common/family/request-place';
 import { BadRequestException } from '@nestjs/common';
@@ -32,11 +33,20 @@ export const awaitsModeratorSql = (p: string) => `(${p}.status <> 'PUBLISHED'
 /**
  * The one rule for who a post is for; every way to a post asks it. A post for relatives reaches its author, the
  * people in whose circles the author stands as close family or relative, and a moderator while there is something
- * to decide. An author who no longer has a place in the tree has no relatives, so then only the author sees it.
+ * to decide. With selected families, retained content uses the immutable local person, even after departure.
  */
+const authorPersonSql = (p: string, me: string): string => {
+  const current = `(SELECT ap.id FROM user_accounts au JOIN persons ap ON ap.id=${accountPersonSql('au')}
+      AND ap.claimed_user_id=au.id AND NOT ap.is_archived WHERE au.id=${p}.author_user_id)`;
+  return selectedFamilySql()
+    ? `(CASE WHEN ${p}.source_actor IS NULL THEN ${current} ELSE
+        (SELECT ap.id FROM persons ap WHERE ap.id::text=${p}.source_actor->>'personId'
+          AND ap.family_id=${p}.family_id AND NOT ap.is_archived
+          AND ap.id NOT IN (${hiddenPersonsSql(me)})) END)` : current;
+};
+
 const localAudienceSql = (p: string, r: AudienceReader) => `${inFamilySql(r.me, `${p}.family_id`)} AND (${p}.audience = 'EVERYONE' OR ${p}.author_user_id = ${r.me}
-  OR EXISTS (SELECT 1 FROM user_accounts au JOIN persons ap ON ap.id = ${accountPersonSql('au')} AND ap.claimed_user_id = au.id AND ap.is_archived = FALSE
-              WHERE au.id = ${p}.author_user_id AND ap.id = ANY(${r.near}::uuid[]))
+  OR ${authorPersonSql(p,r.me)} = ANY(${r.near}::uuid[])
   OR (${moderates(p, r)} AND ${awaitsModeratorSql(p)}))`;
 
 /** A member who reported a post does not see it again while the report is open. Author and moderators do. */

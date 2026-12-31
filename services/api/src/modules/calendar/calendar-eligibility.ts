@@ -1,6 +1,6 @@
 import { connectedEventSql } from '../../database/repositories/connected-content';
 import { accountPersonSql, selectedFamilySql, selectedContentFamilySql, selectedFamilyAdminSql } from '../../common/family/request-place';
-import { hiddenEventHostsSql } from '../../database/repositories/branch-wall';
+import { hiddenPersonsSql, hiddenEventHostsSql } from '../../database/repositories/branch-wall';
 import { firstFamilySql, inFamilySql } from '../../database/repositories/families';
 import {
   SqlQueryExecutor,
@@ -14,7 +14,10 @@ export function recurrenceVisibility(e = 'e', u = 'u'): string {
 }
 /** Apply the branch wall before counts, pages and delivery rosters are built. */
 function eventBranchVisible(e: string, u: string, viewer?: string, event?: string): string {
-  return `((TRUE${selectedFamilySql() ? ` AND (${e}.family_id=${selectedFamilySql()} OR ${connectedEventSql(e,`${u}.id`)})` : ''}) AND (${e}.host_user_id=${u}.id OR CASE WHEN EXISTS(SELECT 1 FROM family_branches WHERE status='ACTIVE' AND is_private)
+  const retainedWall = selectedFamilySql()
+    ? ` AND NOT EXISTS(SELECT 1 FROM (${hiddenPersonsSql(`${u}.id`)}) hidden_source
+        WHERE hidden_source.person_id::text=${e}.source_actor->>'personId')` : '';
+  return `((TRUE${retainedWall}${selectedFamilySql() ? ` AND (${e}.family_id=${selectedFamilySql()} OR ${connectedEventSql(e,`${u}.id`)})` : ''}) AND (${e}.host_user_id=${u}.id OR CASE WHEN EXISTS(SELECT 1 FROM family_branches WHERE status='ACTIVE' AND is_private)
     THEN (${u}.id,${e}.host_user_id) NOT IN (${hiddenEventHostsSql(viewer,event)}) ELSE TRUE END))`;
 }
 
@@ -24,7 +27,11 @@ export function eventVisibility(e = 'e', u = 'u', viewer?: string, event?: strin
 }
 
 function eventAudienceVisibility(e: string, u: string): string {
-  return `${recurrenceVisibility(e,u)} AND ${u}.is_active=TRUE AND ${u}.is_suspended=FALSE AND ${u}.deleted_at IS NULL AND (
+  const hostPerson = selectedFamilySql()
+    ? `(CASE WHEN ${e}.source_actor IS NULL THEN ${accountPersonSql('host')} ELSE
+        (SELECT hp.id FROM persons hp WHERE hp.id::text=${e}.source_actor->>'personId' AND hp.family_id=${e}.family_id AND NOT hp.is_archived) END)`
+    : accountPersonSql('host');
+  return `${recurrenceVisibility(e,u)}${selectedFamilySql() ? ` AND (${inFamilySql(`${u}.id`, `${e}.family_id`)} OR ${connectedEventSql(e,`${u}.id`)})` : ''} AND ${u}.is_active=TRUE AND ${u}.is_suspended=FALSE AND ${u}.deleted_at IS NULL AND (
     ${e}.host_user_id=${u}.id OR ${selectedFamilySql() ? connectedEventSql(e,`${u}.id`) + ' OR ' : ''}${inFamilySql(`${u}.id`, `${e}.family_id`)} AND (${e}.audience_scope='PUBLIC'
     OR (${e}.audience_scope='COMMUNITY' AND EXISTS(SELECT 1 FROM user_roles cr WHERE cr.user_id=${u}.id AND cr.role NOT IN ('GUEST','REGISTERED_USER')))
     OR (${e}.audience_scope='BRANCH' AND EXISTS(SELECT 1 FROM user_roles br WHERE br.user_id=${u}.id
@@ -35,9 +42,9 @@ function eventAudienceVisibility(e: string, u: string): string {
     OR (${e}.audience_scope IN ('FAMILY','IMMEDIATE_FAMILY') AND EXISTS(
       SELECT 1 FROM user_accounts host WHERE host.id=${e}.host_user_id AND (
         EXISTS(SELECT 1 FROM parent_links pl WHERE pl.confidence='VERIFIED' AND
-          ((pl.parent_id=${accountPersonSql('host')} AND pl.child_id=${accountPersonSql(u)}) OR (pl.child_id=${accountPersonSql('host')} AND pl.parent_id=${accountPersonSql(u)})))
+          ((pl.parent_id=${hostPerson} AND pl.child_id=${accountPersonSql(u)}) OR (pl.child_id=${hostPerson} AND pl.parent_id=${accountPersonSql(u)})))
         OR EXISTS(SELECT 1 FROM spouse_links sl WHERE sl.confidence='VERIFIED' AND sl.status='CURRENT' AND
-          ((sl.person_id=${accountPersonSql('host')} AND sl.spouse_id=${accountPersonSql(u)}) OR (sl.spouse_id=${accountPersonSql('host')} AND sl.person_id=${accountPersonSql(u)})))
+          ((sl.person_id=${hostPerson} AND sl.spouse_id=${accountPersonSql(u)}) OR (sl.spouse_id=${hostPerson} AND sl.person_id=${accountPersonSql(u)})))
       ))))
   )`;
 }

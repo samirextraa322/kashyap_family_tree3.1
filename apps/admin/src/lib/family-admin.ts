@@ -13,6 +13,7 @@ export interface FamilyAdminInfo {
 export type FamilyLookupStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 export interface FamilyAccess {
+  localRights?: { owner: boolean; admin: boolean; assignments: Array<{role: string; branchId: string}> };
   status: FamilyLookupStatus;
   family: FamilyAdminInfo | null;
 }
@@ -75,6 +76,7 @@ export function pickFamilyAdmin(payload: unknown): FamilyAdminInfo | null {
  * Safe to use for unlocking family-admin features (disputes, chat reports).
  */
 export function isFamilyOnlyAdmin(roles: readonly string[], access: FamilyAccess): boolean {
+  if (access.localRights) return access.localRights.owner || access.localRights.admin;
   return needsFamilyLookup(roles) && access.status === 'ready' && access.family !== null;
 }
 
@@ -85,6 +87,7 @@ export function isFamilyOnlyAdmin(roles: readonly string[], access: FamilyAccess
  * Fails closed so forbidden menu items and pages never appear or flash.
  */
 export function isFamilyRestricted(roles: readonly string[], access: FamilyAccess): boolean {
+  if (access.localRights) return (access.localRights.owner || access.localRights.admin) && roles.length === 0;
   // A Culture editor's pages never depend on a family.
   if (roles.includes(Role.CULTURAL_HISTORIAN)) return false;
   return needsFamilyLookup(roles) && (access.status !== 'ready' || (access.family !== null && !access.family.hasAppRole));
@@ -100,10 +103,12 @@ export function canArchivePeople(roles: readonly string[]): boolean {
 }
 
 export function canViewClaimDisputes(roles: readonly string[], access: FamilyAccess): boolean {
+  if (access.localRights) return access.localRights.owner || access.localRights.admin;
   return roles.includes(Role.SUPER_ADMIN) || isFamilyOnlyAdmin(roles, access);
 }
 
 export function canModerateChatReports(roles: readonly string[], access: FamilyAccess): boolean {
+  if (access.localRights) return access.localRights.owner || access.localRights.admin || access.localRights.assignments.some(a => a.role === Role.COMMUNITY_MODERATOR);
   return (
     roles.some((role) => CENTRAL_CHAT_MOD_ROLES.includes(role as Role)) ||
     isFamilyOnlyAdmin(roles, access)
@@ -144,4 +149,12 @@ export function branchDisplayLabel(
     if (ne) return ne;
   }
   return visibleBranchCode(branch.code) ?? fallback;
+}
+
+/** A branch task permits controls only on the branches explicitly listed for this family. */
+export function canEditFamilyRecords(roles: readonly string[], access: FamilyAccess, branchId?: string | null): boolean {
+  if (!access.localRights) return roles.some(role => [Role.SUPER_ADMIN, Role.CENTRAL_ADMIN, Role.BRANCH_ADMIN, Role.BRANCH_VERIFIER].includes(role as Role));
+  const rights = access.localRights;
+  return rights.owner || rights.admin || rights.assignments.some(assignment =>
+    [Role.BRANCH_ADMIN, Role.BRANCH_VERIFIER].includes(assignment.role as Role) && (!branchId || assignment.branchId === branchId));
 }

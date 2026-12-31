@@ -1,5 +1,6 @@
+import { requestFamilySql } from '../../database/repositories/families';
 import { confirmationEdgesSql, confirmationCandidatesSql, confirmationBranchCandidatesSql } from './confirmation-sql';
-import { accountPersonSql } from '../../common/family/request-place';
+import { selectedContentFamilySql, selectedFamilySql, accountPersonSql } from '../../common/family/request-place';
 import { branchHidden } from '../../database/repositories/branch-wall';
 import {
   BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, forwardRef,
@@ -213,8 +214,8 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
   async assertUnderLimit(client: PoolClient, requesterUserId: string): Promise<void> {
     await this.lockRequester(client, requesterUserId);
     const open = await client.query(
-      `SELECT count(*)::int AS n FROM genealogy_change_requests
-        WHERE requester_user_id = $1 AND request_type LIKE 'ADD%'
+      `SELECT count(*)::int AS n FROM genealogy_change_requests r
+        WHERE requester_user_id = $1${selectedContentFamilySql(requestFamilySql('r'))} AND request_type LIKE 'ADD%'
           AND status IN ('PENDING', 'CORRECTION_REQUESTED', 'RESUBMITTED', 'ESCALATED', 'ON_HOLD')`,
       [requesterUserId],
     );
@@ -430,8 +431,8 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
       );
       let sentToRelatives = 0;
       const waiting = (await client.query<ChangeRequestRecord>(
-        `SELECT * FROM genealogy_change_requests
-          WHERE requester_user_id = $1 AND status = 'PENDING' AND relative_state IS NULL
+        `SELECT * FROM genealogy_change_requests r
+          WHERE requester_user_id = $1${selectedContentFamilySql(requestFamilySql('r'))} AND status = 'PENDING' AND relative_state IS NULL
             AND request_type IN ('ADD_PARENT', 'ADD_CHILD', 'ADD_SPOUSE')
           ORDER BY created_at LIMIT ${OPEN_ADDITION_LIMIT} FOR UPDATE`,
         [userId],
@@ -793,8 +794,8 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
       const target = (await client.query('SELECT * FROM persons WHERE id = $1 AND is_archived = FALSE FOR UPDATE', [proposal.targetPersonId])).rows[0];
       // Checked again now: the tree may have changed since it was sent, and hidden records count here.
       const recent = await client.query(
-        `SELECT count(*)::int AS n FROM genealogy_change_requests
-          WHERE requester_user_id = $1 AND relative_state = 'CONFIRMED' AND relative_decided_at > NOW() - INTERVAL '30 days'`,
+        `SELECT count(*)::int AS n FROM genealogy_change_requests r
+          WHERE requester_user_id = $1${selectedContentFamilySql(requestFamilySql('r'))} AND relative_state = 'CONFIRMED' AND relative_decided_at > NOW() - INTERVAL '30 days'`,
         [proposal.requesterUserId],
       );
       // A branch admin's yes is an admin's decision: the limits on relatives do not apply to it.
@@ -1078,7 +1079,10 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
     // Refused or objected to before: sending it again does not go round that.
     const earlier = (await client.query(
       `SELECT proposed_changes, target_person_id, requester_user_id FROM genealogy_change_requests
-        WHERE id <> $1 AND request_type = $2 AND (relative_state IN ('OBJECTED', 'ADMIN') OR status = 'REJECTED')
+        WHERE id <> $1 AND request_type = $2
+          ${selectedFamilySql() ? `AND EXISTS(SELECT 1 FROM persons earlier_target JOIN persons current_target ON current_target.family_id=earlier_target.family_id
+            WHERE earlier_target.id=genealogy_change_requests.target_person_id AND current_target.id=$3)` : ''}
+          AND (relative_state IN ('OBJECTED', 'ADMIN') OR status = 'REJECTED')
           AND (target_person_id = $3 OR requester_user_id = $4)`,
       [p.id, p.type, p.targetPersonId, p.requesterUserId],
     )).rows;

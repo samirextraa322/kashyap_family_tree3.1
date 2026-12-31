@@ -1,8 +1,9 @@
 'use client';
 
-import { apiFetch } from './session';
+import { apiFetch, captureFamilyScope } from './session';
+import { queuedForFamily, sendableForFamily } from './portal-family';
 
-export interface QueuedChatMessage {id:string;conversationId:string;content:string;createdAt:number;attempts:number;nextAttemptAt:number;state:'queued'|'failed';status?:number;attachment?:{mimeType:string;dataBase64:string}}
+export interface QueuedChatMessage {familyId?:string;id:string;conversationId:string;content:string;createdAt:number;attempts:number;nextAttemptAt:number;state:'queued'|'failed';status?:number;attachment?:{mimeType:string;dataBase64:string}}
 interface Envelope {epoch:string;owner:string;api:string;key:CryptoKey;iv:Uint8Array;data:ArrayBuffer}
 const DB='kashyap_chat_outbox_v1',STORE='state',STORAGE_LOCK='kashyap_chat_outbox_storage',PUMP_LOCK='kashyap_chat_outbox_pump',CHANNEL='kashyap_chat_outbox_changed';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -29,6 +30,7 @@ export async function purgeBrowserChatOutbox(){localStorage.setItem('kashyap_cha
 export function subscribeChatOutbox(listener:()=>void){let channel:BroadcastChannel|undefined;try{channel=new BroadcastChannel(CHANNEL);channel.onmessage=listener;}catch{}window.addEventListener(CHANNEL,listener);return()=>{channel?.close();window.removeEventListener(CHANNEL,listener);};}
 /** Read-only view of encrypted queued messages while reconnecting without an access token. */
 export async function readQueuedChatMessages(owner:string,api:string):Promise<QueuedChatMessage[]>{
+ const scope=captureFamilyScope();
  const normalizedApi=new URL(api).href.replace(/\/$/,'');
  const generation=localStorage.getItem('kashyap_chat_outbox_generation');
  if(localStorage.getItem('kashyap_admin_signed_out'))return [];
@@ -37,14 +39,14 @@ export async function readQueuedChatMessages(owner:string,api:string):Promise<Qu
   if(!value||value.owner!==owner||value.api!==normalizedApi)return [];
   const rows=await decode(value);
   if(localStorage.getItem('kashyap_admin_signed_out')||localStorage.getItem('kashyap_chat_outbox_generation')!==generation)return [];
-  return rows;
+  return rows.filter(row=>queuedForFamily(row,scope));
  });
 }
 function aad(value:Envelope){return new TextEncoder().encode(JSON.stringify([value.owner,value.api,value.epoch]));}
 async function decode(value:Envelope):Promise<QueuedChatMessage[]>{
  const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(value.iv),additionalData:aad(value)},value.key,value.data);
  const rows=JSON.parse(new TextDecoder().decode(plain));
- if(!Array.isArray(rows)||rows.length>100||new Set(rows.map(r=>r.id)).size!==rows.length||rows.some(r=>!uuid.test(r.id)||!uuid.test(r.conversationId)||typeof r.content!=='string'||!r.content.trim()||r.content.length>4000||!['queued','failed'].includes(r.state)||!Number.isSafeInteger(r.createdAt)||!Number.isSafeInteger(r.attempts)||r.attempts<0||!Number.isSafeInteger(r.nextAttemptAt)||!validAttachment(r.attachment)))throw new Error('Unreadable message queue');
+ if(!Array.isArray(rows)||rows.length>100||new Set(rows.map(r=>r.id)).size!==rows.length||rows.some(r=>(r.familyId!==undefined&&!uuid.test(r.familyId))||!uuid.test(r.id)||!uuid.test(r.conversationId)||typeof r.content!=='string'||!r.content.trim()||r.content.length>4000||!['queued','failed'].includes(r.state)||!Number.isSafeInteger(r.createdAt)||!Number.isSafeInteger(r.attempts)||r.attempts<0||!Number.isSafeInteger(r.nextAttemptAt)||!validAttachment(r.attachment)))throw new Error('Unreadable message queue');
  return rows;
 }
 async function encode(value:Envelope,rows:QueuedChatMessage[]){const plain=new TextEncoder().encode(JSON.stringify(rows));if(rows.length>100||plain.byteLength>8*1024*1024)throw new Error('Message queue is full');
@@ -53,6 +55,7 @@ async function encode(value:Envelope,rows:QueuedChatMessage[]){const plain=new T
 class SendFailure extends Error {constructor(public status:number){super('Queued send failed');}}
 export class BrowserChatOutbox {
  readonly owner:string;readonly api:string;
+ private readonly scope=captureFamilyScope();
  private generation=localStorage.getItem('kashyap_chat_outbox_generation');
  private stopped=false;private sending:string|null=null;private controller:AbortController|null=null;
  constructor(private options:{owner:string;api:string;getToken:()=>string|null;refresh:()=>Promise<string|null>}){this.owner=options.owner;this.api=new URL(options.api).href.replace(/\/$/,'');}
@@ -64,20 +67,21 @@ export class BrowserChatOutbox {
  if(!value&&create){const key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);value={epoch:crypto.randomUUID(),owner:this.owner,api:this.api,key,iv:new Uint8Array(12),data:new ArrayBuffer(0)};value=await encode(value,[]);this.token();await write(value);}
  return value;
  }
- async list(){return lock(async()=>{const value=await this.state(false);const rows=value?await decode(value):[];this.token();return rows;});}
+ async list(){return lock(async()=>{const value=await this.state(false);const rows=value?await decode(value):[];this.token();return rows.filter(row=>queuedForFamily(row,this.scope));});}
  async enqueue(conversationId:string,content:string,attachment?:{mimeType:string;dataBase64:string}){content=content.trim();if(!uuid.test(conversationId)||!content||content.length>4000||!validAttachment(attachment))throw new Error('Invalid queued message');
- const row:QueuedChatMessage={id:crypto.randomUUID(),conversationId,content,createdAt:Date.now(),attempts:0,nextAttemptAt:0,state:'queued',...(attachment?{attachment:{mimeType:attachment.mimeType,dataBase64:attachment.dataBase64}}:{})};
+ if(this.scope.enabled&&!this.scope.familyId)throw new Error('Choose a family first');
+ const row:QueuedChatMessage={...(this.scope.enabled&&this.scope.familyId?{familyId:this.scope.familyId}:{}),id:crypto.randomUUID(),conversationId,content,createdAt:Date.now(),attempts:0,nextAttemptAt:0,state:'queued',...(attachment?{attachment:{mimeType:attachment.mimeType,dataBase64:attachment.dataBase64}}:{})};
  await lock(async()=>{const value=(await this.state(true))!,rows=await decode(value);if(rows.length>=100)throw new Error('Message queue is full');const encoded=await encode(value,[...rows,row]);this.token();await write(encoded);});signal();return row;
  }
  async change(id:string,discard:boolean){supported();await navigator.locks.request(PUMP_LOCK,{ifAvailable:true},async acquired=>{if(!acquired)throw new Error('A queued message is sending');await lock(async()=>{const value=await this.state(false);if(!value)return;
- if(id===this.sending)throw new Error('Message is sending');const rows=await decode(value),index=rows.findIndex(r=>r.id===id);if(index<0)return;
+ if(id===this.sending)throw new Error('Message is sending');const rows=await decode(value),index=rows.findIndex(r=>r.id===id);if(index<0||!queuedForFamily(rows[index],this.scope))return;
  if(discard)rows.splice(index,1);else rows[index]={...rows[index],state:'queued',attempts:0,nextAttemptAt:0,status:undefined};
  const encoded=await encode(value,rows);this.token();await write(encoded);});});signal();}
  stop(){this.stopped=true;this.controller?.abort();}
  private async post(row:QueuedChatMessage){
  this.controller=new AbortController();const timer=setTimeout(()=>this.controller?.abort(),20000);
  try{
- const send=()=>apiFetch(`${this.api}/chat/conversations/${row.conversationId}/${row.attachment?'attachments':'messages'}`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${this.token()}`},body:JSON.stringify({content:row.content,clientMessageId:row.id,...row.attachment}),signal:this.controller!.signal,cache:'no-store'});
+ const send=()=>apiFetch(`${this.api}/chat/conversations/${row.conversationId}/${row.attachment?'attachments':'messages'}`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${this.token()}`,...(row.familyId?{'x-family-id':row.familyId}:{})},body:JSON.stringify({content:row.content,clientMessageId:row.id,...row.attachment}),signal:this.controller!.signal,cache:'no-store'});
  let response=await send();this.token();
  if(response.status===401){const refreshed=await this.options.refresh();this.token();if(!refreshed)throw new SendFailure(503);response=await send();}
  if(!response.ok)throw new SendFailure(response.status);
@@ -90,7 +94,7 @@ export class BrowserChatOutbox {
  for(let attempt=0;attempt<100&&!this.stopped;attempt++){
  if(!navigator.onLine||document.visibilityState!=='visible')return;
  const item=await lock(async()=>{this.token();const value=await read();if(!value||value.owner!==this.owner||value.api!==this.api||epoch&&epoch!==value.epoch)return null;epoch=value.epoch;
- const rows=await decode(value),blocked=new Set(deferred);for(const row of rows){if(blocked.has(row.conversationId))continue;if(row.state==='failed'||row.nextAttemptAt>Date.now()){blocked.add(row.conversationId);continue;}return row;}return null;});
+ const rows=await decode(value),blocked=new Set(deferred);for(const row of rows){if(!sendableForFamily(row,this.scope))continue;if(blocked.has(row.conversationId))continue;if(row.state==='failed'||row.nextAttemptAt>Date.now()){blocked.add(row.conversationId);continue;}return row;}return null;});
  if(!item)return;this.sending=item.id;let success=false,status:number|undefined;
  try{this.token();if(this.stopped)return;await this.post(item);success=true;}catch(e){if(e instanceof SendFailure)status=e.status;}finally{this.sending=null;}
  if(this.stopped)return;this.token();

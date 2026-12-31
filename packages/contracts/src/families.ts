@@ -30,7 +30,15 @@ export interface UpdateFamilyRequest {
   originPlace?: string;
 }
 
+export interface FamilyPlaceRights {
+  owner: boolean;
+  admin: boolean;
+  assignments: Array<{role: string; branchId: string}>;
+}
+
 export interface FamilySummaryDto {
+  /** Live authority in this family only; present with several families enabled. */
+  rights?: FamilyPlaceRights;
   pictureUrl?: string | null;
   /** Opaque place cache token; present only with several families enabled. */
   placeVersion?: string;

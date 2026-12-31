@@ -1,3 +1,4 @@
+import { selectedContentFamilySql } from '../../common/family/request-place';
 import { requestFamilySql } from '../../database/repositories/families';
 import { notFormerCodeFamilySql } from '../../database/repositories/family-code-waiting';
 import { BadRequestException, ConflictException, HttpException, Injectable, Logger, NotFoundException, Inject, forwardRef } from '@nestjs/common';
@@ -52,7 +53,7 @@ export class WaitingAdditionsService {
     const replayExisting = async (client: PoolClient) => {
       if (!clientRequestId) return null;
       return (await client.query<ChangeRequestRecord>(
-        'SELECT * FROM genealogy_change_requests WHERE requester_user_id = $1 AND client_request_id = $2',
+        `SELECT * FROM genealogy_change_requests r WHERE requester_user_id = $1 AND client_request_id = $2${selectedContentFamilySql(requestFamilySql('r'))}`,
         [userId, clientRequestId],
       )).rows[0] ?? null;
     };
@@ -112,7 +113,7 @@ export class WaitingAdditionsService {
   private async lockChain(client: PoolClient, firstId: string, userId: string): Promise<ChangeRequestRecord> {
     const chain = (await client.query<{ id: string }>(
       `WITH RECURSIVE up AS (
-         SELECT id, waits_for_id, status, 0 AS depth FROM genealogy_change_requests WHERE id = $1 AND requester_user_id = $2
+         SELECT id, waits_for_id, status, 0 AS depth FROM genealogy_change_requests r WHERE id = $1 AND requester_user_id = $2${selectedContentFamilySql(requestFamilySql('r'))}
          UNION ALL
          SELECT r.id, r.waits_for_id, r.status, up.depth + 1 FROM genealogy_change_requests r
            JOIN up ON r.id = up.waits_for_id AND up.status = 'ON_HOLD' AND up.depth < ${OPEN_ADDITION_LIMIT})
@@ -143,7 +144,7 @@ export class WaitingAdditionsService {
     return this.db.transaction(async (client) => {
       const rows = (await client.query<ChangeRequestRecord>(
         `SELECT r.* FROM genealogy_change_requests r
-          WHERE requester_user_id = $1 AND ${notFormerCodeFamilySql('$1::uuid', requestFamilySql('r'))} AND request_type = ANY($2::text[]) AND status = ANY($3::text[])
+          WHERE requester_user_id = $1${selectedContentFamilySql(requestFamilySql('r'))} AND ${notFormerCodeFamilySql('$1::uuid', requestFamilySql('r'))} AND request_type = ANY($2::text[]) AND status = ANY($3::text[])
           ORDER BY created_at, id LIMIT 100`,
         [userId, NEW_PERSON_TYPES, WAITING],
       )).rows.filter((row) => !EXISTING_RELATIVE_KEYS.some((key) => row.proposed_changes?.[key]));

@@ -1,5 +1,7 @@
 'use client';
 
+import { familyStorageKey, navigateInFamily } from '../../../lib/session';
+
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -104,7 +106,7 @@ export default function StoryEditorPage() {
   const ask = useAsk();
   const { accessToken, user, isLoading } = useAuth();
   const writer = ((user?.roles ?? []) as string[]).some((r) => WRITER_ROLES.includes(r));
-  const draftKey = `culture-draft:${user?.id ?? ''}:${id ?? 'new'}`;
+  const draftKey = familyStorageKey(`culture-draft:${user?.id ?? ''}:${id ?? 'new'}`);
 
   const [detail, setDetail] = useState<Detail | null>(null);
   const [form, setForm] = useState<Form>(EMPTY);
@@ -246,7 +248,7 @@ export default function StoryEditorPage() {
   }
 
   async function reload(storyId: string) {
-    if (!id) router.replace(`/cultural/${storyId}`);
+    if (!id) navigateInFamily(`/cultural/${storyId}`, router.replace);
     else await load();
   }
 

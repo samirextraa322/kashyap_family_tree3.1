@@ -1,5 +1,7 @@
 'use client';
 
+import { navigateInFamily } from '../../lib/session';
+
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -113,7 +115,7 @@ export default function NotificationsPage() {
           item.destination,
         )
       ) {
-        router.push(item.destination);
+        navigateInFamily(item.destination, router.push);
       }
     });
   }

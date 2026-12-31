@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { PortalFamilySelector } from './PortalFamilyBoundary';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   Activity,
@@ -90,6 +91,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { label: 'Removal requests', href: '/removal-requests', icon: UserMinus, countKey: 'removals' },
       { label: 'Branches', href: '/branches', icon: GitBranch },
       { label: 'Family branches', href: '/family-branches', icon: GitBranch },
+      { label: 'Family settings', href: '/family-settings', icon: Settings },
       { label: 'Branch admins', href: '/family-branches/admins', icon: ShieldCheck },
       { label: 'Move history', href: '/family-branches/history', icon: History },
       { label: 'Imports', href: '/imports', icon: Upload },
@@ -221,6 +223,7 @@ function SidebarContent({
         {closeButton}
       </div>
 
+      <PortalFamilySelector />
       <nav
         aria-label="Administration navigation"
         className="flex-1 space-y-5 overflow-y-auto px-3 py-4"
@@ -363,7 +366,7 @@ function AdminShellInner({ children }: { children: React.ReactNode }) {
   }, [needsSignIn, expired, pathname, router]);
 
   // The dashboard has nothing for somebody who only writes stories.
-  const toStories = pathname === '/' && !!user && isEditorOnly(user.roles);
+  const toStories = pathname === '/' && !!user && isEditorOnly(user.roles) && !familyAccess.localRights?.owner && !familyAccess.localRights?.admin;
   useEffect(() => {
     if (toStories) router.replace('/cultural');
   }, [toStories, router]);

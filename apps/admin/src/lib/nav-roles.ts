@@ -3,6 +3,7 @@ import { isFamilyRestricted, type FamilyAccess } from './family-admin';
 
 /** Who may open each page. The API enforces the same; this only stops offering dead ends. */
 export const PAGE_ROLES: Record<string, Role[]> = {
+  '/family-settings': [],
   '/members': [Role.SUPER_ADMIN],
   '/invitations': [Role.SUPER_ADMIN],
   '/claims': [Role.SUPER_ADMIN, Role.BRANCH_ADMIN, Role.BRANCH_VERIFIER],
@@ -48,7 +49,7 @@ export const isFamilyRestrictedRoute = (
   pathname: string,
   roles: string[],
   familyAccess: FamilyAccess,
-): boolean => isFamilyRestricted(roles, familyAccess) && isHiddenForFamilyAdmin(pathname);
+): boolean => familyAccess.localRights ? !mayOpen(pathname, roles, familyAccess, true) : isFamilyRestricted(roles, familyAccess) && isHiddenForFamilyAdmin(pathname);
 
 /** A Culture editor who is no admin: they write and check stories, and nothing else here is theirs. */
 export const isEditorOnly = (roles: string[]) =>
@@ -76,6 +77,25 @@ export const mayOpen = (
   familyAccess?: FamilyAccess,
   familyBranchesEnabled = false,
 ) => {
+  if (familyAccess?.localRights) {
+    const rights = familyAccess.localRights;
+    const localRoles = rights.assignments.map(a => a.role);
+    const path = basePath(href);
+    if (path === '/family-settings') return rights.owner || rights.admin;
+    if (['/members','/invitations','/settings','/media-operations','/audit','/removal-requests','/policies'].some(p => path === p || path.startsWith(p + '/'))) return false;
+    if (path.startsWith('/cultural')) return localRoles.includes(Role.CULTURAL_HISTORIAN);
+    if (path === '/chat-reports' || path.startsWith('/chat-reports/')) return rights.owner || rights.admin || localRoles.includes(Role.COMMUNITY_MODERATOR);
+    if (isFamilyBranchRoute(path)) return familyBranchesEnabled && (rights.owner || rights.admin);
+    if (['/community','/chat','/reports'].some(p => path === p || path.startsWith(p + '/')) && localRoles.includes(Role.COMMUNITY_MODERATOR)) return true;
+    if (['/profile','/devices','/mfa','/notifications'].includes(path)) return true;
+    if (rights.owner || rights.admin) {
+      if (FAMILY_HIDDEN_PAGES.includes(path) && localRoles.length === 0) return false;
+      return true;
+    }
+    const rule = Object.keys(PAGE_ROLES).find(base => path === base || path.startsWith(base + '/'));
+    if (rule) return PAGE_ROLES[rule].some(role => localRoles.includes(role));
+    return localRoles.some(r => [Role.BRANCH_ADMIN, Role.BRANCH_VERIFIER].includes(r as Role));
+  }
   if (isFamilyBranchRoute(href)) {
     return (
       familyBranchesEnabled &&
