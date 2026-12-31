@@ -220,7 +220,7 @@ void main() {
         _app(session: OpeningSession(kind: OpeningKind.lamps), home: true));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 1000));
-    expect(_painter(tester).time.value * 1.8, closeTo(1 / 30, .000001));
+    expect(_painter(tester).time.value * 1.8, closeTo(.016 + 1 / 30, .000001));
     for (final stage in [
       .42,
       .59,
@@ -247,35 +247,37 @@ void main() {
     }
     await tester.pumpAndSettle();
   });
-  testWidgets('picture waits for two quick frames and caps later stalls',
+  testWidgets('picture starts on the first frames with no hold and caps stalls',
       (tester) async {
     await tester
         .pumpWidget(_app(session: OpeningSession(kind: OpeningKind.lamps)));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(_painter(tester).time.value, 0);
-    await tester.pump(const Duration(milliseconds: 16));
-    expect(_painter(tester).time.value, 0);
-    await tester.pump(const Duration(milliseconds: 16));
-    await tester.pump(const Duration(milliseconds: 16));
-    final before = _painter(tester).time.value * 1.8;
-    expect(before, greaterThan(0));
+    // Already moving on the very first animation tick (no 2-quick-frame hold).
+    final first = _painter(tester).time.value * 1.8;
+    expect(first, greaterThan(0));
+    expect(first, lessThanOrEqualTo(.05));
+    // A 1000ms stall advances animation time by at most 1/30s (< 50ms).
     await tester.pump(const Duration(milliseconds: 1000));
     expect(
-        _painter(tester).time.value * 1.8 - before, closeTo(1 / 30, .000001));
+        _painter(tester).time.value * 1.8 - first, closeTo(1 / 30, .000001));
+    expect(_painter(tester).time.value * 1.8 - first, lessThanOrEqualTo(.05));
     await tester.pumpAndSettle();
   });
-  testWidgets('400ms fallback begins picture even without quick frames',
+  testWidgets('slow 100ms frames still begin immediately and cap each step',
       (tester) async {
     await tester
         .pumpWidget(_app(session: OpeningSession(kind: OpeningKind.line)));
     await tester.pump();
-    for (var i = 0; i < 3; i++) {
+    var prev = _painter(tester).time.value * 1.8;
+    expect(prev, greaterThan(0));
+    for (var i = 0; i < 4; i++) {
       await tester.pump(const Duration(milliseconds: 100));
-      expect(_painter(tester).time.value, 0);
+      final now = _painter(tester).time.value * 1.8;
+      expect(now, greaterThan(prev));
+      expect(now - prev, closeTo(1 / 30, .000001));
+      expect(now - prev, lessThanOrEqualTo(.05));
+      prev = now;
     }
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(_painter(tester).time.value * 1.8, closeTo(1 / 30, .000001));
     await tester.pumpAndSettle();
   });
 
@@ -311,35 +313,104 @@ void main() {
       expect(_curtain, findsNothing);
     });
   }
-  testWidgets('Home of a saved session is built under the still icon',
+  testWidgets('Home of a saved session never jumps more than 50ms in one frame',
       (tester) async {
     final ready = ValueNotifier(false);
     addTearDown(ready.dispose);
     await tester.pumpWidget(_startup(ready, OpeningKind.lamps));
-    await _frames(tester, 320);
+    await _frames(tester, 160);
     final painter = _painter(tester);
-    expect(painter.time.value, 0);
+    final before = painter.time.value * 1.8;
+    expect(before, greaterThan(0));
     ready.value = true;
     await tester.pump(const Duration(milliseconds: 16));
-    // The long frame that builds Home.
+    final mid = painter.time.value * 1.8;
+    expect(mid - before, lessThanOrEqualTo(.05));
+    // Simulate a 500ms frame while Home builds.
     await tester.pump(const Duration(milliseconds: 500));
-    expect(painter.time.value * 1.8, lessThan(.05));
+    expect(painter.time.value * 1.8 - mid, lessThanOrEqualTo(.05));
     await _frames(tester, 2200);
     expect(_curtain, findsNothing);
   });
 
-  testWidgets('A slow sign-in check keeps the icon still for 0.7 s at most',
+  testWidgets('A slow sign-in check starts moving at once and holds at still moment',
       (tester) async {
     final ready = ValueNotifier(false);
     addTearDown(ready.dispose);
     await tester.pumpWidget(_startup(ready, OpeningKind.line));
-    await _frames(tester, 640);
-    expect(_painter(tester).time.value, 0);
-    await _frames(tester, 200);
+    await _frames(tester, 32);
     expect(_painter(tester).time.value, greaterThan(0));
+    await _frames(tester, 1100);
+    expect(_painter(tester).time.value * 1.8,
+        closeTo(OpeningPainter.holdTime(OpeningKind.line), .0001));
     ready.value = true;
-    await _frames(tester, 3000);
+    await _frames(tester, 1200);
     expect(_curtain, findsNothing);
+  });
+
+  testWidgets(
+      'first movement starts immediately for both animations and background matches Android launch screen',
+      (tester) async {
+    for (final kind in OpeningKind.values) {
+      await tester.pumpWidget(_app(session: OpeningSession(kind: kind)));
+      var elapsedMs = 0;
+      await tester.pump();
+      while (_painter(tester).time.value == 0 && elapsedMs < 1000) {
+        await tester.pump(const Duration(milliseconds: 16));
+        elapsedMs += 16;
+      }
+      final tFirst = _painter(tester).time.value * 1.8;
+      expect(tFirst, greaterThan(0));
+      expect(tFirst, lessThanOrEqualTo(.05));
+      // ignore: avoid_print
+      print('OPENING_FIRST_MOVEMENT_${kind.name.toUpperCase()}_MS=$elapsedMs '
+          't=${tFirst.toStringAsFixed(3)}');
+      await tester.pumpAndSettle();
+    }
+
+    // Light phone + dark app: frame 0 uses Android light launch screen colour
+    // (#FBF7F3) and smoothly blends to dark (#151110) with no jump.
+    final clock = AnimationController(vsync: tester);
+    final painter = OpeningPainter(
+      time: clock,
+      kind: OpeningKind.line,
+      dark: true,
+      launchDark: false,
+      nepali: false,
+    );
+    Color firstRectColor(double t) {
+      clock.value = t / 1.8;
+      final canvas = _ColorCanvas();
+      painter.paint(canvas, const Size(390, 844));
+      return canvas.firstRect!;
+    }
+
+    expect(firstRectColor(0.0).toARGB32(), 0xFFFBF7F3);
+    final mid = firstRectColor(0.14);
+    expect(mid.toARGB32(), isNot(0xFFFBF7F3));
+    expect(mid.toARGB32(), isNot(0xFF151110));
+    expect(firstRectColor(0.30).toARGB32(), 0xFF151110);
+    painter.dispose();
+    clock.dispose();
+
+    // Matching light/light and dark/dark match Android values/colors.xml exactly.
+    for (final (dark, expected) in [
+      (false, 0xFFFBF7F3),
+      (true, 0xFF151110),
+    ]) {
+      final c = AnimationController(vsync: tester);
+      final p = OpeningPainter(
+        time: c,
+        kind: OpeningKind.lamps,
+        dark: dark,
+        nepali: false,
+      );
+      final canvas = _ColorCanvas();
+      p.paint(canvas, const Size(390, 844));
+      expect(canvas.firstRect!.toARGB32(), expected);
+      p.dispose();
+      c.dispose();
+    }
   });
 
   testWidgets('StartPage status dissolves curtain and retry remains reachable',
@@ -605,6 +676,15 @@ class _SlowStore implements OpeningStore {
   Future<String?> readDate() => Completer<String?>().future;
   @override
   Future<void> writeDate(String date) async {}
+}
+
+class _ColorCanvas extends TestRecordingCanvas {
+  Color? firstRect;
+  @override
+  void drawRect(Rect rect, Paint paint) {
+    firstRect ??= paint.color;
+    super.drawRect(rect, paint);
+  }
 }
 
 class _BudgetCanvas extends TestRecordingCanvas {
