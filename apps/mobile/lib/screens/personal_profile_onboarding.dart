@@ -179,19 +179,37 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
     _offerInvitation();
     if (_canFindFamily) {
       _checkWaitingCodeJoin();
-    } else if (_waitingCodeJoin != null) {
-      setState(() => _waitingCodeJoin = null);
+    } else {
+      if (_ready) widget.api.lastSeen.remove(_waitingKey);
+      if (_waitingCodeJoin != null) setState(() => _waitingCodeJoin = null);
     }
   }
+
+  /// The request last seen waiting, so a slow or silent server does not send
+  /// somebody back to "did your family invite you?".
+  static const _waitingKey = '/family-code-join/waiting';
 
   Future<void> _checkWaitingCodeJoin() async {
     if (!_current || !_ready) return;
     try {
+      final saved = await widget.api.lastSeen.get(_waitingKey);
+      if (!_current) return;
+      final kept = saved?.value;
+      if (kept is Map && _canFindFamily && _waitingCodeJoin == null) {
+        setState(
+            () => _waitingCodeJoin = FamilyCodeJoinRequest.fromJson(kept));
+      }
       final caps = await widget.api.capabilities();
-      if (!_current || !caps.familyCodeJoin) return;
+      // With a copy kept, the request itself is asked for: no answer keeps it.
+      if (!_current || (!caps.familyCodeJoin && kept == null)) return;
       final items = await loadMyFamilyCodeJoinRequests(widget.api);
       if (!_current) return;
       final waiting = items.where((r) => r.status.isWaiting).firstOrNull;
+      if (waiting == null) {
+        widget.api.lastSeen.remove(_waitingKey);
+      } else {
+        widget.api.lastSeen.put(_waitingKey, waiting.toSavedCopy());
+      }
       if (waiting != null && !_canFindFamily) {
         // An approval may just have been undone: refresh profile cleanly so
         // the account falls back to the half-approved shell with no error.
@@ -334,6 +352,7 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
         onSignOut: widget.onSignOut,
         onApproved: () {
           if (!_current) return;
+          widget.api.lastSeen.remove(_waitingKey);
           setState(() {
             _waitingCodeJoin = null;
             _homeEpoch++;
@@ -342,6 +361,7 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
         },
         onEnded: (_) {
           if (!_current) return;
+          widget.api.lastSeen.remove(_waitingKey);
           setState(() {
             _waitingCodeJoin = null;
             _homeEpoch++;

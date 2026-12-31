@@ -50,6 +50,9 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
   bool _busy = false;
   String? _error;
 
+  /// The server said the code itself is wrong: sending it again cannot help.
+  bool _wrongCode = false;
+
   bool get _current => mounted && widget.api.pushSessionGeneration == _session;
   String get _normalized => normalizeFamilyCodeInput(_input.text);
 
@@ -151,6 +154,7 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
     setState(() {
       _busy = true;
       _error = null;
+      _wrongCode = false;
     });
     try {
       final preview = await previewFamilyCode(widget.api, normalized);
@@ -165,6 +169,8 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
       setState(() {
         _busy = false;
         _preview = null;
+        _wrongCode = error is ApiRequestException &&
+            error.errorCode == 'FAMILY_CODE_INVALID';
         _error = familyCodeJoinErrorText(error, nepali: context.usesNepali);
       });
     }
@@ -251,6 +257,8 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
           Positioned.fill(
             child: Opacity(
               opacity: 0.0,
+              // Unseen, but still the box a screen reader types into.
+              alwaysIncludeSemantics: true,
               child: TextField(
                 key: const Key('fcjoin-code-input'),
                 controller: _input,
@@ -455,6 +463,7 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
                         ),
                       ] else if (_normalized.length == familyCodeLength &&
                           !_busy &&
+                          !_wrongCode &&
                           _error != null) ...[
                         const SizedBox(height: 16),
                         FamilyPrimaryButton(

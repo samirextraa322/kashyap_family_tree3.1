@@ -123,7 +123,7 @@ class _FindYourselfScreenState extends State<FindYourselfScreen> {
             SnackBar(
               content: Text(
                 copy(
-                  ne: 'यो निजी शाखा हो। व्यवस्थापकले स्वीकृत गरेपछि मात्र खुल्छ।',
+                  ne: 'यो निजी शाखा हो। यसका सदस्यले मात्र भित्र हेर्न सक्छन्।',
                   en: 'This branch is private. Only its members can see inside.',
                 ),
               ),
@@ -252,8 +252,19 @@ class _FindYourselfScreenState extends State<FindYourselfScreen> {
                                   nodes: tree?.nodes ?? const [],
                                   selectedId: selectedNode?.id,
                                   onNodeTap: _onNodeTap,
-                                  bottomPadding: 180,
+                                  bottomPadding: 24,
                                 ),
+                    ),
+                    // Under the tree, never over it: with large letters
+                    // the sheet would hide the very name to be tapped.
+                    ConstrainedBox(
+                      key: const Key('fcjoin-add-sheet'),
+                      constraints: BoxConstraints(
+                          maxHeight: MediaQuery.sizeOf(context).height * 0.45),
+                      child: _BottomAddSheet(
+                        busy: _loading || _error != null,
+                        onAddSelf: _openAddYourself,
+                      ),
                     ),
                   ],
                 ),
@@ -268,23 +279,27 @@ class _FindYourselfScreenState extends State<FindYourselfScreen> {
                       ),
                     ),
                   ),
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: selectedNode != null
-                      ? _ThisIsMeSheet(
-                          node: selectedNode,
-                          allNodes: tree?.nodes ?? const [],
-                          busy: _submitting,
-                          onConfirm: () => _confirmMe(selectedNode!),
-                          onCancel: () => setState(() => _selectedId = null),
-                        )
-                      : _BottomAddSheet(
-                          busy: _loading || _error != null,
-                          onAddSelf: _openAddYourself,
-                        ),
-                ),
+                if (selectedNode != null)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    // A long name in large letters scrolls instead of leaving
+                    // the top of the screen.
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                          maxHeight: MediaQuery.sizeOf(context).height -
+                              MediaQuery.paddingOf(context).top -
+                              8),
+                      child: _ThisIsMeSheet(
+                        node: selectedNode,
+                        allNodes: tree?.nodes ?? const [],
+                        busy: _submitting,
+                        onConfirm: () => _confirmMe(selectedNode!),
+                        onCancel: () => setState(() => _selectedId = null),
+                      ),
+                    ),
+                  ),
               ],
             ),
           );
@@ -322,20 +337,23 @@ class _BottomAddSheet extends StatelessWidget {
       ),
       child: SafeArea(
         top: false,
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                copy(
-                  ne: 'के तपाईं यो वृक्षमा हुनुहुन्छ?',
-                  en: 'Are you in this tree?',
+              // With large letters the room belongs to the tree.
+              if (MediaQuery.textScalerOf(context).scale(16) <= 22) ...[
+                Text(
+                  copy(
+                    ne: 'के तपाईं यो वृक्षमा हुनुहुन्छ?',
+                    en: 'Are you in this tree?',
+                  ),
+                  style: theme.textTheme.titleLarge,
                 ),
-                style: theme.textTheme.titleLarge,
-              ),
-              const SizedBox(height: 2),
+                const SizedBox(height: 2),
+              ],
               Text(
                 copy(
                   ne: '“खाली” लेखिएको आफ्नो नाम थिच्नुहोस्।',
@@ -402,7 +420,7 @@ class _ThisIsMeSheet extends StatelessWidget {
       ),
       child: SafeArea(
         top: false,
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 22, 20, 20),
           child: Column(
             mainAxisSize: MainAxisSize.min,

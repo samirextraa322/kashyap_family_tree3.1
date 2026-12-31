@@ -85,6 +85,8 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
   bool _loadingTree = true;
   bool _loadingFeed = true;
   bool _loadingEvents = true;
+  // A list that could not be read is never shown as an empty one.
+  Object? _treeError, _feedError, _eventsError;
   bool _busy = false;
   bool _clearedForEnd = false;
   bool _remindedToday = false;
@@ -194,11 +196,15 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
       if (!_current) return;
       setState(() {
         _tree = tree;
+        _treeError = null;
         _loadingTree = false;
       });
-    } catch (_) {
+    } catch (error) {
       if (!_current) return;
-      setState(() => _loadingTree = false);
+      setState(() {
+        _loadingTree = false;
+        _treeError = error;
+      });
     }
   }
 
@@ -209,11 +215,15 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
       if (!_current) return;
       setState(() {
         _posts = res.items;
+        _feedError = null;
         _loadingFeed = false;
       });
-    } catch (_) {
+    } catch (error) {
       if (!_current) return;
-      setState(() => _loadingFeed = false);
+      setState(() {
+        _loadingFeed = false;
+        _feedError = error;
+      });
     }
   }
 
@@ -224,13 +234,46 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
       if (!_current) return;
       setState(() {
         _events = events;
+        _eventsError = null;
         _loadingEvents = false;
       });
-    } catch (_) {
+    } catch (error) {
       if (!_current) return;
-      setState(() => _loadingEvents = false);
+      setState(() {
+        _loadingEvents = false;
+        _eventsError = error;
+      });
     }
   }
+
+  /// Asks again for whatever could not be read.
+  Future<void> _retryFailed() async {
+    final tree = _treeError != null && _tree == null;
+    final feed = _feedError != null && _posts.isEmpty;
+    final events = _eventsError != null && _events.isEmpty;
+    setState(() {
+      if (tree) _loadingTree = true;
+      if (feed) _loadingFeed = true;
+      if (events) _loadingEvents = true;
+    });
+    await Future.wait([
+      if (tree) _loadTree(),
+      if (feed) _loadFeed(),
+      if (events) _loadEvents(),
+    ]);
+  }
+
+  Widget _loadFailed(BuildContext context, Object error) => FamilyErrorCard(
+        key: const Key('fcjoin-load-failed'),
+        retryKey: const Key('fcjoin-load-retry'),
+        message: familyCodeJoinErrorText(error, nepali: context.usesNepali),
+        onRetry: _retryFailed,
+      );
+
+  Widget _failedPage(BuildContext context, Object error) =>
+      SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 110),
+          child: _loadFailed(context, error));
 
   Future<void> _remind() async {
     if (_busy || !_current) return;
@@ -522,6 +565,11 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
                             padding: EdgeInsets.all(20),
                             child: FamilyLoadingBody(cardCount: 2),
                           )
+                        : _tree == null && _treeError != null
+                        ? SingleChildScrollView(
+                            padding: const EdgeInsets.all(20),
+                            child: _loadFailed(context, _treeError!),
+                          )
                         : FamilyCodeNamesTreeView(
                             nodes: _tree?.nodes ?? const [],
                             highlightWaitingId: _request.id,
@@ -546,6 +594,8 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
                             },
                           ),
                   ),
+                  // With no tree read, the whole room is for saying so.
+                  if (_tree != null || _treeError == null)
                   ConstrainedBox(
                     constraints: BoxConstraints(maxHeight: maxSheetH),
                     child: DecoratedBox(
@@ -875,6 +925,8 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
                 const SizedBox(height: 8),
                 if (_loadingFeed)
                   const FamilyLoadingBody(cardCount: 1)
+                else if (_posts.isEmpty && _feedError != null)
+                  _loadFailed(context, _feedError!)
                 else if (_posts.isEmpty)
                   SoftCard(
                     margin: EdgeInsets.zero,
@@ -903,6 +955,11 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
                 const SizedBox(height: 8),
                 if (_loadingEvents)
                   const FamilyLoadingBody(cardCount: 1)
+                else if (_events.isEmpty && _eventsError != null)
+                  // The posts above may already say so, once is enough.
+                  _feedError != null && _posts.isEmpty
+                      ? const SizedBox.shrink()
+                      : _loadFailed(context, _eventsError!)
                 else if (_events.isEmpty)
                   SoftCard(
                     margin: EdgeInsets.zero,
@@ -950,7 +1007,9 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
                   padding: EdgeInsets.all(20),
                   child: FamilyLoadingBody(cardCount: 2),
                 )
-              : _events.isEmpty
+              : _events.isEmpty && _eventsError != null
+                  ? _failedPage(context, _eventsError!)
+                  : _events.isEmpty
                   ? Center(
                       child: Padding(
                         padding: const EdgeInsets.all(24),
@@ -996,7 +1055,9 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
                   padding: EdgeInsets.all(20),
                   child: FamilyLoadingBody(cardCount: 2),
                 )
-              : _posts.isEmpty
+              : _posts.isEmpty && _feedError != null
+                  ? _failedPage(context, _feedError!)
+                  : _posts.isEmpty
                   ? Center(
                       child: Padding(
                         padding: const EdgeInsets.all(24),
