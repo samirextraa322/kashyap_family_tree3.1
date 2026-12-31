@@ -31,14 +31,14 @@ import {
 } from '../../components/ui';
 import { apiFetch, latestToken, renewSession } from '../../lib/session';
 import { useAsk } from '../../components/confirm';
+import {
+  afterLeaveConversation,
+  markMessageRemoved,
+  mergeConversation,
+  type ChatConversationItem,
+} from './chat-list-state';
 
-interface Conversation {
-  id: string;
-  title: string;
-  type: string;
-  isParticipant: boolean;
-  unreadCount: number;
-}
+type Conversation = ChatConversationItem;
 interface Message {
   attachment?: { id: string; mimeType: string; byteSize: number; fileName: string } | null;
   id: string;
@@ -65,6 +65,8 @@ export default function ChatPage() {
   const { accessToken, user, isLoading, reconnecting, familyAccess, isFamilyOnlyAdmin } = useAuth();
   const [activeTab, setActiveTab] = useState<ChatTab>('conversations');
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const conversationsRef = useRef<Conversation[]>([]);
+  conversationsRef.current = conversations;
   const [selected, setSelected] = useState<Conversation | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [error, setError] = useState('');
@@ -131,6 +133,7 @@ export default function ChatPage() {
     setSelected(null);
     setMessages([]);
     setText('');
+    conversationsRef.current = [];
     setConversations([]);
     setReporting(null);
     setReason('');
@@ -231,6 +234,7 @@ export default function ChatPage() {
     try {
       const data = await call('/conversations');
       if (mountedRef.current && listSeqRef.current === seq) {
+        conversationsRef.current = data;
         setConversations(data);
       }
     } catch (e) {
@@ -266,6 +270,14 @@ export default function ChatPage() {
         latestReceived > 0
       ) {
         socket.current.send(JSON.stringify({ type: 'read', sequence: latestReceived }));
+        const current = conversationsRef.current.find((item) => item.id === selected!.id);
+        if (current && current.unreadCount > 0) {
+          const next = conversationsRef.current.map((item) =>
+            item.id === selected!.id ? { ...item, unreadCount: 0 } : item,
+          );
+          conversationsRef.current = next;
+          setConversations(next);
+        }
       }
     };
     document.addEventListener('visibilitychange', acknowledgeRead);
@@ -326,14 +338,12 @@ export default function ChatPage() {
     };
   }, [selected?.id, accessToken, isLoading]);
 
-  function upsertConversation(next: Conversation) {
-    setConversations((prev) => {
-      const idx = prev.findIndex((item) => item.id === next.id);
-      if (idx === -1) return [next, ...prev];
-      const copy = [...prev];
-      copy[idx] = { ...copy[idx], ...next };
-      return copy;
-    });
+  function upsertConversation(next: unknown): Conversation | null {
+    const merged = mergeConversation(conversationsRef.current, next);
+    if (!merged.applied || !merged.item) return null;
+    conversationsRef.current = merged.conversations;
+    setConversations(merged.conversations);
+    return merged.item;
   }
 
   async function action(
@@ -364,20 +374,20 @@ export default function ChatPage() {
     setAttachment(undefined);
     setAttachmentName('');
     await action(async () => {
-      let nextConversation: Conversation = { ...c, isParticipant: true, unreadCount: 0 };
+      let nextConversation: Conversation = { ...c };
       if (!c.isParticipant) {
-        const joined = await call(`/conversations/${c.id}/join`, 'POST');
-        if (joined && typeof joined === 'object' && !Array.isArray(joined)) {
-          nextConversation = { ...nextConversation, ...joined, isParticipant: true, unreadCount: 0 };
-        }
+        await call(`/conversations/${c.id}/join`, 'POST');
+        nextConversation = { ...c, isParticipant: true };
       }
       if (!isCurrent()) return;
-      upsertConversation(nextConversation);
-      setSelected(nextConversation);
+      const stored = upsertConversation(nextConversation);
+      const active = stored ?? nextConversation;
+      setSelected(active);
       setMessages([]);
       const loadedMessages = await call(`/conversations/${c.id}/messages`);
       if (!isCurrent()) return;
       setMessages(loadedMessages);
+      return stored === null;
     }, isCurrent);
   }
 
@@ -701,13 +711,14 @@ export default function ChatPage() {
                             personId: p.id,
                           });
                           if (!isCurrent()) return;
-                          if (c && typeof c === 'object' && c.id) upsertConversation(c);
-                          setSelected(c);
+                          const stored = upsertConversation(c);
+                          setSelected(stored ?? c);
                           setMessages([]);
                           const loadedMessages = await call(`/conversations/${c.id}/messages`);
                           if (!isCurrent()) return;
                           setMessages(loadedMessages);
                           setPeople([]);
+                          return stored === null;
                         }, isCurrent);
                       }}
                     >
@@ -740,16 +751,18 @@ export default function ChatPage() {
                       onClick={() =>
                         void action(async () => {
                           const leftId = selected.id;
-                          const result = await call(`/conversations/${leftId}/leave`, 'POST');
+                          const leftType = selected.type;
+                          await call(`/conversations/${leftId}/leave`, 'POST');
                           setSelected(null);
                           setMessages([]);
-                          if (result && typeof result === 'object' && 'isParticipant' in result) {
-                            setConversations((prev) =>
-                              prev.map((item) => (item.id === leftId ? { ...item, ...result } : item)),
-                            );
-                            return false;
-                          }
-                          setConversations((prev) => prev.filter((item) => item.id !== leftId));
+                          const next = afterLeaveConversation(
+                            conversationsRef.current,
+                            leftId,
+                            leftType,
+                          );
+                          if (next.needsReload) return true;
+                          conversationsRef.current = next.conversations;
+                          setConversations(next.conversations);
                           return false;
                         })
                       }
@@ -772,7 +785,11 @@ export default function ChatPage() {
                               await call(`/conversations/${blockedId}/block`, 'POST');
                               setSelected(null);
                               setMessages([]);
-                              setConversations((prev) => prev.filter((item) => item.id !== blockedId));
+                              const next = conversationsRef.current.filter(
+                                (item) => item.id !== blockedId,
+                              );
+                              conversationsRef.current = next;
+                              setConversations(next);
                             });
                           }
                         }}
@@ -865,22 +882,12 @@ export default function ChatPage() {
                                     threadSeqRef.current === seq &&
                                     selectedIdRef.current === conversationId;
                                   void action(async () => {
-                                    const updated = await call(
+                                    await call(
                                       `/conversations/${conversationId}/messages/${messageId}`,
                                       'DELETE',
                                     );
                                     if (!isCurrent()) return;
-                                    const patch =
-                                      updated && typeof updated === 'object' && !Array.isArray(updated)
-                                        ? (updated as Partial<Message>)
-                                        : { isDeleted: true };
-                                    setMessages((prev) =>
-                                      prev.map((item) =>
-                                        item.id === messageId
-                                          ? { ...item, ...patch, isDeleted: true }
-                                          : item,
-                                      ),
-                                    );
+                                    setMessages((prev) => markMessageRemoved(prev, messageId));
                                   }, isCurrent);
                                 }}
                               >
@@ -1007,18 +1014,25 @@ export default function ChatPage() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
+                const seq = ++threadSeqRef.current;
+                const isCurrent = () => mountedRef.current && threadSeqRef.current === seq;
                 void action(async () => {
                   const c = await call('/conversations', 'POST', {
                     type: 'FAMILY_BRANCH',
                     branchId: branch,
                     title: groupTitle,
                   });
+                  if (!isCurrent()) return;
                   setNewGroupOpen(false);
                   setGroupTitle('');
-                  if (c && typeof c === 'object' && c.id) upsertConversation(c);
-                  setSelected(c);
-                  setMessages(await call(`/conversations/${c.id}/messages`));
-                });
+                  const stored = upsertConversation(c);
+                  setSelected(stored ?? c);
+                  setMessages([]);
+                  const loadedMessages = await call(`/conversations/${c.id}/messages`);
+                  if (!isCurrent()) return;
+                  setMessages(loadedMessages);
+                  return stored === null;
+                }, isCurrent);
               }}
               className="space-y-3 border-t border-[#EDE3CF] pt-4"
             >
@@ -1109,22 +1123,18 @@ export default function ChatPage() {
           call={call}
           onClose={() => setManaging(false)}
           onChanged={(info) => {
-            if (!info || !info.id) {
+            if (!info || !info.id || !conversationsRef.current.some((item) => item.id === info.id)) {
               void load();
               return;
             }
             setSelected((current) =>
               current && current.id === info.id ? { ...current, title: info.title } : current,
             );
-            setConversations((prev) => {
-              if (!prev.some((item) => item.id === info.id)) {
-                void load();
-                return prev;
-              }
-              return prev.map((item) =>
-                item.id === info.id ? { ...item, title: info.title } : item,
-              );
-            });
+            const next = conversationsRef.current.map((item) =>
+              item.id === info.id ? { ...item, title: info.title } : item,
+            );
+            conversationsRef.current = next;
+            setConversations(next);
           }}
         />
       )}

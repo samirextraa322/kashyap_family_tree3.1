@@ -42,6 +42,11 @@ import {
   type Revision,
 } from './post-dialogs';
 import { useAsk } from '../../components/confirm';
+import {
+  adjustPostCommentsCount,
+  applyPostPatch,
+  mergeCreatedPost,
+} from './community-list-state';
 
 interface Comment {
   canRemove?: boolean;
@@ -76,6 +81,9 @@ export default function CommunityPage() {
   const session = useRef(accessToken);
   session.current = accessToken;
   const [posts, setPosts] = useState<CommunityPost[]>([]);
+  const postsRef = useRef<CommunityPost[]>([]);
+  postsRef.current = posts;
+  const loadSeqRef = useRef(0);
   const [loadingList, setLoadingList] = useState(true);
   const [branches, setBranches] = useState<
     Array<{ id: string; nameNepali?: string; nameEnglish?: string; name_nepali?: string; code?: string }>
@@ -167,9 +175,12 @@ export default function CommunityPage() {
 
   const load = useCallback(async () => {
     if (!accessToken) return;
+    const seq = ++loadSeqRef.current;
     setLoadingList(true);
     try {
       const result = await ApiClient.community<CommunityPost[]>(`/posts?queue=${queue}`, accessToken);
+      if (loadSeqRef.current !== seq) return;
+      postsRef.current = result;
       setPosts(result);
       if (queue) {
         setModCount(result.length);
@@ -178,9 +189,12 @@ export default function CommunityPage() {
       }
       setError('');
     } catch (e) {
+      if (loadSeqRef.current !== seq) return;
       setError((e as Error).message);
     } finally {
-      setLoadingList(false);
+      if (loadSeqRef.current === seq) {
+        setLoadingList(false);
+      }
     }
   }, [accessToken, queue]);
 
@@ -199,44 +213,43 @@ export default function CommunityPage() {
    * Returns false when the server answer has no usable post update and the list should reload.
    */
   function applyPostUpdate(postId: string, answer: unknown): boolean {
-    if (!answer || typeof answer !== 'object' || Array.isArray(answer)) return false;
-    const patch = answer as Partial<CommunityPost> & { changed?: boolean; reloaded?: boolean };
-    if (patch.changed === true || patch.reloaded === true) return false;
-    if (typeof patch.moderationStatus === 'string') {
-      const stillInQueue = queue
-        ? patch.moderationStatus === 'PENDING' ||
-          (patch.moderationStatus === 'PUBLISHED' && (patch.reportsCount ?? 0) > 0)
-        : patch.moderationStatus === 'PUBLISHED';
-      if (!stillInQueue) {
-        setPosts((prev) => {
-          const next = prev.filter((item) => item.id !== postId);
-          if (queue) setModCount(next.length);
-          else setFeedCount(next.length);
-          return next;
-        });
-        return true;
-      }
+    const result = applyPostPatch(postsRef.current, postId, answer, queue, user?.id);
+    if (!result.applied) return false;
+    postsRef.current = result.posts;
+    setPosts(result.posts);
+    if (queue) {
+      setModCount(result.posts.length);
+      if (result.otherCountInvalidated) setFeedCount(null);
+    } else {
+      setFeedCount(result.posts.length);
+      if (result.otherCountInvalidated) setModCount(null);
     }
-    const hasFields = Object.keys(patch).length > 0;
-    if (!hasFields) return false;
-    let found = false;
-    setPosts((prev) =>
-      prev.map((item) => {
-        if (item.id !== postId) return item;
-        found = true;
-        return { ...item, ...patch };
-      }),
-    );
-    return found;
+    return true;
   }
 
   function removePostFromList(postId: string) {
-    setPosts((prev) => {
-      const next = prev.filter((item) => item.id !== postId);
-      if (queue) setModCount(next.length);
-      else setFeedCount(next.length);
-      return next;
-    });
+    const next = postsRef.current.filter((item) => item.id !== postId);
+    postsRef.current = next;
+    setPosts(next);
+    if (queue) {
+      setModCount(next.length);
+      setFeedCount(null);
+    } else {
+      setFeedCount(next.length);
+      setModCount(null);
+    }
+    if (openCommentsId === postId) {
+      setOpenCommentsId(null);
+      setComments([]);
+      setCommentCursor(null);
+      setReplyTo(null);
+    }
+  }
+
+  function updateCommentsCount(postId: string, delta: number) {
+    const next = adjustPostCommentsCount(postsRef.current, postId, delta);
+    postsRef.current = next;
+    setPosts(next);
   }
 
   async function action(
@@ -289,19 +302,22 @@ export default function CommunityPage() {
       } else {
         setNotice('Post saved.');
       }
-      if (created && created.id && created.title && created.moderationStatus) {
-        const belongsHere = queue ? created.moderationStatus === 'PENDING' : created.moderationStatus === 'PUBLISHED';
-        if (belongsHere && typeof created.content === 'string') {
-          setPosts((prev) => {
-            const next = [created as CommunityPost, ...prev.filter((item) => item.id !== created.id)];
-            if (queue) setModCount(next.length);
-            else setFeedCount(next.length);
-            return next;
-          });
+      const merged = mergeCreatedPost(postsRef.current, created, queue, user?.id);
+      if (merged.applied) {
+        postsRef.current = merged.posts;
+        setPosts(merged.posts);
+        if (queue) {
+          setModCount(merged.posts.length);
+          if (merged.otherCountInvalidated) setFeedCount(null);
+        } else {
+          setFeedCount(merged.posts.length);
+          if (merged.otherCountInvalidated) setModCount(null);
         }
-        return false;
+      } else if (merged.otherCountInvalidated) {
+        if (queue) setFeedCount(null);
+        else setModCount(null);
       }
-      return true;
+      return merged.needsReload;
     });
   }
 
@@ -503,6 +519,7 @@ export default function CommunityPage() {
                                   { version: p.version, reason },
                                 );
                                 setNotice('Appeal submitted for independent review.');
+                                if (!queue) setModCount(null);
                                 return !applyPostUpdate(p.id, updated);
                               });
                             }
@@ -684,15 +701,12 @@ export default function CommunityPage() {
                             disabled={busy}
                             onClick={() =>
                               void action(async () => {
-                                const updated = await ApiClient.community(
+                                await ApiClient.community(
                                   `/posts/${p.id}/media/${p.media!.assetId}/retry`,
                                   accessToken,
                                   'POST',
                                 );
                                 setNotice('Image processing scheduled.');
-                                if (updated && typeof updated === 'object') {
-                                  applyPostUpdate(p.id, updated);
-                                }
                               })
                             }
                           >
@@ -779,6 +793,12 @@ export default function CommunityPage() {
                         key={`${accessToken}:${p.id}`}
                         token={accessToken}
                         postId={p.id}
+                        onCommentChanged={(delta) => {
+                          updateCommentsCount(p.id, delta);
+                          if (openCommentsId === p.id) {
+                            void showComments(p);
+                          }
+                        }}
                       />
                     )}
 
@@ -845,7 +865,7 @@ export default function CommunityPage() {
                                       const reason = await ask({ title: 'Remove this comment? Replies remain.', confirmLabel: 'Remove comment', danger: true, reason: { label: 'Why remove it?', minLength: 5 } });
                                       if (reason !== null) {
                                         void action(async () => {
-                                          await ApiClient.community(
+                                          const removed = await ApiClient.community<{ unchanged?: boolean }>(
                                             `/posts/${p.id}/comments/${c.id}`,
                                             accessToken,
                                             'DELETE',
@@ -859,13 +879,9 @@ export default function CommunityPage() {
                                           setComments(page.items);
                                           setCommentCursor(page.nextBefore);
                                           setReplyTo(null);
-                                          setPosts((prev) =>
-                                            prev.map((item) =>
-                                              item.id === p.id
-                                                ? { ...item, commentsCount: Math.max(0, (item.commentsCount ?? 0) - 1) }
-                                                : item,
-                                            ),
-                                          );
+                                          if (removed?.unchanged !== true) {
+                                            updateCommentsCount(p.id, -1);
+                                          }
                                           setNotice('Comment removed.');
                                         });
                                       }
@@ -904,7 +920,7 @@ export default function CommunityPage() {
                           onSubmit={(e) => {
                             e.preventDefault();
                             void action(async () => {
-                              await ApiClient.community(
+                              const created = await ApiClient.community<{ alreadyCreated?: boolean }>(
                                 `/posts/${p.id}/comments`,
                                 accessToken,
                                 'POST',
@@ -922,13 +938,9 @@ export default function CommunityPage() {
                               if (session.current !== accessToken) return;
                               setComments(page.items);
                               setCommentCursor(page.nextBefore);
-                              setPosts((prev) =>
-                                prev.map((item) =>
-                                  item.id === p.id
-                                    ? { ...item, commentsCount: (item.commentsCount ?? 0) + 1 }
-                                    : item,
-                                ),
-                              );
+                              if (created?.alreadyCreated !== true) {
+                                updateCommentsCount(p.id, 1);
+                              }
                             });
                           }}
                         >
@@ -1062,9 +1074,12 @@ export default function CommunityPage() {
         setSharingReason={setSharingReason}
         onClose={() => setSharingPost(null)}
         onSuccess={(result) => {
-          if (sharingPost) applyPostUpdate(sharingPost.id, result);
-          setNotice(sharingPost && !changesAreReviewed(sharingPost) ? 'Sharing changes saved.' : 'Sharing changes sent for review.');
+          const post = sharingPost;
+          setNotice(post && !changesAreReviewed(post) ? 'Sharing changes saved.' : 'Sharing changes sent for review.');
           setSharingPost(null);
+          if (!post) return true;
+          if (!queue && changesAreReviewed(post)) setModCount(null);
+          return !applyPostUpdate(post.id, result);
         }}
         runAction={action}
       />
@@ -1082,9 +1097,12 @@ export default function CommunityPage() {
         setUploadBody={setUploadBody}
         onClose={() => setMediaPost(null)}
         onSuccess={(result) => {
-          if (mediaPost) applyPostUpdate(mediaPost.id, result);
-          setNotice(mediaPost && !changesAreReviewed(mediaPost) ? 'Image added.' : 'Image sent for review.');
+          const post = mediaPost;
+          setNotice(post && !changesAreReviewed(post) ? 'Image added.' : 'Image sent for review.');
           setMediaPost(null);
+          if (!post) return true;
+          if (!queue && changesAreReviewed(post)) setModCount(null);
+          return !applyPostUpdate(post.id, result);
         }}
         runAction={action}
       />
@@ -1101,9 +1119,11 @@ export default function CommunityPage() {
         setEditReason={setEditReason}
         onClose={() => setEditing(null)}
         onSuccess={(result) => {
-          if (editing) applyPostUpdate(editing.id, result);
-          setNotice(editing && !changesAreReviewed(editing) ? 'Changes saved.' : 'Changes sent for review.');
+          const post = editing;
+          setNotice(post && !changesAreReviewed(post) ? 'Changes saved.' : 'Changes sent for review.');
           setEditing(null);
+          if (!post) return true;
+          return !applyPostUpdate(post.id, result);
         }}
         runAction={action}
       />
@@ -1152,9 +1172,13 @@ export default function CommunityPage() {
           setReview(null);
           setReport(null);
         }}
-        onResolved={(postId, result, kind) =>
-          kind === 'moderate' ? applyPostUpdate(postId, result) : true
-        }
+        onResolved={(postId, result, kind) => {
+          if (queue) setFeedCount(null);
+          else setModCount(null);
+          if (kind === 'moderate') return applyPostUpdate(postId, result);
+          setNotice('Report submitted.');
+          return false;
+        }}
         runAction={action}
       />
     </PageContainer>

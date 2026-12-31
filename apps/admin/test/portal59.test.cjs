@@ -207,3 +207,169 @@ test('PORTAL-59 #15 (second half): Community and chat update single items from s
   assert.match(chatAction[0], /if \(options\?\.reloadOnError !== false\)/);
   assert.doesNotMatch(chat, /const refreshed = await call\(`\/conversations\/\$\{conversationId\}\/messages`\)/);
 });
+
+test('PORTAL-59B: Community list state keeps new and edited author posts visible in Feed and reloads partial/success answers', () => {
+  const {
+    applyPostPatch,
+    mergeCreatedPost,
+    adjustPostCommentsCount,
+  } = loadTsx('src/app/community/community-list-state.ts');
+
+  const authorId = 'user-author';
+  const modId = 'user-mod';
+  const basePost = {
+    id: 'post-1',
+    title: 'Existing',
+    content: 'Existing content',
+    category: 'DISCUSSION',
+    moderationStatus: 'PUBLISHED',
+    version: 1,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    likesCount: 0,
+    isLiked: false,
+    commentsCount: 2,
+    canModerate: false,
+    canDelete: true,
+    canAppeal: false,
+    canEdit: true,
+    canViewRevisions: true,
+    authorUserId: authorId,
+  };
+
+  // e2e/community.spec.ts:17-33 — newly created PENDING post MUST appear at top of Feed.
+  const newPending = {
+    ...basePost,
+    id: 'post-new',
+    title: 'Fictional community post',
+    category: 'ASSISTANCE',
+    moderationStatus: 'PENDING',
+  };
+  const createdInFeed = mergeCreatedPost([basePost], newPending, false, authorId);
+  assert.equal(createdInFeed.needsReload, false);
+  assert.equal(createdInFeed.applied, true);
+  assert.equal(createdInFeed.otherCountInvalidated, true);
+  assert.deepEqual(createdInFeed.posts.map((p) => p.id), ['post-new', 'post-1']);
+
+  // On Moderation queue, creating a PENDING post reloads so server enforces branch/family scope.
+  const createdPendingInQueue = mergeCreatedPost([basePost], newPending, true, modId);
+  assert.equal(createdPendingInQueue.needsReload, true);
+  assert.equal(createdPendingInQueue.otherCountInvalidated, true);
+
+  // On Moderation queue, creating an auto-published post does NOT pollute the queue list.
+  const newPublished = { ...newPending, id: 'post-pub', moderationStatus: 'PUBLISHED' };
+  const createdPubInQueue = mergeCreatedPost([basePost], newPublished, true, modId);
+  assert.equal(createdPubInQueue.needsReload, false);
+  assert.deepEqual(createdPubInQueue.posts.map((p) => p.id), ['post-1']);
+  assert.equal(createdPubInQueue.otherCountInvalidated, true);
+
+  // e2e/community.spec.ts:46-47 — editing a published post to PENDING MUST stay visible to its author on Feed.
+  const editedPending = { ...basePost, content: 'Revised', moderationStatus: 'PENDING', version: 2 };
+  const afterAuthorEdit = applyPostPatch([basePost], basePost.id, editedPending, false, authorId);
+  assert.equal(afterAuthorEdit.applied, true);
+  assert.equal(afterAuthorEdit.posts.length, 1);
+  assert.equal(afterAuthorEdit.posts[0].moderationStatus, 'PENDING');
+  assert.equal(afterAuthorEdit.otherCountInvalidated, true);
+
+  // Non-author/non-moderator post moved to PENDING leaves Feed.
+  const otherEdited = {
+    ...basePost,
+    authorUserId: 'someone-else',
+    canEdit: false,
+    canViewRevisions: false,
+    moderationStatus: 'PENDING',
+  };
+  const afterOtherPending = applyPostPatch([basePost], basePost.id, otherEdited, false, 'viewer');
+  assert.equal(afterOtherPending.applied, true);
+  assert.equal(afterOtherPending.posts.length, 0);
+
+  // Moderation queue: REJECTED leaves, PUBLISHED with reportsCount 0 leaves, PUBLISHED without reportsCount reloads.
+  const queuePost = { ...basePost, moderationStatus: 'PENDING', canEdit: false, canModerate: true, reportsCount: 1 };
+  assert.equal(applyPostPatch([queuePost], queuePost.id, { ...queuePost, moderationStatus: 'REJECTED' }, true, modId).posts.length, 0);
+  assert.equal(applyPostPatch([queuePost], queuePost.id, { ...queuePost, moderationStatus: 'PUBLISHED', reportsCount: 0 }, true, modId).posts.length, 0);
+  assert.equal(applyPostPatch([queuePost], queuePost.id, { ...queuePost, moderationStatus: 'PUBLISHED', reportsCount: 1 }, true, modId).posts.length, 1);
+  assert.equal(applyPostPatch([queuePost], queuePost.id, { ...queuePost, moderationStatus: 'PUBLISHED', reportsCount: undefined }, true, modId).applied, false);
+
+  // Partial/success answers must trigger reload instead of silently patching junk onto the post.
+  assert.equal(applyPostPatch([basePost], basePost.id, { success: true }, false, authorId).applied, false);
+  assert.equal(applyPostPatch([basePost], basePost.id, { version: 3 }, false, authorId).applied, false);
+  assert.equal(applyPostPatch([basePost], basePost.id, { assetId: 'asset-1', version: 3 }, false, authorId).applied, false);
+  assert.equal(applyPostPatch([basePost], basePost.id, { status: 'PENDING' }, false, authorId).applied, false);
+  assert.equal(applyPostPatch([basePost], basePost.id, { version: 3, unchanged: true }, false, authorId).applied, true);
+
+  // Like/unlike patches only likesCount and isLiked without leaking reactionType.
+  const liked = applyPostPatch([basePost], basePost.id, { likesCount: 1, isLiked: true, reactionType: 'HEART' }, false, authorId);
+  assert.equal(liked.applied, true);
+  assert.equal(liked.posts[0].likesCount, 1);
+  assert.equal(liked.posts[0].isLiked, true);
+  assert.equal('reactionType' in liked.posts[0], false);
+
+  // Comment counter clamps at 0.
+  assert.equal(adjustPostCommentsCount([basePost], basePost.id, 1)[0].commentsCount, 3);
+  assert.equal(adjustPostCommentsCount([basePost], basePost.id, -5)[0].commentsCount, 0);
+
+  // Source wiring checks for regressions fixed in #15B.
+  const community = read('src/app/community/page.tsx');
+  const dialogs = read('src/app/community/post-dialogs.tsx');
+  const commentCases = read('src/app/community/comment-cases.tsx');
+  assert.equal((dialogs.match(/return onSuccess\(result\);/g) || []).length, 3);
+  assert.match(dialogs, /return onResolved \? !onResolved\(report!\.id, result, 'flag'\) : true;/);
+  assert.doesNotMatch(community, /onResolved=\{\(postId, result, kind\) =>\s*kind === 'moderate' \? applyPostUpdate\(postId, result\) : true/s);
+  assert.match(community, /removed\?\.unchanged !== true/);
+  assert.match(community, /created\?\.alreadyCreated !== true/);
+  assert.match(community, /onCommentChanged=/);
+  assert.match(commentCases, /onCommentChanged\?\.\(-1\)/);
+  assert.match(commentCases, /onCommentChanged\?\.\(1\)/);
+  assert.doesNotMatch(community, /retry`[\s\S]{0,200}applyPostUpdate\(/);
+  assert.doesNotMatch(community, /setPosts\(\(prev\) => \{[\s\S]{0,200}setModCount\(/);
+});
+
+test('PORTAL-59B: Chat list state prepends created conversations, reloads branch leaves, and keeps objects clean', () => {
+  const {
+    mergeConversation,
+    afterLeaveConversation,
+    markMessageRemoved,
+  } = loadTsx('src/app/chat/chat-list-state.ts');
+
+  const existing = { id: 'c1', title: 'Existing', type: 'GROUP', isParticipant: true, unreadCount: 3 };
+  const branch = { id: 'c2', title: 'Kaski Branch', type: 'FAMILY_BRANCH', isParticipant: true, unreadCount: 1 };
+
+  // Newly created group / direct chat prepends with unreadCount defaulted to 0 and no extra keys copied.
+  const added = mergeConversation([existing], { id: 'c-new', title: 'New Group', type: 'GROUP', success: true });
+  assert.equal(added.applied, true);
+  assert.deepEqual(added.conversations.map((c) => c.id), ['c-new', 'c1']);
+  assert.equal(added.item.unreadCount, 0);
+  assert.equal(added.item.isParticipant, true);
+  assert.equal('success' in added.item, false);
+
+  // Incomplete answer returns applied: false so caller reloads.
+  assert.equal(mergeConversation([existing], { success: true }).applied, false);
+
+  // Updating existing conversation preserves unreadCount when omitted.
+  const updated = mergeConversation([existing], { id: 'c1', title: 'Renamed', type: 'GROUP' });
+  assert.equal(updated.applied, true);
+  assert.equal(updated.item.title, 'Renamed');
+  assert.equal(updated.item.unreadCount, 3);
+
+  // Leaving GROUP/DIRECT removes in place; leaving FAMILY_BRANCH reloads so it stays with isParticipant: false.
+  const leftGroup = afterLeaveConversation([existing, branch], 'c1', 'GROUP');
+  assert.equal(leftGroup.needsReload, false);
+  assert.deepEqual(leftGroup.conversations.map((c) => c.id), ['c2']);
+  const leftBranch = afterLeaveConversation([existing, branch], 'c2', 'FAMILY_BRANCH');
+  assert.equal(leftBranch.needsReload, true);
+
+  // Removing a message clears content and attachment cleanly without copying { success: true }.
+  const removed = markMessageRemoved(
+    [{ id: 'm1', isDeleted: false, content: 'Hello', attachment: { id: 'a1' } }],
+    'm1',
+  );
+  assert.equal(removed[0].isDeleted, true);
+  assert.equal(removed[0].content, '');
+  assert.equal(removed[0].attachment, null);
+
+  // Source wiring checks for chat/page.tsx.
+  const chat = read('src/app/chat/page.tsx');
+  assert.doesNotMatch(chat, /\.\.\.joined/);
+  assert.doesNotMatch(chat, /setConversations\(\(prev\) => \{\s*if \(!prev\.some/);
+  assert.match(chat, /afterLeaveConversation\(/);
+  assert.match(chat, /markMessageRemoved\(/);
+});

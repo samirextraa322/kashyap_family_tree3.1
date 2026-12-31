@@ -30,6 +30,7 @@ export interface Sharing {
 export const changesAreReviewed = (post: CommunityPost) => post.changesAreReviewed !== false;
 
 export interface CommunityPost {
+  authorUserId?: string;
   authorName?: string;
   author?: { name?: string; displayName?: string; primaryNameEnglish?: string };
   canViewReports?: boolean;
@@ -135,7 +136,7 @@ export function CommunitySharingDialog({
   setShareContact: (v: boolean) => void;
   setSharingReason: (v: string) => void;
   onClose: () => void;
-  onSuccess: (result?: unknown) => void;
+  onSuccess: (result?: unknown) => boolean | void;
   runAction: (work: () => Promise<boolean | void>, options?: { reloadOnError?: boolean }) => Promise<void>;
 }) {
   return (
@@ -161,7 +162,7 @@ export function CommunitySharingDialog({
                 contactVisibility: shareContact ? 'VERIFIED_COMMUNITY' : 'PRIVATE',
                 contactConsent: shareContact,
               });
-              onSuccess(result);
+              return onSuccess(result);
             });
           }}
         >
@@ -268,7 +269,7 @@ export function CommunityMediaDialog({
   setImageReason: (v: string) => void;
   setUploadBody: (b: Record<string, unknown> | null) => void;
   onClose: () => void;
-  onSuccess: (result?: unknown) => void;
+  onSuccess: (result?: unknown) => boolean | void;
   runAction: (work: () => Promise<boolean | void>, options?: { reloadOnError?: boolean }) => Promise<void>;
 }) {
   return (
@@ -312,7 +313,7 @@ export function CommunityMediaDialog({
                 setUploadBody(body);
               }
               const result = await ApiClient.community(`/posts/${post.id}/media`, accessToken, 'POST', body);
-              onSuccess(result);
+              return onSuccess(result);
             });
           }}
         >
@@ -384,7 +385,7 @@ export function CommunityEditDialog({
   setEditContent: (v: string) => void;
   setEditReason: (v: string) => void;
   onClose: () => void;
-  onSuccess: (result?: unknown) => void;
+  onSuccess: (result?: unknown) => boolean | void;
   runAction: (work: () => Promise<boolean | void>, options?: { reloadOnError?: boolean }) => Promise<void>;
 }) {
   return (
@@ -410,7 +411,7 @@ export function CommunityEditDialog({
                 version: post.version,
                 ...(changesAreReviewed(post) ? { reason: editReason } : {}),
               });
-              onSuccess(result);
+              return onSuccess(result);
             });
           }}
         >
@@ -857,7 +858,7 @@ export function CommunityReviewReportDialog({
                       reason: notes,
                     });
                     onClose();
-                    return onResolved ? !onResolved(report!.id, result, 'flag') : false;
+                    return onResolved ? !onResolved(report!.id, result, 'flag') : true;
                   })
                 }
               >

@@ -20,7 +20,15 @@ interface CommentCase {
   canRestore?: boolean;
 }
 
-export function CommentCases({ token, postId }: { token: string; postId: string }) {
+export function CommentCases({
+  token,
+  postId,
+  onCommentChanged,
+}: {
+  token: string;
+  postId: string;
+  onCommentChanged?: (delta: number) => void;
+}) {
   const ask = useAsk();
   const [page, setPage] = useState<{ items: CommentCase[]; nextBefore: string | null } | null>(null);
   const [error, setError] = useState('');
@@ -56,6 +64,9 @@ export function CommentCases({ token, postId }: { token: string; postId: string 
         'POST',
         { decision, notes },
       );
+      if (decision === 'REMOVE') {
+        onCommentChanged?.(-1);
+      }
       await load();
     } catch (e) {
       setError((e as Error).message);
@@ -74,6 +85,7 @@ export function CommentCases({ token, postId }: { token: string; postId: string 
         version: c.moderationVersion,
         reason,
       });
+      onCommentChanged?.(1);
       await load();
     } catch (e) {
       setError((e as Error).message);
