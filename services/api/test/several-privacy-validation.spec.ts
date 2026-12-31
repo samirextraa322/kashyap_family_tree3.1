@@ -13,7 +13,7 @@ describe('R12 neutral refusals and reference validation',()=>{
  });
  it('T01: preference reference fields refuse before any SQL',async()=>{
   const query=jest.fn();
-  const service={db:{query},appConfig:{severalFamilies:{enabled:true}}} as unknown as ProfileService;
+  const service={db:{query},appConfig:{severalFamilies:{enabled:true,backfillsReady:true}}} as unknown as ProfileService;
   await expect(ProfileService.prototype.updateNotificationPreferences.call(service,'fictional',{personId:'foreign'} as unknown as NotificationPreferencesDto)).rejects.toBeInstanceOf(BadRequestException);
   expect(query).not.toHaveBeenCalled();
  });

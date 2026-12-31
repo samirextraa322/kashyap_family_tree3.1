@@ -9,7 +9,7 @@ import { JwtStrategy } from '../auth/guards/jwt.strategy';
 import { ChatService } from './chat.service';
 import { RedisService } from '../../redis/redis.service';
 import { member } from '../auth/membership.policy';
-import { APP_CONFIG, AppConfig } from '../../platform/config/app-config';
+import { APP_CONFIG, AppConfig, severalFamiliesEnabled } from '../../platform/config/app-config';
 import { ChatEvents, ChatSignalKind, chatTypingKey } from './chat-events';
 import { ChatEventsSubscriber } from './chat-events-subscriber';
 
@@ -75,7 +75,7 @@ export class ChatGateway implements OnApplicationBootstrap, OnModuleDestroy {
   const deadline=setTimeout(()=>{if(!token)ws.close(4401,'Authentication required');},5000);
   const currentUser=async(method='GET')=>{
    if(!token)throw new Error('Authentication required');
-   const payload=await this.jwt.verifyAsync(token);const user=this.config?.severalFamilies.enabled
+   const payload=await this.jwt.verifyAsync(token);const user=severalFamiliesEnabled(this.config)
     ? await this.strategy.validate({method,headers:familyId?{'x-family-id':familyId}:{},url:'/chat/socket'},payload)
     : await this.strategy.validate(payload);member(user);return user;
   };
@@ -144,7 +144,7 @@ export class ChatGateway implements OnApplicationBootstrap, OnModuleDestroy {
     if(!token){
      if(frame.type!=='auth'||typeof frame.token!=='string')throw new Error('Authentication required');
      if(frame.familyId!==undefined){if(typeof frame.familyId!=='string')throw new Error('Invalid family');familyId=frame.familyId;}
-     const payload=await this.jwt.verifyAsync(frame.token);const who=this.config?.severalFamilies.enabled
+     const payload=await this.jwt.verifyAsync(frame.token);const who=severalFamiliesEnabled(this.config)
       ? await this.strategy.validate({method:'GET',headers:familyId?{'x-family-id':familyId}:{},url:'/chat/socket'},payload)
       : await this.strategy.validate(payload);member(who);
      if(ws.readyState!==WebSocket.OPEN)return;
