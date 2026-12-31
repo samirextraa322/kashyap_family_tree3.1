@@ -256,7 +256,9 @@ class GenealogyApiService {
     FamilyDraftStore? familyDraftStore,
     UnsentWordsStore? unsentWordsStore,
   FamilyPlacesStore? familyPlacesStore,
-  }) : _familyPlacesStore = familyPlacesStore ??
+    DateTime Function()? now,
+  }) : _now = now ?? DateTime.now,
+        _familyPlacesStore = familyPlacesStore ??
             (client == null
                 ? SecureFamilyPlacesStore()
                 : MemoryFamilyPlacesStore()),
@@ -286,6 +288,7 @@ class GenealogyApiService {
     }
   }
 
+  final DateTime Function() _now;
   DateTime? _lastAnswer;
 
   /// Every request has a firm time limit so a missing or stuck connection
@@ -313,6 +316,7 @@ class GenealogyApiService {
     _personalChats.clear();
     _pendingProfileClaim = null;
     _pendingDispute = null;
+    _clearCapabilities();
     final generation = ++_sessionGeneration;
     if (!_disposed) { _sessionChanges.value = generation; }
     return generation;
@@ -977,6 +981,7 @@ class GenealogyApiService {
     _advanceSessionGeneration(); // Fence requests without notifying unmounting widgets.
     _sessionChanges.dispose();
     _localDataCleared.dispose();
+    capabilitiesChanges.dispose();
     chatReads.dispose();
     joinInvitation.dispose();
     for (final data in _phoneData.values) {
@@ -1205,30 +1210,167 @@ class GenealogyApiService {
   }
 
   Future<Capabilities>? _capabilities;
+  Capabilities? _capabilitiesValue;
+  String? _capabilitiesEtag;
+  DateTime? _capabilitiesFetchedAt;
+  String? _capabilitiesAccountId;
+  String? _capabilitiesFamilyId;
   int _capabilitiesGeneration = -1;
+  bool _capabilitiesRefreshing = false;
+
+  /// Increments when a background refresh produces different capabilities.
+  final ValueNotifier<int> capabilitiesChanges = ValueNotifier<int>(0);
+
+  void _clearCapabilities() {
+    _capabilities = null;
+    _capabilitiesValue = null;
+    _capabilitiesEtag = null;
+    _capabilitiesFetchedAt = null;
+    _capabilitiesAccountId = null;
+    _capabilitiesFamilyId = null;
+    _capabilitiesGeneration = -1;
+    _capabilitiesRefreshing = false;
+  }
+
+  bool _capabilitiesScopeMatches(
+      int generation, String? account, String? family) =>
+      _capabilitiesGeneration == generation &&
+      _capabilitiesAccountId == account &&
+      (_capabilitiesFamilyId == null ||
+          family == null ||
+          _capabilitiesFamilyId == family);
 
   /// Server-driven capabilities for the current session (ADR-0010). Cached per
-  /// session; a failed lookup reports everything off and is retried next time.
+  /// session, signed-in account, and chosen family; a failed initial lookup
+  /// reports everything off and is retried next time.
   Future<Capabilities> capabilities() {
     if (authToken == null) return Future.value(Capabilities.none);
     final generation = _sessionGeneration;
+    final account = chatAccountId;
+    final family = familyPlaces.chosenFamilyId;
     final cached = _capabilities;
-    if (cached != null && _capabilitiesGeneration == generation) return cached;
+    if (cached != null && _capabilitiesScopeMatches(generation, account, family)) {
+      if (_capabilitiesFamilyId == null && family != null) {
+        _capabilitiesFamilyId = family;
+      }
+      return cached;
+    }
+    _clearCapabilities();
     _capabilitiesGeneration = generation;
-    final request = requestJson('/capabilities')
-        .then((body) async {
-      if (generation == _sessionGeneration) {
+    _capabilitiesAccountId = account;
+    _capabilitiesFamilyId = family;
+    final request = () async {
+      final response = await _send('GET', Uri.parse('$baseUrl/capabilities'));
+      _responseChecks[response]?.call();
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw ApiRequestException(
+            response.statusCode, 'Request failed (${response.statusCode})');
+      }
+      final body = response.body.isEmpty ? null : json.decode(response.body);
+      final currentFamily = familyPlaces.chosenFamilyId;
+      final stillMatches = generation == _sessionGeneration &&
+          chatAccountId == account &&
+          (family == null || currentFamily == family);
+      final parsed = Capabilities.fromServer(body);
+      if (stillMatches) {
         await familyPlaces
             .capability(body is Map && body['severalFamilies'] == true);
         if (body is Map) await familyPlaces.acceptVersions(body['places']);
+        if (generation == _sessionGeneration &&
+            chatAccountId == account &&
+            (family == null || familyPlaces.chosenFamilyId == family)) {
+          _capabilitiesEtag = response.headers['etag'];
+          _capabilitiesFetchedAt = _now();
+          _capabilitiesValue = parsed;
+          _capabilitiesFamilyId ??= familyPlaces.chosenFamilyId;
+        }
       }
-      return Capabilities.fromServer(body);
-    })
-        .catchError((Object _) {
-      if (_capabilitiesGeneration == generation) _capabilities = null;
+      return parsed;
+    }().catchError((Object _) {
+      if (_capabilitiesGeneration == generation &&
+          _capabilitiesAccountId == account &&
+          (_capabilitiesFamilyId == null || _capabilitiesFamilyId == family)) {
+        _capabilities = null;
+        _capabilitiesValue = null;
+        _capabilitiesEtag = null;
+        _capabilitiesFetchedAt = null;
+      }
       return Capabilities.none;
     });
     return _capabilities = request;
+  }
+
+  /// Revalidates `/capabilities` in the background when the cached answer is
+  /// older than [maxAge] (or belongs to a different chosen family), sending
+  /// `If-None-Match` when available. Never blocks a screen; failures keep the
+  /// previous answer untouched.
+  Future<void> refreshCapabilitiesIfStale({
+    Duration maxAge = const Duration(minutes: 5),
+  }) async {
+    if (authToken == null || _capabilitiesRefreshing) return;
+    final generation = _sessionGeneration;
+    final account = chatAccountId;
+    final family = familyPlaces.chosenFamilyId;
+    final sameScope = _capabilitiesScopeMatches(generation, account, family);
+    final switchedFamily = _capabilitiesGeneration == generation &&
+        _capabilitiesAccountId == account &&
+        _capabilitiesFamilyId != null &&
+        family != null &&
+        _capabilitiesFamilyId != family;
+    if (!switchedFamily) {
+      if (!sameScope || _capabilitiesFetchedAt == null) return;
+      if (_now().difference(_capabilitiesFetchedAt!) <= maxAge) return;
+    }
+    final etag = switchedFamily ? null : _capabilitiesEtag;
+    _capabilitiesRefreshing = true;
+    try {
+      final response = await _send(
+        'GET',
+        Uri.parse('$baseUrl/capabilities'),
+        headers: {
+          if (etag != null && etag.isNotEmpty) 'If-None-Match': etag,
+        },
+      );
+      if (generation != _sessionGeneration ||
+          chatAccountId != account ||
+          (family != null && familyPlaces.chosenFamilyId != family)) {
+        return;
+      }
+      if (response.statusCode == 304) {
+        if (!switchedFamily) {
+          _capabilitiesFetchedAt = _now();
+        }
+        return;
+      }
+      if (response.statusCode != 200) return;
+      final body = response.body.isEmpty ? null : json.decode(response.body);
+      final parsed = Capabilities.fromServer(body);
+      await familyPlaces
+          .capability(body is Map && body['severalFamilies'] == true);
+      if (body is Map) await familyPlaces.acceptVersions(body['places']);
+      if (generation != _sessionGeneration ||
+          chatAccountId != account ||
+          (family != null && familyPlaces.chosenFamilyId != family)) {
+        return;
+      }
+      final previous = switchedFamily ? null : _capabilitiesValue;
+      _capabilitiesGeneration = generation;
+      _capabilitiesAccountId = account;
+      _capabilitiesFamilyId = family ?? familyPlaces.chosenFamilyId;
+      _capabilitiesEtag = response.headers['etag'] ?? (switchedFamily ? null : _capabilitiesEtag);
+      _capabilitiesFetchedAt = _now();
+      _capabilitiesValue = parsed;
+      _capabilities = Future.value(parsed);
+      if (!_disposed && previous != parsed) {
+        capabilitiesChanges.value++;
+      }
+    } catch (_) {
+      // Keep the old capabilities answer on any refresh failure.
+    } finally {
+      if (generation == _sessionGeneration) {
+        _capabilitiesRefreshing = false;
+      }
+    }
   }
 
   Future<dynamic> requestJson(String path, {String method = 'GET', Map<String, dynamic>? data, String? boundAccountId}) async {

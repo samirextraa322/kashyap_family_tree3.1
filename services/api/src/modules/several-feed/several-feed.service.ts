@@ -11,7 +11,7 @@ import { runFamilyRequest, setRequestPlace } from '../../common/family/request-p
 import { allowedFields, uuid } from '../../common/validation/request-fields';
 import { feedLimit } from '../../common/search/feed-search';
 import { feedHiddenPeopleSql, hiddenEventHostsSql } from '../../database/repositories/branch-wall';
-import { severalCircleSetsSql, severalCircles, severalMaySeeAuthor, linkRequestParticipantSql, type SeveralCircleData, type FamilyCircles, PrivacyEngineService } from '../genealogy';
+import { severalCircleSetsSql, severalCircles, severalMaySeeAuthor, linkRequestParticipantSql, authorPhotoSubquerySql, canSeePersonPhoto, photoVersionOf, type PersonPhotoRow, type SeveralCircleData, type FamilyCircles, PrivacyEngineService } from '../genealogy';
 import { eventListVisibility, adBirthdayCelebrationDate, birthMonthDaysCelebratedOn, recipientMaySeeBirthday, nptDateString, shiftCalendarDate, remembrancePerson, shraddhaRemindersEnabled, verifiedCalendarIdentity, birthdayEligiblePersonSql, birthdayPersonColumnsSql, type BirthdayPersonRow } from '../calendar';
 import { confirmationFeedSql } from '../change-requests';
 import { notificationVisibleSql } from '../notifications';
@@ -25,7 +25,7 @@ interface Place extends SeveralCircleData {
   assignments: Array<{role:string;branchId:string|null}>;
   settings_version: string; visibility_setting_count:number; circles?: FamilyCircles; birthdays:Array<BirthdayPersonRow & {name:string|null}>;
 }
-interface Row { id:string; family_id:string; kind:SeveralItemDto['kind']; sort:string; item:SeveralItemDto; author_data?:MemberNameRow|null }
+interface Row { id:string; family_id:string; kind:SeveralItemDto['kind']; sort:string; item:SeveralItemDto; author_data?:MemberNameRow|null; author_photo_data?:PersonPhotoRow|null }
 interface Key { sort:string; kind:string; familyId:string; id:string }
 interface Options { events:boolean; limit:number; from:string; to:string; family?:string }
 const empty = (): SeveralPageDto => ({status:'available',items:[],nextCursor:null});
@@ -156,14 +156,20 @@ export class SeveralFeedService {
         moderated,near:[...place.circles!.seen].filter(([,circle])=>circle!=='LINE').map(([id])=>id)};
     }));
   }
-  private async readRows(accountId:string,places:Place[],options:Options,selects:string[],params:unknown[],before:Key|null,descending=false):Promise<Row[]> {
+  private async readRows(accountId:string,places:Place[],options:Options,selects:string[],params:unknown[],before:Key|null,descending=false,withHiddenAccounts=false):Promise<Row[]> {
     if(!places.length)return [];
     const operator=descending?'<':'>';
     const input=this.param(params,this.inputs(places));
     const hidden=feedHiddenPersonsSql();
+    const hiddenAccounts=withHiddenAccounts?`hidden_accounts AS MATERIALIZED (
+        SELECT DISTINCT h.family_id,fm.account_id AS id FROM hidden_people h
+          JOIN family_memberships fm ON fm.person_id=h.person_id AND fm.family_id=h.family_id
+        UNION SELECT DISTINCT h.family_id,hp.claimed_user_id AS id FROM hidden_people h
+          JOIN persons hp ON hp.id=h.person_id AND hp.family_id=h.family_id WHERE hp.claimed_user_id IS NOT NULL),`:'';
     const result=await this.db.query<Row>(`WITH live AS MATERIALIZED (${livePlaces}),
       scopes AS MATERIALIZED (SELECT i.* FROM jsonb_to_recordset(${input}::jsonb) i(family_id uuid,name text,branches uuid[],moderated uuid[],near uuid[]) JOIN live m USING(family_id)),
       hidden_people AS MATERIALIZED (${hidden}),
+      ${hiddenAccounts}
       candidates AS (SELECT source.* FROM scopes scope CROSS JOIN LATERAL (${selects.map(sql=>sql.startsWith('WITH ')?`(${sql})`:sql).join(' UNION ALL ')}) source)
       SELECT * FROM candidates WHERE ($3::text IS NULL OR (sort,kind,family_id,id) ${operator} ($3::text,$4::text,$5::uuid,$6::uuid))
       ORDER BY sort ${descending?'DESC':'ASC'},kind ${descending?'DESC':'ASC'},family_id ${descending?'DESC':'ASC'},id ${descending?'DESC':'ASC'} LIMIT $7`,
@@ -229,25 +235,44 @@ export class SeveralFeedService {
     const parameters=['$1','FALSE','scope.branches','NULL','FALSE','FALSE','scope.moderated','NULL','FALSE','FALSE','NULL','NULL','NULL','NULL','NULL','scope.near','NULL'];
     const predicate=this.policy(places[0],()=>communityFeedWhereSql()).replace(/\$(\d+)/g,(_,n:string)=>parameters[Number(n)-1]);
     const author=this.policy(places[0],()=>memberNameRowsSql()).replaceAll('$1','ARRAY[p.author_user_id]').replaceAll('$2','$1').replaceAll('$3','TRUE');
+    const authorPhoto=authorPhotoSubquerySql('p.family_id','p.author_user_id','$1');
     const selects=[`SELECT p.id,p.family_id,'POST'::text AS kind,to_char(p.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US') AS sort,
-      jsonb_build_object('id',p.id,'familyId',p.family_id,'familyName',scope.name,'kind','POST','date',p.created_at,'title',p.title,'content',p.content) AS item,
-      (SELECT to_jsonb(author_row) FROM (${author}) author_row LIMIT 1) AS author_data
+      jsonb_build_object('id',p.id,'familyId',p.family_id,'familyName',scope.name,'kind','POST','date',p.created_at,'title',p.title,'content',p.content,
+        'category',p.category,'moderationStatus',p.status,'fullMembersOnly',COALESCE(p.full_members_only,FALSE),'commentsEnabled',COALESCE(p.comments_enabled,TRUE),
+        'media',(SELECT json_build_object('assetId',a.id,'mimeType',a.mime_type,'fileName',a.file_name)
+          FROM community_post_media pm JOIN media_assets a ON a.id=pm.asset_id
+          WHERE pm.post_id=p.id AND pm.removed_at IS NULL AND pm.reel_status IS NULL AND pm.reel_duration_seconds IS NULL
+            AND a.bucket='private-community' AND a.quarantine_status='CLEAN' AND a.retention_status IN ('ACTIVE','LEGAL_HOLD')
+          ORDER BY pm.created_at ASC,a.id ASC LIMIT 1),
+        'likesCount',(SELECT count(*)::int FROM community_reactions r WHERE r.post_id=p.id
+          AND (r.user_id=$1 OR NOT EXISTS(SELECT 1 FROM hidden_accounts h WHERE h.family_id=p.family_id AND h.id=r.user_id))),
+        'isLiked',EXISTS(SELECT 1 FROM community_reactions r WHERE r.post_id=p.id AND r.user_id=$1),
+        'commentsCount',(SELECT count(*)::int FROM community_comments c WHERE c.post_id=p.id AND c.deleted_at IS NULL
+          AND (COALESCE(p.branch_id,p.family_id)=ANY(scope.moderated)
+            OR NOT EXISTS(SELECT 1 FROM chat_blocks b WHERE (b.blocker_id=$1 AND b.blocked_id=c.author_user_id) OR (b.blocker_id=c.author_user_id AND b.blocked_id=$1)))
+          AND (c.author_user_id=$1 OR NOT EXISTS(SELECT 1 FROM hidden_accounts h WHERE h.family_id=p.family_id AND h.id=c.author_user_id)))) AS item,
+      (SELECT to_jsonb(author_row) FROM (${author}) author_row LIMIT 1) AS author_data,
+      (SELECT to_jsonb(photo_row) FROM (${authorPhoto}) photo_row LIMIT 1) AS author_photo_data
       FROM community_posts p JOIN live m ON m.family_id=p.family_id
       ${predicate} AND p.family_id=scope.family_id
       AND NOT EXISTS(SELECT 1 FROM persons author JOIN hidden_people h ON h.person_id=author.id AND h.family_id=p.family_id
         WHERE author.claimed_user_id=p.author_user_id AND author.family_id=p.family_id)`];
-    const rows=await this.readRows(accountId,places,options,selects,params,before,true);
+    const rows=await this.readRows(accountId,places,options,selects,params,before,true,true);
     for(const row of rows) {
       const place=places.find(p=>p.family_id===row.family_id)!;
       const names=new Map<string,MemberName>();
+      const viewer={userId:accountId,personId:place.person_id,roles:this.family(place).rights.roles as Role[],
+        roleAssignments:place.assignments.map(a=>({role:a.role as Role,branchId:a.branchId})),branchIds:this.family(place).rights.branchIds,isVerifiedMember:true,circles:place.circles};
       if(row.author_data) {
-        const viewer={userId:accountId,personId:place.person_id,roles:this.family(place).rights.roles as Role[],
-          roleAssignments:place.assignments.map(a=>({role:a.role as Role,branchId:a.branchId})),branchIds:this.family(place).rights.branchIds,isVerifiedMember:true,circles:place.circles};
         const name=memberNameFromRow(row.author_data,accountId,person=>!this.privacy.isRecordVisible(person,viewer)?false:
           this.privacy.isNearRelative(viewer,person.id)||this.privacy.isAuthorizedAdmin(viewer,person.branch_id)?'NEAR':'NAME');
         if(name)names.set(row.author_data.id,name);
       }
-      row.item={...row.item,...authorFields(names,row.author_data?.id)};
+      const authorPhoto=row.author_data&&names.has(row.author_data.id)&&row.author_photo_data
+        &&row.author_photo_data.id===row.author_data.person.id&&row.author_photo_data.family_id===row.family_id
+        &&canSeePersonPhoto(row.author_photo_data,viewer,this.privacy)
+        ?{personId:row.author_photo_data.id,version:photoVersionOf(row.author_photo_data)}:undefined;
+      row.item={...row.item,...authorFields(names,row.author_data?.id),...(authorPhoto?{authorPhoto}:{})};
     }
     return rows;
   }

@@ -288,6 +288,7 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
       _resumePush();
       if (_apiService.authToken != null) {
         unawaited(_apiService.eventRsvpOutbox.resume());
+        unawaited(_apiService.refreshCapabilitiesIfStale());
         _apiService.chatOutbox.start();
         familyCodeJoinStatusPulse.value++;
       }

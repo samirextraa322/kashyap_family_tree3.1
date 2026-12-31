@@ -26,6 +26,7 @@ import '../../widgets/stale_notice.dart';
 import '../community/community_format.dart';
 import '../home_cards.dart';
 import '../our_roots_screen.dart';
+import 'home_feed_cards.dart';
 
 /// Account Home keeps every row's source independently of Tree selection.
 class SeveralFamilyHome extends StatefulWidget {
@@ -66,6 +67,7 @@ class _SeveralFamilyHomeState extends State<SeveralFamilyHome>
   DateTime? _receivedAt;
   bool _failed = false;
   final Set<String> _loading = {};
+  final Set<String> _busyLikes = {};
   final Map<String, MemoryImage> _familyPhotos = {};
   final Set<String> _requestedFamilyPhotos = {};
   int _epoch = 0;
@@ -662,155 +664,88 @@ class _SeveralFamilyHomeState extends State<SeveralFamilyHome>
     );
   }
 
-  Widget _postCard(BuildContext context, Map row) {
-    final copy = context.launchText;
-    final theme = Theme.of(context);
-    final colors = context.colors;
-    final usesNepali = context.usesNepali;
-    final rawAuthor = (usesNepali
-            ? (row['authorNameNepali'] ?? row['authorNameEnglish'])
-            : (row['authorNameEnglish'] ?? row['authorNameNepali'])) ??
-        row['authorName'];
-    final author = communityAuthorName(rawAuthor, nepali: usesNepali);
-    final time = communityRelativeTime(
-      row['date'],
-      nepali: usesNepali,
-      now: widget.now?.call(),
-    );
-    final location = row['location'];
-    final subParts = <String>[
-      if (time.isNotEmpty) time,
-      if (location is String && location.trim().isNotEmpty) location.trim(),
-    ];
-    final title = row['title'] is String ? (row['title'] as String).trim() : '';
-    final content =
-        row['content'] is String ? (row['content'] as String).trim() : '';
-    final media = row['media'];
-    final hasMedia = media is Map &&
-        media['assetId'] is String &&
-        (media['assetId'] as String).isNotEmpty &&
-        row['familyId'] is String &&
-        row['id'] is String;
-    final likes = row['likesCount'] is num ? (row['likesCount'] as num).toInt() : null;
-    final comments =
-        row['commentsCount'] is num ? (row['commentsCount'] as num).toInt() : null;
-    final avatar = row['authorPhoto'] is Map
-        ? MemberAvatar(api: widget.api, photo: row['authorPhoto'], name: author)
-        : HeritageAvatar(name: author, size: 44);
-    return SoftCard(
-      margin: const EdgeInsets.only(bottom: 12),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => _open(row),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  avatar,
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          author,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        if (subParts.isNotEmpty)
-                          Text(
-                            subParts.join(' · '),
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colors.muted,
-                            ),
-                          ),
-                        const SizedBox(height: 4),
-                        _familyTag(context, row),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              if (title.isNotEmpty || content.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                if (title.isNotEmpty && content.isNotEmpty) ...[
-                  Text(title, style: theme.textTheme.titleMedium),
-                  const SizedBox(height: 4),
-                  Text(content, style: theme.textTheme.bodyLarge),
-                ] else
-                  Text(
-                    content.isNotEmpty ? content : title,
-                    style: theme.textTheme.bodyLarge,
-                  ),
-              ],
-              if (hasMedia)
-                Padding(
-                  padding: const EdgeInsets.only(top: 10),
-                  child: _ScopedPostPhoto(
-                    api: widget.api,
-                    familyId: row['familyId'] as String,
-                    postId: row['id'] as String,
-                    assetId: media['assetId'] as String,
-                  ),
-                ),
-              if (likes != null || comments != null) ...[
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 18,
-                  runSpacing: 6,
-                  children: [
-                    if (likes != null)
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          AppIcon(AppGlyph.heart,
-                              size: 18, color: colors.muted),
-                          const SizedBox(width: 6),
-                          Text(
-                            communityNumber(likes, nepali: usesNepali),
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colors.muted,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
-                    if (comments != null)
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          AppIcon(AppGlyph.chat,
-                              size: 18, color: colors.muted),
-                          const SizedBox(width: 6),
-                          Text(
-                            communityNumber(comments, nepali: usesNepali),
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colors.muted,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
-                  ],
-                ),
-              ] else if (row['commentsEnabled'] == true) ...[
-                const SizedBox(height: 6),
-                Text(
-                  copy(ne: 'टिप्पणी हेर्नुहोस्', en: 'View replies'),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.muted,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ],
-          ),
+  Future<void> _togglePostLike(Map row) async {
+    final familyId = row['familyId'];
+    final postId = row['id'];
+    if (familyId is! String ||
+        postId is! String ||
+        !widget.api.familyPlaces.contains(familyId) ||
+        widget.api.familyPlaces.ended(familyId)) {
+      return;
+    }
+    final key = '$familyId:$postId';
+    if (!_busyLikes.add(key)) return;
+    final epoch = _epoch;
+    final wasLiked = row['isLiked'] == true;
+    final count = row['likesCount'] is num ? (row['likesCount'] as num).toInt() : 0;
+    final nextCount = wasLiked ? (count > 0 ? count - 1 : 0) : count + 1;
+    void patch(Map<String, dynamic> changes) {
+      final part = _home?['news'];
+      if (part is! Map || part['items'] is! List) return;
+      final items = List<dynamic>.from(part['items'] as List);
+      final idx = items.indexWhere(
+        (item) => item is Map && item['familyId'] == familyId && item['id'] == postId,
+      );
+      if (idx < 0) return;
+      items[idx] = {...Map<String, dynamic>.from(items[idx] as Map), ...changes};
+      setState(() {
+        _home!['news'] = {...part, 'items': items};
+      });
+    }
+    patch({'isLiked': !wasLiked, 'likesCount': nextCount});
+    try {
+      await widget.api.withFamily(
+        familyId,
+        () => widget.api.requestJson(
+          '/community/posts/${Uri.encodeComponent(postId)}/like',
+          method: 'PUT',
+          data: {'liked': !wasLiked},
+          boundAccountId: widget.api.chatAccountId,
         ),
+      );
+    } catch (_) {
+      if (_current(epoch)) {
+        patch({'isLiked': wasLiked, 'likesCount': count});
+        _showError();
+      }
+    } finally {
+      _busyLikes.remove(key);
+      if (mounted) setState(() {});
+    }
+  }
+
+  Widget _postCard(BuildContext context, Map row) {
+    final familyId = row['familyId'];
+    final postId = row['id'];
+    final family = familyId is String &&
+            widget.api.familyPlaces.contains(familyId) &&
+            !widget.api.familyPlaces.ended(familyId)
+        ? widget.api.captureFamilyFor(familyId)
+        : null;
+    final post = <String, dynamic>{
+      ...Map<String, dynamic>.from(row),
+      if (row['createdAt'] == null && row['date'] != null)
+        'createdAt': row['date'],
+      if (row['moderationStatus'] == null)
+        'moderationStatus': 'PUBLISHED',
+      if (family == null) 'authorPhoto': null,
+      if (family == null) 'media': null,
+    };
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: HomePostCard(
+        key: ValueKey('several-feed-item-post:${familyId ?? ''}:${postId ?? ''}'),
+        api: widget.api,
+        family: family,
+        post: post,
+        busy: familyId is String &&
+            postId is String &&
+            _busyLikes.contains('$familyId:$postId'),
+        onLike: () => unawaited(_togglePostLike(row)),
+        onComments: () => unawaited(_open(row)),
+        onTap: () => unawaited(_open(row)),
+        headerExtra: _familyTag(context, row),
+        now: widget.now?.call(),
       ),
     );
   }
@@ -1587,115 +1522,6 @@ class _SeveralFamilyHomeState extends State<SeveralFamilyHome>
           padding: EdgeInsets.zero,
           children: children,
         ),
-      ),
-    );
-  }
-}
-
-/// Loads a post photo strictly under the post's own family scope.
-class _ScopedPostPhoto extends StatefulWidget {
-  const _ScopedPostPhoto({
-    required this.api,
-    required this.familyId,
-    required this.postId,
-    required this.assetId,
-  });
-
-  final GenealogyApiService api;
-  final String familyId;
-  final String postId;
-  final String assetId;
-
-  @override
-  State<_ScopedPostPhoto> createState() => _ScopedPostPhotoState();
-}
-
-class _ScopedPostPhotoState extends State<_ScopedPostPhoto> {
-  Uint8List? _bytes;
-  bool _failed = false;
-  int _serial = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    unawaited(_load());
-  }
-
-  @override
-  void didUpdateWidget(_ScopedPostPhoto old) {
-    super.didUpdateWidget(old);
-    if (old.familyId != widget.familyId ||
-        old.postId != widget.postId ||
-        old.assetId != widget.assetId) {
-      unawaited(_load());
-    }
-  }
-
-  Future<void> _load() async {
-    final serial = ++_serial;
-    final owner = widget.api.chatAccountId;
-    if (owner == null) return;
-    try {
-      final response = await widget.api.withFamily(
-        widget.familyId,
-        () => widget.api.communityMedia(
-          '/posts/${Uri.encodeComponent(widget.postId)}/media/${Uri.encodeComponent(widget.assetId)}?variant=thumbnail',
-          owner,
-        ),
-      );
-      if (!mounted || serial != _serial) return;
-      if (response.statusCode == 200 && response.bodyBytes.isNotEmpty) {
-        setState(() {
-          _bytes = response.bodyBytes;
-          _failed = false;
-        });
-      } else {
-        setState(() => _failed = true);
-      }
-    } catch (_) {
-      if (mounted && serial == _serial) setState(() => _failed = true);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final bytes = _bytes;
-    final width = MediaQuery.sizeOf(context).width;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
-      child: Material(
-        color: context.colors.field,
-        child: bytes != null
-            ? AspectRatio(
-                aspectRatio: 4 / 3,
-                child: Image(
-                  image: ResizeImage(
-                    MemoryImage(bytes),
-                    width: (width * MediaQuery.devicePixelRatioOf(context))
-                        .round()
-                        .clamp(1, 2048),
-                  ),
-                  fit: BoxFit.cover,
-                  gaplessPlayback: true,
-                  errorBuilder: (_, __, ___) => const SizedBox(
-                    height: 120,
-                    child: Center(
-                      child: Icon(Icons.broken_image_outlined, size: 32),
-                    ),
-                  ),
-                ),
-              )
-            : SizedBox(
-                height: _failed ? 88 : 140,
-                width: double.infinity,
-                child: Center(
-                  child: _failed
-                      ? Icon(Icons.broken_image_outlined,
-                          size: 28, color: context.colors.muted)
-                      : AppIcon(AppGlyph.photo,
-                          size: 28, color: context.colors.muted),
-                ),
-              ),
       ),
     );
   }

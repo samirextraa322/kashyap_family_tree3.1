@@ -54,7 +54,7 @@ class _PersonAvatarState extends State<PersonAvatar> {
       widget.api.sessionChanges.addListener(_drop);
     } else if (oldWidget.personId == widget.personId &&
         oldWidget.photoVersion == widget.photoVersion &&
-        oldWidget.family == widget.family) {
+        oldWidget.family?.familyId == widget.family?.familyId) {
       return;
     }
     _load();
@@ -69,12 +69,18 @@ class _PersonAvatarState extends State<PersonAvatar> {
       return;
     }
     final cache = PersonPhotoCache.of(widget.api);
-    _bytes = widget.family == null ? cache.peek(widget.personId, version) : null;
+    final familyId = widget.family?.familyId;
+    _bytes = widget.family == null
+        ? cache.peek(widget.personId, version)
+        : cache.peek(widget.personId, version, familyId: familyId);
     if (_bytes != null) {
       return;
     }
-    unawaited((widget.family?.run(() => cache.load(widget.personId, version))
-        ?? cache.load(widget.personId, version)).catchError((Object _) => null).then((bytes) {
+    unawaited((widget.family
+                ?.run(() => cache.load(widget.personId, version, familyId: familyId)) ??
+            cache.load(widget.personId, version))
+        .catchError((Object _) => null)
+        .then((bytes) {
       if (mounted &&
           serial == _serial &&
           bytes != null &&
@@ -148,6 +154,7 @@ class MemberAvatar extends StatelessWidget {
     }
     return PersonAvatar(
         api: api,
+        family: family,
         personId: personId,
         photoVersion: version,
         name: name,

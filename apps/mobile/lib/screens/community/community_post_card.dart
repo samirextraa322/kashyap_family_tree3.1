@@ -39,12 +39,15 @@ class CommunityPostCard extends StatelessWidget {
   const CommunityPostCard({
     super.key,
     required this.api,
+    this.family,
     required this.post,
     required this.busy,
     required this.showReels,
     required this.onLike,
     required this.onComments,
     this.onMenuSelected,
+    this.onTap,
+    this.headerExtra,
     required this.onPlayReel,
     this.now,
     this.photoCache,
@@ -59,6 +62,7 @@ class CommunityPostCard extends StatelessWidget {
   final double edge;
 
   final GenealogyApiService api;
+  final FamilyOperation? family;
   final Map post;
   final bool busy;
   final bool showReels;
@@ -66,6 +70,8 @@ class CommunityPostCard extends StatelessWidget {
   final VoidCallback onComments;
   /// Without it the card has no menu.
   final ValueChanged<CommunityPostMenuAction>? onMenuSelected;
+  final VoidCallback? onTap;
+  final Widget? headerExtra;
   final VoidCallback onPlayReel;
   final DateTime? now;
   final Map<String, Uint8List>? photoCache;
@@ -245,6 +251,7 @@ class CommunityPostCard extends StatelessWidget {
               children: [
                 MemberAvatar(
                   api: api,
+                  family: family,
                   photo: post['authorPhoto'],
                   name: authorDisplay,
                 ),
@@ -318,6 +325,10 @@ class CommunityPostCard extends StatelessWidget {
                               style: text.labelSmall?.copyWith(
                                   color: context.colors.marigoldInk)),
                         ),
+                      if (headerExtra != null) ...[
+                        const SizedBox(height: 4),
+                        headerExtra!,
+                      ],
                     ],
                   ),
                 ),
@@ -354,21 +365,34 @@ class CommunityPostCard extends StatelessWidget {
                 ),
               ),
             const SizedBox(height: 12),
-            if (communityShowsTitle(post))
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child:
-                    Text(post['title'].toString(), style: text.titleMedium),
+            if (communityShowsTitle(post) ||
+                (post['content']?.toString() ?? '').isNotEmpty)
+              InkWell(
+                onTap: onTap,
+                borderRadius: BorderRadius.circular(8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (communityShowsTitle(post))
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Text(post['title'].toString(),
+                            style: text.titleMedium),
+                      ),
+                    if ((post['content']?.toString() ?? '').isNotEmpty)
+                      Text(
+                        post['content']!.toString(),
+                        style: Theme.of(context).textTheme.bodyLarge,
+                      ),
+                  ],
+                ),
               ),
-            Text(
-              post['content']?.toString() ?? '',
-              style: Theme.of(context).textTheme.bodyLarge,
-            ),
             if (post['media'] is Map && post['media']['assetId'] != null)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
                 child: CommunityPostPhoto(
                   api: api,
+                  family: family,
                   postId: post['id'].toString(),
                   assetId: post['media']['assetId'].toString(),
                   cache: photoCache,

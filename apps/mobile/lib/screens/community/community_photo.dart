@@ -54,12 +54,14 @@ class CommunityPostPhoto extends StatefulWidget {
   const CommunityPostPhoto({
     super.key,
     required this.api,
+    this.family,
     required this.postId,
     required this.assetId,
     this.cache,
   });
 
   final GenealogyApiService api;
+  final FamilyOperation? family;
   final String postId;
   final String assetId;
 
@@ -84,7 +86,11 @@ class _CommunityPostPhotoState extends State<CommunityPostPhoto> {
   @override
   void didUpdateWidget(CommunityPostPhoto oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.assetId != widget.assetId) _load();
+    if (oldWidget.postId != widget.postId ||
+        oldWidget.assetId != widget.assetId ||
+        oldWidget.family?.familyId != widget.family?.familyId) {
+      _load();
+    }
   }
 
   /// Home and Community request the small thumbnail first so lists never
@@ -92,19 +98,27 @@ class _CommunityPostPhotoState extends State<CommunityPostPhoto> {
   Future<void> _load() async {
     final serial = ++_serial;
     final cache = CommunityPostMediaCache.of(widget.api);
+    final family = widget.family;
+    final familyId = family?.familyId;
     final ready = widget.cache?[widget.assetId] ??
-        cache.peek(widget.postId, widget.assetId, variant: 'display') ??
-        cache.peek(widget.postId, widget.assetId, variant: 'thumbnail');
+        cache.peek(widget.postId, widget.assetId,
+            variant: 'display', familyId: familyId) ??
+        cache.peek(widget.postId, widget.assetId,
+            variant: 'thumbnail', familyId: familyId);
     setState(() {
       _bytes = ready;
       _failed = false;
     });
     if (ready != null) return;
-    final bytes = await cache.load(
-      widget.postId,
-      widget.assetId,
-      variant: 'thumbnail',
-    );
+    Uint8List? bytes;
+    try {
+      bytes = await (family != null
+          ? family.run(() => cache.load(widget.postId, widget.assetId,
+              variant: 'thumbnail', familyId: familyId))
+          : cache.load(widget.postId, widget.assetId, variant: 'thumbnail'));
+    } catch (_) {
+      bytes = null;
+    }
     if (!mounted || serial != _serial) return;
     setState(() {
       _bytes = bytes;
@@ -135,6 +149,7 @@ class _CommunityPostPhotoState extends State<CommunityPostPhoto> {
                     MaterialPageRoute<void>(
                       builder: (_) => CommunityPhotoViewer(
                         api: widget.api,
+                        family: widget.family,
                         bytes: bytes,
                         postId: widget.postId,
                         assetId: widget.assetId,
@@ -202,12 +217,14 @@ class CommunityPhotoViewer extends StatefulWidget {
   const CommunityPhotoViewer({
     super.key,
     required this.api,
+    this.family,
     required this.bytes,
     this.postId,
     this.assetId,
   });
 
   final GenealogyApiService api;
+  final FamilyOperation? family;
   final Uint8List bytes;
   final String? postId;
   final String? assetId;
@@ -241,12 +258,23 @@ class _CommunityPhotoViewerState extends State<CommunityPhotoViewer> {
     final assetId = widget.assetId;
     if (postId == null || assetId == null || _owner == null) return;
     final cache = CommunityPostMediaCache.of(widget.api);
-    final display = await cache.load(postId, assetId, variant: 'display');
+    final family = widget.family;
+    final familyId = family?.familyId;
+    Uint8List? display;
+    try {
+      display = await (family != null
+          ? family.run(() => cache.load(postId, assetId,
+              variant: 'display', familyId: familyId))
+          : cache.load(postId, assetId, variant: 'display'));
+    } catch (_) {
+      display = null;
+    }
     if (mounted &&
         display != null &&
         _looksLikeImage(display) &&
         widget.api.chatAccountId == _owner) {
-      setState(() => _bytes = display);
+      final loaded = display;
+      setState(() => _bytes = loaded);
     }
   }
 

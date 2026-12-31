@@ -30,10 +30,13 @@ class PersonPhotoCache {
   int _epoch = 0;
   String? _owner;
 
+  String _key(String personId, String version, String? familyId) =>
+      familyId == null ? '$personId $version' : '$familyId $personId $version';
+
   /// The photo if it is already here, without asking the server.
-  Uint8List? peek(String personId, String version) {
+  Uint8List? peek(String personId, String version, {String? familyId}) {
     _followAccount();
-    final key = '$personId $version';
+    final key = _key(personId, version, familyId);
     final bytes = _photos.remove(key);
     if (bytes != null) {
       _photos[key] = bytes; // Now the newest.
@@ -44,19 +47,19 @@ class PersonPhotoCache {
   /// Everyone asking for the same photo shares one download. Checks the
   /// account-bound thumbnail disk cache first. Null on any failure, so the
   /// caller keeps the initials.
-  Future<Uint8List?> load(String personId, String version) {
-    final ready = peek(personId, version);
+  Future<Uint8List?> load(String personId, String version, {String? familyId}) {
+    final ready = peek(personId, version, familyId: familyId);
     final owner = _owner;
     if (ready != null || owner == null) {
       return Future.value(ready);
     }
-    final key = '$personId $version';
-    return _pending[key] ??= _download(key, personId, owner, _epoch);
+    final key = _key(personId, version, familyId);
+    return _pending[key] ??= _download(key, personId, version, owner, _epoch);
   }
 
   Future<Uint8List?> _download(
-      String key, String personId, String owner, int epoch) async {
-    final dKey = 'person:$personId:${key.substring(personId.length + 1)}';
+      String key, String personId, String version, String owner, int epoch) async {
+    final dKey = 'person:$personId:$version';
     // Check persistent thumbnail cache before hitting the network.
     try {
       final cached = await _api.photoDiskCache.get(dKey);

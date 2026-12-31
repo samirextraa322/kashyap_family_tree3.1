@@ -22,6 +22,15 @@ export interface SeveralItemDto {
   authorName?: string | null;
   authorNameNepali?: string | null;
   authorNameEnglish?: string | null;
+  authorPhoto?: { personId: string; version: string };
+  media?: { assetId: string; mimeType: string; fileName: string } | null;
+  category?: string;
+  moderationStatus?: string;
+  fullMembersOnly?: boolean;
+  commentsEnabled?: boolean;
+  likesCount?: number;
+  isLiked?: boolean;
+  commentsCount?: number;
   dateBs?: string | null;
   lifecycleState?: string;
 }
