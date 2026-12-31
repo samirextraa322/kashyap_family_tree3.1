@@ -305,6 +305,7 @@ class AnswerForSheet extends StatefulWidget {
   const AnswerForSheet({
     super.key,
     required this.api,
+    this.family,
     required this.targets,
     required this.total,
     required this.onAnswer,
@@ -315,6 +316,7 @@ class AnswerForSheet extends StatefulWidget {
   });
 
   final GenealogyApiService api;
+  final FamilyOperation? family;
   final List<ProxyTarget> targets;
   final int total;
   final Future<({
@@ -533,6 +535,7 @@ class _AnswerForSheetState extends State<AnswerForSheet> {
                                   ExcludeSemantics(
                                     child: person.photoVersion != null
                                         ? PersonAvatar(
+                                            family: widget.family,
                                             api: widget.api,
                                             personId: person.personId,
                                             name: name,

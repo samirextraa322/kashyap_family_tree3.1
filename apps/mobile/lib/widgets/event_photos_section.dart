@@ -18,6 +18,7 @@ class EventPhotosSection extends StatefulWidget {
   const EventPhotosSection({
     super.key,
     required this.api,
+    this.family,
     required this.eventId,
     required this.canAdd,
     this.pickerChannel = defaultPickerChannel,
@@ -32,6 +33,7 @@ class EventPhotosSection extends StatefulWidget {
   static const _pollInterval = Duration(seconds: 5);
 
   final GenealogyApiService api;
+  final FamilyOperation? family;
   final String eventId;
   final bool canAdd;
   final MethodChannel pickerChannel;
@@ -41,6 +43,8 @@ class EventPhotosSection extends StatefulWidget {
 }
 
 class _EventPhotosSectionState extends State<EventPhotosSection> {
+  Future<T> _inFamily<T>(Future<T> Function() work) =>
+      widget.family?.run(work) ?? work();
   String? _owner;
   bool _loaded = false;
   bool _hidden = false;
@@ -68,7 +72,8 @@ class _EventPhotosSectionState extends State<EventPhotosSection> {
       oldWidget.api.sessionChanges.removeListener(_onSessionChange);
       widget.api.sessionChanges.addListener(_onSessionChange);
       _resetAndReload();
-    } else if (oldWidget.eventId != widget.eventId) {
+    } else if (oldWidget.family != widget.family ||
+        oldWidget.eventId != widget.eventId) {
       _resetAndReload();
     }
   }
@@ -133,7 +138,7 @@ class _EventPhotosSectionState extends State<EventPhotosSection> {
     }
     final epoch = isPoll ? _epoch : ++_epoch;
     try {
-      final response = await widget.api.listEventPhotos(widget.eventId, owner);
+      final response = await _inFamily(() => widget.api.listEventPhotos(widget.eventId, owner));
       if (!_isCurrent(epoch, owner)) return;
       final refreshed = _parseItems(response['items']);
       final nextBefore = response['nextBefore'] is String
@@ -199,11 +204,11 @@ class _EventPhotosSectionState extends State<EventPhotosSection> {
       _error = null;
     });
     try {
-      final response = await widget.api.listEventPhotos(
+      final response = await _inFamily(() => widget.api.listEventPhotos(
         widget.eventId,
         owner,
         before: before,
-      );
+      ));
       if (!_isCurrent(epoch, owner)) return;
       final extra = _parseItems(response['items']);
       final seen = <String>{for (final item in _items) item['id'] as String};
@@ -309,13 +314,13 @@ class _EventPhotosSectionState extends State<EventPhotosSection> {
         continue;
       }
       try {
-        await widget.api.uploadEventPhoto(
+        await _inFamily(() => widget.api.uploadEventPhoto(
           widget.eventId,
           owner,
           clientUploadId: _generateUuidV4(),
           mimeType: file!['mimeType']!,
           dataBase64: file['dataBase64']!,
-        );
+        ));
       } catch (error) {
         // No connection or a full album would fail the rest as well.
         stopped = error;
@@ -362,6 +367,7 @@ class _EventPhotosSectionState extends State<EventPhotosSection> {
         MaterialPageRoute<void>(
           builder: (_) => EventPhotoViewer(
             api: widget.api,
+                        family: widget.family,
             eventId: widget.eventId,
             photos: _items,
             initialIndex: index,
@@ -485,6 +491,7 @@ class _EventPhotosSectionState extends State<EventPhotosSection> {
                     return _EventPhotoTile(
                       key: ValueKey('event-photo-tile-$photoId'),
                       api: widget.api,
+                        family: widget.family,
                       eventId: widget.eventId,
                       photoId: photoId,
                       status: status,
@@ -519,6 +526,7 @@ class _EventPhotoTile extends StatefulWidget {
   const _EventPhotoTile({
     super.key,
     required this.api,
+    this.family,
     required this.eventId,
     required this.photoId,
     required this.status,
@@ -527,6 +535,7 @@ class _EventPhotoTile extends StatefulWidget {
   });
 
   final GenealogyApiService api;
+  final FamilyOperation? family;
   final String eventId;
   final String photoId;
   final String status;
@@ -551,7 +560,8 @@ class _EventPhotoTileState extends State<_EventPhotoTile> {
   @override
   void didUpdateWidget(_EventPhotoTile oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.eventId != widget.eventId ||
+    if (oldWidget.family != widget.family ||
+        oldWidget.eventId != widget.eventId ||
         oldWidget.photoId != widget.photoId ||
         oldWidget.status != widget.status ||
         !identical(oldWidget.api, widget.api)) {
@@ -568,10 +578,12 @@ class _EventPhotoTileState extends State<_EventPhotoTile> {
     }
     final owner = widget.api.chatAccountId;
     final cache = EventPhotoCache.of(widget.api);
-    _bytes = cache.peek(widget.eventId, widget.photoId, 'thumbnail');
+    _bytes = widget.family == null
+        ? cache.peek(widget.eventId, widget.photoId, 'thumbnail') : null;
     if (_bytes != null || owner == null) return;
     unawaited(
-      cache.load(widget.eventId, widget.photoId, 'thumbnail').then((bytes) {
+      (widget.family?.run(() => cache.load(widget.eventId, widget.photoId, 'thumbnail'))
+          ?? cache.load(widget.eventId, widget.photoId, 'thumbnail')).catchError((Object _) => null).then((bytes) {
         if (!mounted || serial != _serial || widget.api.chatAccountId != owner) {
           return;
         }

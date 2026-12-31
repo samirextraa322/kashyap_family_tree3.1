@@ -8,15 +8,16 @@ import '../services/unsent_words.dart';
 /// Keeps what is being typed in [place] a moment after each change, when the
 /// app is put away and when the page closes.
 class DraftKeeper {
-  DraftKeeper(this.api, this.place, this.words) : family = api.captureFamily(),
-        _store = api.unsentWords {
+  DraftKeeper(this.api, this.place, this.words, {FamilyOperation? family})
+      : family = family ?? api.captureFamily() {
+    _store = this.family.unsentWords;
     _lifecycle = AppLifecycleListener(onInactive: flush);
   }
 
   final GenealogyApiService api;
   final String place;
   final FamilyOperation family;
-  final UnsentWords _store;
+  late final UnsentWords _store;
 
   /// Null when there is nothing worth keeping.
   final Map<String, dynamic>? Function() words;
@@ -36,6 +37,12 @@ class DraftKeeper {
     _later!.cancel();
     _later = null;
     unawaited(_store.write(place, words()));
+  }
+
+  /// Cancels any pending write without changing what is saved.
+  void cancel() {
+    _later?.cancel();
+    _later = null;
   }
 
   /// Sent or thrown away.

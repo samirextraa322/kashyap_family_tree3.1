@@ -233,9 +233,11 @@ class _MemorialPageState extends State<MemorialPage> {
 
   /// The family chooses the day each year; the app never works it out.
   Future<void> _addDay() async {
+    String? createdFamily;
     final id = await addCalendarEvent(
       context,
       _api,
+      onCreatedFamily: (id) => createdFamily = id,
       title: context.launchText(
         ne: '${widget.name}को सम्झनाको दिन',
         en: 'Remembering ${widget.name}',
@@ -247,7 +249,8 @@ class _MemorialPageState extends State<MemorialPage> {
     await Navigator.push(
       context,
       MaterialPageRoute<void>(
-        builder: (_) => CalendarEventDetailScreen(api: _api, eventId: id),
+        builder: (_) => CalendarEventDetailScreen(
+            api: _api, eventId: id, familyId: createdFamily),
       ),
     );
   }

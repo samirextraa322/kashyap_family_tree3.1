@@ -13,6 +13,7 @@ class PersonAvatar extends StatefulWidget {
   const PersonAvatar(
       {super.key,
       required this.api,
+    this.family,
       required this.personId,
       required this.name,
       required this.photoVersion,
@@ -20,6 +21,7 @@ class PersonAvatar extends StatefulWidget {
       this.deceased = false});
 
   final GenealogyApiService api;
+  final FamilyOperation? family;
   final String personId;
   final String name;
 
@@ -51,7 +53,8 @@ class _PersonAvatarState extends State<PersonAvatar> {
       oldWidget.api.sessionChanges.removeListener(_drop);
       widget.api.sessionChanges.addListener(_drop);
     } else if (oldWidget.personId == widget.personId &&
-        oldWidget.photoVersion == widget.photoVersion) {
+        oldWidget.photoVersion == widget.photoVersion &&
+        oldWidget.family == widget.family) {
       return;
     }
     _load();
@@ -66,11 +69,12 @@ class _PersonAvatarState extends State<PersonAvatar> {
       return;
     }
     final cache = PersonPhotoCache.of(widget.api);
-    _bytes = cache.peek(widget.personId, version);
+    _bytes = widget.family == null ? cache.peek(widget.personId, version) : null;
     if (_bytes != null) {
       return;
     }
-    unawaited(cache.load(widget.personId, version).then((bytes) {
+    unawaited((widget.family?.run(() => cache.load(widget.personId, version))
+        ?? cache.load(widget.personId, version)).catchError((Object _) => null).then((bytes) {
       if (mounted &&
           serial == _serial &&
           bytes != null &&
@@ -123,11 +127,13 @@ class MemberAvatar extends StatelessWidget {
   const MemberAvatar(
       {super.key,
       required this.api,
+    this.family,
       required this.photo,
       required this.name,
       this.size = 46});
 
   final GenealogyApiService api;
+  final FamilyOperation? family;
   final Object? photo;
   final String name;
   final double size;

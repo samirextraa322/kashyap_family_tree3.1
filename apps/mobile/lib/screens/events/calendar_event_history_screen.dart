@@ -14,9 +14,10 @@ import '../../theme/app_theme.dart';
 /// Who changed what, for people who manage the event.
 class CalendarEventHistoryScreen extends StatefulWidget {
   const CalendarEventHistoryScreen(
-      {super.key, required this.api, required this.eventId});
+      {super.key, required this.api, required this.eventId, this.family});
 
   final GenealogyApiService api;
+  final FamilyOperation? family;
   final String eventId;
 
   @override
@@ -28,6 +29,11 @@ class _CalendarEventHistoryScreenState extends State<CalendarEventHistoryScreen>
     with CalendarSessionGuard<CalendarEventHistoryScreen> {
   @override
   GenealogyApiService get calendarApi => widget.api;
+
+  Future<T> _inFamily<T>(Future<T> Function() work) {
+    final family = widget.family;
+    return family == null ? work() : family.run(work);
+  }
 
   List<Map<String, dynamic>>? _rows;
   bool _busy = false, _failed = false;
@@ -52,7 +58,7 @@ class _CalendarEventHistoryScreenState extends State<CalendarEventHistoryScreen>
       _failed = false;
     });
     try {
-      final rows = await widget.api.getCalendarEventHistory(widget.eventId);
+      final rows = await _inFamily(() => widget.api.getCalendarEventHistory(widget.eventId));
       if (checkCalendarSession()) setState(() => _rows = rows);
     } catch (_) {
       if (checkCalendarSession()) setState(() => _failed = true);

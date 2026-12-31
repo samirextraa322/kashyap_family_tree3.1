@@ -16,6 +16,7 @@ class EventPhotoViewer extends StatefulWidget {
   const EventPhotoViewer({
     super.key,
     required this.api,
+    this.family,
     required this.eventId,
     required this.photos,
     required this.initialIndex,
@@ -23,6 +24,7 @@ class EventPhotoViewer extends StatefulWidget {
   });
 
   final GenealogyApiService api;
+  final FamilyOperation? family;
   final String eventId;
   final List<Map<String, dynamic>> photos;
   final int initialIndex;
@@ -33,6 +35,8 @@ class EventPhotoViewer extends StatefulWidget {
 }
 
 class _EventPhotoViewerState extends State<EventPhotoViewer> {
+  Future<T> _inFamily<T>(Future<T> Function() work) =>
+      widget.family?.run(work) ?? work();
   late final PageController _controller;
   late final List<Map<String, dynamic>> _photos;
   late int _index;
@@ -129,8 +133,10 @@ class _EventPhotoViewerState extends State<EventPhotoViewer> {
       _error = null;
     });
     try {
-      await widget.api.deleteEventPhoto(widget.eventId, photoId, owner);
-      EventPhotoCache.of(widget.api).removePhoto(widget.eventId, photoId);
+      await _inFamily(() async {
+        await widget.api.deleteEventPhoto(widget.eventId, photoId, owner);
+        EventPhotoCache.of(widget.api).removePhoto(widget.eventId, photoId);
+      });
       widget.onRemoved(photoId);
       if (!mounted) return;
       _photos.removeAt(_index);
@@ -175,11 +181,11 @@ class _EventPhotoViewerState extends State<EventPhotoViewer> {
       _error = null;
     });
     try {
-      await widget.api.requestJson(
+      await _inFamily(() => widget.api.requestJson(
         '/calendar/events/${Uri.encodeComponent(widget.eventId)}/photos/${Uri.encodeComponent(photoId)}/report',
         method: 'POST',
         data: {'reason': reason},
-      );
+      ));
       if (!mounted) return;
       setState(() => _busy = false);
       ScaffoldMessenger.of(context)
@@ -269,6 +275,7 @@ class _EventPhotoViewerState extends State<EventPhotoViewer> {
                       return _EventPhotoFullImage(
                         key: ValueKey('full-$photoId'),
                         api: widget.api,
+                        family: widget.family,
                         eventId: widget.eventId,
                         photoId: photoId,
                       );
@@ -309,11 +316,13 @@ class _EventPhotoFullImage extends StatefulWidget {
   const _EventPhotoFullImage({
     super.key,
     required this.api,
+    this.family,
     required this.eventId,
     required this.photoId,
   });
 
   final GenealogyApiService api;
+  final FamilyOperation? family;
   final String eventId;
   final String photoId;
 
@@ -335,7 +344,8 @@ class _EventPhotoFullImageState extends State<_EventPhotoFullImage> {
   @override
   void didUpdateWidget(_EventPhotoFullImage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.eventId != widget.eventId ||
+    if (oldWidget.family != widget.family ||
+        oldWidget.eventId != widget.eventId ||
         oldWidget.photoId != widget.photoId ||
         !identical(oldWidget.api, widget.api)) {
       _load();
@@ -347,10 +357,12 @@ class _EventPhotoFullImageState extends State<_EventPhotoFullImage> {
     final owner = widget.api.chatAccountId;
     _failed = false;
     final cache = EventPhotoCache.of(widget.api);
-    _bytes = cache.peek(widget.eventId, widget.photoId, 'display');
+    _bytes = widget.family == null
+        ? cache.peek(widget.eventId, widget.photoId, 'display') : null;
     if (_bytes != null || owner == null) return;
     unawaited(
-      cache.load(widget.eventId, widget.photoId, 'display').then((bytes) {
+      (widget.family?.run(() => cache.load(widget.eventId, widget.photoId, 'display'))
+          ?? cache.load(widget.eventId, widget.photoId, 'display')).catchError((Object _) => null).then((bytes) {
         if (!mounted || serial != _serial || widget.api.chatAccountId != owner) {
           return;
         }

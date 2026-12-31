@@ -157,6 +157,15 @@ class GenealogyApiService {
   /// Retain this with a page, draft, cursor or pending upload before awaiting.
   FamilyOperation captureFamily() => FamilyOperation._(
       this, _requestFamily, chatAccountId, _sessionGeneration);
+
+  /// Retain a scope for one known family without changing the selected family.
+  FamilyOperation captureFamilyFor(String familyId) {
+    if (!familyPlaces.contains(familyId) || familyPlaces.ended(familyId)) {
+      throw StateError('Family place unavailable');
+    }
+    return FamilyOperation._(
+        this, familyId, chatAccountId, _sessionGeneration);
+  }
   /// Account operations such as personal direct chat have no selected family.
   Future<T> withAccount<T>(Future<T> Function() work) =>
       runZoned(work, zoneValues: {
@@ -1226,6 +1235,23 @@ class GenealogyApiService {
     final response = await _send(method, Uri.parse('$baseUrl$path'),
       body: data == null ? null : json.encode(data), boundAccountId: boundAccountId);
     if(boundAccountId!=null&&chatAccountId!=boundAccountId){throw StateError('Request session changed');}
+    return _decodeJson(response);
+  }
+
+  /// Like [requestJson], forwarding explicit headers such as `x-family-id` on
+  /// aggregate account routes like `/me/events`.
+  Future<dynamic> requestJsonWithHeaders(String path,
+      {String method = 'GET',
+      Map<String, dynamic>? data,
+      String? boundAccountId,
+      Map<String, String>? headers}) async {
+    final response = await _send(method, Uri.parse('$baseUrl$path'),
+        body: data == null ? null : json.encode(data),
+        boundAccountId: boundAccountId,
+        headers: headers);
+    if (boundAccountId != null && chatAccountId != boundAccountId) {
+      throw StateError('Request session changed');
+    }
     return _decodeJson(response);
   }
 
@@ -2342,6 +2368,12 @@ class FamilyOperation {
       _valid &&
       (!_api.familyPlaces.usesScope ||
           familyId == _api.familyPlaces.chosenFamilyId);
+  UnsentWords get unsentWords =>
+      _api._inSourceFamilySync(familyId, () => _api.unsentWords);
+  LastSeenCache get lastSeen =>
+      _api._inSourceFamilySync(familyId, () => _api.lastSeen);
+  EventRsvpOutbox get eventRsvpOutbox =>
+      _api._inSourceFamilySync(familyId, () => _api.eventRsvpOutbox);
   Future<T> run<T>(Future<T> Function() work) async {
     if (!_valid) throw StateError('Family operation unavailable');
     final value = await _api._inSourceFamily(familyId, work);
