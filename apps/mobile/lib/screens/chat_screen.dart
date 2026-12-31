@@ -722,17 +722,17 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               en: 'Unread messages',
             ),
             child: Container(
-              constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
               decoration: BoxDecoration(
                 color: AppTheme.sindoor,
-                borderRadius: BorderRadius.circular(11),
+                borderRadius: BorderRadius.circular(13),
               ),
               alignment: Alignment.center,
               child: Text(
                 locale.formatDecimal(unread),
-                // A badge, not reading text; the label says it aloud.
-                textScaler: TextScaler.noScaling,
+                // Gentle scaling so counts stay legible at large text sizes.
+                textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3),
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: 13,

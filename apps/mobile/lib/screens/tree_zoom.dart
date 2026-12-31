@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 
 import '../localization/launch_copy.dart';
 import '../theme/app_theme.dart';
+import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import 'tree_graph.dart';
 import 'tree_layout.dart';
@@ -54,6 +55,17 @@ class TreeDrawn {
   /// Where each place comes for a screen reader.
   final Map<String, int> order;
   final Map<String, List<Widget>> above, below;
+
+  // Keep name normalization and hashing out of subsequent pan/zoom paints.
+  // Owned by this drawing, so replaced families do not accumulate in a cache.
+  final _dotColors = <(String, Brightness), (Color, Color)>{};
+
+  (Color, Color) _colorsFor(String id, Brightness brightness) =>
+      _dotColors.putIfAbsent((id, brightness), () {
+        final person = people[id]!;
+        return HeritageAvatar.colorsFor(person.name,
+            deceased: person.memory != null, brightness: brightness);
+      });
 }
 
 /// The part of the tree near the screen. Cards, round pictures or soft shapes;
@@ -223,6 +235,7 @@ class _TreeWindowState extends State<TreeWindow> {
               ink: colors.text,
               accent: colors.accent,
               ground: colors.surface,
+              brightness: dark ? Brightness.dark : Brightness.light,
               scaler: MediaQuery.textScalerOf(context)),
         ),
       );
@@ -444,7 +457,7 @@ class TreeLinesPainter extends CustomPainter {
         final actual = drawn.plan.cells[id]?.card ?? card.height;
         final below = drawn.below[id];
         if (below != null && below.isNotEmpty) {
-          var fromY = math.min(card.bottom, card.top + actual + 3);
+          var fromY = math.min(card.bottom, card.top + actual + 6);
           for (var i = 0; i < below.length; i++) {
             final toY = card.bottom + 12 + 60 * i + 5;
             if (toY > fromY) {
@@ -526,6 +539,7 @@ class TreeFarPainter extends CustomPainter {
     required this.accent,
     required this.ground,
     required this.scaler,
+    this.brightness = Brightness.light,
     this.lit,
   });
 
@@ -534,7 +548,70 @@ class TreeFarPainter extends CustomPainter {
   final double scale;
   final Color soft, ink, accent, ground;
   final TextScaler scaler;
+  final Brightness brightness;
   final Set<String>? lit;
+
+  /// Soft person tint from [HeritageAvatar.colorsFor] (warm stone for deceased).
+  @visibleForTesting
+  Color dotColorForTest(TreePerson person) =>
+      HeritageAvatar.colorsFor(
+        person.name,
+        deceased: person.memory != null,
+        brightness: brightness,
+      ).$1;
+
+  double _dotRadius(Rect rect) => math.min(rect.width, rect.height) * .42;
+
+  TextPainter _measureWords(String words) => TextPainter(
+        textDirection: TextDirection.ltr,
+        textScaler: TextScaler.noScaling,
+        text: TextSpan(
+            text: words,
+            style: AppTheme.editorial.copyWith(
+                fontSize: math.min(scaler.scale(14), 20) / scale,
+                fontWeight: FontWeight.w700,
+                color: ink)),
+      )..layout();
+
+  Rect? _placeYouBox(String id, Rect card, TextPainter text) {
+    final radius = _dotRadius(card);
+    final pad = 6 / scale;
+    final boxW = text.width + 16 / scale;
+    final boxH = text.height + 4 / scale;
+    final halfW = boxW / 2;
+    final halfH = boxH / 2;
+    final candidates = <Offset>[
+      Offset(card.center.dx, card.center.dy - radius - halfH - pad),
+      Offset(card.center.dx + radius + halfW + pad, card.center.dy),
+      Offset(card.center.dx - radius - halfW - pad, card.center.dy),
+      Offset(card.center.dx, card.center.dy + radius + halfH + pad),
+    ];
+    for (final center in candidates) {
+      final box = Rect.fromCenter(center: center, width: boxW, height: boxH);
+      final blocked = drawn.grid.cardsIn(box).any((otherId) {
+        if (otherId == id) return false;
+        final other = drawn.people[otherId];
+        if (other == null || other.isAddPlace) return false;
+        return box.overlaps(drawn.plan.cards[otherId]!);
+      });
+      if (!blocked) return box;
+    }
+    // A dense family may leave no free spot. The person's semantics remain
+    // available; do not cover another relative just to repeat the You label.
+    return null;
+  }
+
+  /// Exposed for layout tests verifying the "You" pill avoids other dots.
+  @visibleForTesting
+  Rect? youLabelRectForTest(String id) {
+    final person = drawn.people[id];
+    final card = drawn.plan.cards[id];
+    if (person == null || card == null || person.you == null) return null;
+    final text = _measureWords(person.you!);
+    final box = _placeYouBox(id, card, text);
+    text.dispose();
+    return box;
+  }
 
   Map<String, (Rect, int)> get branches {
     final all = <String, (Rect, int)>{};
@@ -559,46 +636,56 @@ class TreeFarPainter extends CustomPainter {
           Paint()..color = soft.withValues(alpha: .55));
     }
     final card = Paint();
+    final ring = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2 / scale;
     for (final id in drawn.grid.cardsIn(area)) {
       final person = drawn.people[id]!;
       if (person.isAddPlace) continue;
       final rect = drawn.plan.cards[id]!;
+      final radius = _dotRadius(rect);
       final on = lit?.contains(person.personId) ?? false;
-      card.color = person.focus || person.you != null || on
-          ? accent
-          : Color.alphaBlend(
-              ink.withValues(alpha: lit == null ? .28 : .12), ground);
-      canvas.drawCircle(rect.center, math.min(rect.width, rect.height) * .42, card);
+      final (bg, fg) = drawn._colorsFor(id, brightness);
+      if (person.focus || person.you != null || on) {
+        card.color = accent;
+        canvas.drawCircle(rect.center, radius, card);
+      } else {
+        card.color = lit == null ? bg : bg.withValues(alpha: .35);
+        ring.color = fg.withValues(alpha: lit == null ? .35 : .14);
+        canvas
+          ..drawCircle(rect.center, radius, card)
+          ..drawCircle(rect.center, radius, ring);
+      }
     }
     for (final MapEntry(key: name, value: (rect, count)) in named.entries) {
       _words(canvas, '$name · $count', rect.center);
     }
     for (final MapEntry(key: id, value: person) in drawn.people.entries) {
       if (person.you != null) {
-        final card = drawn.plan.cards[id]!;
-        _words(canvas, person.you!, card.bottomCenter + Offset(0, 14 / scale));
+        final rect = drawn.plan.cards[id]!;
+        final text = _measureWords(person.you!);
+        final box = _placeYouBox(id, rect, text);
+        if (box != null) _paintBox(canvas, text, box);
+        text.dispose();
       }
     }
   }
 
   void _words(Canvas canvas, String words, Offset middle) {
-    final text = TextPainter(
-      textDirection: TextDirection.ltr,
-      textScaler: TextScaler.noScaling,
-      text: TextSpan(
-          text: words,
-          style: AppTheme.editorial.copyWith(
-              fontSize: math.min(scaler.scale(14), 20) / scale,
-              fontWeight: FontWeight.w700,
-              color: ink)),
-    )..layout();
+    final text = _measureWords(words);
     final box = Rect.fromCenter(
-        center: middle, width: text.width + 16 / scale, height: text.height);
+        center: middle,
+        width: text.width + 16 / scale,
+        height: text.height + 4 / scale);
+    _paintBox(canvas, text, box);
+    text.dispose();
+  }
+
+  void _paintBox(Canvas canvas, TextPainter text, Rect box) {
     canvas.drawRRect(
         RRect.fromRectAndRadius(box, Radius.circular(10 / scale)),
         Paint()..color = ground);
-    text.paint(canvas, box.topLeft + Offset(8 / scale, 0));
-    text.dispose();
+    text.paint(canvas, box.topLeft + Offset(8 / scale, 2 / scale));
   }
 
   /// A screen reader hears who is near the screen. The whole family is in the
@@ -624,6 +711,7 @@ class TreeFarPainter extends CustomPainter {
       oldDelegate.area != area ||
       oldDelegate.scale != scale ||
       oldDelegate.ink != ink ||
+      oldDelegate.brightness != brightness ||
       !setEquals(oldDelegate.lit, lit);
 
   @override

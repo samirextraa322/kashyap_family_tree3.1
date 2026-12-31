@@ -5,7 +5,6 @@ import 'package:flutter/rendering.dart';
 
 import '../localization/launch_copy.dart';
 import '../theme/app_theme.dart';
-import '../widgets/look/app_icon.dart';
 import 'tree_layout.dart';
 import 'tree_look_helpers.dart';
 
@@ -368,6 +367,20 @@ class RenderTreeCanvas extends RenderBox
       final data = child.parentData! as _SlotData;
       if (data.part != TreePart.card) {
         cutouts.add((data.offset & child.size).inflate(4));
+      } else {
+        final face = plan.cells[data.id]?.face ?? 0;
+        if (face > 0) {
+          final wordsTop = data.offset.dy + face + 2;
+          final cardBottom = data.offset.dy + child.size.height;
+          if (wordsTop < cardBottom) {
+            cutouts.add(Rect.fromLTRB(
+              data.offset.dx + 4,
+              wordsTop,
+              data.offset.dx + child.size.width - 4,
+              cardBottom + 3,
+            ));
+          }
+        }
       }
       child = data.nextSibling;
     }
@@ -438,7 +451,7 @@ class RenderTreeCanvas extends RenderBox
       if (card == null) continue;
       final actual = plan.cells[entry.key]?.card ?? card.height;
       final rects = entry.value..sort((a, b) => a.top.compareTo(b.top));
-      var fromY = math.min(card.bottom, card.top + actual + 3);
+      var fromY = math.min(card.bottom, card.top + actual + 6);
       for (final rect in rects) {
         final toY = rect.top + pillInset;
         if (toY > fromY) {
@@ -657,6 +670,10 @@ TreeLine touchFacesSideways(TreeLine line, TreePlan plan) {
   return TreeLine(line.kind, line.from, line.to, clean, waiting: line.waiting);
 }
 
+@visibleForTesting
+TreeLine touchBottomWordsForTest(TreeLine line, TreePlan plan) =>
+    _touchBottomWords(line, plan);
+
 /// Extends a single-parent vertical descent line up from the row's bottom edge
 /// to right below that person's own words when a taller neighbour (such as an
 /// "In memory" or "You" badge) stretched the row height.
@@ -670,7 +687,7 @@ TreeLine _touchBottomWords(TreeLine line, TreePlan plan) {
   if ((p0.dy - from.bottom).abs() > 1 || (p0.dx - p1.dx).abs() > 1) {
     return line;
   }
-  final wordsBottom = math.min(from.bottom, from.top + actual + 3);
+  final wordsBottom = math.min(from.bottom, from.top + actual + 6);
   if (wordsBottom >= p0.dy) return line;
   return TreeLine(
     line.kind,
@@ -757,26 +774,6 @@ class TreeEdges extends StatelessWidget {
               colors.background,
               colors.background.withValues(alpha: 0),
             ])),
-        child: Align(
-          alignment: onLeft ? Alignment.centerLeft : Alignment.centerRight,
-          child: Container(
-            width: 26,
-            height: 36,
-            margin: const EdgeInsets.symmetric(horizontal: 3),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-                color: colors.surface,
-                borderRadius: BorderRadius.circular(13),
-                boxShadow: [
-                  BoxShadow(
-                      color: colors.shadow.withValues(alpha: .2),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2))
-                ]),
-            child: AppIcon(onLeft ? AppGlyph.back : AppGlyph.next,
-                size: 18, color: colors.text),
-          ),
-        ),
       ),
     );
   }
@@ -1178,21 +1175,35 @@ class TreeBandsPainter extends CustomPainter {
     )..layout();
   }
 
+  double _labelFontSize(double scale, TreeBand band) {
+    if (forPicture) return 13.0;
+    final desired = (13.0 / scale).clamp(13.0, 56.0);
+    if (sideways) return desired;
+    final bandCap = math.max(13.0, (band.end - band.start) * 0.4);
+    return math.min(desired, bandCap);
+  }
+
+  double _viewScale() {
+    if (forPicture) return 1.0;
+    final s = view.storage;
+    return math.sqrt(s[0] * s[0] + s[1] * s[1]).clamp(0.01, 4.0);
+  }
+
   /// Exact padded rects where band labels sit, so lines can be clipped around them.
   List<Rect> labelRects(Size size) {
     if (plan.bands.isEmpty) return const [];
-    final scale = forPicture ? 1.0 : view.getMaxScaleOnAxis().clamp(0.01, 4.0);
+    final scale = _viewScale();
     final seen = forPicture
         ? (Offset.zero & size)
         : MatrixUtils.inverseTransformRect(view, Offset.zero & viewport);
     const pad = 10.0;
-    final labelFontSize = forPicture ? 13.0 : (13.0 / scale).clamp(13.0, 20.0);
     final out = <Rect>[];
     for (var i = 0; i < plan.bands.length; i++) {
       final band = plan.bands[i];
       final tones = generationBandColors(band.delta, dark: dark);
       final labelText = _textForBand(i, band);
-      final painter = _layoutLabel(labelText, Color(tones.label), labelFontSize);
+      final painter =
+          _layoutLabel(labelText, Color(tones.label), _labelFontSize(scale, band));
       if (sideways) {
         final top = math.min(pad, seen.top + pad);
         final bottom = math.max(size.height - pad, seen.bottom - pad);
@@ -1229,15 +1240,15 @@ class TreeBandsPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (plan.bands.isEmpty) return;
-    final scale = forPicture ? 1.0 : view.getMaxScaleOnAxis().clamp(0.01, 4.0);
+    final scale = _viewScale();
     final seen = forPicture
         ? (Offset.zero & size)
         : MatrixUtils.inverseTransformRect(view, Offset.zero & viewport);
     const pad = 10.0;
-    final labelFontSize = forPicture ? 13.0 : (13.0 / scale).clamp(13.0, 20.0);
     final radius = Radius.circular(sideways ? 20 : 24);
     for (var i = 0; i < plan.bands.length; i++) {
       final band = plan.bands[i];
+      final labelFontSize = _labelFontSize(scale, band);
       final tones = generationBandColors(band.delta, dark: dark);
       final bg = Color(tones.bg);
       final labelColor = Color(tones.label);

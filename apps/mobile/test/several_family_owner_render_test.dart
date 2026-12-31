@@ -181,7 +181,7 @@ void main() {
           if (entry.key == 'profile') {
             expect(
                 find.widgetWithText(
-                    TextButton, ne ? 'अर्कोमा जोडिनुहोस्' : 'Join another'),
+                    TextButton, ne ? 'अर्को परिवारमा जोडिनुहोस्' : 'Join another'),
                 findsOneWidget);
             expect(
                 find.widgetWithText(FilledButton,
