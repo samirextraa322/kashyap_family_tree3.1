@@ -1,3 +1,4 @@
+import { SeveralBackfillService } from '../../src/database/several-backfill.service';
 import { Test, TestingModule } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
 import { Role } from '@kashyap/contracts';
@@ -24,6 +25,10 @@ export async function familyFixture(dbName: string) {
   await app.init();
   const db = moduleRef.get(DatabaseService);
   await assertDatabaseIsolation(db, iso.dbName);
+  // Exercise the real readiness path before tests explicitly enable several families.
+  const backfills = moduleRef.get(SeveralBackfillService);
+  await backfills.tick();
+  await backfills.tick();
   const branchId: string = (
     await db.query(
       "INSERT INTO branches (code, name_nepali, name_english) VALUES ('B-FAM1','परीक्षण','Fictional Branch') RETURNING id",

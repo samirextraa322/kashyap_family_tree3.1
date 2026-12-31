@@ -14,6 +14,7 @@ ENV NODE_ENV=production PORT=3000
 WORKDIR /app
 COPY --from=build --chown=node:node /runtime/ ./
 COPY --chown=node:node database/migrations/ ./database/migrations/
+COPY --chown=node:node database/backfills/ ./database/backfills/
 COPY --chown=node:node LICENSE NOTICE ./
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/* \
