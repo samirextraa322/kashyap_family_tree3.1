@@ -1,3 +1,4 @@
+import { birthDateAtAge } from './helpers/date-fixture';
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -222,10 +223,7 @@ describe('E3-7 RELATIVES visibility on the live graph (PostgreSQL/HTTP)', () => 
   describe('minor lock (E1-2): a minor cannot widen a field to RELATIVES', () => {
     const on = { minAge: { enforcementEnabled: true, years: 16 } };
     const off = { minAge: { enforcementEnabled: false, years: 16 } };
-    const ymd = (years: number, plusDays: number) => {
-      const d = new Date(Date.now() + (5 * 60 + 45) * 60000 + plusDays * 86400000);
-      return `${String(d.getUTCFullYear() - years).padStart(4, '0')}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
-    };
+    const ymd = (years: number, plusDays: number) => birthDateAtAge(years, plusDays);
     async function dobAccount(dob: string): Promise<string> {
       const id = (await db.query('INSERT INTO user_accounts (phone_number,is_phone_verified) VALUES ($1,true) RETURNING id', [`+97798${Math.floor(10000000 + Math.random() * 90000000)}`])).rows[0].id;
       (module.get(ProfileService) as unknown as { appConfig: unknown }).appConfig = off;

@@ -7,6 +7,8 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { loadAppConfig } from './platform/config/app-config';
 import { apiDocsEnabled } from './platform/config/api-docs';
 import { processRole } from './platform/runtime/process-role';
+import { requestQueryBudget } from './database/request-query-budget';
+import { applyRequestParsers, originAllowed } from './platform/security/request-settings';
 import { applyHttpSecurity } from './platform/security/http-security';
 
 async function bootstrap() {
@@ -14,34 +16,13 @@ async function bootstrap() {
   if (processRole() === 'worker') {
     throw new Error('ROLE=worker must start main.worker.js, not the HTTP server');
   }
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false });
   const appConfig = loadAppConfig();
   applyHttpSecurity(app, appConfig);
   app.enableShutdownHooks(['SIGINT', 'SIGTERM']);
-  app.useBodyParser('json', { limit: '16mb' });
-
-  const defaultOrigins = [
-    'http://localhost:3000',
-    'http://127.0.0.1:3000',
-    'http://localhost:3001',
-    'http://127.0.0.1:3001',
-    'http://localhost:3002',
-    'http://127.0.0.1:3002',
-  ];
-
-  const allowedOrigins = appConfig.corsOrigins ?? defaultOrigins;
-
-  const isOriginAllowed = (origin: string | undefined): boolean => {
-    if (!origin) return true; // Non-browser / server-to-server
-    if (allowedOrigins.includes(origin)) return true;
-    if (process.env.NODE_ENV !== 'production') {
-      // In dev and test environments, allow any localhost or 127.0.0.1 port
-      if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
-        return true;
-      }
-    }
-    return false;
-  };
+  applyRequestParsers(app);
+  app.use(requestQueryBudget);
+  const isOriginAllowed = (origin: string | undefined): boolean => originAllowed(origin, appConfig);
 
   // Reject cookie mutations before CORS can turn an untrusted origin into a generic error.
   app.use(cookieOriginMiddleware(isOriginAllowed));

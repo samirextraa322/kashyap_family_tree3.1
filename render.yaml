@@ -30,8 +30,11 @@ services:
       # Admin website address, e.g. https://your-project.vercel.app (README step 7)
       - key: CORS_ORIGINS
         sync: false
+      # Main pool 4 + lazy media journal pool 2 = 6 connections per ROLE=all process.
       - key: DB_POOL_MAX
         value: "4"
+      - key: PUSH_MAX_PARALLEL_BATCHES
+        value: "1"
       - key: SEED_ADMINS
         value: "false"
       # The test server keeps the first family's five reference branches. Leave unset on any other server.
@@ -41,6 +44,10 @@ services:
       # Database and cache (owner pastes these; never commit them)
       - key: DATABASE_URL
         sync: false
+      # Stable chat namespace; DATABASE_URL still determines the actual Postgres database.
+      # Existing services: apply to every old process before rolling out namespace fallback changes.
+      - key: DB_NAME
+        value: kashyap-staging
       # TLS (staging, option B): DATABASE_URL ends with ?uselibpqcompat=true&sslmode=require,
       # which encrypts but does not verify the server certificate. Do NOT set DB_SSL_CA_FILE
       # together with sslmode (the app refuses to start). Before real data, switch to verified

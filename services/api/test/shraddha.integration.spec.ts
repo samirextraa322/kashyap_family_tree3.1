@@ -329,13 +329,16 @@ describe('SHRADDHA remembrance (PostgreSQL)', () => {
   });
 
   it('a person marked as passed away gets no birthday notice, even one already prepared', async () => {
-    const born = `1970-${today.slice(5) === '02-29' ? '02-28' : today.slice(5)}`;
+    // Fixed non-fixture birthday: unrelated January 1 birthdays must not affect this assertion.
+    const birthdayDay = '2027-05-10';
+    const born = '1970-05-10';
     await f.db.query('UPDATE persons SET birth_date_ad=$2 WHERE id=$1', [id.sib, born]);
     const birthdays = new BirthdayService(f.db, audit, f.moduleRef.get(KinshipReadPort), circles,
-      loadAppConfig({ ...process.env, BIRTHDAY_NOTIFICATIONS_ENABLED: 'true' }), () => at(today, 9));
-    await birthdays.materializeToday(at(today, 7));
+      loadAppConfig({ ...process.env, BIRTHDAY_NOTIFICATIONS_ENABLED: 'true' }), () => at(birthdayDay, 9));
+    expect(await birthdays.materializeToday(at(birthdayDay, 7))).toBe(1);
     await f.db.query("UPDATE persons SET living_status='DECEASED' WHERE id=$1", [id.sib]);
-    expect(await birthdays.emitDue(at(today, 9))).toBe(0);
+    expect(await birthdays.emitDue(at(birthdayDay, 9))).toBe(0);
+    expect((await f.db.query('SELECT status FROM birthday_occurrences WHERE person_id=$1', [id.sib])).rows).toEqual([{ status: 'SKIPPED' }]);
     expect((await birthdays.upcoming({ id: user.son, roles: [Role.VERIFIED_MEMBER] } as never, '30')).items.map((i) => i.personId)).not.toContain(id.sib);
     await f.db.query("UPDATE persons SET living_status='LIVING' WHERE id=$1", [id.sib]);
   });

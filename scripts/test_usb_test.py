@@ -16,7 +16,7 @@ class UsbBuildTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 usb.inspect_badging(bad)
 
-    def test_source_admits_only_the_existing_exact_ci_memory_cap(self):
+    def test_source_requires_committed_gradle_cap(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             subprocess.run(['git', 'init', '-q', str(root)], check=True)
@@ -31,7 +31,8 @@ class UsbBuildTests(unittest.TestCase):
             git('commit', '-qm', 'synthetic fixture')
             self.assertIsNone(usb.verify_build_source(root))
             props.write_text('org.gradle.jvmargs=-Xmx3G -XX:MaxMetaspaceSize=1G -XX:ReservedCodeCacheSize=256m\nandroid.useAndroidX=true\n')
-            self.assertEqual(usb.verify_build_source(root)['purpose'], 'existing CI memory cap')
+            with self.assertRaisesRegex(ValueError, 'committed application source'):
+                usb.verify_build_source(root)
             props.write_text(props.read_text().replace('true', 'false'))
             with self.assertRaises(ValueError):
                 usb.verify_build_source(root)

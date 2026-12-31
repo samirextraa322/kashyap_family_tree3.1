@@ -1,6 +1,6 @@
 /**
  * COM-03 / D-09 (pending owner sign-off): community reaction settings.
- * Defaults keep today's behaviour: a "like" toggle whose counts every viewer sees in post lists.
+ * Defaults keep today's behaviour: a "like" toggle whose counts only the author and moderators see.
  */
 export const COMMUNITY_REACTION_TYPES = ['like', 'namaste'] as const;
 export type CommunityReactionType = (typeof COMMUNITY_REACTION_TYPES)[number];

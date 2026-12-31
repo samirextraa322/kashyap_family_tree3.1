@@ -7,6 +7,7 @@ import { loadAppConfig } from '../src/platform/config/app-config';
 /** E0-5: chat sockets are pushed by change signals, with a slow resync and a degraded poll. */
 class FakeWs extends EventEmitter {
   readyState = 1; bufferedAmount = 0;
+  ping = jest.fn(() => { this.emit('pong'); });
   send = jest.fn(); close = jest.fn(); terminate = jest.fn();
   frame(value: unknown) { this.emit('message', Buffer.from(JSON.stringify(value)), false); }
 }
@@ -45,6 +46,19 @@ async function join(ctx: ReturnType<typeof setup>, conversation = 'c1') {
 describe('E0-5 chat push', () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());
+
+  it('14: terminates a half-open socket after a missed pong and clears heartbeat on close', async () => {
+    const ctx=setup();await join(ctx);
+    ctx.ws.ping.mockImplementation(()=>undefined);
+    await jest.advanceTimersByTimeAsync(30_000);
+    expect(ctx.ws.ping).toHaveBeenCalledTimes(1);
+    expect(ctx.ws.terminate).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(30_000);
+    expect(ctx.ws.terminate).toHaveBeenCalledTimes(1);
+    ctx.ws.emit('close');ctx.ws.ping.mockClear();
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(ctx.ws.ping).not.toHaveBeenCalled();
+  });
 
   it('coalesces a burst of 50 signals into at most 2 snapshots per socket', async () => {
     const ctx = setup(); await join(ctx);

@@ -44,7 +44,7 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       await this.client.connect();
     } catch (err) {
       this.isConnected = false;
-      if (process.env.NODE_ENV === 'production') {
+      if (['production', 'staging'].includes(process.env.NODE_ENV || '')) {
         this.logger.error(`FATAL: Redis connection failed in production: ${err.message}`, err.stack);
         throw new Error(`Production Redis connection failed: ${err.message}`);
       } else {
@@ -126,7 +126,7 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   }
 
   async flushall(): Promise<void> {
-    if (process.env.NODE_ENV === 'production') {
+    if (['production', 'staging'].includes(process.env.NODE_ENV || '')) {
       throw new Error('FLUSHALL is strictly forbidden in production');
     }
     if (this.client && this.isConnected) {

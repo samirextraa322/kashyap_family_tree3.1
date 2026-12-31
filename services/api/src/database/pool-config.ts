@@ -5,7 +5,8 @@ import type { ConnectionOptions } from 'tls';
  * TLS and pool sizing for hosted Postgres (e.g. Supabase session pooler).
  * DB_SSL_CA_FILE: PEM CA bundle; enables verified TLS. Do not also put sslmode in
  *   DATABASE_URL, because pg lets the URL's sslmode override this option.
- * DB_POOL_MAX: free hosted poolers allow few connections (default 20).
+ * DB_POOL_MAX: main connections (default 20); the lazy media journal reserves up to 2 more.
+ * Total per process is DB_POOL_MAX + 2, multiplied by processes during rolling deploys.
  */
 export function databaseSsl(env: NodeJS.ProcessEnv = process.env,
   read: (path: string) => string = p => readFileSync(p, 'utf8')): ConnectionOptions | undefined {

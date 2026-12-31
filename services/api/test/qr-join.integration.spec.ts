@@ -1,3 +1,4 @@
+import { freezeDate, yearsBefore } from './helpers/date-fixture';
 import { Test } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -30,6 +31,8 @@ import { assertDatabaseIsolation, createDisposableDatabase, DisposableDatabase }
 
 type Account = AuthenticatedUser & { token: string; email: string };
 const GONE = { status: 404, response: { errorCode: 'QR_CODE_UNAVAILABLE' } };
+// Session expiry is checked by PostgreSQL's real clock, even when an age-policy test freezes Date.
+const sessionClock = Date.now.bind(Date);
 const FROM = { ip: '127.0.0.1', userAgent: 'test-phone' };
 
 describe('QR-JOIN: a relative shows a code, both phones show one number, and the person beside them is in', () => {
@@ -59,7 +62,7 @@ describe('QR-JOIN: a relative shows a code, both phones show one number, and the
       await db.query('UPDATE user_accounts SET person_id=$1 WHERE id=$2', [options.personId, user.id]);
       await db.query('UPDATE persons SET claimed_user_id=$1,is_claimed=TRUE WHERE id=$2', [user.id, options.personId]);
     }
-    const session = await app.get(SessionRepository).createSession({ userId: user.id, refreshTokenHash: randomUUID(), devicePlatform: 'web', expiresAt: new Date(Date.now() + 3600000) });
+    const session = await app.get(SessionRepository).createSession({ userId: user.id, refreshTokenHash: randomUUID(), devicePlatform: 'web', expiresAt: new Date(sessionClock() + 3600000) });
     const token = app.get(JwtService).sign({ sub: user.id, sid: session.id, tokenType: 'access' },
       { secret: getJwtSecret(), issuer: JWT_ISSUER, audience: JWT_AUDIENCE, algorithm: JWT_ALGORITHM, expiresIn: '15m' });
     return { id: user.id, email, token, personId: options.personId, roles: [role], roleAssignments: [{ role, branchId: branch }], branchIds: [branch], sessionId: session.id, phoneNumber: phone } as unknown as Account;
@@ -504,7 +507,9 @@ describe('QR-JOIN: a relative shows a code, both phones show one number, and the
   });
 
   it('is for adults: refuses anybody who may be under 18, and asks whenever the birth date is unknown', async () => {
-    const years = (n: number) => `${new Date().getFullYear() - n}-01-01`;
+    // Nepal is already in 2027 while UTC is still in 2026. Timers remain real for PostgreSQL.
+    freezeDate('2026-12-31T20:45:00Z');
+    const years = (n: number) => yearsBefore(n, new Date('2027-01-01T00:00:00Z'));
     const teen = await family({ birth_date_ad: years(17) });
     await expect(service.show(teen.sita, { personId: teen.hari })).rejects.toMatchObject({ response: { errorCode: 'RELATIVE_INVITE_NOT_POSSIBLE' } });
     const adult = await family({ birth_date_ad: years(50) });
@@ -524,6 +529,8 @@ describe('QR-JOIN: a relative shows a code, both phones show one number, and the
     await db.query("UPDATE user_accounts SET unlinked_profile=jsonb_set(unlinked_profile,'{personalProfile,birthDate}',$2::jsonb) WHERE id=$1", [young.id, JSON.stringify({ calendar: 'AD', value: years(17) })]);
     await expect(service.askAsMember(young, { token: own.token, ofAge: true })).rejects.toMatchObject({ status: 403, response: { code: 'MINOR_NOT_ALLOWED' } });
   });
+
+  afterEach(() => jest.useRealTimers());
 
   /** Asks for the email on this session, reads the captured code and sends it back. */
   async function addEmail(email: string, token: string) {

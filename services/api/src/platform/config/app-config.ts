@@ -28,6 +28,8 @@ const BOOLEAN_FLAGS = [
   'COMMUNITY_REACTION_COUNTS_PUBLIC', 'CHAT_BREAK_GLASS_ENABLED',
   'COMMUNITY_POSTS_AUTO_PUBLISH', 'SHRADDHA_REMINDERS_ENABLED', 'RELATIVE_INVITES_ENABLED', 'QR_JOIN_ENABLED', 'FAMILIES_START_ENABLED',
   'FAMILIES_CONNECT_ENABLED', 'FAMILY_SEVERAL_ENABLED',
+  'FAMILY_BRANCHES_ENABLED', 'FAMILY_CODE_JOIN_ENABLED', 'FAMILY_CODE_TREE_HIDE_MINORS',
+  'FAMILY_DISTANT_JOIN_ENABLED', 'API_DOCS_ENABLED', 'SEED_REFERENCE_BRANCHES',
 ] as const;
 
 /** Flags that must never be on in a deployed environment. */
@@ -199,7 +201,7 @@ export function loadAppConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     minAge: { enforcementEnabled: env.MIN_AGE_ENFORCEMENT_ENABLED === 'true', years: data.MIN_AGE_YEARS ?? 16 },
     auth: { accessInvites: { enforced: accessInvitesEnforced, hashKey: accessInviteHashKey } },
     chat: { resyncSeconds: data.CHAT_RESYNC_SECONDS ?? 60, degradedPollSeconds: data.CHAT_DEGRADED_POLL_SECONDS ?? 5, authRecheckSeconds: data.CHAT_AUTH_RECHECK_SECONDS ?? 10 },
-    push: { batchSize: data.PUSH_BATCH_SIZE ?? 500, maxParallelBatches: data.PUSH_MAX_PARALLEL_BATCHES ?? 4,
+    push: { batchSize: data.PUSH_BATCH_SIZE ?? 500, maxParallelBatches: data.PUSH_MAX_PARALLEL_BATCHES ?? (databasePoolMax(env) <= 4 ? 1 : 4),
       idleIntervalMs: data.NOTIFICATION_IDLE_INTERVAL_MS ?? 5000, backlogIntervalMs: data.NOTIFICATION_BACKLOG_INTERVAL_MS ?? 250 },
     analytics: { enabled: analyticsEnabled, hashKey: analyticsHashKey, retentionDays: data.ANALYTICS_RETENTION_DAYS ?? 395 },
     calendar: { reminderEdgesEnabled: env.CALENDAR_REMINDER_EDGES_ENABLED === 'true' },

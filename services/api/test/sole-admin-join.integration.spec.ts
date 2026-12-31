@@ -1,3 +1,5 @@
+import { freezeDate } from './helpers/date-fixture';
+import { claimDecidableAlone } from '../src/database/repositories/addition-reviewers';
 import { randomUUID } from 'crypto';
 import { Role } from '@kashyap/contracts';
 import { syncFamilyAdminRoles, startMembership } from '../src/database/repositories/families';
@@ -262,6 +264,16 @@ describe('SOLO-50: a single admin decides alone', () => {
   });
 
   describe('“this is me” without an invitation', () => {
+    it('SOLO-50: a BS-only child still needs two people despite an adult claimant date', async () => {
+      const f = await soloFamily();
+      await t.db.query('UPDATE persons SET birth_date_ad=NULL,birth_year_bs=2075,is_minor_protected=FALSE WHERE id=$1', [f.spot]);
+      const c = await f.claim(f.spot);
+      freezeDate('2026-12-31T20:45:00Z');
+      try {
+        expect(await claimDecidableAlone(t.db, c.id, f.owner.userId)).toBe(false);
+      } finally { jest.useRealTimers(); }
+    });
+
     it('one admin’s yes is enough', async () => {
       const f = await soloFamily();
       const c = await f.claim(f.spot);

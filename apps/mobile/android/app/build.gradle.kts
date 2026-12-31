@@ -25,7 +25,10 @@ val releaseKeyPassword = releaseInput("keyPassword", "KASHYAP_ANDROID_KEY_PASSWO
 val releaseStoreFile = releaseStorePath?.let { rootProject.file(it) }
 val devPreview = providers.environmentVariable("KASHYAP_DEV_PREVIEW").orNull == "true"
 val previewTarget = providers.gradleProperty("target").orNull.orEmpty().replace('\\', '/').lowercase().contains("dev_preview")
-val previewDefines = providers.gradleProperty("dart-defines").orNull.orEmpty().split(",").filter { it.isNotBlank() }.map { String(Base64.getDecoder().decode(it)) }.any { it.substringBefore("=") in setOf("ENABLE_DEV_PREVIEW", "ENABLE_DEV_FULL_STACK") }
+val previewDefines = providers.gradleProperty("dart-defines").orNull.orEmpty().split(",").filter { it.isNotBlank() }.map {
+    try { String(Base64.getDecoder().decode(it)) }
+    catch (_: IllegalArgumentException) { throw GradleException("dart-defines must contain base64-encoded KEY=value entries") }
+}.any { it.substringBefore("=") in setOf("ENABLE_DEV_PREVIEW", "ENABLE_DEV_FULL_STACK") && it.substringAfter("=", "") != "false" }
 val usbTest = providers.environmentVariable("KASHYAP_USB_TEST").orNull == "true"
 val internalPreview = providers.environmentVariable("KASHYAP_INTERNAL_PREVIEW").orNull == "true"
 val releaseConfigurationValid =

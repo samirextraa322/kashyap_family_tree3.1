@@ -1,3 +1,4 @@
+import { birthDateAtAge, freezeDate } from './helpers/date-fixture';
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -81,17 +82,15 @@ describe('Unlinked personal onboarding with real PostgreSQL', () => {
   it('AC-IAM-08-1/2: with enforcement on, a 15y364d DOB is a 422 with no write; exactly 16 saves and sets min_age_attested_at', async () => {
     const original = (service as any).appConfig;
     (service as any).appConfig = { minAge: { enforcementEnabled: true, years: 16 } };
-    const npt = new Date(Date.now() + (5 * 60 + 45) * 60000);
-    const ymd = (y: number, d: Date) => `${String(d.getUTCFullYear() - y).padStart(4, '0')}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
-    const turns16Today = ymd(16, npt);
-    const under = ymd(16, new Date(npt.getTime() + 86400000)); // turns 16 tomorrow
+    freezeDate('2028-02-28T20:45:00Z');
+    const turns16Today = birthDateAtAge(16, 0);
+    const under = birthDateAtAge(16, 1); // one day younger than the cutoff
     try {
-      expect(npt.getUTCMonth() === 1 && npt.getUTCDate() === 29).toBe(false); // avoid leap-day flake; covered by unit tests
       await expect(service.completePersonalProfile(userId, { ...body, birthDate: { calendar: 'AD', value: under } })).rejects.toMatchObject({ status: 422 });
       expect((await db.query('SELECT unlinked_profile, min_age_attested_at FROM user_accounts WHERE id=$1', [userId])).rows[0]).toMatchObject({ unlinked_profile: expect.not.objectContaining({ personalProfile: expect.anything() }), min_age_attested_at: null });
       await service.completePersonalProfile(userId, { ...body, birthDate: { calendar: 'AD', value: turns16Today } });
       expect((await db.query('SELECT min_age_attested_at FROM user_accounts WHERE id=$1', [userId])).rows[0].min_age_attested_at).not.toBeNull();
-    } finally { (service as any).appConfig = original; }
+    } finally { (service as any).appConfig = original; jest.useRealTimers(); }
   });
   it('with enforcement off (default) an under-age DOB is saved and not attested', async () => {
     const today = new Date().toISOString().slice(0, 10);

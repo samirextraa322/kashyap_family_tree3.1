@@ -38,7 +38,7 @@ import { AccessInvitesService } from './access-invites/access-invites.service';
 import { AccessInviteImportService } from './access-invites/access-invite-import.service';
 import { ProfileModule } from '../profile/profile.module';
 
-const isProd = process.env.NODE_ENV === 'production';
+const isProd = ['production', 'staging'].includes(process.env.NODE_ENV || '');
 
 @Global()
 @Module({

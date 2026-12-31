@@ -10,6 +10,17 @@ describe('Separate notification SMS and OTP delivery', () => {
     jest.spyOn((provider as any).logger,'error').mockImplementation(() => undefined);
     return provider;
   }
+  it('2: staging rejects simulated SMS and missing Sparrow credentials but preserves the email pilot',async()=>{
+    const simulated=new TestSmsProviderAdapter();
+    process.env.NODE_ENV='staging';delete process.env.SPARROW_SMS_TOKEN;
+    process.env.AUTH_EMAIL_PILOT_ENABLED='false';
+    await expect(adapter().onModuleInit()).rejects.toThrow('SPARROW_SMS_TOKEN');
+    expect(()=>new TestSmsProviderAdapter()).toThrow();
+    await expect(simulated.sendNotification('fictional','Generic alert')).rejects.toThrow();
+    process.env.AUTH_EMAIL_PILOT_ENABLED='true';
+    await expect(adapter().onModuleInit()).resolves.toBeUndefined();
+    await expect(adapter().sendNotification('fictional','Generic alert')).rejects.toThrow('disabled for the email pilot');
+  });
   it.each(['sendOtp','sendNotification'] as const)('%s sends the correct content over the configured HTTPS form contract', async method => {
     const fetch=jest.spyOn(global,'fetch').mockResolvedValue({ok:true,json:async()=>({response_code:200,message_id:'fictional-receipt'})} as Response);
     const message=method==='sendOtp'?'123456':'प्रशासनिक सूचना उपलब्ध छ। (An official notice is available)';

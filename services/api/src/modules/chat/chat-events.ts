@@ -13,7 +13,18 @@ export const CHAT_SIGNAL_KINDS: readonly ChatSignalKind[] = ['message', 'receipt
 export interface ChatSignal { k: ChatSignalKind; seq?: number }
 
 /** The DB name prefix keeps disposable test databases isolated, like the typing keys. */
-export const chatChannelPrefix = (): string => `chat:${process.env.DB_NAME}:conv:`;
+export function chatNamespace(env: NodeJS.ProcessEnv = process.env): string {
+  if (env.DB_NAME?.trim() && env.DB_NAME.trim() !== 'undefined') return env.DB_NAME.trim();
+  if (env.DATABASE_URL) {
+    try {
+      const name = decodeURIComponent(new URL(env.DATABASE_URL).pathname.slice(1));
+      if (name && name !== 'undefined') return name;
+    } catch { /* Boot validation reports invalid database configuration. */ }
+  }
+  return 'kashyap_db';
+}
+export const chatChannelPrefix = (): string => `chat:${chatNamespace()}:conv:`;
+export const chatTypingKey = (conversationId: string): string => `chat:typing:${chatNamespace()}:${conversationId}`;
 export const chatChannel = (conversationId: string): string => `${chatChannelPrefix()}${conversationId}`;
 
 export function chatSignalPayload(kind: ChatSignalKind, seq?: number): string {
