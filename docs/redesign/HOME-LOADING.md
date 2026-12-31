@@ -84,3 +84,24 @@ Measured from `main()` to the last visible Home card on `kft-JOIN` (`apps/mobile
 | JSON payloads > 20 KB | Decoded synchronously on UI isolate | Decoded via `compute()` (`lib/services/json_decode.dart`) |
 | UI updates while opening moves | Immediate `setState` as each answer arrived | Deferred via `HomePreloader.canApplyResults` until the still moment or after the opening ends |
 
+## Immediate opening start (no logo hold)
+
+Changes to eliminate the ~1 s still logo on cold open while keeping the same total duration (`1.8 s`), `2.5 s` Home wait limit, `6 s` wall-clock deadline, reduced-motion skip, and screen-reader hiding:
+
+1. **One batched prefs read before `runApp` (`lib/main.dart`)**: `SharedPreferencesAsync().getAll(allowList: {'display_theme', 'display_language', 'opening_local_date'})` replaces two separate reads before `runApp` plus a third `display_language` read after `runApp`. `KashyapApp` receives `initialLocale` (no flash of the wrong language or theme). `GenealogyApiService.wakeServer()` starts right after `runApp`.
+2. **Immediate first-frame motion (`lib/widgets/look/opening.dart`, `opening_painter.dart`)**: removed the startup hold (`_ready`, 2-quick-frame wait, 400 ms fallback, and 700 ms `homeIsComing` hold). The first ticker tick advances `16 ms` (`t = 0.016`), and both animations begin their first beat at `t = 0.0` (dot drops in *Passing the light*; bar shoots out in *One line*). Every frame step remains capped at `1/30 s` (`33.3 ms <= 50 ms`). `OpeningPainter` now prepares only the images/glyphs for the active `OpeningKind`, and `OpeningCurtain` resizes the logo decode to `150 * devicePixelRatio`.
+3. **Exact Android launch screen match (`opening_painter.dart`, `opening.dart`)**: background colours match `android/app/src/main/res/values/colors.xml` (`#FFFBF7F3`) and `values-night/colors.xml` (`#FF151110`) exactly (previously `#FBF7F2` / `#161110`). When the phone's launch brightness differs from the app's theme (e.g. light phone, dark app on Android < 12), the background starts at the launch screen colour and blends smoothly over `t = 0.0..0.28` instead of jumping.
+4. **Staged Home build (`lib/screens/home_dashboard.dart`)**: while an ancestor `OpeningCurtain` is actively playing, Home builds section by section via `SliverList.list` (Stage 0: header + Coming up; Stage 1: My family; After completion: Elder story + Family news + Card of the day + Our roots). This delegate retains keyed card state as earlier rows change and still constructs elements lazily. Dismissing the curtain early (tap/deadline/reduced motion) completes all stages immediately. Outside an active curtain, Home still builds all sections on frame 1.
+
+| Metric | Before | After |
+| --- | --- | --- |
+| Prefs round-trips before/after `runApp` | 2 before + 1 after (`display_language`) | **1 batched read** before `runApp` |
+| Time to first movement (`lamps` / `line`) | 400–700 ms hold | **0 ms** (first tick, `t = 0.016`) |
+| Longest Home build piece (`test/home_loading_test.dart`) | `118.1 ms` (`118056 us`, single frame) | **`64.2 ms`** (`64202 us`, staged) |
+| Max animation jump during 500 ms fake long build | held at `0` then `33.3 ms` | **`33.3 ms`** (`<= 50 ms`) |
+| Background jump (light phone, dark app) | instant jump `#FBF7F3` → `#161110` | exact `#FBF7F3` on frame 0, blends to `#151110` by `t = 0.28` |
+
+
+### Review limitation (1 January 2027)
+
+Restored the keyed list delegate to preserve card state when earlier rows change. Below-fold sections now wait until curtain completion: `canApplyResults` becoming true at the still moment does not hold the animation still during subsequent layout frames. Regression assertions cover both contracts in `home_loading_test.dart`. These assertions have not been executed: the prescribed Flutter analyze command was refused because the SDK cache is read-only; no workaround was attempted. The earlier timing numbers above are builder measurements, not measurements verified by this review. The fake 500 ms pump verifies capped animation-clock steps, not an actual 500 ms build or uninterrupted rendered motion. Actual frame timing, Android icon alignment, and 320 px / 200% text rendering still need runtime verification.

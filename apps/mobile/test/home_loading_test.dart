@@ -665,6 +665,247 @@ void main() {
     expect(familyAfter, familyBefore);
   });
 
+  testWidgets(
+      'Home builds section by section behind the curtain, never jumps >50ms, and finishes complete',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 2000);
+    addTearDown(tester.view.reset);
+    final server = _PretendServer();
+    final api = server.api(token: _jwt('acct-staged'));
+    addTearDown(api.dispose);
+    final preloader = HomePreloader.of(api);
+
+    // Prime warm cache so every Home section has data on frame 0.
+    await api.lastSeen.put('/profile/me', {
+      'id': 'u-1',
+      'personId': 'p-maya',
+      'avatarAssetId': null,
+      'onboarding': {
+        'required': true,
+        'completed': true,
+        'familyStatus': 'LINKED',
+      },
+      'personalProfile': {'fullName': 'Maya Adhikari'},
+      'person': {
+        'id': 'p-maya',
+        'primaryNameEnglish': 'Maya Adhikari',
+        'primaryNameNepali': 'माया अधिकारी',
+      },
+    });
+    await api.lastSeen.put('/genealogy/people/p-maya', {
+      'id': 'p-maya',
+      'primaryNameEnglish': 'Maya Adhikari',
+      'primaryNameNepali': 'माया अधिकारी',
+      'livingStatus': 'LIVING',
+      'parents': <Object>[],
+      'spouses': <Object>[],
+      'children': <Object>[],
+      'siblings': <Object>[],
+    });
+    await api.lastSeen.put('/community/posts?limit=2', {
+      'items': [
+        {
+          'id': 'post-1',
+          'content': 'Warm family post',
+          'createdAt': _now.toIso8601String(),
+          'authorName': 'Maya Adhikari',
+          'likesCount': 0,
+          'commentsCount': 0,
+          'isLiked': false,
+        }
+      ],
+      'nextCursor': null,
+    });
+
+    // Measure single-frame (un-staged) Home build first.
+    final fullWatch = Stopwatch()..start();
+    await tester.pumpWidget(_wrapHome(Scaffold(
+      body: HomeDashboard(
+        api: api,
+        useSliverList: true,
+        now: () => _now,
+        directory: const [],
+        elderQuestionSource: _NullElderSource(),
+        treeGapStore: MemoryTreeGapDismissalStore(),
+        onPerson: (_) {},
+        onTree: (_) {},
+        onCalendar: () {},
+        onNotices: () {},
+        onCulture: () {},
+        onProfile: () {},
+      ),
+    )));
+    fullWatch.stop();
+    await tester.pumpWidget(const SizedBox.shrink());
+
+    // Now measure staged Home build behind an active OpeningCurtain.
+    final curtainKey = GlobalKey<OpeningCurtainState>();
+    final watch = Stopwatch()..start();
+    await tester.pumpWidget(_wrapHome(OpeningCurtain(
+      key: curtainKey,
+      session: OpeningSession(kind: OpeningKind.lamps),
+      onCanApplyWork: preloader.setCanApplyResults,
+      child: Scaffold(
+        body: HomeDashboard(
+          api: api,
+          useSliverList: true,
+          now: () => _now,
+          directory: const [],
+          elderQuestionSource: _NullElderSource(),
+          treeGapStore: MemoryTreeGapDismissalStore(),
+          onPerson: (_) {},
+          onTree: (_) {},
+          onCalendar: () {},
+          onNotices: () {},
+          onCulture: () {},
+          onProfile: () {},
+        ),
+      ),
+    )));
+    watch.stop();
+    var longestStageUs = watch.elapsedMicroseconds;
+
+    // Stage 0: header + Coming up built; below-fold sections deferred.
+    expect(find.byKey(const ValueKey('home-header')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-section-nextInFamily')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('home-section-myFamily')), findsNothing);
+    expect(find.byKey(const ValueKey('home-feed-top')), findsNothing);
+    expect(find.byKey(const ValueKey('home-section-culture')), findsNothing);
+
+    final painter = tester
+        .widgetList<CustomPaint>(find.byType(CustomPaint))
+        .map((w) => w.painter)
+        .whereType<OpeningPainter>()
+        .single;
+
+    // Track worst single-frame animation jump across the whole opening,
+    // including a fake 500ms frame while moving.
+    var prev = painter.time.value * 1.8;
+    var maxJump = 0.0;
+    final sw1 = Stopwatch()..start();
+    await tester.pump(const Duration(milliseconds: 16));
+    sw1.stop();
+    if (sw1.elapsedMicroseconds > longestStageUs) {
+      longestStageUs = sw1.elapsedMicroseconds;
+    }
+    var cur = painter.time.value * 1.8;
+    expect(cur, greaterThan(0));
+    if (cur - prev > maxJump) maxJump = cur - prev;
+    prev = cur;
+
+    // Stage 1: My family built while moving; feed & roots wait for completion.
+    expect(find.byKey(const ValueKey('home-section-myFamily')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-feed-top')), findsNothing);
+
+    // Fake long build frame (500ms) while moving.
+    await tester.pump(const Duration(milliseconds: 500));
+    cur = painter.time.value * 1.8;
+    if (cur - prev > maxJump) maxJump = cur - prev;
+    prev = cur;
+
+    for (var elapsed = 0; elapsed < 2200; elapsed += 16) {
+      if (find.byKey(const Key('opening-curtain')).evaluate().isEmpty) break;
+      final sw = Stopwatch()..start();
+      await tester.pump(const Duration(milliseconds: 16));
+      sw.stop();
+      if (sw.elapsedMicroseconds > longestStageUs) {
+        longestStageUs = sw.elapsedMicroseconds;
+      }
+      cur = painter.time.value * 1.8;
+      if (cur - prev > maxJump) maxJump = cur - prev;
+      prev = cur;
+      if (find.byKey(const Key('opening-curtain')).evaluate().isNotEmpty) {
+        expect(find.byKey(const ValueKey('home-feed-top')), findsNothing,
+            reason: 'Below-fold sections must not build during the final motion');
+        expect(find.byKey(const ValueKey('home-section-culture')), findsNothing);
+      }
+    }
+
+    expect(maxJump, lessThanOrEqualTo(0.05));
+    expect(find.byKey(const Key('opening-curtain')), findsNothing);
+    // Home is completely built once the curtain finishes.
+    await tester.pump();
+    expect(find.byKey(const ValueKey('home-section-myFamily')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-feed-top')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-section-culture')), findsOneWidget);
+    // Async rows before a card can change its index. Without the delegate's
+    // key lookup Flutter discards that card's state instead of moving it.
+    final homeSliver = tester.widget<SliverList>(find.byType(SliverList));
+    final delegate = homeSliver.delegate as SliverChildBuilderDelegate;
+    expect(
+      delegate.findIndexByKey(const ValueKey('home-section-culture')),
+      isNotNull,
+      reason: 'Home cards retain state when earlier rows change',
+    );
+    // ignore: avoid_print
+    print('HOME_BUILD_MEASUREMENT full_us=${fullWatch.elapsedMicroseconds} '
+        'longest_stage_us=$longestStageUs '
+        'max_anim_jump_ms=${(maxJump * 1000).toStringAsFixed(1)}');
+  });
+
+  testWidgets('tapping curtain early completes remaining Home sections at once',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 2000);
+    addTearDown(tester.view.reset);
+    final server = _PretendServer();
+    final api = server.api(token: _jwt('acct-tap'));
+    addTearDown(api.dispose);
+    final preloader = HomePreloader.of(api);
+
+    await tester.pumpWidget(_wrapHome(OpeningCurtain(
+      session: OpeningSession(kind: OpeningKind.line),
+      onCanApplyWork: preloader.setCanApplyResults,
+      child: Scaffold(
+        body: HomeDashboard(
+          api: api,
+          useSliverList: true,
+          now: () => _now,
+          directory: const [],
+          elderQuestionSource: _NullElderSource(),
+          treeGapStore: MemoryTreeGapDismissalStore(),
+          onPerson: (_) {},
+          onTree: (_) {},
+          onCalendar: () {},
+          onNotices: () {},
+          onCulture: () {},
+          onProfile: () {},
+        ),
+      ),
+    )));
+    expect(find.byKey(const ValueKey('home-section-culture')), findsNothing);
+    await tester.tap(find.byKey(const Key('opening-curtain')));
+    await tester.pump();
+    expect(find.byKey(const Key('opening-curtain')), findsNothing);
+    expect(find.byKey(const ValueKey('home-section-myFamily')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-feed-top')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-section-culture')), findsOneWidget);
+  });
+
+  testWidgets('initialLocale renders saved language on frame 1 with no flash',
+      (tester) async {
+    final api = _PretendServer().api();
+    addTearDown(api.dispose);
+    await tester.pumpWidget(KashyapApp(
+      apiService: api,
+      initialToken: _jwt('acct-ne'),
+      initialLocale: const Locale('ne'),
+      initialThemeMode: ThemeMode.light,
+      openingPicture: false,
+    ));
+    // First frame already in Nepali, without waiting for async prefs read.
+    expect(api.pushLanguage, 'ne');
+    expect(
+      Localizations.localeOf(tester.element(find.byType(Scaffold).first)),
+      const Locale('ne'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('प्रोफाइल'), findsOneWidget);
+    expect(find.text('Profile'), findsNothing);
+  });
+
   test('benchmark: 300ms pretend server completes core first view in 2 rounds',
       () async {
     final server = _PretendServer(delay: const Duration(milliseconds: 300));
