@@ -7,7 +7,7 @@ import { ConflictException, ServiceUnavailableException } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { Role } from '@kashyap/contracts';
 import type { DatabaseService } from '../../database/database.service';
-import { endMembership, startMembership } from '../../database/repositories/families';
+import { allowSeveralFamiliesInTx, endMembership, rethrowSeveralFamiliesGuardError, startMembership } from '../../database/repositories/families';
 import type { UserRepository } from '../../database/repositories/user.repository';
 import { readPersonalProfile } from '../profile';
 
@@ -127,8 +127,13 @@ export async function joinAccountToPerson(tx: PoolClient, users: UserRepository,
   } else {
     await tx.query('UPDATE user_accounts SET person_id=$1,updated_at=NOW() WHERE id=$2', [person.id, userId]);
   }
-  await tx.query('UPDATE persons SET claimed_user_id=$1,is_claimed=true,version=version+1,updated_at=NOW() WHERE id=$2', [userId, person.id]);
-  await startMembership(tx, userId, person.id);
+  await allowSeveralFamiliesInTx(tx);
+  try {
+    await tx.query('UPDATE persons SET claimed_user_id=$1,is_claimed=true,version=version+1,updated_at=NOW() WHERE id=$2', [userId, person.id]);
+    await startMembership(tx, userId, person.id);
+  } catch (error) {
+    rethrowSeveralFamiliesGuardError(error);
+  }
   await users.assignRole(userId, Role.VERIFIED_MEMBER, person.branch_id, grantedBy, tx);
   if (familyCodeJoinEnabled()) {
     const taken = (await tx.query<{ id: string; account_id: string; code_id: string }>(

@@ -4,6 +4,7 @@ import { branchHidden } from '../../database/repositories/branch-wall';
 import { highestRole } from '../auth';
 import { isLivingMinor, MinorFacts } from '../../common/privacy/known-minor';
 import { assertLifeDates, isoDay } from './life-dates';
+import { validatePersonNames } from './validate-person-names';
 import {
   Injectable,
   NotFoundException,
@@ -501,6 +502,7 @@ export class GenealogyService {
         message: 'A meaningful administrative justification reason is mandatory (minimum 10 characters, non-boilerplate)',
       });
     }
+    validatePersonNames(dto.names, true);
 
     if (this.isDatabaseAvailable) {
       if (!dto.branchId) {
@@ -788,6 +790,7 @@ export class GenealogyService {
         message: 'A detailed justification reason is mandatory for administrative person updates (minimum 10 characters, non-boilerplate)',
       });
     }
+    validatePersonNames(dto.names, false);
 
     if (this.isDatabaseAvailable) {
       const updatedId = await this.db!.transaction(async (client: PoolClient) => {

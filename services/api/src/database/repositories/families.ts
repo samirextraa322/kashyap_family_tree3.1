@@ -14,7 +14,37 @@ import { Role } from '@kashyap/contracts';
 /** The family of everything written before there were families. Migration 146 makes it on every server. */
 export const FIRST_FAMILY_ID = '00000000-0000-4000-8000-000000000001';
 
+/** Transaction-local GUC read by migration 175 release guards. */
+export const SEVERAL_FAMILIES_GUARD_GUC = 'kft.several_families_enabled';
+
 type Queryable = { query(sql: string, params?: unknown[]): Promise<unknown> };
+
+/**
+ * Opens migration 166/175 second-place guards only for the current transaction
+ * when several families is genuinely enabled (flag on and backfills complete).
+ * Never sets connection-wide state and never reads request input.
+ */
+export async function allowSeveralFamiliesInTx(tx: Queryable): Promise<void> {
+  if (!familySqlScopeEnabled()) return;
+  await tx.query('SELECT set_config($1, $2, true)', [SEVERAL_FAMILIES_GUARD_GUC, 'on']);
+}
+
+export function isSeveralFamiliesGuardError(error: unknown): boolean {
+  const pg = error as { code?: string; message?: string } | null;
+  return pg?.code === '23514'
+    && typeof pg.message === 'string'
+    && pg.message.includes('Several family places are not released');
+}
+
+export function rethrowSeveralFamiliesGuardError(error: unknown): never {
+  if (isSeveralFamiliesGuardError(error)) {
+    throw new ConflictException({
+      errorCode: 'SEVERAL_FAMILIES_NOT_ENABLED',
+      message: 'Joining or starting a second family is not enabled right now.',
+    });
+  }
+  throw error;
+}
 
 const MAIN_ADMINS = `('${Role.SUPER_ADMIN}', '${Role.CENTRAL_ADMIN}')`;
 
@@ -219,14 +249,19 @@ export async function startMembership(tx: Queryable, accountId: string, personId
     await syncFamilyAdminRoles(tx, was.account_id, was.family_id);
     await forgetBranchPlaces(tx, was.account_id, was.family_id);
   }
-  await tx.query(
-    `INSERT INTO family_memberships AS m (account_id, family_id, person_id, role)
-     SELECT $1::uuid, p.family_id, p.id, CASE WHEN p.family_id = '${FIRST_FAMILY_ID}' THEN ${firstFamilyRoleSql('$1')} ELSE 'MEMBER' END
-       FROM persons p WHERE p.id = $2
-     ON CONFLICT (account_id, family_id) DO UPDATE SET person_id = EXCLUDED.person_id, status = 'ACTIVE', ended_at = NULL, updated_at = NOW(),
-       role = CASE WHEN m.family_id = '${FIRST_FAMILY_ID}' THEN EXCLUDED.role ELSE m.role END`,
-    [accountId, personId],
-  );
+  await allowSeveralFamiliesInTx(tx);
+  try {
+    await tx.query(
+      `INSERT INTO family_memberships AS m (account_id, family_id, person_id, role)
+       SELECT $1::uuid, p.family_id, p.id, CASE WHEN p.family_id = '${FIRST_FAMILY_ID}' THEN ${firstFamilyRoleSql('$1')} ELSE 'MEMBER' END
+         FROM persons p WHERE p.id = $2
+       ON CONFLICT (account_id, family_id) DO UPDATE SET person_id = EXCLUDED.person_id, status = 'ACTIVE', ended_at = NULL, updated_at = NOW(),
+         role = CASE WHEN m.family_id = '${FIRST_FAMILY_ID}' THEN EXCLUDED.role ELSE m.role END`,
+      [accountId, personId],
+    );
+  } catch (error) {
+    rethrowSeveralFamiliesGuardError(error);
+  }
 }
 
 /** The account has just been taken off this person, so it leaves that family. Its other families stay. */

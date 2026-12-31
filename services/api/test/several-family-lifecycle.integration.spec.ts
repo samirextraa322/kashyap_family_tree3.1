@@ -34,8 +34,7 @@ describe('R5 lifecycle and join choices (fictional families)', () => {
     await f.db.query('INSERT INTO family_memberships(account_id,family_id,person_id) VALUES($1,$2,$3)',[member.userId,a,member.personId]);
     return member;
   };
-  const joinB = (account: string, target: string, fixture=true) => scoped(account,b,()=>identityTransaction(f.db,async tx=>{
-    if (fixture) await tx.query("SET LOCAL kft.several_family_fixture='on'");
+  const joinB = (account: string, target: string) => scoped(account,b,()=>identityTransaction(f.db,async tx=>{
     const {user,person}=await lockAccountAndPerson(tx,account,target);
     if (!user) throw new Error('Missing fictional account');
     assertAccountCanJoin(user); assertPersonAvailable(person);
@@ -84,12 +83,8 @@ describe('R5 lifecycle and join choices (fictional families)', () => {
     const name=async(id:string)=>(await f.db.query<{full_name:string}>('SELECT full_name FROM person_names WHERE person_id=$1',[id])).rows.map(n=>n.full_name);
     expect(await name(target)).toEqual(['Fictional Beta']);
     await f.db.query("UPDATE person_names SET full_name='Fictional Changed' WHERE person_id=$1",[member.personId]);
-    // Fixture-only second-place release: the production barrier remains closed.
     const service=f.app.get(FamiliesService);
-    const original=f.db.transaction.bind(f.db);
-    const spy=jest.spyOn(f.db,'transaction').mockImplementation(work=>original(async tx=>{await tx.query("SET LOCAL kft.several_family_fixture='on'");return work(tx);}));
-    try { await call(issuerToken,'post',`/family-code-join/admin/requests/${waiting.body.id}/decide`,b,{decision:'APPROVE'}).expect(200); }
-    finally { spy.mockRestore(); }
+    await call(issuerToken,'post',`/family-code-join/admin/requests/${waiting.body.id}/decide`,b,{decision:'APPROVE'}).expect(200);
     expect(await name(target)).toEqual(['Fictional Alpha']);
     expect((await f.db.query('SELECT avatar_asset_id FROM persons WHERE id=$1',[target])).rows[0].avatar_asset_id).toBe(copiedPhoto);
     expect((await f.db.query('SELECT join_profile FROM family_code_join_requests WHERE id=$1',[waiting.body.id])).rows[0].join_profile).toBeNull();
@@ -175,13 +170,9 @@ describe('R5 lifecycle and join choices (fictional families)', () => {
   });
   it('T06/T12: two starts create one new family and keep A pin, name and role',async()=>{
     const member=await memberA(),key=randomUUID(),service=f.app.get(FamiliesService),body={clientRequestId:key,nameEnglish:'Fictional New Family'};
-    const original=f.db.transaction.bind(f.db);
-    const spy=jest.spyOn(f.db,'transaction').mockImplementation(work=>original(async tx=>{await tx.query("SET LOCAL kft.several_family_fixture='on'");return work(tx);}));
-    let created:string;
-    try {
-      const results=await Promise.all([scoped(member.userId,a,()=>service.start(member.userId,body)),scoped(member.userId,a,()=>service.start(member.userId,body))]);
-      expect(results[0].familyId).toBe(results[1].familyId);created=results[0].familyId;
-    } finally {spy.mockRestore();}
+    const results=await Promise.all([scoped(member.userId,a,()=>service.start(member.userId,body)),scoped(member.userId,a,()=>service.start(member.userId,body))]);
+    expect(results[0].familyId).toBe(results[1].familyId);
+    const created=results[0].familyId;
     expect((await f.db.query('SELECT person_id FROM user_accounts WHERE id=$1',[member.userId])).rows[0].person_id).toBe(member.personId);
     expect((await f.db.query('SELECT full_name FROM person_names WHERE person_id=$1',[member.personId])).rows[0].full_name).toBe('Fictional Alpha');
     expect((await f.db.query("SELECT family_id FROM family_memberships WHERE account_id=$1 AND status='ACTIVE'",[member.userId])).rows).toHaveLength(2);
@@ -200,13 +191,9 @@ describe('R5 lifecycle and join choices (fictional families)', () => {
     const member=await memberA(),target=await personB(),token=await f.token(member.userId);
     const phone=(await f.db.query('SELECT phone_number FROM user_accounts WHERE id=$1',[member.userId])).rows[0].phone_number as string;
     const invitation=await call(issuerToken,'post','/person-invitations',b,{creationKey:randomUUID(),personId:target,recipient:{channel:'PHONE',value:phone},reason:'Fictional exact place invitation'}).expect(201);
-    const original=f.db.transaction.bind(f.db);
-    const spy=jest.spyOn(f.db,'transaction').mockImplementation(work=>original(async tx=>{await tx.query("SET LOCAL kft.several_family_fixture='on'");return work(tx);}));
-    try {
-      const responses=await Promise.all([call(token,'post','/person-invitations/redeem',undefined,{token:invitation.body.token,joinProfile:{copyFromFamilyId:a}}),call(token,'post','/person-invitations/redeem',undefined,{token:invitation.body.token,joinProfile:{copyFromFamilyId:a}})]);
-      expect(responses.map(r=>r.status)).toEqual([201,201]);
-      expect(responses.map(r=>r.body.alreadyRedeemed).sort()).toEqual([false,true]);
-    } finally {spy.mockRestore();}
+    const responses=await Promise.all([call(token,'post','/person-invitations/redeem',undefined,{token:invitation.body.token,joinProfile:{copyFromFamilyId:a}}),call(token,'post','/person-invitations/redeem',undefined,{token:invitation.body.token,joinProfile:{copyFromFamilyId:a}})]);
+    expect(responses.map(r=>r.status)).toEqual([201,201]);
+    expect(responses.map(r=>r.body.alreadyRedeemed).sort()).toEqual([false,true]);
     expect((await f.db.query('SELECT full_name FROM person_names WHERE person_id=$1',[target])).rows[0].full_name).toBe('Fictional Alpha');
     expect((await f.db.query('SELECT person_id FROM user_accounts WHERE id=$1',[member.userId])).rows[0].person_id).toBe(member.personId);
     expect((await f.db.query("SELECT id FROM family_memberships WHERE account_id=$1 AND family_id=$2 AND status='ACTIVE'",[member.userId,b])).rows).toHaveLength(1);
@@ -253,10 +240,7 @@ describe('R5 lifecycle and join choices (fictional families)', () => {
       return f.app.get(ProfileService).removePhoto(member.userId);
     });
     expect((await f.db.query('SELECT retention_status FROM media_assets WHERE id=$1',[asset])).rows[0].retention_status).toBe('ACTIVE');
-    const original=f.db.transaction.bind(f.db);
-    const spy=jest.spyOn(f.db,'transaction').mockImplementation(work=>original(async tx=>{await tx.query("SET LOCAL kft.several_family_fixture='on'");return work(tx);}));
-    try {await call(issuerToken,'post',`/family-code-join/admin/requests/${waiting.body.id}/decide`,b,{decision:'APPROVE'}).expect(200);}
-    finally {spy.mockRestore();}
+    await call(issuerToken,'post',`/family-code-join/admin/requests/${waiting.body.id}/decide`,b,{decision:'APPROVE'}).expect(200);
     expect((await f.db.query('SELECT avatar_asset_id FROM persons WHERE id=$1',[target])).rows[0].avatar_asset_id).toBe(asset);
     expect((await f.db.query('SELECT avatar_asset_id FROM persons WHERE id=$1',[member.personId])).rows[0].avatar_asset_id).toBeNull();
   });

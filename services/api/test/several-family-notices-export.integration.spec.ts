@@ -137,7 +137,7 @@ describe('T09/T11-T13 source-family notices and own export',()=>{
   await t.db.transaction(async tx=>{await tx.query("SET LOCAL kft.several_family_fixture='on'");await tx.query('UPDATE persons SET claimed_user_id=$1,is_claimed=true WHERE id=$2',[member.userId,from]);await tx.query('INSERT INTO family_memberships(account_id,family_id,person_id) VALUES($1,$2,$3)',[member.userId,b.family,from]);});
   const merge=async(stays:string,goes:string)=>scoped(b.family,async actor=>{
     const versions=(await t.db.query('SELECT id,version FROM persons WHERE id=ANY($1::uuid[])',[[stays,goes]])).rows;
-    return t.db.transaction(async tx=>{await tx.query("SET LOCAL kft.several_family_fixture='on'");return t.f.app.get(DuplicateService).mergePersons({survivingPersonId:stays,mergedPersonId:goes,justificationReason:'Fictional duplicate review',survivingPersonVersion:versions.find(r=>r.id===stays)?.version??1,mergedPersonVersion:versions.find(r=>r.id===goes)?.version??1},actor,tx);});
+    return t.db.transaction(async tx=>t.f.app.get(DuplicateService).mergePersons({survivingPersonId:stays,mergedPersonId:goes,justificationReason:'Fictional duplicate review',survivingPersonVersion:versions.find(r=>r.id===stays)?.version??1,mergedPersonVersion:versions.find(r=>r.id===goes)?.version??1},actor,tx));
   },b.who.userId);
   await merge(to,from);
   expect((await t.db.query('SELECT person_id FROM family_memberships WHERE account_id=$1 AND family_id=$2',[member.userId,b.family])).rows[0].person_id).toBe(to);
