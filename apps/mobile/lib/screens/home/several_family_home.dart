@@ -1354,7 +1354,9 @@ class _SeveralFamilyHomeState extends State<SeveralFamilyHome>
     );
   }
 
-  Widget _moreButton(String key, String cursor) => Center(
+  Widget _moreButton(String key, String cursor,
+          {String? labelNe, String? labelEn}) =>
+      Center(
         child: TextButton(
           key: ValueKey('more-$key'),
           style: TextButton.styleFrom(
@@ -1363,7 +1365,10 @@ class _SeveralFamilyHomeState extends State<SeveralFamilyHome>
             shape: const StadiumBorder(),
           ),
           onPressed: _loading.contains(key) ? null : () => _more(key, cursor),
-          child: Text(context.launchText(ne: 'थप हेर्नुहोस्', en: 'More')),
+          child: Text(context.launchText(
+            ne: labelNe ?? 'थप हेर्नुहोस्',
+            en: labelEn ?? 'More',
+          )),
         ),
       );
 
@@ -1380,7 +1385,7 @@ class _SeveralFamilyHomeState extends State<SeveralFamilyHome>
           copy(ne: 'आउने कार्यक्रम', en: 'Coming up'),
           action: TextButton(
             onPressed: widget.onEvents,
-            child: Text(copy(ne: 'सबै हेर्नुहोस्', en: 'See all')),
+            child: Text(copy(ne: 'सबै कार्यक्रम', en: 'All events')),
           ),
         ),
         const SizedBox(height: 4),
@@ -1398,7 +1403,8 @@ class _SeveralFamilyHomeState extends State<SeveralFamilyHome>
         else
           for (final row in rows.whereType<Map>()) _comingDateCard(context, row),
         if (_staleAt == null && part is Map && part['nextCursor'] is String)
-          _moreButton('comingDates', 'datesCursor'),
+          _moreButton('comingDates', 'datesCursor',
+              labelNe: 'थप देखाउनुहोस्', labelEn: 'Show more'),
       ],
     );
   }

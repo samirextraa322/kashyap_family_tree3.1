@@ -78,14 +78,39 @@ class HeritageAvatar extends StatelessWidget {
   static final _spaces = RegExp(r'\s+');
 
   static final _devanagari = RegExp(r'\p{Script=Devanagari}', unicode: true);
+  static final _punctuation = RegExp(r'[^\p{L}\p{M}\p{N}]', unicode: true);
+  static const _honorifics = <String>{
+    'श्री',
+    'श्रीमती',
+    'सुश्री',
+    'स्व',
+    'डा',
+    'mr',
+    'mrs',
+    'ms',
+    'dr',
+    'late',
+  };
 
   /// The first grapheme of the first and last words, or empty without letters.
+  /// Leading honorifics are skipped when another word remains.
   /// In Nepali only the first name's: two letters side by side read as a word.
   static String initialsFor(String name) {
-    final firsts = <String>[];
     // A note in brackets is not part of the name.
     final plain = name.replaceAll(RegExp(r'\([^)]*\)'), ' ');
-    for (final word in plain.split(_spaces)) {
+    final words = <String>[
+      for (final word in plain.split(_spaces))
+        if (word.characters.any((g) => _letter.hasMatch(g))) word,
+    ];
+    if (words.isEmpty) return '';
+    var start = 0;
+    while (start < words.length - 1) {
+      final token = words[start].replaceAll(_punctuation, '').toLowerCase();
+      if (!_honorifics.contains(token)) break;
+      start++;
+    }
+    final firsts = <String>[];
+    for (final word in words.skip(start)) {
       for (final grapheme in word.characters) {
         if (_letter.hasMatch(grapheme)) {
           firsts.add(grapheme);

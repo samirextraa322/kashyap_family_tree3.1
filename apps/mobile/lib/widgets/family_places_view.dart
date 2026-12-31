@@ -236,17 +236,22 @@ class _FamilyPlacesViewState extends State<FamilyPlacesView> {
                   (widget.profile && places.places.isNotEmpty)) ...[
                 Semantics(
                     header: true,
-                    child: Row(children: [
-                      Expanded(
-                          child: Text(
+                    child: Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
                               copy(ne: 'मेरा परिवारहरू', en: 'My families'),
-                              style: Theme.of(context).textTheme.titleLarge)),
-                      if (widget.profile)
-                        TextButton(
-                            onPressed: _busy ? null : _join,
-                            child: Text(copy(
-                                ne: 'अर्कोमा जोडिनुहोस्', en: 'Join another')))
-                    ])),
+                              style: Theme.of(context).textTheme.titleLarge),
+                          if (widget.profile)
+                            TextButton(
+                                onPressed: _busy ? null : _join,
+                                child: Text(copy(
+                                    ne: 'अर्को परिवारमा जोडिनुहोस्',
+                                    en: 'Join another')))
+                        ])),
                 for (final place in places.places) ...[
                   Padding(
                     padding: const EdgeInsets.only(top: 14),
@@ -411,13 +416,13 @@ class FamilyPlaceTitle extends StatelessWidget {
         };
         return InkWell(
             onTap: open,
-            child: Row(children: [
-              if (chosen != null) _FamilyPicture(api: api, place: chosen),
-              const SizedBox(width: 10),
-              Expanded(
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
+            child: LayoutBuilder(builder: (context, box) {
+              final narrow = box.maxWidth /
+                      MediaQuery.textScalerOf(context).scale(1) <
+                  250;
+              final info = Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Text(
                         chosen?.name(context.usesNepali) ??
                             context.launchText(ne: 'परिवार', en: 'Family'),
@@ -432,9 +437,8 @@ class FamilyPlaceTitle extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.bodySmall),
-                  ])),
-              const SizedBox(width: 6),
-              TextButton(
+                  ]);
+              final switchButton = TextButton(
                   onPressed: open,
                   style: TextButton.styleFrom(
                       backgroundColor: context.colors.field,
@@ -442,8 +446,27 @@ class FamilyPlaceTitle extends StatelessWidget {
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     Text(context.launchText(ne: 'बदल्नुहोस्', en: 'Switch')),
                     const Icon(Icons.expand_more, size: 18)
-                  ])),
-            ]));
+                  ]));
+              final headerRow = Row(children: [
+                if (chosen != null) _FamilyPicture(api: api, place: chosen),
+                if (chosen != null) const SizedBox(width: 10),
+                Expanded(child: info),
+                if (!narrow) ...[
+                  const SizedBox(width: 6),
+                  switchButton,
+                ],
+              ]);
+              if (!narrow) return headerRow;
+              return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    headerRow,
+                    const SizedBox(height: 8),
+                    Align(
+                        alignment: Alignment.centerLeft, child: switchButton),
+                  ]);
+            }));
       });
 }
 

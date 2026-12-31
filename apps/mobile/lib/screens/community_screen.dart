@@ -32,6 +32,7 @@ import 'home/home_feed_slivers.dart' show NewFamilyNewsButton;
 import 'social_membership.dart';
 import '../widgets/pull_to_refresh.dart';
 import '../widgets/look/quiet_loading.dart';
+import '../widgets/stale_notice.dart';
 
 class CommunityScreen extends StatefulWidget {
   const CommunityScreen({
@@ -79,6 +80,8 @@ class _CommunityScreenState extends State<CommunityScreen>
   String? _next;
   bool _listLoading = false;
   String? _listError;
+  DateTime? _savedAt;
+  DateTime? _staleAt;
   bool _loadingMore = false;
   bool _moreFailed = false;
   int _more = 0;
@@ -213,7 +216,11 @@ class _CommunityScreenState extends State<CommunityScreen>
     } catch (error) {
       if (!_current || revision != _loadRevision) return;
       // Out of the community, not just out of reach.
-      if (const {401, 403}.contains(failureStatus(error))) await _load();
+      if (const {401, 403}.contains(failureStatus(error))) {
+        await _load();
+      } else if (_posts.isNotEmpty) {
+        setState(() => _staleAt = _savedAt ?? (widget.now?.call() ?? DateTime.now()));
+      }
       return;
     }
     if (!_current || revision != _loadRevision) return;
@@ -222,6 +229,8 @@ class _CommunityScreenState extends State<CommunityScreen>
     final readingBelow = _scroll.hasClients && _scroll.offset > 80;
     setState(() {
       _next = next;
+      _savedAt = widget.now?.call() ?? DateTime.now();
+      _staleAt = null;
       if (readingBelow) {
         _posts = refreshedInPlace(shown, fresh);
         _newer = hasNewPosts(shown, fresh) ? fresh : null;
@@ -308,6 +317,7 @@ class _CommunityScreenState extends State<CommunityScreen>
     _newer = null;
     _next = null;
     _listError = null;
+    _staleAt = null;
     _loadingMore = false;
     _moreFailed = false;
     _more++;
@@ -400,6 +410,8 @@ class _CommunityScreenState extends State<CommunityScreen>
       _loading = false;
       _error = null;
       _noticeKey = null;
+      _savedAt = null;
+      _staleAt = null;
     });
   }
 
@@ -443,6 +455,8 @@ class _CommunityScreenState extends State<CommunityScreen>
         _posts = rows;
         _next = next;
         _newer = null;
+        _savedAt = widget.now?.call() ?? DateTime.now();
+        _staleAt = null;
         _access = SocialAccess.admitted;
         _canCompose = !queue;
         _loading = false;
@@ -467,6 +481,14 @@ class _CommunityScreenState extends State<CommunityScreen>
       }
       if (!_current || revision != _loadRevision) return;
       if (inside && access == SocialAccess.failed) {
+        if (_posts.isNotEmpty) {
+          setState(() {
+            _listLoading = false;
+            _listError = null;
+            _staleAt = _savedAt ?? (widget.now?.call() ?? DateTime.now());
+          });
+          return;
+        }
         setState(() {
           _listLoading = false;
           _listError = context.launchText(
@@ -1495,6 +1517,16 @@ class _CommunityScreenState extends State<CommunityScreen>
                                         style: Theme.of(context)
                                             .textTheme
                                             .bodySmall),
+                                  ),
+                                ),
+                              if (admitted && _staleAt != null)
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                                  child: StaleNotice(
+                                    retryKey: 'community-feed',
+                                    savedAt: _staleAt!,
+                                    onRetry: _load,
                                   ),
                                 ),
                               if (admitted && _listLoading)

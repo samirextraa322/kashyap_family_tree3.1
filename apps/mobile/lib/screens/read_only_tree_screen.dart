@@ -194,8 +194,16 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   /// Cards near, round pictures farther off, soft shapes farthest.
   void _zoomed() {
     if (_openPending || !mounted) return;
-    final level = TreeLevel.at(_transform.value.getMaxScaleOnAxis());
-    if (level != _level) super.setState(() => _level = level);
+    final scale = _transform.value.getMaxScaleOnAxis();
+    final level = TreeLevel.at(scale);
+    final dismissHint =
+        _hints && (_moved || (scale - _fittedScale).abs() > 0.05);
+    if (level != _level || dismissHint) {
+      super.setState(() {
+        _level = level;
+        if (dismissHint) _hints = false;
+      });
+    }
   }
 
   Future<void> _start() async {
@@ -1071,11 +1079,24 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                   right: 88,
                   bottom: 14,
                   child: IgnorePointer(
-                    child: Text(
-                      copy(
-                          ne: 'ठूलो पार्न दुई पटक छुनुहोस्',
-                          en: 'Tap twice to make it bigger'),
-                      style: Theme.of(context).textTheme.bodySmall,
+                    child: Align(
+                      alignment: Alignment.bottomLeft,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: context.colors.background.withValues(alpha: 0.97),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 6),
+                          child: Text(
+                            copy(
+                                ne: 'ठूलो पार्न दुई पटक छुनुहोस्',
+                                en: 'Tap twice to make it bigger'),
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -1984,8 +2005,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   EdgeInsets _margin() {
     final plan = _plan;
     const usual = 240.0;
-    const extraRight = 96.0;
-    const extraBottom = 112.0;
+    const extraRight = 104.0;
+    const extraBottom = 136.0;
     if (plan == null || plan.cards.length < 20) {
       return const EdgeInsets.fromLTRB(
           usual, usual, usual + extraRight, usual + extraBottom);
@@ -2191,6 +2212,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
 
   /// Closer to the place that was tapped, or back to where it opened.
   void _toggleZoom() {
+    if (_hints) super.setState(() => _hints = false);
     if (_transform.value.getMaxScaleOnAxis() > _fittedScale * 1.25) {
       _moved = false;
       _fit();
@@ -2203,6 +2225,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     final viewport =
         _viewportKey.currentContext?.findRenderObject() as RenderBox?;
     if (viewport == null || !viewport.hasSize) return;
+    if (_hints) super.setState(() => _hints = false);
     _moved = true;
     _motion.stop();
     final from = _transform.value.clone();

@@ -369,9 +369,13 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
         const SizedBox(height: 20),
         FilledButton(onPressed: () => Navigator.maybePop(context), child: Text(copy(ne: currentName == null ? 'आफ्नो परिवारमा फर्कनुहोस्' : '$currentNameमा फर्कनुहोस्', en: currentName == null ? 'Go back to your family' : 'Go back to $currentName'))),
         const SizedBox(height: 12),
-        OutlinedButton(onPressed: _busy ? null : _withdraw, child: Text(copy(ne: 'अनुरोध रद्द गर्नुहोस्', en: 'Cancel this request'))),
-        const SizedBox(height: 12),
         TextButton(onPressed: () => setState(() => _previewOpen = true), child: Text(copy(ne: 'परिवार हेर्नुहोस्', en: 'Look around the family'))),
+        const SizedBox(height: 24),
+        TextButton(
+          onPressed: _busy ? null : _withdraw,
+          style: TextButton.styleFrom(foregroundColor: context.colors.muted),
+          child: Text(copy(ne: 'अनुरोध रद्द गर्नुहोस्', en: 'Cancel this request')),
+        ),
       ])),
     ]));
   }
