@@ -17,9 +17,12 @@ describe('SEVERAL hosted runner database recovery', () => {
     const config = {role, severalFamilies: {enabled: true, backfillsReady: false}} as AppConfig;
     const db = {getClient: () => pool.connect()} as unknown as DatabaseService;
     const service = new SeveralBackfillService(db, config);
-    jest.spyOn(service, 'pause').mockResolvedValue();
     services.push(service);
     return {service, config};
+  }
+  async function finish(service: SeveralBackfillService): Promise<void> {
+    for (let n = 0; n < 60; n++) if (await service.tick()) return;
+    throw new Error('Runner did not finish within bounded turns');
   }
   beforeAll(async () => {
     iso = await createDisposableDatabase('several_runner');
@@ -36,7 +39,7 @@ describe('SEVERAL hosted runner database recovery', () => {
     expect(await api.service.tick()).toBe(false);
     expect(severalFamiliesEnabled(api.config)).toBe(false);
     const worker = runner();
-    await worker.service.tick();
+    await finish(worker.service);
     expect((await iso.client.query('SELECT * FROM background_backfill_files')).rowCount).toBe(3);
     expect(await api.service.tick()).toBe(true);
     expect(severalFamiliesEnabled(api.config)).toBe(true);
@@ -51,13 +54,12 @@ describe('SEVERAL hosted runner database recovery', () => {
         INSERT INTO notification_follows(user_id,target_type,target_key,person_id)
         SELECT $1,'PERSON',id::text,id FROM p`, [account]);
     } finally { await iso.client.query('ALTER TABLE notification_follows ENABLE TRIGGER notification_follows_source'); }
-    const worker = runner(); let pauses = 0;
-    jest.spyOn(worker.service, 'pause').mockImplementation(async () => { if (++pauses === 3) throw new Error('simulated interruption'); });
-    await expect(worker.service.tick()).rejects.toThrow('simulated interruption');
+    const worker = runner();
+    await worker.service.tick();
     expect((await iso.client.query('SELECT count(*)::int AS n FROM notification_follows WHERE user_id=$1 AND family_id IS NOT NULL', [account])).rows[0].n).toBe(500);
     expect((await iso.client.query('SELECT * FROM background_backfill_files')).rowCount).toBe(0);
-    jest.spyOn(worker.service, 'pause').mockResolvedValue();
-    await worker.service.tick();
+    // A fresh process resumes the committed batch without a held connection/lock.
+    await finish(runner().service);
     expect((await iso.client.query('SELECT count(*)::int AS n FROM notification_follows WHERE user_id=$1 AND family_id IS NULL', [account])).rows[0].n).toBe(0);
     // Same insert shape as the old binary, after completion.
     const person = (await iso.client.query("INSERT INTO persons(gender,living_status) VALUES('UNKNOWN','LIVING') RETURNING id,family_id")).rows[0];
@@ -74,6 +76,30 @@ describe('SEVERAL hosted runner database recovery', () => {
     expect(inbox.rows[0].family_id).toBe(person.family_id);
   });
 
+
+  it('old writers infer calendar, birthday, chat and both Shraddha sources before recipient insertion', async () => {
+    const account = (await iso.client.query('INSERT INTO user_accounts DEFAULT VALUES RETURNING id')).rows[0].id as string;
+    const person = (await iso.client.query("INSERT INTO persons(gender,living_status) VALUES('UNKNOWN','LIVING') RETURNING id,family_id")).rows[0];
+    const event = (await iso.client.query(`INSERT INTO calendar_events(host_user_id,family_id,title,event_type,audience_scope,starts_at)
+      VALUES($1,$2,'Fictional event','GENERAL_EVENT','INVITED_ONLY',now()) RETURNING id`, [account,person.family_id])).rows[0].id;
+    const birthday = (await iso.client.query(`INSERT INTO birthday_occurrences(person_id,occurrence_year,celebrate_on,due_at)
+      VALUES($1,2027,'2027-01-01',now()) RETURNING id`, [person.id])).rows[0].id;
+    const conversation = (await iso.client.query(`INSERT INTO chat_conversations(created_by,event_id,conversation_type,is_group)
+      VALUES($1,$2,'EVENT',true) RETURNING id`, [account,event])).rows[0].id;
+    const message = (await iso.client.query(`INSERT INTO chat_messages(conversation_id,sender_id,message_text)
+      VALUES($1,$2,'Fictional message') RETURNING id`, [conversation,account])).rows[0].id;
+    const day = (await iso.client.query(`INSERT INTO shraddha_days(person_id,year_bs,calendar,date_ad,entered_by)
+      VALUES($1,2083,'AD','2027-01-01',$2) RETURNING id`, [person.id,account])).rows[0].id;
+    for (const [type,id,action] of [['CALENDAR_EVENT',event,'EVENT_CREATED'],['BIRTHDAY_OCCURRENCE',birthday,'BIRTHDAY'],
+      ['CHAT_MESSAGE',message,'CHAT_MESSAGE_CREATED'],['SHRADDHA',day,'REMEMBRANCE_DAY'],['SHRADDHA',person.id,'REMEMBRANCE_ASK']]) {
+      const outbox = (await iso.client.query(`INSERT INTO audit_outbox(action,entity_type,entity_id)
+        VALUES($1,$2,$3) RETURNING id,family_id`, [action,type,id])).rows[0];
+      expect(outbox.family_id).toBe(person.family_id);
+      const inbox = (await iso.client.query(`INSERT INTO notification_inbox(outbox_id,recipient_user_id,category,action,message,destination)
+        VALUES($1,$2,'WORKFLOW',$3,'Fictional notice','/') RETURNING family_id`, [outbox.id,account,action])).rows[0];
+      expect(inbox.family_id).toBe(person.family_id);
+    }
+  });
 
   it('a legacy writer locking the last pending row cannot cause false completion', async () => {
     const account = (await iso.client.query('INSERT INTO user_accounts DEFAULT VALUES RETURNING id')).rows[0].id as string;
@@ -93,22 +119,18 @@ describe('SEVERAL hosted runner database recovery', () => {
     expect((await iso.client.query('SELECT family_id FROM notification_follows WHERE id=$1', [row])).rows[0].family_id).not.toBeNull();
   });
 
-  it('two worker sessions never overlap; an interrupted lock holder releases ownership', async () => {
+  it('two workers resume persisted progress and release ownership after each turn', async () => {
     const first = runner(); const second = runner();
-    let resume!: () => void; let reached!: () => void;
-    const started = new Promise<void>(resolve => { reached = resolve; });
-    const wait = new Promise<void>(resolve => { resume = resolve; });
-    jest.spyOn(first.service, 'pause').mockImplementationOnce(async () => { reached(); await wait; });
-    const running = first.service.tick();
-    await started;
+    await first.service.tick();
+    const client = await pool.connect();
     try {
+      expect((await client.query('SELECT pg_try_advisory_lock(2027010174) AS locked')).rows[0].locked).toBe(true);
       expect(await second.service.tick()).toBe(false);
-      expect((await iso.client.query('SELECT * FROM background_backfill_files')).rowCount).toBe(0);
-    } finally { resume(); }
-    await running;
-    expect(await second.service.tick()).toBe(true);
+      await client.query('SELECT pg_advisory_unlock(2027010174)');
+    } finally { client.release(); }
+    await finish(second.service);
+    expect(await first.service.tick()).toBe(true);
   });
-
 
   it('another OS process owns the advisory lock until it crashes', async () => {
     const child = fork(resolve(__dirname, 'helpers/several-lock-process.cjs'), [], {stdio: ['ignore','ignore','ignore','ipc']});
@@ -147,14 +169,19 @@ describe('SEVERAL hosted runner database recovery', () => {
       await blocker.query('ROLLBACK'); blocker.release(true); builder.release(true);
     }
     expect((await iso.client.query("SELECT indisvalid FROM pg_index WHERE indexrelid='notification_follows_family_idx'::regclass")).rows[0].indisvalid).toBe(false);
-    await runner().service.tick();
+    await finish(runner().service);
     expect((await iso.client.query("SELECT indisvalid FROM pg_index WHERE indexrelid='notification_follows_family_idx'::regclass")).rows[0].indisvalid).toBe(true);
   });
   it('174 rollback removes bookkeeping and compatibility triggers without deleting user rows', async () => {
     const before = (await iso.client.query('SELECT count(*)::int AS n FROM notification_follows')).rows[0].n;
     const migration = (suffix: string) => readFileSync(resolve(__dirname, '../../../database/migrations/174_background_backfill_files' + suffix + '.sql'), 'utf8');
+    const api = runner('api');
+    await finish(runner().service);
+    expect(await api.service.tick()).toBe(true);
     try {
       await iso.client.query('BEGIN'); await iso.client.query(migration('.down')); await iso.client.query('COMMIT');
+      await expect(api.service.tick()).rejects.toMatchObject({code:'42P01'});
+      expect(severalFamiliesEnabled(api.config)).toBe(false);
       expect((await iso.client.query("SELECT to_regclass('background_backfill_files') AS table_name")).rows[0].table_name).toBeNull();
       expect((await iso.client.query('SELECT count(*)::int AS n FROM notification_follows')).rows[0].n).toBe(before);
     } finally {

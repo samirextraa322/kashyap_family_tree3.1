@@ -15,11 +15,12 @@ export function severalBackfillFiles() {
   // Docker has dist/database two levels below /app instead.
   const folder = resolve(__dirname, '../../database/backfills');
   const sourceFolder = resolve(__dirname, '../../../../database/backfills');
-  const fixedFolder = existsSync(folder) ? folder : sourceFolder;
+  const fixedFolder = [folder, sourceFolder, resolve(process.cwd(), 'database/backfills')].find(candidate => existsSync(candidate));
+  if (!fixedFolder || FILES.some(name => !existsSync(resolve(fixedFolder, name)))) throw new Error('SEVERAL_BACKFILL_MISSING_SQL');
   return FILES.map(name => {
     const sql = readFileSync(resolve(fixedFolder, name), 'utf8');
     return { name, hash: createHash('sha256').update(sql).digest('hex'),
-      statements: sql.replace(/--[^\n]*/g, '').split(';').map(s => s.trim()).filter(Boolean) };
+      statements: sql.replace(/--[^\n]*/g, '').split(';').map(s => s.trim()).filter(s => Boolean(s) && !/^(SET|RESET)\b/i.test(s)) };
   });
 }
 
@@ -30,13 +31,15 @@ export class SeveralBackfillService implements OnApplicationBootstrap, OnModuleD
   private running?: Promise<void>;
   private stopped = false;
   private failures = 0;
+  private workAfter = 0;
   constructor(private readonly db: DatabaseService, @Inject(APP_CONFIG) private readonly config: AppConfig) {}
 
   onApplicationBootstrap(): void {
     if (this.config.severalFamilies.enabled) this.logger.warn('FAMILY_SEVERAL_ENABLED held off until background backfills are complete');
     if (this.db.getIsMemoryDb()) return;
     // Readiness polling also runs on API-only processes. No startup await and no request-path SQL.
-    this.schedule(60_000 + Math.random() * 120_000);
+    this.workAfter = Date.now() + 60_000 + Math.random() * 120_000;
+    this.schedule(5_000);
   }
 
   private schedule(delay: number): void {
@@ -44,11 +47,14 @@ export class SeveralBackfillService implements OnApplicationBootstrap, OnModuleD
     this.timer = setTimeout(() => {
       this.running = this.tick().then(ready => {
         this.failures = 0;
-        if (!ready) this.schedule(30_000 + Math.random() * 30_000);
-      }).catch(() => {
+        this.schedule(ready ? 10_000 : 1_000 + Math.random() * 1_000);
+      }).catch((error: unknown) => {
+        this.setReady(false);
         // Never echo SQL errors, statements, parameters, stacks, or server details.
-        this.logger.warn('SEVERAL_BACKFILL_RETRY: background preparation incomplete');
-        this.schedule(Math.min(3_600_000, 30_000 * 2 ** Math.min(++this.failures, 7)) + Math.random() * 30_000);
+        this.logger.warn(error instanceof Error && error.message === 'SEVERAL_BACKFILL_MISSING_SQL'
+          ? 'SEVERAL_BACKFILL_MISSING_SQL: shipped SQL folder or file is missing'
+          : 'SEVERAL_BACKFILL_RETRY: background preparation incomplete');
+        this.schedule(Math.min(300_000, 30_000 * 2 ** Math.min(++this.failures, 7) + Math.random() * 30_000));
       });
     }, delay);
     this.timer.unref();
@@ -60,64 +66,92 @@ export class SeveralBackfillService implements OnApplicationBootstrap, OnModuleD
     await this.running;
   }
 
-  async pause(): Promise<void> { await new Promise<void>(done => setTimeout(done, 250)); }
+  private setReady(ready: boolean): void {
+    if (ready && !this.config.severalFamilies.backfillsReady && this.config.severalFamilies.enabled)
+      this.logger.log('SEVERAL_BACKFILL_READY: family switch gate opened');
+    this.config.severalFamilies.backfillsReady = ready;
+  }
 
-  /** One session, no BEGIN: concurrent indexes must run in autocommit.
-   * Called by the serial scheduler (and directly by isolated regression tests).
-   */
+  private async limits(client: PoolClient, batch = false): Promise<void> {
+    await client.query("SET lock_timeout = '2s'");
+    await client.query(batch ? "SET statement_timeout = '5s'" : "SET statement_timeout = '30s'");
+  }
+
+  /** One short autocommit turn: at most two batches or one DDL step. */
   async tick(): Promise<boolean> {
-    const files = severalBackfillFiles();
-    const client = await this.db.getClient();
-
+    let client: PoolClient | undefined;
+    let holdsLock = false;
+    let broken = false;
     try {
-      await client.query("SET lock_timeout = '2s'");
-      await client.query("SET statement_timeout = '30s'");
-      const complete = await client.query<{ name: string; content_hash: string }>('SELECT name, content_hash FROM background_backfill_files');
-      const pending = files.filter(f => !complete.rows.some(r => r.name === f.name && r.content_hash === f.hash));
-      if (pending.length === 0) { this.config.severalFamilies.backfillsReady = true; return true; }
-      if (!runsBackgroundJobs({ ROLE: this.config.role }) || this.stopped) return false;
-      const locked = (await client.query<{ locked: boolean }>('SELECT pg_try_advisory_lock($1) AS locked', [LOCK])).rows[0].locked;
-      if (!locked) return false;
-      // Recheck after the lock: another worker may have finished since our first question.
-      for (const file of pending) {
-        if (this.stopped) return false;
-        const done = await client.query('SELECT 1 FROM background_backfill_files WHERE name=$1 AND content_hash=$2', [file.name, file.hash]);
-        if (done.rows.length) continue;
-        for (const statement of file.statements) {
-          if (this.stopped) return false;
-          const index = /^CREATE INDEX CONCURRENTLY IF NOT EXISTS ([a-z_]+)/.exec(statement)?.[1];
-          if (index) await this.repairIndex(client, index);
-          let updated: number;
-          do {
-            const result = await client.query(statement);
-            updated = /^WITH\b/.test(statement) ? result.rowCount ?? 0 : 0;
-            // SKIP LOCKED zero is not proof of completion: probe with bounded lock wait.
-            if (/^WITH\b/.test(statement) && updated === 0) {
-              const drain = await client.query(statement.replace(/ SKIP LOCKED/g, ''));
-              updated = drain.rowCount ?? 0;
-            }
-            await this.pause();
-            if (this.stopped) return false;
-          } while (updated > 0);
+      const files = severalBackfillFiles();
+      client = await this.db.getClient();
+      await this.limits(client);
+      const complete = await client.query<{ name: string; content_hash: string; next_statement: number; completed_at: string | null }>(
+        'SELECT name, content_hash, next_statement, completed_at FROM background_backfill_files');
+      const pending = files.filter(f => !complete.rows.some(r => r.name === f.name && r.content_hash === f.hash && r.completed_at));
+      this.setReady(pending.length === 0);
+      if (!pending.length) return true;
+      if (!runsBackgroundJobs({ ROLE: this.config.role }) || this.stopped || Date.now() < this.workAfter) return false;
+      holdsLock = (await client.query<{ locked: boolean }>('SELECT pg_try_advisory_lock($1) AS locked', [LOCK])).rows[0].locked;
+      if (!holdsLock) return false;
+      const file = pending[0];
+      const progress = await client.query<{ next_statement: number; completed_at: string | null }>(
+        'SELECT next_statement, completed_at FROM background_backfill_files WHERE name=$1 AND content_hash=$2', [file.name, file.hash]);
+      if (progress.rows[0]?.completed_at) return false;
+      const position = progress.rows[0]?.next_statement ?? 0;
+      const statement = file.statements[position];
+      if (!statement) throw new Error('Invalid backfill progress');
+      const index = /^CREATE INDEX CONCURRENTLY IF NOT EXISTS ([a-z_]+)/.exec(statement)?.[1];
+      if (index && await this.repairIndex(client, index)) return false;
+      const batch = /^WITH\b/.test(statement);
+      await this.limits(client, batch);
+      const result = await client.query(statement);
+      if (batch && (result.rowCount ?? 0) > 0) return false;
+      if (batch) {
+        // A cheap existence check avoids repeating an empty update scan. Locked rows
+        // remain visible here, so SKIP LOCKED cannot falsely complete a statement.
+        const source = statement.slice(statement.indexOf('(') + 1, statement.indexOf(')\nUPDATE'))
+          .replace(/ORDER BY[\s\S]*$/i, '');
+        await this.limits(client, true);
+        const left = await client.query<{ remaining: boolean }>(`SELECT EXISTS (${source}) AS remaining`);
+        if (left.rows[0]?.remaining) {
+          await this.limits(client, true);
+          await client.query(statement.replace(/ SKIP LOCKED/g, ''));
+          return false;
         }
-        await client.query(`INSERT INTO background_backfill_files(name,content_hash) VALUES($1,$2)
-          ON CONFLICT(name) DO UPDATE SET content_hash=EXCLUDED.content_hash, completed_at=now()`, [file.name, file.hash]);
       }
-      // A separate read next tick activates this process and API peers identically.
+      await this.limits(client);
+      await client.query(`INSERT INTO background_backfill_files(name,content_hash,next_statement,completed_at) VALUES($1,$2,$3,CASE WHEN $4 THEN now() ELSE NULL END)
+        ON CONFLICT(name) DO UPDATE SET content_hash=EXCLUDED.content_hash, next_statement=EXCLUDED.next_statement, completed_at=EXCLUDED.completed_at`,
+        [file.name, file.hash, position + 1, position + 1 === file.statements.length]);
       return false;
+    } catch (error) {
+      broken = true;
+      this.setReady(false);
+      throw error;
     } finally {
-      // Destroy this session even on failure: no leaked lock or changed timeout in the request pool.
-      client.release(true);
+      if (client) {
+        try {
+          await this.limits(client);
+          if (holdsLock) await client.query('SELECT pg_advisory_unlock($1)', [LOCK]);
+          await client.query('RESET lock_timeout');
+          await client.query('RESET statement_timeout');
+        } catch { broken = true; }
+        client.release(broken || undefined);
+      }
     }
   }
 
-  private async repairIndex(client: PoolClient, name: string): Promise<void> {
+  private async repairIndex(client: PoolClient, name: string): Promise<boolean> {
     const result = await client.query<{ indisvalid: boolean }>(
       'SELECT i.indisvalid FROM pg_index i WHERE i.indexrelid=to_regclass($1)', [name]);
     if (result.rows[0]?.indisvalid === false) {
       // Identifier comes only from the closed, shipped manifest; never from the database or input.
       if (!/^[a-z_]+$/.test(name)) throw new Error('Invalid manifest index');
+      await this.limits(client);
       await client.query(`DROP INDEX CONCURRENTLY IF EXISTS "${name}"`);
+      return true;
     }
+    return false;
   }
 }
