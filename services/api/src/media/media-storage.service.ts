@@ -64,7 +64,7 @@ export class MediaStorageService implements OnModuleDestroy {
   }
   private key(bucket: string, fileName: string) {
     if (bucket === 'private-community' && /^community_[a-f0-9-]{36}\.mp4$/.test(fileName)) return `${bucket}/${fileName}`;
-    if (!['private-profiles', 'private-chat', 'private-derivatives', 'private-community', 'private-events'].includes(bucket) || !/^(avatar|attachment|derivative|community|event|evidence)_[a-f0-9-]{36}\.(png|jpg|webp|pdf|m4a)$/.test(fileName)) throw new NotFoundException('Invalid media location');
+    if (!['private-profiles','private-family-pictures', 'private-chat', 'private-derivatives', 'private-community', 'private-events'].includes(bucket) || !/^(avatar|attachment|derivative|community|event|evidence)_[a-f0-9-]{36}\.(png|jpg|webp|pdf|m4a)$/.test(fileName)) throw new NotFoundException('Invalid media location');
     if (fileName.startsWith('evidence_') && bucket !== 'private-profiles') throw new NotFoundException('Invalid media location');
     if (fileName.startsWith('event_') && bucket !== 'private-events') throw new NotFoundException('Invalid media location');
     return `${bucket}/${fileName}`;
@@ -104,7 +104,7 @@ export class MediaStorageService implements OnModuleDestroy {
     return createHash('sha256').update(JSON.stringify([this.s3?'s3':'local',this.bucket||this.root,process.env.MEDIA_S3_ENDPOINT||'aws',this.legacyRoot||null,this.legacyPrefix||null])).digest('hex');
   }
   async inventoryPage(cursor:any=null) {
-    const prefixes=['private-profiles','private-chat','private-derivatives','private-community','private-events'];
+    const prefixes=['private-profiles','private-chat','private-derivatives','private-community','private-events','private-family-pictures'];
     const index=cursor?.index||0;
     if(!Number.isInteger(index)||index<0||index>=prefixes.length)throw new Error('Invalid inventory cursor');
     const bucket=prefixes[index],objects:any[]=[];
@@ -124,7 +124,7 @@ export class MediaStorageService implements OnModuleDestroy {
         const root=await fs.realpath(this.root),real=await fs.realpath(directory);
         if(real!==path.join(root,...bucketDirectories(bucket)))throw new Error('Unsafe inventory directory');
         handle=await fs.opendir(directory);const names:string[]=[];
-        for await(const entry of handle){if(index===0&&['chat','derivatives','community','events'].includes(entry.name))continue;if(entry.name<=(cursor?.after||''))continue;names.push(entry.name);names.sort();if(names.length>101)names.pop();}
+        for await(const entry of handle){if(index===0&&['chat','derivatives','community','events','family-pictures'].includes(entry.name))continue;if(entry.name<=(cursor?.after||''))continue;names.push(entry.name);names.sort();if(names.length>101)names.pop();}
         handle=undefined;
         for(const name of names.slice(0,100)){
           const location=path.join(directory,name),stat=await fs.lstat(location);let managed=stat.isFile()&&!stat.isSymbolicLink();
@@ -154,7 +154,7 @@ export class MediaStorageService implements OnModuleDestroy {
         await fs.mkdir(path.dirname(location), { recursive: true, mode: 0o700 });
         const directory = await fs.realpath(path.dirname(location));
         const root = await fs.realpath(this.root);
-        if (directory !== root && directory !== path.join(root, 'chat') && directory !== path.join(root, 'derivatives') && directory !== path.join(root, 'community') && directory !== path.join(root, 'events')) throw new Error('Unsafe storage directory');
+        if (directory !== path.join(root, ...bucketDirectories(bucket))) throw new Error('Unsafe storage directory');
         await fs.writeFile(location, buffer, { flag: 'wx', mode: 0o600 });
       }
       return await finish(location);
@@ -208,6 +208,7 @@ export class MediaStorageService implements OnModuleDestroy {
 }
 
 function bucketDirectories(bucket: string): string[] {
+  if (bucket === 'private-family-pictures') return ['family-pictures'];
   if (bucket === 'private-chat') return ['chat'];
   if (bucket === 'private-derivatives') return ['derivatives'];
   if (bucket === 'private-community') return ['community'];

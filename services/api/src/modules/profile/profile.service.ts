@@ -661,7 +661,8 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
     const fileName = `${evidenceType?'evidence':'avatar'}_${assetId}.${ext}`;
     const scanResult = await this.malwareScanner.scanFile(buffer, fileName);
     if(scanResult.status==='CLEAN') await this.processor.inspect(buffer,mimeType);
-    const storagePath = await this.storage.put('private-profiles', fileName, buffer, mimeType,userId);
+    const bucket = familyId ? 'private-family-pictures' : 'private-profiles';
+    const storagePath = await this.storage.put(bucket, fileName, buffer, mimeType,userId);
 
     try {
       const quarantineStatus=scanResult.status===ScanResultStatus.CLEAN?'CLEAN':scanResult.status===ScanResultStatus.INFECTED?'QUARANTINED':'SCANNER_FAILED';
@@ -670,8 +671,8 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
         const account=(await client.query('SELECT is_active,is_suspended,deleted_at FROM user_accounts WHERE id=$1 FOR UPDATE',[userId])).rows[0];
         if(!account?.is_active||account.is_suspended||account.deleted_at)throw new ForbiddenException('Active account required to upload a photo');
         await client.query(`INSERT INTO media_assets(id,uploader_user_id,storage_key,bucket,file_name,mime_type,byte_size,sha256_checksum,is_private,quarantine_status,retention_status,storage_path,scan_evidence)
-          VALUES($1,$2,$3,'private-profiles',$3,$4,$5,$6,TRUE,$7,'ACTIVE',$8,$9)`,
-          [assetId,userId,fileName,mimeType,buffer.length,sha256,quarantineStatus,storagePath,JSON.stringify(scanResult.evidence)]);
+          VALUES($1,$2,$3,$10,$3,$4,$5,$6,TRUE,$7,'ACTIVE',$8,$9)`,
+          [assetId,userId,fileName,mimeType,buffer.length,sha256,quarantineStatus,storagePath,JSON.stringify(scanResult.evidence),bucket]);
         if (familyId) await client.query('UPDATE media_assets SET family_picture_family_id=$2 WHERE id=$1', [assetId,familyId]);
         if(quarantineStatus==='CLEAN'&&!evidenceType){
           if(this.images)await this.images.enqueue(client,assetId,crop);
@@ -690,7 +691,7 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
     } catch (error) {
       // A missing commit acknowledgement must never remove committed bytes.
       try { const stored = await this.db.query('SELECT id FROM media_assets WHERE id=$1', [assetId]);
-        if (!stored.rows.length) await this.storage.remove({bucket:'private-profiles',file_name:fileName,storage_key:fileName,storage_path:storagePath});
+        if (!stored.rows.length) await this.storage.remove({bucket,file_name:fileName,storage_key:fileName,storage_path:storagePath});
       } catch {}
       throw error;
     }
@@ -746,7 +747,7 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
         JOIN user_accounts u ON u.id=m.account_id JOIN media_assets a ON a.id=f.picture_asset_id AND a.family_picture_family_id=f.id
         WHERE f.id=$1 AND a.id=$3 AND f.status='ACTIVE' AND m.account_id=$2 AND m.status='ACTIVE'
         AND u.is_active AND NOT u.is_suspended AND u.deleted_at IS NULL
-        AND a.bucket='private-profiles' AND a.is_private AND a.quarantine_status='CLEAN' AND a.retention_status IN ('ACTIVE','LEGAL_HOLD')
+        AND a.bucket='private-family-pictures' AND a.is_private AND a.quarantine_status='CLEAN' AND a.retention_status IN ('ACTIVE','LEGAL_HOLD')
         FOR SHARE OF f,m,u,a`,[familyId,userId,assetId])).rows[0];
       if(!asset)throw new NotFoundException('Family picture not found');
       if(variant!=='original') {

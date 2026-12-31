@@ -67,9 +67,9 @@ export class NotificationFollowsService {
       }else if(body.generation!==undefined)throw new BadRequestException('Invalid branch follow fields');
     }
     const key=[person??branch,generation,group].filter(x=>x!==null).join(':');
-    return (await this.db.query(`INSERT INTO notification_follows(user_id,target_type,target_key,person_id,branch_id,generation,relationship_group${selectedFamilySql() ? ",family_id" : ""})
-      VALUES($1,$2,$3,$4,$5,$6,$7${selectedFamilySql() ? `,${selectedFamilySql()}` : ""}) ON CONFLICT(user_id,target_type,target_key)
-      DO UPDATE SET target_key=EXCLUDED.target_key
+    return (await this.db.query(`INSERT INTO notification_follows(user_id,target_type,target_key,person_id,branch_id,generation,relationship_group,family_id)
+      VALUES($1,$2,$3,$4,$5,$6,$7,COALESCE((SELECT family_id FROM persons WHERE id=$4),(SELECT family_id FROM branches WHERE id=$5))) ON CONFLICT(user_id,target_type,target_key)
+      DO UPDATE SET target_key=EXCLUDED.target_key,family_id=EXCLUDED.family_id
       RETURNING id,target_type AS "targetType",person_id AS "personId",branch_id AS "branchId",
         generation,relationship_group AS "relationshipGroup",created_at AS "createdAt"`,
       [user.id,type,key,person,branch,generation,group])).rows[0];

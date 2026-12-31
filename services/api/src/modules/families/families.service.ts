@@ -336,6 +336,12 @@ export class FamiliesService {
       if (SEVERAL_OWNER_DEFAULTS.ownerMustHandOverBeforeLeaving && member?.role === 'OWNER') throw new ConflictException({ errorCode: 'FAMILY_HAND_OVER_FIRST', message: 'Make somebody else the owner first.' });
       if (member?.person_id) {
         await tx.query('SELECT 1 FROM persons WHERE id=$1 FOR UPDATE', [member.person_id]);
+        // Released/off writers have no source snapshot. Preserve the local person
+        // while this membership still exists; never rewrite an existing source.
+        for (const [table, actor] of [['community_posts', 'author_user_id'], ['calendar_events', 'host_user_id']]) {
+          await tx.query(`UPDATE ${table} SET source_actor=jsonb_build_object('familyId',$2::uuid,'personId',$3::uuid)
+            WHERE ${actor}=$1 AND family_id=$2 AND source_actor IS NULL`, [target,id,member.person_id]);
+        }
         await endMembership(tx,target,member.person_id);
         await tx.query('UPDATE persons SET claimed_user_id=NULL,is_claimed=false,version=version+1,updated_at=NOW() WHERE id=$1 AND claimed_user_id=$2', [member.person_id,target]);
         await tx.query('UPDATE user_accounts SET person_id=NULL,updated_at=NOW() WHERE id=$1 AND person_id=$2', [target,member.person_id]);

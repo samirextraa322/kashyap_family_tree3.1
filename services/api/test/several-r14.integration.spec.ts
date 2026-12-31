@@ -123,6 +123,9 @@ describe('R14 personal chats, place cache tokens and family pictures',()=>{
   config.severalFamilies.enabled=false;
   const uploaded=await call('admin','post',url,input).expect(201);
   const original=`${url}?assetId=${uploaded.body.assetId}&variant=original`;
+  const saved=(await f.db.query('SELECT bucket,storage_path FROM media_assets WHERE id=$1',[uploaded.body.assetId])).rows[0];
+  expect(saved.bucket).toBe('private-family-pictures');
+  expect(saved.storage_path).toContain('family-pictures');
   await call('a','get',original).expect(200);
   await call('b','get',original).expect(404);
   await call('outsider','get',original).expect(404);
