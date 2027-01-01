@@ -1,10 +1,12 @@
 import type { Pool, PoolClient } from 'pg';
+import { requestQueryTimeout } from '../../src/database/request-query-budget';
 
 /** Add WAN latency at the physical query boundary, including SET/BEGIN/COMMIT.
  * Install only on an idle pool; stop only after the measured request settles.
+ * With requestsOnly, the server's own background jobs on the same pool are left out.
  * No SQL, parameters, results or connection configuration are retained.
  */
-export function tripProbe(pool: Pool, delayMs = 20) {
+export function tripProbe(pool: Pool, delayMs = 20, requestsOnly = false) {
   if (!Number.isFinite(delayMs) || delayMs < 0) throw new Error('Invalid trip delay');
   let calls = 0, active = 0, maximum = 0;
   const originals = new Map<PoolClient, PoolClient['query']>();
@@ -27,7 +29,15 @@ export function tripProbe(pool: Pool, delayMs = 20) {
     originals.delete(client);
     active--;
   };
-  pool.on('acquire', acquired);
+  const connect = pool.connect;
+  if (requestsOnly) {
+    pool.connect = (async () => {
+      const ofRequest = requestQueryTimeout() !== undefined;
+      const client = await Reflect.apply(connect, pool, []) as PoolClient;
+      if (ofRequest) acquired(client);
+      return client;
+    }) as typeof pool.connect;
+  } else pool.on('acquire', acquired);
   pool.on('release', released);
   return {
     snapshot: () => ({ calls, active, maximum, delayMs }),
@@ -38,6 +48,7 @@ export function tripProbe(pool: Pool, delayMs = 20) {
     },
     stop() {
       if (active) throw new Error('Trip probe still has active checkouts');
+      if (requestsOnly) pool.connect = connect;
       pool.removeListener('acquire', acquired);
       pool.removeListener('release', released);
     },

@@ -1,3 +1,4 @@
+import { expectCalendarListParity } from './helpers/calendar-list-parity';
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -205,4 +206,11 @@ describe('Event page: names, changes, reasons and refused replies', () => {
     await db.query("UPDATE calendar_events SET starts_at=NOW()-INTERVAL '2 days' WHERE id=$1", [event.id]);
     expect((await reply(hari, event.id, { response: 'GOING' }).expect(409)).body.errorCode).toBe('EVENT_OVER');
   });
+  it('DEPTH-62: selected audiences, names, changed and cancelled events match the single-event readers byte for byte',async()=>{
+    for(const user of [host,hari,sita])await expectCalendarListParity(calendar,{
+      id:user.id,personId:user.personId??undefined,roles:[Role.VERIFIED_MEMBER],phoneNumber:'',
+      branchIds:[branch],roleAssignments:[],sessionId:'',
+    },{tz:'Europe/London'});
+  });
+
 });

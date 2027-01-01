@@ -36,3 +36,6 @@ export { severalCircleSetsSql, severalCircleDataSql, severalCircles } from './pr
 export type { SeveralCircleData } from './privacy/family-circles.service';
 export { linkRequestParticipantSql } from './link.service';
 export { severalMaySeeAuthor } from './privacy/family-circles.service';
+
+export { viewerCircleDataSql, viewerCircles } from './privacy/family-circles.service';
+export type { ViewerCircleData } from './privacy/family-circles.service';

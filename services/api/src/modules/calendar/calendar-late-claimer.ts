@@ -152,6 +152,8 @@ export async function syncLateClaimerCalendarInboxWithVisibility(
 }
 
 export interface SyncLateClaimerRemindersOptions {
+  /** Calendar pages send the two independent inserts in one statement. */
+  combineStatements?: boolean;
   reminderEdgesEnabled?: boolean;
   now?: Date | null;
 }
@@ -171,8 +173,7 @@ export async function syncLateClaimerRemindersWithVisibility(
   const edgesEnabled = Boolean(options?.reminderEdgesEnabled);
   const nowParam = options?.now ? options.now.toISOString() : null;
 
-  await executor.query(
-    `INSERT INTO calendar_event_day_reminders(event_id, event_version, recipient_user_id, local_date, due_at, reminder_kind)
+  const daySql=`INSERT INTO calendar_event_day_reminders(event_id, event_version, recipient_user_id, local_date, due_at, reminder_kind)
      SELECT
        e.id,
        e.version,
@@ -228,12 +229,8 @@ export async function syncLateClaimerRemindersWithVisibility(
          )
        )
      ORDER BY e.id, u.id
-     ON CONFLICT (event_id, event_version, recipient_user_id) DO NOTHING`,
-    [userParam, edgesEnabled, nowParam],
-  );
-
-  await executor.query(
-    `INSERT INTO calendar_event_reminders(event_id, event_version, recipient_user_id, offset_minutes, due_at)
+     ON CONFLICT (event_id, event_version, recipient_user_id) DO NOTHING`;
+  const offsetSql=`INSERT INTO calendar_event_reminders(event_id, event_version, recipient_user_id, offset_minutes, due_at)
      SELECT e.id, e.version, u.id, minutes, e.starts_at - (minutes * INTERVAL '1 minute')
      FROM calendar_events e
      CROSS JOIN UNNEST(e.reminder_offsets) minutes
@@ -257,7 +254,12 @@ export async function syncLateClaimerRemindersWithVisibility(
        AND ($1::uuid IS NULL OR u.id = $1)
        AND ${visibilityClause}
      ORDER BY e.id, u.id, minutes
-     ON CONFLICT (event_id, event_version, recipient_user_id, offset_minutes) DO NOTHING`,
-    [userParam, nowParam],
-  );
+     ON CONFLICT (event_id, event_version, recipient_user_id, offset_minutes) DO NOTHING`;
+  if(options?.combineStatements){
+    await executor.query(`WITH event_days AS (${daySql} RETURNING event_id)
+      ${offsetSql.replace(/\$2\b/g,'$3')}`,[userParam,edgesEnabled,nowParam]);
+  }else{
+    await executor.query(daySql,[userParam,edgesEnabled,nowParam]);
+    await executor.query(offsetSql,[userParam,nowParam]);
+  }
 }

@@ -8,9 +8,15 @@ export async function namesByPerson(db: SqlQueryExecutor, personIds: ReadonlyArr
   const found = new Map<string, BothNames>();
   if (!personIds.length) return found;
   const rows = (await db.query(
-    `SELECT person_id,language,full_name FROM person_names
-      WHERE person_id=ANY($1::uuid[]) AND NULLIF(BTRIM(full_name),'') IS NOT NULL
-      ORDER BY is_primary DESC,id`, [[...new Set(personIds)]])).rows as Array<{ person_id: string; language: string; full_name: string }>;
+    bothNamesSql('$1::uuid[]'), [[...new Set(personIds)]])).rows as Array<{ person_id: string; language: string; full_name: string }>;
+  return bothNamesOf(rows);
+}
+
+export const bothNamesSql = (ids:string) => `SELECT person_id,language,full_name FROM person_names
+      WHERE person_id=ANY(${ids}) AND NULLIF(BTRIM(full_name),'') IS NOT NULL
+      ORDER BY is_primary DESC,id`;
+export function bothNamesOf(rows: ReadonlyArray<{person_id:string;language:string;full_name:string}>):Map<string,BothNames>{
+  const found=new Map<string,BothNames>();
   for (const row of rows) {
     const names = found.get(row.person_id) ?? {};
     const key = row.language === 'ne' ? 'nameNepali' : row.language === 'en' ? 'nameEnglish' : null;

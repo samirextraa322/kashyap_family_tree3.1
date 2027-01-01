@@ -1,3 +1,5 @@
+import { SeveralBackfillService } from '../src/database/several-backfill.service';
+import { completeSeveralBackfills } from './helpers/family-fixture';
 import * as request from 'supertest';
 import { createHash, randomUUID } from 'crypto';
 import { privacyApp } from './support/privacy-app';
@@ -157,6 +159,7 @@ describe('Several-family /me/home news parity and privacy', () => {
 
   beforeAll(async () => {
     f = await privacyApp('several_feed_news');
+    await completeSeveralBackfills(f.db, f.app.get<AppConfig>(APP_CONFIG), f.app.get(SeveralBackfillService));
     f.app.get<AppConfig>(APP_CONFIG).severalFamilies.enabled = true;
     f.app.get<AppConfig>(APP_CONFIG).severalFamilies.backfillsReady = true;
 

@@ -107,7 +107,11 @@ export class CalendarAudienceService {
  async namesShownTo(viewer:{userId:string;personId:string|null;roles:string[]},personIds:string[],tx:PresetQueryExecutor):Promise<Set<string>>{
   if(!personIds.length)return new Set();
   const seen=await this.viewer(viewer.userId,viewer.personId,viewer.roles,tx);
-  const rows=(await tx.query(`SELECT id,branch_id,profile_visibility,is_minor_protected,is_archived,claimed_user_id,living_status,birth_date_ad,birth_date_bs,birth_year_bs FROM persons WHERE id=ANY($1::uuid[])`,[personIds])).rows as unknown as InvitableRow[];
+  const rows=(await tx.query(nameSubjectsSql('$1::uuid[]'),[personIds])).rows as unknown as InvitableRow[];
+  return this.namesShownIn(seen,rows);
+ }
+ /** Pure half of namesShownTo, shared by the batched calendar projection. */
+ namesShownIn(seen:ViewerContext,rows:ReadonlyArray<InvitableRow>):Set<string>{
   return new Set(rows.filter(p=>this.privacy.isRecordVisible({...p,branch_id:p.branch_id??undefined,claimed_user_id:p.claimed_user_id??undefined},seen)).map(p=>p.id));
  }
  /** The same decision as SQL, for a query that has a row limit. */
@@ -436,3 +440,6 @@ export class CalendarAudienceService {
   await this.audit.recordAuditIntent({action:'CALENDAR_AUDIENCE_CONFIRMED',entityType:'CALENDAR_EVENT',entityId:event.id,actorId:userId,newValue:{eventVersion:event.version,previewId:confirmed.id,recipientCount:confirmed.recipients.length}},tx);
  }
 }
+
+/** Same record projection for named single-event and bulk calendar reads. */
+export const nameSubjectsSql = (ids:string) => `SELECT id,branch_id,profile_visibility,is_minor_protected,is_archived,claimed_user_id,living_status,birth_date_ad,birth_date_bs,birth_year_bs FROM persons WHERE id=ANY(${ids})`;

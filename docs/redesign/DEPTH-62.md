@@ -1,7 +1,46 @@
 # DEPTH-62: physical trips and remaining request depth
 
-Status: **partial; the requested endpoint depth limits are not met or verified**.
+Status: **calendar bulk implementation complete; manager database/HTTP verification pending. Notifications remain partial.**
 Branch `agent/SAFE-61`, base `200859c3`, changes uncommitted as requested. Work stayed in this folder; production changes are in `services/api`.
+
+## Calendar follow-up (SAFE-61, 1 January 2027)
+
+The calendar list, browse and period paths now pass one bounded event-ID array to `calendar-page.ts`. Its single statement composes the canonical event-page SQL for invitations, management grants, selections, invited accounts, RSVP counts/proxies, proxy candidates, inviter identities and names. The existing `detail()` renderer accepts these request-local inputs; event-page readers keep their scalar functions. No event/page loop issues SQL. Photos, groups, revision changes and cancellation-notice totals belong to the separate event-page/roster paths; list rendering does not call them.
+
+The circle projection reuses `viewerLinksSql`, the subject/minor SQL and the native classifier/projection. It retains the distinct viewer rules: invitation/name audiences use their original verified viewer, while proxy targets use the reader's actual verified membership and scoped assignments. Selected-place Person overrides, including a null Person, are preserved. The branch-wall projection uses the same hidden-person, account-identity and connected-household SQL as `branchHidden`; connection consent, blocks and minor exclusions remain in their canonical builders. No cross-request authority cache was added.
+
+Both reminder catch-up inserts now have an opt-in transport combination for page reads: the exact existing day insert is a data-modifying CTE before the exact existing offset insert. Scalar callers still send the original two statements. Inbox catch-up stays unchanged. Page selection, catch-ups and the validated reach-setting read start together; after they settle, one projection is read and rendering needs no more SQL. Browse sequence/cursor handling and period/day counts retain their original queries and ordering.
+
+| Measurement | Before | After |
+| --- | --- | --- |
+| Manager's ordinary HTTP trip-probe observation | 51 statements | HTTP assertion ≤8; manager run pending |
+| Manager's admin HTTP trip-probe observation | 115–121 statements | HTTP assertion ≤8; manager run pending |
+| Local unit fixture, 5 events | 16 statements on HEAD's service (regression fails) | 5 statements |
+| Local unit fixture, 40 events | Per-event growth in old path | 5 statements |
+| Service scheduling, two connections, injected 60 ms/trip | Old per-event scheduling | 3 waves / 180 ms, both page sizes |
+| Same simulation with one preceding authentication read | — | 4 waves / 240 ms, both page sizes |
+| Database `countQueries`, 5 versus 40 events, five audiences × family switch off/on | Old path grows with events | Assertion: exactly 5 in both; manager run pending |
+
+The five service statements are inbox catch-up, combined reminder catch-up, reach settings, page selection and bulk projection. Period pages add their existing day-count statement. These source/unit numbers exclude real authentication/wall middleware, connection-mode SETs and the asynchronous usage write; the HTTP probe assertion covers actual warm endpoint trips, so it must be run before treating the full endpoint limit as verified. No new live or PostgreSQL measurements are claimed.
+
+`calendar-page.spec.ts` checks page-size independence, the two-connection schedule, native JSON property order and nameless-proxy fallback, unchanged reminder SQL/parameters, native/bulk circle classification, parameter substitution and error propagation. Swapping only the service back to HEAD makes the count regression fail at 16 statements for 5 events; the edited source was restored in `finally`. Database additions compare serialized bytes against scalar event readers for ordinary/admin/half-approved/blocked/minor/organizer/cancelled cases with the family switch off/on; they also check 55-row browse/period paging, dots and cursors. Existing connected-family guest and annual-occurrence fixtures now compare native versus bulk rendering too.
+
+Current verification: 27 targeted unit/architecture suites, 240 tests passed through `~/.cache/kft-heavy.sh`; standard and strict typechecks passed. Final standard typecheck includes the new database test sources; database execution remains manager-only. No database test was attempted, no refused tool was retried, and no commit/push/merge was made. Existing unrelated untracked store/cache directories remain untouched. No migration, package, lockfile, app-module or CI change.
+
+Manager database suites with new assertions:
+
+- `test/slow-sql-61.integration.spec.ts` — countQueries 5/40, scalar JSON/order parity, browse/period paging/counts/cursors, warm HTTP ≤8.
+- `test/calendar-event-view.integration.spec.ts` — dual names, audience snapshots, changes/cancellations and device time.
+- `test/calendar-recurrence.integration.spec.ts` — private approved annual occurrences, family switch off.
+- `test/several-family-jobs-chat.integration.spec.ts` — connected-family guests and selected-family annual occurrences.
+
+Also run scalar-reader/shared-rule neighbours: `test/calendar-late-claimer.integration.spec.ts`, `test/calendar-delivery.integration.spec.ts`, `test/calendar-rsvp-proxy.integration.spec.ts`, `test/calendar-roster.integration.spec.ts`, `test/calendar-roster-names.integration.spec.ts`, `test/calendar-audience.integration.spec.ts`, `test/calendar-query-count.integration.spec.ts`, `test/family-circles.integration.spec.ts`, `test/family-branches-wall.integration.spec.ts`, `test/family-branches.integration.spec.ts`, `test/several-family-content.integration.spec.ts`, `test/several-family-reads.integration.spec.ts`, `test/notification-inbox.integration.spec.ts` and `test/calendar-visibility-plan.integration.spec.ts`.
+
+Files: calendar service, new `calendar-page.ts`/`calendar-detail-sql.ts`, shared calendar audience/proxy/name/late-claimer helpers; branch-wall identity SQL helpers; genealogy circle SQL/projection exports; the four database suites above, new unit suite and parity helper; this document. Common builders were extracted without changing their scalar callers' rules or query results. Their unit neighbours and architecture ratchets pass; database callers remain for the manager.
+
+## Earlier DEPTH-62 work (historical)
+
+The following sections describe the earlier inbox/probe work and its then-open calendar path; the calendar follow-up above supersedes those calendar limitations.
 
 ## Steps before / after
 
