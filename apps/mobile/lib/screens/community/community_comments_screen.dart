@@ -413,14 +413,30 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                     ),
                   if (_error == null)
                     Align(
-                      alignment: AlignmentDirectional.centerStart,
+                      alignment: Alignment.center,
                       child: TextButton(
                         key: const ValueKey('refresh-comments'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: context.colors.muted,
+                          minimumSize: const Size(48, 48),
+                        ),
                         onPressed: _busy || _loading ? null : () => _load(),
-                        child: Text(copy(
-                          ne: 'टिप्पणी फेरि लोड गर्नुहोस्',
-                          en: 'Refresh comments',
-                        )),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.refresh, size: 18),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                copy(
+                                  ne: 'टिप्पणी फेरि लोड गर्नुहोस्',
+                                  en: 'Refresh comments',
+                                ),
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                 ],
@@ -651,6 +667,8 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                     TextButton(
                       style: TextButton.styleFrom(
                         foregroundColor: context.colors.muted,
+                        alignment: AlignmentDirectional.centerStart,
+                        padding: const EdgeInsets.only(right: 8),
                         minimumSize: const Size(48, 48),
                       ),
                       onPressed: _busy || _loading

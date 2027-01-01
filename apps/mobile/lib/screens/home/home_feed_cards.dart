@@ -63,6 +63,10 @@ class HomeNeedsReplySection extends StatelessWidget {
           action: hasMore
               ? TextButton(
                   key: const ValueKey('home-needs-reply-see-all'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: context.colors.muted,
+                    minimumSize: const Size(48, 48),
+                  ),
                   onPressed: onSeeAll,
                   child: Text(copy(ne: 'सबै हेर्नुहोस्', en: 'See all')),
                 )

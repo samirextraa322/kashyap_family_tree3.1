@@ -1826,8 +1826,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     final colors = context.colors;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final pal = dark ? HeritageAvatar.darkPalette : HeritageAvatar.palette;
-    final c1 = pal[0].$1;
-    final c2 = pal[4].$1;
+    final c1 = Color.lerp(pal[0].$1, pal[0].$2, dark ? .55 : .35)!;
+    final c2 = Color.lerp(pal[4].$1, pal[4].$2, dark ? .55 : .35)!;
     final ring = colors.surface;
     Widget dot(Color fill) => DecoratedBox(
           decoration: BoxDecoration(shape: BoxShape.circle, color: ring),

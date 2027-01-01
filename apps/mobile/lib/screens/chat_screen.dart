@@ -762,6 +762,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               group
                   ? Container(
@@ -817,11 +818,15 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               if (!stacked) ...[
                 const SizedBox(width: 8),
                 Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisAlignment: MainAxisAlignment.start,
                   crossAxisAlignment: CrossAxisAlignment.end,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (time != null) time,
+                    if (time != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: time,
+                      ),
                     if (badge != null)
                       Padding(
                         padding: const EdgeInsets.only(top: 4),

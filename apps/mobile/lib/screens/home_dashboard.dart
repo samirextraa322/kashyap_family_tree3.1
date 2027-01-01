@@ -1935,6 +1935,10 @@ class _HomeDashboardState extends State<HomeDashboard>
       HomeSectionTitle(copy(ne: 'आउने कार्यक्रम', en: 'Coming up'),
           action: TextButton(
               key: const ValueKey('home-all-events'),
+              style: TextButton.styleFrom(
+                foregroundColor: context.colors.muted,
+                minimumSize: const Size(48, 48),
+              ),
               onPressed: widget.onEvents ?? widget.onCalendar,
               child: Text(primary == null && dates != null
                   ? copy(ne: 'कार्यक्रम थप्नुहोस्', en: 'Add event')
