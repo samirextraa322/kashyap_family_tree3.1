@@ -45,9 +45,11 @@ const personDisplayName = (
 
 const PAGE_SIZE = 15;
 
-type MatchStrength = 'strong' | 'possible' | 'weak';
+type MatchStrength = 'reported' | 'strong' | 'possible' | 'weak';
 
 function matchStrength(c: DuplicateCandidateDto): MatchStrength {
+  // A relative's word is looked at first, however little the records themselves say.
+  if (c.memberReport) return 'reported';
   const sig = c.detectionSignals;
   const nameSim = sig?.nameSimilarity ?? sig?.givenSimilarity ?? 0;
   const sharedParents = sig?.sharedParentsCount ?? 0;
@@ -117,6 +119,7 @@ function extraSignalNotes(sig: DuplicateDetectionSignals | undefined): string[] 
 }
 
 const STRENGTH_LABEL: Record<MatchStrength, { label: string; variant: 'danger' | 'warning' | 'neutral' }> = {
+  reported: { label: 'Reported by a family member', variant: 'warning' },
   strong: { label: 'Strong match', variant: 'danger' },
   possible: { label: 'Possible match', variant: 'warning' },
   weak: { label: 'Weak match', variant: 'neutral' },
@@ -529,7 +532,7 @@ export default function DuplicatesPage() {
         return;
       }
       // Place strongest matches first and preserve the server's order within each strength group.
-      const rank: Record<MatchStrength, number> = { strong: 0, possible: 1, weak: 2 };
+      const rank: Record<MatchStrength, number> = { reported: 0, strong: 1, possible: 2, weak: 3 };
       const sorted = [...res.items].sort((a, b) => rank[matchStrength(a)] - rank[matchStrength(b)]);
       setCandidates(sorted);
       setTotal(typeof res.total === 'number' ? res.total : sorted.length);
@@ -939,6 +942,11 @@ export default function DuplicatesPage() {
         <p className="mt-2.5 break-words text-xs leading-relaxed text-[#574D44]">
           {reasons.join(' · ')}
         </p>
+        {c.memberReport?.note && (
+          <p className="mt-1 break-words text-xs leading-relaxed text-[#1F1A17]">
+            Their note: {c.memberReport.note}
+          </p>
+        )}
       </button>
     );
   };
@@ -948,7 +956,7 @@ export default function DuplicatesPage() {
       <PageHeader
         eyebrow="Family records"
         title="Possible duplicate people"
-        description="Strongest matches are shown first. Compare the two people side by side, then choose whether they are the same person, different people, or skip if you are not sure."
+        description="Pairs reported by family members are shown first, then the strongest matches. Compare the two people side by side, then choose whether they are the same person, different people, or skip if you are not sure."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Select
@@ -1008,7 +1016,7 @@ export default function DuplicatesPage() {
             <CardHeader className="flex flex-wrap items-center justify-between gap-2 py-4">
               <div>
                 <CardTitle className="text-sm">Pairs to check ({total})</CardTitle>
-                <p className="mt-0.5 text-xs text-[#6B5F54]">Strongest matches first</p>
+                <p className="mt-0.5 text-xs text-[#6B5F54]">Family reports first, then strongest matches</p>
               </div>
               <Badge variant="success">Never combined by itself</Badge>
             </CardHeader>
@@ -1072,6 +1080,9 @@ export default function DuplicatesPage() {
                       <div className="min-w-0 flex-1">
                         <p className="font-semibold text-[#1F1A17]">Why they look alike</p>
                         <p className="mt-0.5 break-words">{activeReasons.join(' · ')}</p>
+                        {activeCandidate.memberReport?.note && (
+                          <p className="mt-1 break-words">Their note: {activeCandidate.memberReport.note}</p>
+                        )}
                         {activeExtraNotes.length > 0 && (
                           <ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-xs text-[#574D44]">
                             {activeExtraNotes.map((note) => (
