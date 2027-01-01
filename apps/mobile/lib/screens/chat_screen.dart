@@ -530,6 +530,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       ),
       floatingActionButton: !admitted
           ? null
+          // With words, like "Add event": a pencil alone has to be guessed.
           : Semantics(
               container: true,
               button: true,
@@ -537,12 +538,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               label: compose,
               onTap: _busy ? null : _newMessage,
               excludeSemantics: true,
-              child: FloatingActionButton(
+              child: FloatingActionButton.extended(
+                key: const ValueKey('chat-new-message'),
                 tooltip: compose,
                 backgroundColor: AppTheme.sindoor,
                 foregroundColor: Colors.white,
                 onPressed: _busy ? null : _newMessage,
-                child: const AppIcon(AppGlyph.edit),
+                icon: const AppIcon(AppGlyph.edit),
+                label: Text(compose),
               ),
             ),
       body: _access == SocialAccess.checking
@@ -1671,7 +1674,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     if(action=='Info'){await Navigator.push(context,MaterialPageRoute(builder:(_)=>ChatGroupManagementScreen(api:widget.api,conversationId:widget.conversation['id'] as String)));if(mounted&&_active&&_messages.isNotEmpty){_connection?.send({'type':'read','sequence':_messages.last['sequence']});}return;}
     final copy = context.launchText;
     final title = action == 'Leave'
-        ? copy(ne: 'कुराकानी छोड्ने?', en: 'Leave conversation?')
+        ? copy(ne: 'कुराकानी छोड्ने?', en: 'Leave this chat?')
             : action == 'Unblock'
             ? copy(ne: 'सन्देश फेरि खोल्ने?', en: 'Unblock messages?')
             : '$action conversation?';
@@ -1682,7 +1685,29 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
             : action;
     final partner=memberName(widget.conversation,'partnerName',nepali:context.usesNepali);
     final confirmed=action=='Block'?await confirmBlockMember(context,name:partner)
-      :await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(title),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(copy(ne:'रद्द',en:'Cancel'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(confirmLabel))]));
+       : await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            scrollable: true,
+            title: Text(title),
+            content: action == 'Leave'
+                ? Text(copy(
+                    ne: 'तपाईं यहाँ पढ्न र लेख्न सक्नुहुने छैन। अरूका सन्देश मेटिँदैनन्।',
+                    en: 'You can no longer read or write here. Other people’s messages stay.',
+                  ))
+                : null,
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(copy(ne: 'रद्द', en: 'Cancel')),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(confirmLabel),
+              ),
+            ],
+          ),
+        );
     if(confirmed!=true){return;}
     try{await widget.api.requestJson('$_path/${action.toLowerCase()}',method:'POST');if(!mounted)return;
       if(action=='Leave'){Navigator.pop(context);}

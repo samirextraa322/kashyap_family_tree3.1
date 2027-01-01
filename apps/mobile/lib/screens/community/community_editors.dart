@@ -405,7 +405,11 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
             copy(ne: 'परिवार', en: 'Family');
     final targetTone = targetFamilyId == null
         ? null : familyTone(context, widget.api, targetFamilyId);
-    final submitLabel = targetName != null
+    final submitLabel = _reviewed || (!editing && needsPreReviewNote)
+        ? copy(ne: 'जाँचका लागि पठाउनुहोस्', en: 'Send for review')
+        : editing
+        ? copy(ne: 'परिवर्तन सुरक्षित गर्नुहोस्', en: 'Save changes')
+        : targetName != null
         ? copy(
             ne: '$targetNameमा पोस्ट गर्नुहोस्',
             en: 'Post to $targetName',
@@ -510,8 +514,16 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
               )
             else
               const SizedBox(height: 12),
+            Text(
+              copy(ne: 'के समाचार छ?', en: 'What is the news?'),
+              key: const ValueKey('new-post-content-label'),
+            ),
+            const SizedBox(height: 4),
             TextFormField(
               key: const ValueKey('new-post-content'),
+              decoration: InputDecoration(
+                hintText: copy(ne: 'यहाँ समाचार लेख्नुहोस्', en: 'Write your update here'),
+              ),
               controller: _content,
               // Ready to type, unless the photos are being opened.
               autofocus: !editing && !widget.pickPhoto,

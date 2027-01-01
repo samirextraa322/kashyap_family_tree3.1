@@ -677,12 +677,12 @@ void main() {
       expect(find.byKey(const ValueKey('home-needs-reply-see-all')), findsOneWidget);
       // Audience disclosure on writing box when no posts exist.
       await tester.scrollUntilVisible(
-        find.text('All members of your family will see this.'),
+        find.text('Your family will see this.'),
         200,
         scrollable: verticalScroll,
       );
       expect(
-        find.text('All members of your family will see this.'),
+        find.text('Your family will see this.'),
         findsOneWidget,
       );
       // No culture articles, no elder question invented.

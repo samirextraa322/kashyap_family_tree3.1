@@ -301,7 +301,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: CommunityScreen(apiService: service)));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('post-like-post-id')));await tester.pumpAndSettle();
-    expect(find.text('1'), findsOneWidget);
+    expect(find.text('Liked · 1'), findsOneWidget);
     expect(find.byKey(const ValueKey('post-liked-post-id')), findsOneWidget);
     await tester.tap(find.byTooltip('Write'));
     await tester.pumpAndSettle();
@@ -344,8 +344,8 @@ void main() {
     expect(find.text('Original fictional message'),findsOneWidget);
     await tester.enterText(find.byType(TextFormField).at(0),'Updated fictional message');
     await tester.enterText(find.byType(TextFormField).at(1),'Correct gathering details');
-    await tester.ensureVisible(find.text('Post'));
-    await tester.tap(find.text('Post'));await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Send for review'));
+    await tester.tap(find.text('Send for review'));await tester.pumpAndSettle();
     expect(edited,{'title':'Fictional discussion','content':'Updated fictional message','category':'DISCUSSION','version':2,'reason':'Correct gathering details'});
     expect(find.text('Waiting for review'),findsOneWidget);
     expect(find.text('PENDING'),findsNothing);

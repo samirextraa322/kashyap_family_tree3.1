@@ -219,8 +219,8 @@ void main() {
     await tester.pumpAndSettle();
 
     // Must reflect the server's likesCount=5, not just the optimistic 2+1=3.
-    expect(find.text('5'), findsOneWidget);
-    expect(find.text('3'), findsNothing);
+    expect(find.text('Liked · 5'), findsOneWidget);
+    expect(find.text('Liked · 3'), findsNothing);
   });
 
   testWidgets(

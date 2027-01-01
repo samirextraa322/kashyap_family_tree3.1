@@ -293,8 +293,8 @@ Future<void> openMenu(WidgetTester tester, String id) async {
   await tester.pumpAndSettle();
 }
 
-const relativesLine = 'Only your relatives will see this.';
-const everyoneLine = 'All members of your family will see this.';
+const relativesLine = 'Your relatives will see this.';
+const everyoneLine = 'Your family will see this.';
 
 void main() {
   group('Who sees a new post', () {
@@ -440,7 +440,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('community-write-post')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('तपाईंका आफन्तले मात्र यो देख्नेछन्।'));
+      await tester.tap(find.text('तपाईंका आफन्तले यो देख्नेछन्।'));
       await tester.pumpAndSettle();
       expect(find.text('मेरा आफन्त'), findsOneWidget);
       expect(find.text('My relatives'), findsNothing);

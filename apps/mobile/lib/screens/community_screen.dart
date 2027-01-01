@@ -837,6 +837,35 @@ class _CommunityScreenState extends State<CommunityScreen>
     });
   }
 
+  Future<void> _discardOutgoing(_Outgoing outgoing) async {
+    final copy = context.launchText;
+    final photoOnly = outgoing.postId != null;
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        scrollable: true,
+        title: Text(photoOnly
+            ? copy(ne: 'नपठाइएको फोटो छोड्ने?', en: 'Leave out the unsent photo?')
+            : copy(ne: 'नपठाइएको पोस्ट मेटाउने?', en: 'Discard the unsent post?')),
+        content: Text(photoOnly
+            ? copy(ne: 'शब्दहरू पोस्ट भइसकेका छन्। फोटो फेरि पठाउन राखिने छैन।', en: 'Your words are already posted. The photo will no longer be kept for retry.')
+            : copy(ne: 'राखिएका शब्द र फोटो मेटिन्छन्। फेरि प्रयास गर्न सकिने छैन।', en: 'The kept words and photo will be removed. You will no longer be able to retry this post.')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false),
+              child: Text(copy(ne: 'राख्नुहोस्', en: 'Keep it'))),
+          FilledButton(
+            key: const ValueKey('outgoing-discard-confirm'),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(copy(ne: 'मेटाउनुहोस्', en: 'Discard')),
+          ),
+        ],
+      ),
+    );
+    if (discard == true && mounted) {
+      setState(() => _outgoing.remove(outgoing));
+    }
+  }
+
   Widget _buildOutgoing(BuildContext context, _Outgoing outgoing) {
     final copy = context.launchText;
     final failed = outgoing.error != null;
@@ -909,7 +938,7 @@ class _CommunityScreenState extends State<CommunityScreen>
               alignment: WrapAlignment.end,
               children: [
                 TextButton(
-                  onPressed: () => setState(() => _outgoing.remove(outgoing)),
+                  onPressed: () => _discardOutgoing(outgoing),
                   child: Text(
                     wordsSent
                         ? copy(ne: 'फोटो छोड्नुहोस्', en: 'Leave out photo')
@@ -930,10 +959,7 @@ class _CommunityScreenState extends State<CommunityScreen>
               ],
             )
           else
-            const Padding(
-              padding: EdgeInsets.only(top: 8, bottom: 6),
-              child: BusyLine(),
-            ),
+            const SizedBox(height: 8),
         ],
       ),
     );
@@ -1635,7 +1661,7 @@ class _CommunityScreenState extends State<CommunityScreen>
                                               .textTheme
                                               .bodySmall),
                                     if (_loadingMore)
-                                      const BusyLine()
+                                      Text(copy(ne: 'पुराना पोस्ट आउँदैछन्…', en: 'Loading older posts…'))
                                     else
                                       TextButton(
                                         key: const ValueKey('community-more'),

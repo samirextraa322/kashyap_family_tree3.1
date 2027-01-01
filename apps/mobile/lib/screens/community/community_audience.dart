@@ -39,12 +39,13 @@ class NewPostAudienceLine extends StatelessWidget {
       builder: (context, _) {
         final words = switch (choice.selected) {
           PostAudience.relatives => copy(
-              ne: 'तपाईंका आफन्तले मात्र यो देख्नेछन्।',
-              en: 'Only your relatives will see this.',
+              // Without "only": an admin may check a post.
+              ne: 'तपाईंका आफन्तले यो देख्नेछन्।',
+              en: 'Your relatives will see this.',
             ),
           PostAudience.everyone => copy(
-              ne: 'तपाईंको परिवारका सबै सदस्यले यो देख्नेछन्।',
-              en: 'All members of your family will see this.',
+              ne: 'तपाईंको परिवारले यो देख्नेछ।',
+              en: 'Your family will see this.',
             ),
         };
         final text = Text(

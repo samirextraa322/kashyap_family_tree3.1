@@ -575,7 +575,10 @@ class CommunityPostCard extends StatelessWidget {
                             ? context.colors.accent
                             : context.colors.muted,
                       ),
-                      label: Text(likesText),
+                      label: Text(copy(
+                        ne: '${liked ? 'मन पर्‍यो' : 'मन पराउनुहोस्'} · $likesText',
+                        en: '${liked ? 'Liked' : 'Like'} · $likesText',
+                      )),
                     )),
                   ),
                   if (post['commentsEnabled'] != false)
@@ -598,7 +601,10 @@ class CommunityPostCard extends StatelessWidget {
                           size: 24,
                           color: context.colors.muted,
                         ),
-                        label: Text(commentsText),
+                        label: Text(copy(
+                          ne: 'टिप्पणी · $commentsText',
+                          en: 'Comments · $commentsText',
+                        )),
                       )),
                     ),
                 ],

@@ -290,8 +290,8 @@ void main() {
 
       await tester.enterText(
           find.byKey(const ValueKey('new-post-content')), 'Synthetic details');
-      await tester.ensureVisible(find.text('Post'));
-      await tester.tap(find.text('Post'));
+      await tester.ensureVisible(find.text('Send for review'));
+      await tester.tap(find.text('Send for review'));
       await tester.pumpAndSettle();
       expect(find.text('Posted'), findsOneWidget);
 
