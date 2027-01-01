@@ -579,7 +579,10 @@ class HomePreloader {
     final parsed = parseCommunityPostsPage(raw);
     for (final post in parsed.items) {
       final postId = post['id'];
-      final media = post['media'];
+      final photos = post['photos'];
+      final media = photos is List
+          ? (photos.isEmpty ? null : photos.first)
+          : post['media'];
       final assetId = media is Map ? media['assetId'] : null;
       if (postId is String && assetId is String && assetId.isNotEmpty) {
         final cache = CommunityPostMediaCache.of(_api);

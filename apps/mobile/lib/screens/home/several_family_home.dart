@@ -740,6 +740,7 @@ class _SeveralFamilyHomeState extends State<SeveralFamilyHome>
         'moderationStatus': 'PUBLISHED',
       if (family == null) 'authorPhoto': null,
       if (family == null) 'media': null,
+      if (family == null) 'photos': <Map>[],
     };
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),

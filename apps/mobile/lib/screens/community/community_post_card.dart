@@ -124,12 +124,12 @@ class CommunityPostCard extends StatelessWidget {
           value: CommunityPostMenuAction.edit,
           child: Text(copy(ne: 'सम्पादन', en: 'Edit')),
         ),
-      if (post['reel'] == null && post['media'] == null && mine)
+      if (post['reel'] == null && communityPhotos(post).length < 6 && mine)
         PopupMenuItem(
           value: CommunityPostMenuAction.addImage,
           child: Text(copy(ne: 'फोटो थप्नुहोस्', en: 'Add photo')),
         ),
-      if (post['media'] != null && mine)
+      if (communityPhotos(post).isNotEmpty && mine)
         PopupMenuItem(
           value: CommunityPostMenuAction.removeImage,
           child: Text(copy(ne: 'फोटो हटाउनुहोस्', en: 'Remove photo')),
@@ -149,17 +149,17 @@ class CommunityPostCard extends StatelessWidget {
           value: CommunityPostMenuAction.moderationHistory,
           child: Text(copy(ne: 'समीक्षा इतिहास', en: 'Moderation history')),
         ),
-      if (post['media'] != null && !mine)
+      if (communityPhotos(post).isNotEmpty && !mine)
         PopupMenuItem(
           value: CommunityPostMenuAction.downloadImage,
           child: Text(copy(ne: 'फोटो फोनमा राख्नुहोस्', en: 'Save photo')),
         ),
-      if (post['media'] != null && history)
+      if (communityPhotos(post).isNotEmpty && history)
         PopupMenuItem(
           value: CommunityPostMenuAction.originalImage,
           child: Text(copy(ne: 'मूल फोटो', en: 'Original image')),
         ),
-      if (mine && checksPosts && post['media'] != null)
+      if (mine && checksPosts && communityPhotos(post).isNotEmpty)
         PopupMenuItem(
           value: CommunityPostMenuAction.retryImage,
           child: Text(
@@ -388,14 +388,14 @@ class CommunityPostCard extends StatelessWidget {
                   ],
                 ),
               ),
-            if (post['media'] is Map && post['media']['assetId'] != null)
+            if (communityPhotos(post).isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
-                child: CommunityPostPhoto(
+                child: CommunityPostPhotos(
                   api: api,
                   family: family,
                   postId: post['id'].toString(),
-                  assetId: post['media']['assetId'].toString(),
+                  photos: communityPhotos(post),
                   cache: photoCache,
                 ),
               ),

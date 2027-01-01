@@ -630,7 +630,10 @@ class _CommunityScreenState extends State<CommunityScreen>
   Future<void> _send(Map<String, dynamic> result, FamilyOperation family) async {
     final copy = Map<String, dynamic>.from(result);
     final photo = copy.remove('photo') as CommunityPickedPhoto?;
-    final outgoing = _Outgoing(copy, photo, family);
+    final photos =
+        (copy.remove('photos') as List?)?.cast<CommunityPickedPhoto>() ??
+            [if (photo != null) photo];
+    final outgoing = _Outgoing(copy, photos, family);
     setState(() {
       _noticeKey = null;
       _showedAll = false;
@@ -701,6 +704,8 @@ class _CommunityScreenState extends State<CommunityScreen>
   Future<void> _deliverInFamily(_Outgoing outgoing) async {
     final api = widget.apiService;
     final owner = api.chatAccountId;
+    if (outgoing.sending) return;
+    outgoing.sending = true;
     setState(() => outgoing.error = null);
     try {
       if (outgoing.tried) {
@@ -708,13 +713,13 @@ class _CommunityScreenState extends State<CommunityScreen>
         if (!_current) return;
         if (sent != null) {
           outgoing.postId = '${sent['id']}';
-          if (sent['media'] != null) outgoing.photo = null;
-          // The server refuses one upload id with two versions.
-          if (outgoing.upload != null &&
-              outgoing.upload!['version'] != sent['version']) {
-            outgoing.upload = null;
-          }
+          // Do not infer successful uploads from a photo count: an upload
+          // whose answer was lost must replay its own clientUploadId.
           outgoing.version = sent['version'] as int?;
+          outgoing.delivery.version = outgoing.version;
+          final present =
+              communityPhotos(sent).map((p) => p['assetId']).toSet();
+          outgoing.removePhotos.removeWhere((id) => !present.contains(id));
           outgoing.noticeKey = communitySubmitNoticeKey(sent);
         }
       }
@@ -739,29 +744,39 @@ class _CommunityScreenState extends State<CommunityScreen>
         }
       }
       outgoing.tried = true;
-      final photo = outgoing.photo;
-      if (photo != null &&
+      while (outgoing.removePhotos.isNotEmpty) {
+        final result = await api.communityMedia(
+            '/posts/${outgoing.postId}/media', owner!,
+            method: 'DELETE',
+            data: {
+              'version': outgoing.version,
+              'assetId': outgoing.removePhotos.first,
+              if (outgoing.data['reason'] != null)
+                'reason': outgoing.data['reason']
+            });
+        outgoing.version = (result as Map)['version'] as int;
+        outgoing.delivery.version = outgoing.version;
+        outgoing.removePhotos.removeAt(0);
+        await api.forgetPost(outgoing.postId!, gone: false);
+      }
+      if (outgoing.delivery.photos.isNotEmpty &&
           owner != null &&
           outgoing.postId != null &&
           outgoing.version != null) {
-        setState(() {});
-        await _load();
-        outgoing.upload ??= {
-          'mimeType': photo.mimeType,
-          'dataBase64': photo.dataBase64,
-          'version': outgoing.version,
-          'reason': 'Photo added with the new post',
-          'clientUploadId': communityUploadId(),
-        };
-        final uploaded = await api.communityMedia(
-          '/posts/${outgoing.postId}/media',
-          owner,
-          method: 'POST',
-          data: outgoing.upload,
-        );
-        if (!_current) return;
-        if (uploaded is Map && uploaded['assetId'] is String) {
-          _photoCache[uploaded['assetId'] as String] = photo.bytes;
+        outgoing.delivery.version ??= outgoing.version;
+        await outgoing.delivery.send(
+            api: api,
+            postId: outgoing.postId!,
+            owner: owner,
+            // The server keeps the writer's own reason for a change.
+            reason: outgoing.edit
+                ? outgoing.data['reason'] as String?
+                : 'Photo added with the new post',
+            changed: () {
+              if (_current) setState(() {});
+            });
+        for (final entry in outgoing.delivery.sent.entries) {
+          _photoCache[entry.value] = outgoing.delivery.photos[entry.key].bytes;
         }
       }
       if (!_current) return;
@@ -777,6 +792,8 @@ class _CommunityScreenState extends State<CommunityScreen>
         await _load();
         return;
       }
+      if (outgoing.postId != null) await _load();
+      if (!mounted || !_current) return;
       final nepali = context.usesNepali;
       final refusal = error is _AudienceRefused
           ? error.reason
@@ -792,6 +809,8 @@ class _CommunityScreenState extends State<CommunityScreen>
                   )
                 : friendlyError(error, nepali: nepali)),
       );
+    } finally {
+      outgoing.sending = false;
     }
   }
 
@@ -845,11 +864,21 @@ class _CommunityScreenState extends State<CommunityScreen>
       builder: (dialog) => AlertDialog(
         scrollable: true,
         title: Text(photoOnly
-            ? copy(ne: 'नपठाइएको फोटो छोड्ने?', en: 'Leave out the unsent photo?')
+            ? copy(
+                ne: outgoing.remaining == 1 ? 'नपठाइएको फोटो छोड्ने?' : 'नपठाइएका फोटो छोड्ने?',
+                en: outgoing.remaining == 1 ? 'Leave out the unsent photo?' : 'Leave out the ${outgoing.remaining} unsent photos?')
             : copy(ne: 'नपठाइएको पोस्ट मेटाउने?', en: 'Discard the unsent post?')),
         content: Text(photoOnly
-            ? copy(ne: 'शब्दहरू पोस्ट भइसकेका छन्। फोटो फेरि पठाउन राखिने छैन।', en: 'Your words are already posted. The photo will no longer be kept for retry.')
-            : copy(ne: 'राखिएका शब्द र फोटो मेटिन्छन्। फेरि प्रयास गर्न सकिने छैन।', en: 'The kept words and photo will be removed. You will no longer be able to retry this post.')),
+            ? copy(
+                ne: outgoing.remaining == 1
+                    ? 'शब्दहरू पोस्ट भइसकेका छन्। फोटो फेरि पठाउन राखिने छैन।'
+                    : 'शब्द र पठाइएका फोटो राखिन्छन्। नपठाइएका फोटो फेरि पठाउन राखिने छैनन्।',
+                en: outgoing.remaining == 1
+                    ? 'Your words are already posted. The photo will no longer be kept for retry.'
+                    : 'Your words and photos already sent are kept. The unsent photos will no longer be kept for retry.')
+            : copy(
+                ne: 'राखिएका शब्द र फोटो मेटिन्छन्। फेरि प्रयास गर्न सकिने छैन।',
+                en: 'The kept words and photo will be removed. You will no longer be able to retry this post.')),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialog, false),
               child: Text(copy(ne: 'राख्नुहोस्', en: 'Keep it'))),
@@ -863,6 +892,7 @@ class _CommunityScreenState extends State<CommunityScreen>
     );
     if (discard == true && mounted) {
       setState(() => _outgoing.remove(outgoing));
+      await _load();
     }
   }
 
@@ -873,12 +903,20 @@ class _CommunityScreenState extends State<CommunityScreen>
     final photo = outgoing.photo;
     final status = !failed
         ? (wordsSent && photo != null
-            ? copy(ne: 'फोटो पठाउँदै…', en: 'Sending photo…')
+            ? (outgoing.delivery.photos.length == 1
+                ? copy(ne: 'फोटो पठाउँदै…', en: 'Sending photo…')
+                : copy(
+                    ne: 'फोटो ${photoNumber(context, outgoing.delivery.next + 1)}/${photoNumber(context, outgoing.delivery.photos.length)} पठाउँदै…',
+                    en: 'Sending photo ${outgoing.delivery.next + 1} of ${outgoing.delivery.photos.length}…'))
             : copy(ne: 'पठाउँदै…', en: 'Sending…'))
         : (wordsSent
             ? copy(
-                ne: 'पोस्ट भयो, तर फोटो गएन।',
-                en: 'Your words are posted, but the photo was not sent.',
+                ne: outgoing.remaining == 1
+                    ? 'पोस्ट भयो, तर फोटो गएन।'
+                    : 'पोस्ट भयो, तर ${photoNumber(context, outgoing.remaining)} फोटो गएनन्।',
+                en: outgoing.remaining == 1
+                    ? 'Your words are posted, but the photo was not sent.'
+                    : 'Your words are posted, but ${outgoing.remaining} photos were not sent.',
               )
             : copy(ne: 'पोस्ट पठाउन सकिएन।', en: 'Your post was not sent.'));
     return Container(
@@ -941,7 +979,13 @@ class _CommunityScreenState extends State<CommunityScreen>
                   onPressed: () => _discardOutgoing(outgoing),
                   child: Text(
                     wordsSent
-                        ? copy(ne: 'फोटो छोड्नुहोस्', en: 'Leave out photo')
+                        ? copy(
+                            ne: outgoing.remaining == 1
+                                ? 'फोटो छोड्नुहोस्'
+                                : 'नपठाइएका फोटो छोड्नुहोस्',
+                            en: outgoing.remaining == 1
+                                ? 'Leave out photo'
+                                : 'Leave out photos')
                         : copy(ne: 'हटाउनुहोस्', en: 'Discard'),
                   ),
                 ),
@@ -972,15 +1016,30 @@ class _CommunityScreenState extends State<CommunityScreen>
     );
     if (result == null || !mounted) return;
     if (!_queue) _showAllFor(result['category']);
+    final photos =
+        (result.remove('photos') as List?)?.cast<CommunityPickedPhoto>() ??
+            <CommunityPickedPhoto>[];
+    final removed =
+        (result.remove('removePhotos') as List?)?.cast<String>() ?? <String>[];
     await _action(() async {
       final response = await widget.apiService.requestJson(
-        '/community/posts/${post['id']}',
-        method: 'PUT',
-        data: result,
-      );
-      if (mounted) {
+          '/community/posts/${post['id']}',
+          method: 'PUT',
+          data: result);
+      if (!_current || response is! Map) return;
+      if (photos.isEmpty && removed.isEmpty) {
         setState(() => _noticeKey = communitySubmitNoticeKey(response));
+        return;
       }
+      final outgoing =
+          _Outgoing(result, photos, widget.apiService.captureFamily())
+            ..edit = true
+            ..postId = '${post['id']}'
+            ..version = response['version'] as int?
+            ..noticeKey = communitySubmitNoticeKey(response)
+            ..removePhotos.addAll(removed);
+      setState(() => _outgoing.insert(0, outgoing));
+      await _deliver(outgoing);
     });
   }
 
@@ -992,6 +1051,27 @@ class _CommunityScreenState extends State<CommunityScreen>
   }) async {
     final owner = widget.apiService.chatAccountId;
     if (owner == null) return;
+    final photos = communityPhotos(post);
+    if (photos.isEmpty) return;
+    Map selected = photos.first;
+    if (photos.length > 1) {
+      final picked = await showDialog<Map>(
+          context: context,
+          builder: (dialog) => SimpleDialog(
+                title: Text(context.launchText(
+                    ne: 'फोटो छान्नुहोस्', en: 'Choose photo')),
+                children: [
+                  for (var i = 0; i < photos.length; i++)
+                    SimpleDialogOption(
+                        onPressed: () => Navigator.pop(dialog, photos[i]),
+                        child: Text(context.launchText(
+                            ne: 'फोटो ${photoNumber(context, i + 1)}',
+                            en: 'Photo ${i + 1}')))
+                ],
+              ));
+      if (picked == null || !mounted || !_current) return;
+      selected = picked;
+    }
     try {
       if (remove) {
         final result = communityChangesAreReviewed(post)
@@ -1011,27 +1091,31 @@ class _CommunityScreenState extends State<CommunityScreen>
           '/posts/${post['id']}/media',
           owner,
           method: 'DELETE',
-          data: {'version': post['version'], ...result},
+          data: {
+            'version': post['version'],
+            'assetId': selected['assetId'],
+            ...result
+          },
         );
         await widget.apiService.forgetPost('${post['id']}', gone: false);
         await _load();
       } else if (retry) {
         await widget.apiService.communityMedia(
-          '/posts/${post['id']}/media/${post['media']['assetId']}/retry',
+          '/posts/${post['id']}/media/${selected['assetId']}/retry',
           owner,
           method: 'POST',
         );
       } else {
         final response = await widget.apiService.communityMedia(
-          '/posts/${post['id']}/media/${post['media']['assetId']}?variant=${original ? 'original' : 'display'}',
+          '/posts/${post['id']}/media/${selected['assetId']}?variant=${original ? 'original' : 'display'}',
           owner,
         );
         if (!mounted || widget.apiService.chatAccountId != owner) return;
         await communityReelChannel.invokeMethod('save', {
           'dataBase64': base64Encode(response.bodyBytes),
-          'mimeType': original ? post['media']['mimeType'] : 'image/webp',
+          'mimeType': original ? selected['mimeType'] : 'image/webp',
           'fileName':
-              original ? post['media']['fileName'] : 'community-display.webp',
+              original ? selected['fileName'] : 'community-display.webp',
         });
       }
     } catch (e) {
@@ -1063,15 +1147,11 @@ class _CommunityScreenState extends State<CommunityScreen>
 
   Future<void> _uploadImage(Map post) async {
     await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) =>
-            CommunityImageEditor(api: widget.apiService, post: post),
-      ),
-    );
-    if (mounted) {
-      await _load();
-    }
+        context,
+        MaterialPageRoute<void>(
+            builder: (_) =>
+                CommunityImageEditor(api: widget.apiService, post: post)));
+    if (mounted) await _load();
   }
 
   Future<void> _sharing(Map post) async {
@@ -1704,16 +1784,25 @@ class _AudienceRefused implements Exception {
 
 /// A post on its way to the server.
 class _Outgoing {
-  _Outgoing(this.data, this.photo, this.family) : clientPostId = communityUploadId();
+  _Outgoing(this.data, List<CommunityPickedPhoto> photos, this.family)
+      : delivery = CommunityPhotoDelivery(photos),
+        clientPostId = communityUploadId();
 
   final FamilyOperation family;
 
   final String clientPostId;
   final Map<String, dynamic> data;
-  CommunityPickedPhoto? photo;
+  final CommunityPhotoDelivery delivery;
+  final removePhotos = <String>[];
+
+  /// Photos for a post that was there before.
+  bool edit = false;
+  int get remaining => delivery.photos.length - delivery.next;
+  CommunityPickedPhoto? get photo =>
+      remaining > 0 ? delivery.photos[delivery.next] : null;
+  bool sending = false;
   String? postId;
   int? version;
-  Map<String, dynamic>? upload;
   String? noticeKey;
   String? error;
   bool tried = false;

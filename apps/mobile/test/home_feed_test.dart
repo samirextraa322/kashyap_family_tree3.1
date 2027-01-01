@@ -750,8 +750,9 @@ void main() {
     testWidgets('a post written on Home keeps its words and photo until they are sent', (tester) async {
       const channel = MethodChannel('kashyap/chat_attachments');
       final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(channel, (call) async =>
-          {'mimeType': 'image/png', 'dataBase64': base64Encode(_tinyPng)});
+      messenger.setMockMethodCallHandler(channel, (call) async => call.method == 'pickPhotos'
+          ? ['one']
+          : {'mimeType': 'image/png', 'dataBase64': base64Encode(_tinyPng)});
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
       final backend = _FakeBackend()..createPostStatus = 500;
       final api = backend.api();

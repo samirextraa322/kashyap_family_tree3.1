@@ -235,10 +235,10 @@ void main() {
       await snap(tester, '04-post-empty');
     });
     testWidgets('SOCIAL-66 05 filled post and photo ${look.name}', (tester) async {
-      // MISSING: 05 two chosen photos; CommunityPostEditor holds one photo.
       const channel = MethodChannel('kashyap/chat_attachments');
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
-        expect(call.method, 'pickPhoto');
+        if (call.method == 'pickPhotos') return ['one'];
+        expect(call.method, 'readPhoto');
         return {'mimeType': 'image/png', 'dataBase64': _png};
       });
       addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));

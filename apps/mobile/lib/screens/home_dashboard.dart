@@ -300,7 +300,10 @@ class _HomeDashboardState extends State<HomeDashboard>
     ({String postId, String assetId})? firstPostPhoto;
     for (final post in _feed.posts.take(2)) {
       final postId = post['id'];
-      final media = post['media'];
+      final photos = post['photos'];
+      final media = photos is List
+          ? (photos.isEmpty ? null : photos.first)
+          : post['media'];
       final assetId = media is Map ? media['assetId'] : null;
       if (postId is String && assetId is String && assetId.isNotEmpty) {
         firstPostPhoto = (postId: postId, assetId: assetId);

@@ -375,7 +375,7 @@ void main() {
 
   testWidgets('Image upload retry preserves its file, request ID and viewed version', (tester) async {
     const channel=MethodChannel('kashyap/chat_attachments');
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel,(call) async => {'mimeType':'image/png','dataBase64':'aW1hZ2U='});
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel,(call) async => call.method=='pickPhotos'?['one']:{'mimeType':'image/png','dataBase64':'aW1hZ2U='});
     addTearDown(()=>TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel,null));
     final bodies=<Map>[];
     final service=GenealogyApiService(sessionStore:MemorySessionStore(),client:MockClient((request) async {
@@ -387,7 +387,7 @@ void main() {
     service.setAuthToken('header.${base64Url.encode(utf8.encode('{"sub":"image-owner"}'))}.signature');addTearDown(service.dispose);
     await tester.pumpWidget(MaterialApp(home:CommunityScreen(apiService:service)));await tester.pumpAndSettle();
     await _openPostMenu(tester, 'post-id', 'Add photo');
-    await tester.tap(find.text('Choose image'));await tester.pumpAndSettle();
+    await tester.tap(find.text('Choose photos'));await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField),'Fictional image reason');await tester.pump();
     await tester.tap(find.text('Submit image for review'));await tester.pumpAndSettle();
     expect(bodies,hasLength(1));expect(find.textContaining('Something went wrong on our side.'),findsOneWidget);
@@ -497,7 +497,7 @@ void main() {
     const channel = MethodChannel('kashyap/chat_attachments');
     const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpBAAAAAABJRU5ErkJggg==';
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel,
-        (call) async => call.method == 'pickPhoto' ? {'mimeType': 'image/png', 'dataBase64': png} : null);
+        (call) async => switch (call.method) {'pickPhotos' => ['one'], 'readPhoto' => {'mimeType': 'image/png', 'dataBase64': png}, _ => null});
     addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
     const text = 'We are all gathering at the old house this Saturday for lunch and tea, please come early';
     Map<String, dynamic>? posted;
@@ -530,7 +530,7 @@ void main() {
     expect(find.byType(TextFormField), findsOneWidget);
     expect(find.byType(DropdownButtonFormField<String>), findsNothing);
     await tester.enterText(find.byType(TextFormField), text);
-    await tester.tap(find.text('Add photo')); await tester.pumpAndSettle();
+    await tester.tap(find.text('Add photos')); await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('new-post-preview')), findsOneWidget);
     await tester.tap(find.text('Post')); await tester.pumpAndSettle();
     expect(posted!['title'], 'We are all gathering at the old house this Saturday for');

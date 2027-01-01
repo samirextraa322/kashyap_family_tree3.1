@@ -73,8 +73,15 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
   final _reason = TextEditingController();
   final _form = GlobalKey<FormState>();
   String _category = 'DISCUSSION';
-  CommunityPickedPhoto? _photo;
+  final _photos = <CommunityPickedPhoto>[];
   String? _photoError;
+  final _removedPhotos = <String>[];
+  List<Map> get _existingPhotos => widget.post == null
+      ? []
+      : communityPhotos(widget.post!)
+          .where((p) => !_removedPhotos.contains(p['assetId']))
+          .toList();
+  int get _photoCount => _existingPhotos.length + _photos.length;
   bool _more = false;
   bool _canFullMembersOnly = false;
   bool _fullMembersOnly = false;
@@ -173,7 +180,7 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
     setState(() {
       _title.clear();
       _content.clear();
-      _photo = null;
+      _photos.clear();
       _category = widget.category ?? 'DISCUSSION';
       _broughtBack = false;
     });
@@ -183,8 +190,10 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
   /// What leaving now would lose: a chosen photo, or changes to a post.
   bool get _wouldLose {
     final post = widget.post;
-    if (post == null) return _photo != null;
-    return _content.text != post['content'] ||
+    if (post == null) return _photos.isNotEmpty;
+    return _photos.isNotEmpty ||
+        _removedPhotos.isNotEmpty ||
+        _content.text != post['content'] ||
         _title.text !=
             (communityShowsTitle(post) ? post['title'] as String : '') ||
         _category != post['category'];
@@ -289,11 +298,11 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
       en: 'That photo cannot be sent. Choose one up to 5 MB.',
     );
     try {
-      final photo = await CommunityPickedPhoto.pick();
-      if (!mounted || photo == null) return;
+      final choice = await CommunityPickedPhoto.pickMany(6 - _photoCount);
+      if (!mounted) return;
       setState(() {
-        _photo = photo;
-        _photoError = null;
+        _photos.addAll(choice.photos);
+        _photoError = choice.message(context);
       });
     } catch (_) {
       if (mounted) setState(() => _photoError = tooBig);
@@ -328,23 +337,41 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
       if (widget.post == null && audience.supported)
         'audience': audience.selected.code,
       if (_canFullMembersOnly) 'fullMembersOnly': _fullMembersOnly,
-      if (_photo != null) 'photo': _photo,
+      if (_photos.isNotEmpty) 'photos': List<CommunityPickedPhoto>.of(_photos),
+      if (_removedPhotos.isNotEmpty)
+        'removePhotos': List<String>.of(_removedPhotos),
     });
   }
 
   Widget _photoArea(BuildContext context) {
     final copy = context.launchText;
-    final photo = _photo;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (photo != null) ...[
+        if (_existingPhotos.isNotEmpty) ...[
+          for (var i = 0; i < _existingPhotos.length; i++)
+            Column(children: [
+              CommunityPostPhoto(
+                  api: widget.api,
+                  postId: '${widget.post!['id']}',
+                  assetId: '${_existingPhotos[i]['assetId']}'),
+              TextButton.icon(
+                  onPressed: () => setState(() =>
+                      _removedPhotos.add('${_existingPhotos[i]['assetId']}')),
+                  icon: const Icon(Icons.close),
+                  label: Text(copy(
+                      ne: 'फोटो ${photoNumber(context, i + 1)} हटाउनुहोस्',
+                      en: 'Remove photo ${i + 1}'))),
+            ]),
+        ],
+        // One photo is shown large, as it will look in the post.
+        if (_photos.length == 1 && _existingPhotos.isEmpty) ...[
           ClipRRect(
             borderRadius: BorderRadius.circular(16),
             child: AspectRatio(
               aspectRatio: 4 / 3,
               child: Image.memory(
-                photo.bytes,
+                _photos.single.bytes,
                 key: const ValueKey('new-post-preview'),
                 fit: BoxFit.cover,
                 errorBuilder: (_, __, ___) => ColoredBox(
@@ -354,21 +381,20 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
               ),
             ),
           ),
-          const SizedBox(height: 4),
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            children: [
-              TextButton(
-                onPressed: _pickPhoto,
-                child: Text(copy(ne: 'अर्को फोटो', en: 'Change photo')),
-              ),
-              TextButton(
-                onPressed: () => setState(() => _photo = null),
-                child: Text(copy(ne: 'फोटो हटाउनुहोस्', en: 'Remove photo')),
-              ),
-            ],
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: TextButton(
+              onPressed: () => setState(_photos.clear),
+              child: Text(copy(ne: 'फोटो हटाउनुहोस्', en: 'Remove photo')),
+            ),
           ),
-        ] else
+        ] else if (_photos.isNotEmpty) ...[
+          CommunityChosenPhotos(
+              photos: _photos,
+              remove: (i) => setState(() => _photos.removeAt(i))),
+          const SizedBox(height: 8),
+        ],
+        if (_photoCount < 6)
           OutlinedButton.icon(
             key: const ValueKey('new-post-add-photo'),
             onPressed: _pickPhoto,
@@ -376,8 +402,15 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
               minimumSize: const Size.fromHeight(52),
             ),
             icon: const Icon(Icons.add_photo_alternate_outlined),
-            label: Text(copy(ne: 'फोटो थप्नुहोस्', en: 'Add photo')),
+            label: Text(_photoCount == 0
+                ? copy(ne: 'फोटो थप्नुहोस्', en: 'Add photos')
+                : copy(ne: 'अरू फोटो थप्नुहोस्', en: 'Add more photos')),
           ),
+        if (_photoCount > 0) ...[
+          const SizedBox(height: 4),
+          Text(copy(ne: '६ वटासम्म फोटो', en: 'Up to 6 photos'),
+              style: Theme.of(context).textTheme.bodySmall),
+        ],
         if (_photoError != null)
           Padding(
             padding: const EdgeInsets.only(top: 6),
@@ -560,7 +593,7 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
                 ],
               ),
             const SizedBox(height: 12),
-            if (!editing) _photoArea(context),
+            _photoArea(context),
             if (targetFamilyId != null) ...[
               const SizedBox(height: 12),
               FamilyPrivacyNotice(
@@ -1165,8 +1198,10 @@ class CommunityImageEditor extends StatefulWidget {
 
 class _CommunityImageEditorState extends State<CommunityImageEditor> {
   final _reason = TextEditingController();
-  Map<String, String>? _file;
-  Map<String, dynamic>? _body;
+  final _photos = <CommunityPickedPhoto>[];
+  CommunityPhotoDelivery? _delivery;
+  String? _choiceNote;
+  int get _room => 6 - communityPhotos(widget.post).length - _photos.length;
   String? _error;
   String? _owner;
   bool _busy = false;
@@ -1187,21 +1222,12 @@ class _CommunityImageEditorState extends State<CommunityImageEditor> {
 
   Future<void> _pick() async {
     try {
-      final file = await communityReelChannel.invokeMapMethod<String, String>(
-        'pick',
-      );
-      if (file == null) return;
-      if (![
-            'image/png',
-            'image/jpeg',
-            'image/webp',
-          ].contains(file['mimeType']) ||
-          (file['dataBase64']?.length ?? 0) > 6990508) {
-        throw Exception('Choose PNG, JPEG or WebP up to 5 MB');
-      }
-      if (mounted) {
-        setState(() => _file = Map<String, String>.from(file));
-      }
+      final choice = await CommunityPickedPhoto.pickMany(_room);
+      if (!mounted) return;
+      setState(() {
+        _photos.addAll(choice.photos);
+        _choiceNote = choice.message(context);
+      });
     } catch (e) {
       if (mounted) {
         setState(() => _error = friendlyError(e, nepali: context.usesNepali));
@@ -1215,27 +1241,16 @@ class _CommunityImageEditorState extends State<CommunityImageEditor> {
       if (_owner == null) {
         throw StateError('Sign in to upload an image');
       }
-      if (_body == null) {
-        final random = Random.secure();
-        final bytes = List<int>.generate(16, (_) => random.nextInt(256));
-        bytes[6] = (bytes[6] & 15) | 64;
-        bytes[8] = (bytes[8] & 63) | 128;
-        final h = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-        final id =
-            '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}';
-        _body = {
-          ..._file!,
-          'version': widget.post['version'],
-          if (_reviewed) 'reason': _reason.text.trim(),
-          'clientUploadId': id,
-        };
-      }
-      await widget.api.communityMedia(
-        '/posts/${widget.post['id']}/media',
-        _owner!,
-        method: 'POST',
-        data: _body,
-      );
+      _delivery ??= CommunityPhotoDelivery(List.of(_photos))
+        ..version = widget.post['version'] as int;
+      await _delivery!.send(
+          api: widget.api,
+          postId: '${widget.post['id']}',
+          owner: _owner!,
+          reason: _reviewed ? _reason.text.trim() : null,
+          changed: () {
+            if (mounted) setState(() {});
+          });
       if (mounted) {
         Navigator.pop(context);
       }
@@ -1260,25 +1275,34 @@ class _CommunityImageEditorState extends State<CommunityImageEditor> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
         children: [
-          Text(
-            copy(
-              ne: '५ MB सम्मको फोटो छान्नुहोस्।',
-              en: 'Choose a photo up to 5 MB.',
-            ),
-          ),
           if (_reviewed) const CommunityReviewNote(),
           if (_error != null) Text(_error!),
-          TextButton(
-            onPressed: _busy || _body != null ? null : _pick,
-            child: Text(
-              _file == null
-                  ? copy(ne: 'फोटो छान्नुहोस्', en: 'Choose image')
-                  : copy(ne: 'फोटो चयन गरियो', en: 'Image selected'),
+          if (_photos.isNotEmpty)
+            CommunityChosenPhotos(
+                photos: _photos,
+                remove: (i) {
+                  if (!_busy && _delivery == null) {
+                    setState(() => _photos.removeAt(i));
+                  }
+                }),
+          if (_choiceNote != null) Text(_choiceNote!),
+          Text(copy(ne: '६ वटासम्म फोटो', en: 'Up to 6 photos')),
+          if (_room > 0)
+            TextButton(
+              onPressed: _busy || _delivery != null ? null : _pick,
+              child: Text(
+                _photos.isEmpty
+                    ? copy(ne: 'फोटो छान्नुहोस्', en: 'Choose photos')
+                    : copy(ne: 'अरू फोटो थप्नुहोस्', en: 'Add more photos'),
+              ),
             ),
-          ),
+          if (_busy && _photos.length > 1)
+            Text(copy(
+                ne: 'फोटो ${photoNumber(context, (_delivery?.next ?? 0) + 1)}/${photoNumber(context, _photos.length)} पठाउँदै…',
+                en: 'Sending photo ${(_delivery?.next ?? 0) + 1} of ${_photos.length}…')),
           if (_reviewed) TextField(
             controller: _reason,
-            enabled: !_busy && _body == null,
+            enabled: !_busy && _delivery == null,
             maxLength: 1000,
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
@@ -1290,13 +1314,13 @@ class _CommunityImageEditorState extends State<CommunityImageEditor> {
           ),
           FilledButton(
             onPressed: _busy ||
-                    (_body == null &&
-                        (_file == null ||
+                    (_delivery == null &&
+                        (_photos.isEmpty ||
                             _reviewed && _reason.text.trim().length < 5))
                 ? null
                 : _submit,
             child: Text(
-              _body == null
+              _delivery == null
                   ? _reviewed
                       ? copy(
                           ne: 'जाँचका लागि पठाउनुहोस्',

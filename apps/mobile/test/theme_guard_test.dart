@@ -28,7 +28,7 @@ const _allowed = <String, (int, String)>{
   'screens/event_photo_viewer.dart': (13, 'black photo viewer'),
   'widgets/qr_camera.dart': (1, 'black until the camera shows its picture'),
   'widgets/qr_picture.dart': (1, 'a code needs white paper to be read'),
-  'screens/community/community_photo.dart': (3, 'black photo viewer'),
+  'screens/community/community_photo.dart': (7, 'black photo viewer; cross and counter on a photo'),
   'widgets/profile_photo_editor.dart': (3, 'crop guides over a photo'),
   // Drawings that are the same in both modes, or forced light.
   'screens/tree_picture_sheet.dart': (2, 'light picture, red share button'),
