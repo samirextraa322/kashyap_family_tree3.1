@@ -40,6 +40,7 @@ class _NotificationSettingsScreenState
   /// Null until the server answers: showing "off" meanwhile would make people
   /// turn off what is already on.
   bool? _deviceOn;
+  bool _deviceFailed = false;
 
   /// Whether the phone itself lets the app show notices; null if unknown.
   bool? _phoneAllows;
@@ -91,8 +92,8 @@ class _NotificationSettingsScreenState
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(copy(
-              ne: 'यो फोनले एपलाई सूचना देखाउन दिएको छैन। एप नखोली खबर आउँदैन।',
-              en: 'This phone does not let the app show notifications. No news will reach you unless you open the app.')),
+              ne: 'यो फोनमा एपका सूचना रोकिएका छन्।',
+              en: 'App notifications are blocked on this phone.')),
           TextButton(
             key: const Key('allow-notices'),
             onPressed: _busy ? null : _allow,
@@ -104,6 +105,7 @@ class _NotificationSettingsScreenState
   }
 
   Future<void> _loadDevice() async {
+    setState(() => _deviceFailed = false);
     try {
       final result = await widget.apiService.currentPushRegistration();
       if (mounted && !_busy && _pushStatusKey == null) {
@@ -111,9 +113,9 @@ class _NotificationSettingsScreenState
             _deviceOn = result is Map && result['registration'] != null);
       }
     } catch (_) {
-      // Turning it on registers again safely, so offer that.
+      // A failed check says nothing about the existing registration.
       if (mounted && _pushStatusKey == null) {
-        setState(() => _deviceOn ??= false);
+        setState(() => _deviceFailed = true);
       }
     }
   }
@@ -238,21 +240,25 @@ class _NotificationSettingsScreenState
         children: [
           if (_phoneAllows == false) _notAllowed(context),
           if (widget.onEnablePush != null) ...[
-            SwitchListTile(
+            if (_deviceFailed)
+              TextButton(
+                key: const Key('device-notifications-retry'),
+                style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                onPressed: _busy ? null : _loadDevice,
+                child: Text(copy(ne: 'यो फोनको सूचना जाँच भएन। फेरि प्रयास गर्नुहोस्',
+                    en: 'Could not check this phone. Try again')),
+              )
+            else SwitchListTile(
               key: const Key('device-notifications'),
               contentPadding: EdgeInsets.zero,
               title: Text(
                 copy(ne: 'यो फोनमा सूचना', en: 'Notifications on this phone'),
                 style: Theme.of(context).textTheme.titleMedium,
               ),
-              subtitle: Text(copy(
-                  ne: 'एप बन्द हुँदा पनि सन्देश र कार्यक्रमको खबर आउँछ।',
-                  en: 'Hear about messages and events even when the app is closed.')),
-              secondary: _deviceOn == null
-                  ? const SizedBox.square(
-                      dimension: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2))
-                  : null,
+              subtitle: Text(_deviceOn == null
+                  ? copy(ne: 'यो फोनको सूचना जाँच हुँदैछ…', en: 'Checking this phone…')
+                  : copy(ne: 'एप बन्द हुँदा पनि सन्देश र कार्यक्रमको खबर आउँछ।',
+                      en: 'Hear about messages and events even when the app is closed.')),
               value: _deviceOn == true && _phoneAllows != false,
               onChanged: _busy ||
                       _deviceOn == null ||

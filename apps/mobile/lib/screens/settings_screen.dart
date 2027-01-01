@@ -58,13 +58,18 @@ class SettingsScreen extends StatelessWidget {
       builder: (dialog) => AlertDialog(
         scrollable: true,
         title: Text(copy(ne: 'साइन आउट गर्ने?', en: 'Log out?')),
-        content: Text(noWayBack
-            ? copy(
-                ne: 'तपाईंको खातामा इमेल छैन। साइन आउट गरेपछि यो खातामा फर्कन सकिँदैन। पहिले इमेल जोड्नुहोस्।',
-                en: 'Your account has no email. If you log out you cannot get back into it. Add an email first.')
-            : copy(
-                ne: 'फेरि प्रयोग गर्न साइन इन गर्नुपर्नेछ।',
-                en: 'You will need to sign in again to use the app.')),
+        content: Text([
+          noWayBack
+              ? copy(
+                  ne: 'तपाईंको खातामा इमेल छैन। साइन आउट गरेपछि यो खातामा फर्कन सकिँदैन। पहिले इमेल जोड्नुहोस्।',
+                  en: 'Your account has no email. If you log out you cannot get back into it. Add an email first.')
+              : copy(
+                  ne: 'फेरि प्रयोग गर्न साइन इन गर्नुपर्नेछ।',
+                  en: 'You will need to sign in again to use the app.'),
+          copy(
+              ne: 'यो फोनका नपठाइएका सन्देश र मस्यौदा हट्नेछन्।',
+              en: 'Unsent messages and drafts on this phone will be removed.'),
+        ].join('\n\n')),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(dialog, false),

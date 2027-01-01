@@ -22,6 +22,10 @@ void main() {
         sessionStore: MemorySessionStore(),
         chatOutboxStore: MemoryChatOutboxStore(),
         client: MockClient((request) async {
+          // The phone is known to the server, and not registered yet.
+          if (request.url.path.endsWith('/push-registration')) {
+            return jsonResponse({'registration': null});
+          }
           if (request.url.path == '/notifications/preferences') {
             return jsonResponse({
               'inAppEnabled': true,

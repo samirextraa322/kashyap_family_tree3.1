@@ -14,7 +14,10 @@ void main() {
   testWidgets('Settings leads to turning notifications on', (tester) async {
     var asked = 0;
     final api = GenealogyApiService(
-        client: MockClient((_) async => http.Response('{}', 500)))
+        client: MockClient((request) async =>
+            request.url.path.endsWith('/push-registration')
+                ? http.Response('{"registration":null}', 200)
+                : http.Response('{}', 500)))
       ..setAuthToken('mock-access');
     addTearDown(api.dispose);
     await tester.pumpWidget(MaterialApp(

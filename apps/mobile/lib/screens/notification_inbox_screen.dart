@@ -18,6 +18,8 @@ import 'community_screen.dart';
 import 'calendar_events_screen.dart';
 import 'calendar_event_detail_screen.dart';
 import 'person_search_screen.dart';
+import 'my_claims_screen.dart';
+import 'family_events_screen.dart';
 import 'our_roots_screen.dart';
 import 'person_detail_screen.dart';
 import 'new_family/distant_join_flows.dart';
@@ -68,7 +70,7 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
       // The page opens at once; marking it read must not hold it up or stop it.
       unawaited(_readNotice(notice));
       final target=notice['destination'];
-      final remembered=notice['category']=='REMEMBRANCE'?notice['personId']:null;
+      final remembered=const {'REMEMBRANCE','BIRTHDAY'}.contains(notice['category'])?notice['personId']:null;
       // Taken back or answered: the line says so, and there is no page to open.
       if(notice['settled']==true){}
       // Waiting requests are answered under "To review" on My family.
@@ -85,6 +87,7 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
         if(!mounted)return;
         await Navigator.push(context,MaterialPageRoute(builder:page));
       }
+      else if(notice['category']=='BIRTHDAY'){await Navigator.push(context,MaterialPageRoute(builder:(_)=>FamilyEventsScreen(api:widget.apiService,showBackButton:true)));}
       else if(target=='/calendar'){
         final eventId=notice['calendarEventId'];
         final validId=eventId is String&&RegExp(r'^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$').hasMatch(eventId);
@@ -111,9 +114,12 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
       }
       else if(target=='/link-requests'){await Navigator.push(context,MaterialPageRoute(builder:(_)=>LinkRequestsScreen(api:widget.apiService)));}
       else if(target=='/claims'){
-        // Notifications intentionally omit private person IDs. Let the member
-        // select an authorized person before opening a governed workflow.
-        await Navigator.push(context,MaterialPageRoute(builder:(_)=>PersonSearchScreen(apiService:widget.apiService)));
+        // Own-request outcomes use the existing ownership-checked list.
+        // Reviewer and dispute notices still require a separate workflow.
+        const ownOutcomes={'CLAIM_SUBMITTED','CLAIM_RESUBMITTED','CLAIM_CORRECTION_REQUESTED',
+          'CLAIM_TIER2_CORRECTION_REQUIRED','CLAIM_TIER2_REJECTED','CLAIM_WITHDRAWN','CLAIM_APPROVED_AND_LINKED'};
+        await Navigator.push(context,MaterialPageRoute(builder:(_)=>ownOutcomes.contains(notice['action'])
+          ?MyClaimsScreen(api:widget.apiService):PersonSearchScreen(apiService:widget.apiService)));
       }
     } catch(_){if(mounted)setState(()=>_error='open');}
     finally{if(mounted)setState(()=>_busy=false);}
@@ -162,7 +168,7 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
   String? _errorText(BuildContext context) {
     final copy = context.launchText;
     return switch (_error) {
-      'load' => copy(ne: 'सूचनाहरू लोड गर्न सकिएन। तल तानेर फेरि प्रयास गर्नुहोस्।', en: 'Could not load notifications. Pull down to try again.'),
+      'load' => copy(ne: 'सूचनाहरू लोड गर्न सकिएन।', en: 'Could not load notifications.'),
       'open' => copy(ne: 'सूचना खोल्न सकिएन। फेरि प्रयास गर्नुहोस्।', en: 'Could not open this notification. Please try again.'),
       'mark' => copy(ne: 'परिवर्तन सुरक्षित भएन। फेरि प्रयास गर्नुहोस्।', en: 'The change was not saved. Please try again.'),
       _ => null,
@@ -306,6 +312,9 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
         ]),
     ]),body:PullToRefresh(onRefresh:_load,label:copy(ne:'सूचनाहरू पुनः लोड गर्नुहोस्',en:'Refresh notifications'),child:ListView(physics:const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.symmetric(vertical:8),children:[
       if(errorText!=null)Padding(padding:const EdgeInsets.symmetric(horizontal:20),child:Text(errorText,style:TextStyle(color:Theme.of(context).colorScheme.error))),
+      if(_error=='load')TextButton(key:const Key('notice-retry'),
+        style:TextButton.styleFrom(minimumSize:const Size(48,48)),onPressed:_loading?null:_load,
+        child:Text(copy(ne:'फेरि प्रयास गर्नुहोस्',en:'Try again'))),
       if(_items.isEmpty&&!_loading&&_error==null)Padding(padding:const EdgeInsets.all(16),child:HeritageEmpty(icon:Icons.notifications_none,
         message:copy(ne:'अहिलेसम्म सूचना छैन।',en:'No notifications yet.'))),
       ..._grouped(context),
