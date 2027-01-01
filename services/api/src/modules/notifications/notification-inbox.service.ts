@@ -10,6 +10,8 @@ import { pureRequestRead } from '../../database/request-query-budget';
 import { accountFamiliesSql } from '../../database/repositories/families';
 import { liveFamilyCodeWaitingSql } from '../../database/repositories/family-code-waiting';
 import { branchHidden } from '../../database/repositories/branch-wall';
+import { noticeBranchSql, type BranchTarget } from '../../database/repositories/branch-open';
+import { familyBranchesEnabled } from '../../platform/config/family-branches';
 import { broadcastEligibility } from './broadcast-eligibility';
 import { calendarNoticeEligibility, syncLateClaimerCalendarInbox } from '../calendar/calendar-eligibility';
 import { BIRTHDAY_ACTION, BIRTHDAY_MESSAGE, birthdayNoticePersonId, birthdayNoticeStillValid, eventManageability, validateViewerTimeZone,
@@ -164,7 +166,9 @@ export function inboxTexts(message: string): { messageNe: string; messageEn: str
 
 export type ReceiptAppState='foreground'|'background'|'opened';
 
-export type DeliveryTarget = ({familyId?:string;familyName?:string|null} & (
+export type DeliveryTarget = ({familyId?:string;familyName?:string|null;
+  /** With `family` only: the branch to open. Beside `kind`, so that an older app still opens My family. */
+  branch?: BranchTarget} & (
   | { kind: 'chat'; id: string }
   | { kind: 'event'; id: string }
   | { kind: 'remembrance'; id: string }
@@ -445,6 +449,7 @@ export class NotificationInboxService {
       page AS (
         SELECT v.id,v.outbox_id,${familyScope ? `v.family_id,(SELECT COALESCE(f.name_english,f.name_nepali) FROM families f WHERE f.id=v.family_id) AS family_name,` : ''}
           v.category,v.action,v.message,v.destination,v.created_at,v.read_at,
+          ${noticeBranchSql('v.action', 'v.outbox_id', '$1')} AS branch,
           v.broadcast_id,
           v.birthday_person_id,
           CASE WHEN v.category='REMEMBRANCE' THEN (SELECT sr.person_id FROM shraddha_notice_recipients sr
@@ -560,6 +565,8 @@ export class NotificationInboxService {
         ...(r.category==='BROADCAST'&&r.broadcast_id ? {broadcastId:r.broadcast_id} : {}),
         ...(r.category==='EVENT'&&r.calendar_event_id ? {calendarEventId:r.calendar_event_id} : {}),
         ...(join ? {personId:join.personId} : {}),
+        // Asked again on every list: gone once the branch may no longer be opened.
+        ...(r.branch ? {branch:r.branch as BranchTarget} : {}),
         // The deep link is rechecked on every list/open (NTF-04): the id disappears once access is gone.
         ...(r.category==='BIRTHDAY'&&r.birthday_person_id ? {personId:r.birthday_person_id} : {}),
         // Named only while this member still sees the person.
@@ -723,7 +730,13 @@ export class NotificationInboxService {
     if (action === 'CHANGE_REQUEST_CONFIRMED_BY_RELATIVE' || action === 'FAMILY_ADD_OBJECTED' || action === ADDITION_NOT_CHECKED) return { kind: 'myRequests' };
     if (action === 'DISTANT_SECOND_YES_NEEDED') return { kind: 'secondYes' };
     if (action === 'UNPLACED_MEMBER_WAITING') return { kind: 'waitingForPlace' };
-    if (isFamilyNotice(action)) return { kind: 'family' };
+    if (isFamilyNotice(action)) {
+      const branch = row.outbox_id && familyBranchesEnabled() && action.startsWith('FAMILY_BRANCH_')
+        ? (await this.db.query<{ branch: BranchTarget | null }>(
+          `SELECT ${noticeBranchSql('$3::text', '$1::uuid', '$2::uuid')} AS branch`, [row.outbox_id, userId, action])).rows[0]?.branch
+        : null;
+      return branch ? { kind: 'family', branch } : { kind: 'family' };
+    }
     return { kind: 'inbox' };
     };
     const target=await choose();
