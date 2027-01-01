@@ -128,3 +128,30 @@ Shared-helper caller inventory (source/tests; remaining HTTP/database callers ca
 - `services/api/test/several-journey.integration.spec.ts`
 - `services/api/test/shraddha.integration.spec.ts`
 - `services/api/test/support/privacy-app.ts`
+
+## REVSAFE-61 review findings (1 January 2027)
+
+Reviewed directly from the files in this checkout; no commit, push, deploy, install, or bypass of sandbox restrictions.
+
+### Real fault repaired
+1. **0-second `Retry-After` at fixed-window expiry (`services/api/src/redis/guess-throttler.storage.ts`).** When Redis returned `PTTL = 0` on a blocked request (`totalHits > limit`), `Math.ceil(remaining / 1000)` produced `timeToExpire = 0` and `timeToBlockExpire = 0`, sending `Retry-After: 0` (unlike `OtpIngressGuard` and `FamilyCodeJoinService`, which clamp to `>= 1`). Changed to `Math.max(1, Math.ceil(remaining / 1000))`.
+   - Regression test added in `services/api/test/safe-61-throttling.spec.ts` (`reports at least a 1 second Retry-After when blocked right on the window boundary`).
+   - Failed before fix (`expected { timeToBlockExpire: 1, timeToExpire: 1 }`, received `{ timeToBlockExpire: 0, timeToExpire: 0 }`); passes after fix.
+
+### Verified non-faults and remaining operational notes
+1. **Shared Redis guessing limits (`guess-throttler.storage.ts`, `app-throttler.guard.ts`).**
+   - Redis absent at startup: `RedisService.onModuleInit()` already refuses to boot in `NODE_ENV=production` / `staging` (pre-existing, so free Render requires `REDIS_URL` to start).
+   - Redis disconnects or stalls mid-request: `isReady()` checks `status === 'ready'` (immediate 503), and stalled `eval` calls time out at 1000 ms with generic 503 (never hang, never fail open/unlimited). Verified in Node that `Promise.race` already handles a late `eval` rejection without `unhandledRejection`.
+   - Keys and households: `AppThrottlerGuard` runs as `APP_GUARD` before `JwtAuthGuard`, so `POST /family-code-join/preview` (15/min) and `QrJoinController` are keyed by IP only (behind `TRUST_PROXY=1` on Render). Note: `POST /qr-join/finish` (60/min/IP, pre-existing) is polled every 2 s per phone, so 3+ phones on one house Wi-Fi/CGNAT hit 429; `qr_scan_screen.dart` `_look()` treats 429 as transient and keeps polling instead of showing wait time. `GET /qr-join` is an availability probe now gated by Redis; on 503 the app hides the QR option without blocking email/password sign-in.
+   - Logging/UX notes: `GuessThrottlerStorage` logs no static warning on silent 1 s timeout (only `RedisService` logs error events), and its 503 body has no `errorCode` or `messageNepali` (mobile `friendlyError` still shows generic Nepali/English 5xx text).
+   - Cross-origin admin note: `main.ts` CORS does not expose `Retry-After` (not an issue for mobile or `/backend` same-origin proxied admin).
+2. **`REAL_PRODUCTION` / database TLS.** `NODE_ENV=production` without `REAL_PRODUCTION` and without `DB_SSL_CA_FILE` still boots with the existing `?uselibpqcompat=true&sslmode=require` URL (`realProduction: false`, `databaseSsl()` returns `undefined`), logging `REAL_PRODUCTION is off` and `DATABASE_TLS_UNVERIFIED`. All 7 `pg-connection-string@2.14.0` TLS URL options (`ssl`, `sslcert`, `sslkey`, `sslrootcert`, `sslmode`, `sslnegotiation`, `uselibpqcompat`) are rejected (including percent-encoded names) when `DB_SSL_CA_FILE` is set.
+3. **Headers (`no-referrer`, `X-Frame-Options: DENY`).** `cookieOriginMiddleware` checks `Origin` (not `Referer`), and `Referrer-Policy: no-referrer` never strips `Origin`. Native mobile endpoints reject requests bearing `Origin` or `Referer` as intended. Photos and admin downloads use `fetch` + `Authorization` + `Blob` (no `iframe`/`embed`/`object` in `apps/admin/src/`), and the mobile family-book PDF is built locally. Safe for portal sign-in, photos, PDF/downloads, and released apps 57–60.
+4. **Static 400 and workflows.** Malformed JSON (`entity.parse.failed`) returns static 400 `'Request body is not valid JSON'`; `entity.too.large` returns 413. All 7 workflows set `permissions: {}` at workflow level, scope checkout/build jobs to `contents: read` (`fast-result` has `{}`), and pin every third-party `uses:` line to a 40-hex commit SHA with `# v...`. `internal-preview.yml` retains `contents: read` and `environment: internal-preview` for signed APK builds; no Vercel/Render deploy jobs exist in workflows.
+
+### Checks run and sandbox refusals
+- Passed via `~/.cache/kft-heavy.sh`: `safe-61-throttling`, `safe-61-tls`, `safe-61-headers`, `safe-61-workflows`, `render-blueprint`, `settings-review`, and all 7 `test/architecture` suites (**13 suites, 79 tests passed**; used `--cacheDirectory` in scratch dir because `/tmp/jest_rs` is read-only in sandbox).
+- Passed via `~/.cache/kft-heavy.sh`: API `tsc --noEmit -p tsconfig.json` and `tsc --noEmit -p tsconfig.strict.json`.
+- **Blocked by sandbox (not bypassed):**
+  - `git diff fac75094..HEAD` failed: `.git` gitfile points outside this checkout (`/home/none/Documents/Jyphra_Projects/bansawali app/kashyap_family_tree/.git/worktrees/kft-WHO`).
+  - `API_DIR=... ~/.cache/kft-heavy.sh ~/.cache/kft-pg/dbtest.sh 'safe-61-(personal-routes|redis).integration.spec.ts'` failed: `Read-only file system` on `/home/none/.cache/kft-pg/log` and `/tmp/jest_rs`. Re-run outside the sandbox after this edit if desired (only the 1-line `Math.max(1, ...)` floor changed in `guess-throttler.storage.ts`).

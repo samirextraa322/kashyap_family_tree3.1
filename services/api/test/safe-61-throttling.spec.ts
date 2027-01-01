@@ -48,6 +48,12 @@ describe('SAFE-61 distributed guessing limits', () => {
    await jest.advanceTimersByTimeAsync(1000); await checked;
   } finally { jest.useRealTimers(); }
  });
+ it('reports at least a 1 second Retry-After when blocked right on the window boundary', async () => {
+  redis.eval.mockResolvedValue([2, 0]);
+  expect(await storage().increment('guess:fictional',60000,1,60000,'default')).toEqual({
+   totalHits:2,timeToExpire:1,isBlocked:true,timeToBlockExpire:1,
+  });
+ });
  it('keeps unrelated routes working while Redis is away', async () => {
   redis.isReady.mockReturnValue(false); const s = storage();
   try {
