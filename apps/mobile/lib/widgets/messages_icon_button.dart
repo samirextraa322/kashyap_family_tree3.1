@@ -58,7 +58,7 @@ class MessagesIconButton extends StatelessWidget {
                     .textTheme
                     .labelSmall
                     ?.copyWith(height: 1.2),
-                offset: const Offset(-2, 4),
+                offset: const Offset(0, 4),
                 label: MediaQuery.withNoTextScaling(
                     child: Text(context.bsNumber(unreadCount))),
                 child: button,

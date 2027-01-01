@@ -142,7 +142,7 @@ class PageHeader extends StatelessWidget {
                     // When only a narrow screen stacked 3 buttons, keep the
                     // top offset so those buttons align with the other tabs.
                     padding: textLarge
-                        ? EdgeInsets.fromLTRB(20, top + 8, 14, compact ? 6 : 10)
+                        ? EdgeInsets.fromLTRB(20, top + 8, 14, compact ? 4 : 6)
                         : EdgeInsets.fromLTRB(
                             20, top + 10, 14, large ? 0 : (compact ? 6 : 14)),
                     child: words)),
