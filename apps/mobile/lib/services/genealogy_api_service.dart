@@ -1285,6 +1285,11 @@ class GenealogyApiService {
           _capabilitiesFamilyId ??= familyPlaces.chosenFamilyId;
         }
       }
+      if (generation != _sessionGeneration ||
+          chatAccountId != account ||
+          (family != null && familyPlaces.chosenFamilyId != family)) {
+        return Capabilities.none;
+      }
       return parsed;
     }().catchError((Object _) {
       if (_capabilitiesGeneration == generation &&
