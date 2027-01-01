@@ -138,3 +138,75 @@ Reviewed HEAD `1c1c8d7240c96bd58d5cb45dc0caba3cc835ef3a`, the job and builder ru
 - Manager database/Redis checks: `safe-62-redis.integration.spec.ts`, `safe-61-redis.integration.spec.ts`, `chat-attachments.integration.spec.ts`, `family-code-join.integration.spec.ts`, `family-code-join-surface.integration.spec.ts`, `distant-join.integration.spec.ts` (especially limited-chat authorization, replay, concurrent sends and rollback).
 
 Files changed: `e2e/login-flow.spec.ts`, `render.yaml`, `services/api/.env.example`, `src/platform/config/app-config.ts`, `src/redis/account-rate-limiter.service.ts`, chat send/upload-attach, community service, family-code-join and distant-join controller/service pairs, two SAFE-62 unit suites, and this document. No package, migration, app module, lockfile or CI change.
+
+## Follow-up status and one-test-server prefix rollout (1 January 2027)
+
+**SAFE-62 remains incomplete.** This follow-up makes no controller/service change.
+The eager quotas described above still charge requests subsequently refused with
+400/401/403/404/409 and can hide service 403/404 behind 429. Invitation/join/claim/
+link controllers, calendar/family/profile/cultural uploads, group creation and
+ordinary receipts still need repair. The earlier message-path repairs establish
+refusal ordering, not successful-actions-only accounting.
+
+A safe repair must admit before committing writes, preserve all service
+validation/authorization refusals at exhausted quota, return charged reservations
+on transaction refusal (including concurrent permission changes), and do all
+counting/returns outside database transactions. Returns must belong to the
+original window so a slow refusal cannot decrement a new window. Merely moving
+`consume()` after a write, into a transaction, or catching 429 in a controller
+would not meet those requirements. No workaround or reservation framework was
+introduced in this follow-up.
+
+### Reels: deferred as allowed by the follow-up request
+
+Keep reels compiled out and their switch off. The foreign-upload-ID oracle and
+missing `posts` charge remain open. An author predicate alone would still leave
+a distinguishable globally unique post-ID collision. A compatible caller-scoped
+identity and collision/replay handling, with legacy retry and concurrent collision
+tests, exceed a few-line repair. No reel behavior or capability was changed.
+
+### Exact order for the single test server
+
+**No server action is needed for this documentation-only follow-up.** No prefix
+migration, Redis flush, database migration, session invalidation or waiting period
+is required if the effective prefix is preserved. No deployment was performed.
+For the eventual deployment of the existing SAFE-62 implementation:
+
+1. Before changing configuration or database names, privately determine the
+   running server's effective prefix: explicit `REDIS_KEY_PREFIX`, otherwise
+   `DB_NAME`, otherwise the database name in `DATABASE_URL`, otherwise
+   `kashyap-<NODE_ENV>`. Never print configuration, connection strings or secrets.
+2. Retain any explicit prefix exactly. If none is set, pin `REDIS_KEY_PREFIX` to
+   that same effective value in the deployment configuration. Do not substitute
+   the example `kashyap-staging` unless it already equals the effective value.
+   If the database name/configuration source will remain unchanged, pinning is
+   preventative; preserving the existing namespace needs no data operation.
+3. Stop the sole API instance and its background workers, then start replacement
+   processes with that same pinned prefix. Avoid overlapping versions during this
+   single-server rollout. Retain the prefix across later database renames.
+4. Check health, sign-in, an authorized write and an authorized replay. PostgreSQL
+   sessions and the unchanged legacy OTP/email/password/family-code keys need no
+   conversion. Do not delete or flush them.
+
+If a different prefix is proposed, retain the existing value instead. A prefix
+change resets guessing protection as well as calm counters; it is a separate
+migration. Stop/start alone does not preserve counters across that change.
+
+### Database/Redis checks for the quota repair (not run in this follow-up)
+
+Named existing checks: `safe-62-redis.integration.spec.ts`,
+`safe-61-redis.integration.spec.ts`, `chat-attachments.integration.spec.ts`,
+`family-code-join.integration.spec.ts`,
+`family-code-join-surface.integration.spec.ts`, `distant-join.integration.spec.ts`.
+Also add affected invitation, claim, link, event-photo, profile/family-picture,
+cultural-picture and chat-group/receipt database regression cases for unchanged
+quota on 400/401/403/404/409, neutral 403/404 for exhausted strangers, concurrent
+revocation/rollback and original-window-only reservation returns. The named
+existing suites are not proof those cases are already covered. Database/Redis
+integration tests were not run, as requested. No behavior changed in this
+follow-up, so no new behavior regression test or before-state failure is claimed.
+
+Follow-up validation: through `~/.cache/kft-heavy.sh`, the two SAFE-62 unit suites
+and all seven architecture suites passed (9 suites / 56 tests), and API
+`tsc --noEmit -p tsconfig.json` passed. No database tests, commits, installations,
+deployments or refused-tool bypasses. Only this document changed.
