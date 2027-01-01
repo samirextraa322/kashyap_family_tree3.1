@@ -53,7 +53,9 @@ void main() {
     await _tap(tester, find.byKey(const ValueKey('family-date-choose')));
     await _tap(tester, find.text('OK').last);
     await _tap(tester, find.byKey(const ValueKey('calendar-audience-community')));
-    await _tap(tester, find.text(calendarLabels()['save']!));
+    // EVENT-64: nobody is messaged for a whole-family event, and it says so.
+    expect(find.textContaining('nobody gets a message'), findsOneWidget);
+    await _tap(tester, find.text('Show to the family'));
     expect(find.text('Event saved. Tell your family.'), findsOneWidget);
     expect(find.textContaining('Fictional picnic'), findsWidgets);
     await _tap(tester, find.byKey(const ValueKey('event-card-close')));

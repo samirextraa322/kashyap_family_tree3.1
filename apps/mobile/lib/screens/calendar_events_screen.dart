@@ -479,7 +479,10 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                         alignment: AlignmentDirectional.centerStart,
                         child: Text(labels['create']!)),
                     actions: [
-                          TextButton.icon(
+                          // Never larger than the page's own title, which shrinks to fit.
+                          MediaQuery.withClampedTextScaling(
+                            maxScaleFactor: 1.3,
+                            child: TextButton.icon(
                               onPressed: busy
                                   ? null
                                   : () {
@@ -491,7 +494,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                       }
                                     },
                               icon: const Icon(Icons.close),
-                              label: Text(labels['close']!)),
+                              label: Text(labels['close']!))),
                     ],
                   ),
                   // The buttons sit inside the body so the keyboard never
@@ -601,8 +604,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                       en: 'Tap to choose'),
                                   value: selected == null
                                       ? null
-                                      : friendlyWall(selected!,
-                                          nepali: usesNepali),
+                                      : context.chosenDayAndTime(selected!),
                                   errorText: dateError,
                                   helperText: labels['dateNote'],
                                   onTap: busy || submitted
@@ -751,8 +753,8 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                   ne: 'मेरो परिवारका सबै जना',
                                   en: 'Everyone in my family'),
                               subtitle: copy(
-                                  ne: 'तपाईंको परिवारका सबै सदस्यले देख्छन्',
-                                  en: 'All members of your family can see it'),
+                                  ne: 'सबैले देख्छन्, तर कसैलाई खबर जाँदैन। खबर पठाउन मानिस छान्नुहोस्।',
+                                  en: 'Everyone can see it, but nobody gets a message. To send invitations, choose people.'),
                               selected: community,
                               onTap: busy || submitted
                                   ? null
@@ -946,6 +948,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                       },
                                 child: Text(labels['resolveCreate']!)),
                           FilledButton(
+                              key: const ValueKey('calendar-create-save'),
                               onPressed: busy
                                   ? null
                                   : () async {
@@ -1081,6 +1084,8 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                             ? null
                                             : {
                                                 'title': title.text.trim(),
+                                                'invitedCount':
+                                                    audience?['recipientCount'],
                                                 'location':
                                                     location.text.trim(),
                                                 'startsAt':
@@ -1108,7 +1113,22 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                         }
                                       }
                                     },
-                              child: Text(labels['save']!)),
+                              child: Text(
+                                  // The button says what it does: this one tells people.
+                                  privateEvent
+                                      ? labels['save']!
+                                      : community
+                                          ? copy(
+                                              // Seen by all, sent to nobody.
+                                              ne: 'परिवारलाई देखाउनुहोस्',
+                                              en: 'Show to the family')
+                                          : switch (audience?['recipientCount']) {
+                                              final num count when count > 0 => copy(
+                                                  ne: localDigits('$count जनालाई बोलाउनुहोस्', nepali: true),
+                                                  en: count == 1 ? 'Invite 1 person' : 'Invite $count people'),
+                                              _ => labels['save']!,
+                                            },
+                                  textAlign: TextAlign.center)),
                             ],
                           ),
                         ),
@@ -1199,7 +1219,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
             KeyedSubtree(key: startField, child: KeyedSubtree(key: const ValueKey('calendar-edit-pick'), child: CalendarDateTimeField(
                   label: labels['time']!,
                   placeholder: copy(ne: 'छान्न थिच्नुहोस्', en: 'Tap to choose'),
-                  value: _wallText(start.text) == null ? null : friendlyWall(_wallText(start.text)!, nepali: context.usesNepali),
+                  value: _wallText(start.text) == null ? null : context.chosenDayAndTime(_wallText(start.text)!),
                   errorText: startError,
                   helperText: labels['dateNote'],
                   onTap: busy || needsReload ? null : () async {
@@ -1597,8 +1617,8 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                               padding: const EdgeInsets.all(32),
                               child: Text(
                                   copy(
-                                      ne: 'कुनै कार्यक्रम दर्ता गरिएको छैन।',
-                                      en: 'No events scheduled yet.'),
+                                      ne: 'अहिले कुनै कार्यक्रम छैन।\nपूजा, विवाह वा भेटघाट थपेर परिवारलाई बोलाउनुहोस्।',
+                                      en: 'No events yet.\nAdd a puja, a wedding or a gathering and invite the family.'),
                                   textAlign: TextAlign.center),
                             );
                           }

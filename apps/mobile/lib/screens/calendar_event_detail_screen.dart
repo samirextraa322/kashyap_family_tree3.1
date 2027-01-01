@@ -1038,9 +1038,10 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     final copy = context.launchText;
     final parts = [
       for (final (key, ne, en) in const [
-        ('going', 'जानेछु', 'Going'),
+        // Said about others: the guest list's words, never "I will go".
+        ('going', 'आउने', 'Going'),
         ('maybe', 'सायद', 'Maybe'),
-        ('declined', 'जान सक्दिन', 'Can’t go'),
+        ('declined', 'आउन नसक्ने', 'Can’t go'),
         ('awaiting', 'जवाफ बाँकी', 'awaiting reply'),
       ])
         if (counts[key] case final int count when count > 0)

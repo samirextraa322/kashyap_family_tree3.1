@@ -11,7 +11,7 @@ import 'package:kashyap_mobile/screens/calendar_recurrence_screen.dart';
 import 'package:kashyap_mobile/screens/calendar_session_guard.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'chat_outbox_test.dart' show MemoryChatOutboxStore;
-import 'calendar_composition_test.dart' show tapEventAction, refreshCalendar;
+import 'calendar_composition_test.dart' show saveButton, tapEventAction, refreshCalendar;
 import 'native_session_test.dart' show MemorySessionStore, jsonResponse;
 
 Map<String, dynamic> event([String title = 'Private fictional invitation']) => {
@@ -125,7 +125,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: CalendarEventsScreen(apiService: api))); await tester.pumpAndSettle();
     await tapEventAction(tester, calendarLabels()['edit']!);
     await tester.enterText(find.byKey(const ValueKey('calendar-title')), 'Private edit draft');
-    final save = tester.widget<FilledButton>(find.widgetWithText(FilledButton, calendarLabels()['save']!)).onPressed!;
+    final save = tester.widget<FilledButton>(saveButton()).onPressed!;
     api.setAuthToken('new'); save(); await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing); expect(find.text('Private edit draft'), findsNothing);
     expect(writes, 0); expect(find.text(calendarSessionChangedMessage()), findsOneWidget); expect(tester.takeException(), isNull);

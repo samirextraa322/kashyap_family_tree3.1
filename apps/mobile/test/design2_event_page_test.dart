@@ -84,6 +84,15 @@ void main() {
     expect(eventCountdown(null, nepali: false, now: now), isNull);
   });
 
+  testWidgets('EVENT-64 answers of others are not said as "I"', (tester) async {
+    final soon = DateTime.now().toUtc().add(const Duration(days: 1));
+    await _open(tester, _event({'startsAt': soon.toIso8601String()}),
+        locale: 'ne');
+    expect(find.text('उपस्थिति: ७ आउने · ३ सायद · २ आउन नसक्ने'), findsOneWidget);
+    // The own answer keeps its own words.
+    expect(find.text('जानेछु'), findsOneWidget);
+  });
+
   testWidgets('the top shows when, where, the own reply and one count line',
       (tester) async {
     final soon = DateTime.now().toUtc().add(const Duration(days: 1));

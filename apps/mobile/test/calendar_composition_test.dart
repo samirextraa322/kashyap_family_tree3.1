@@ -25,7 +25,18 @@ Future<void> tapButton(WidgetTester tester, String label) async {
   if(finder.evaluate().isEmpty) finder=find.text(label);
   await tester.ensureVisible(finder); await tester.tap(finder); await tester.pumpAndSettle();
 }
-Finder saveButton()=>find.widgetWithText(FilledButton,calendarLabels()['save']!);
+/// The new event's button names what it does ("Invite 40 people"); an edit says Save.
+Finder saveButton() {
+  final create = find.byKey(const ValueKey('calendar-create-save'));
+  return create.evaluate().isNotEmpty
+      ? create
+      : find.widgetWithText(FilledButton, calendarLabels()['save']!);
+}
+Future<void> tapSave(WidgetTester tester) async {
+  await tester.ensureVisible(saveButton());
+  await tester.tap(saveButton());
+  await tester.pumpAndSettle();
+}
 Future<void> openEventActions(WidgetTester tester,[String id='event-1']) async {
   final menu=find.byKey(ValueKey('event-actions-$id'));
   await tester.ensureVisible(menu); await tester.tap(menu); await tester.pumpAndSettle();
@@ -77,7 +88,7 @@ void main(){
   await tester.tap(find.text(calendarLabels()['communityMeeting']!).last);await tester.pumpAndSettle();
   expect(find.text('SHRADDHA'),findsNothing);await chooseDate(tester);
   await chooseEveryone(tester);
-  await tapButton(tester,calendarLabels()['save']!);
+  await tapSave(tester);
   expect(submitted,containsPair('title','Fictional community meeting'));expect(submitted,containsPair('eventType','COMMUNITY_MEETING'));
   expect(submitted,containsPair('description','Organizers approved these details.'));expect(submitted,containsPair('location','Fictional hall'));
   expect(DateTime.parse(submitted!['startsAt'] as String).hour,4);
@@ -96,7 +107,7 @@ void main(){
   await tester.pumpWidget(MaterialApp(home:CalendarEventsScreen(apiService:api)));await tester.pumpAndSettle();await createDialog(tester);
   await tester.enterText(find.byKey(titleKey),'General fixture');await tester.enterText(find.byKey(descriptionKey),'   ');await tester.enterText(find.byKey(locationKey),'  ');
   await chooseDate(tester);await chooseEveryone(tester);
-  await tapButton(tester,calendarLabels()['save']!);
+  await tapSave(tester);
   expect(submitted!['eventType'],'GENERAL_EVENT');expect(submitted!['description'],'');expect(submitted!['location'],'');
  });
 
@@ -104,13 +115,13 @@ void main(){
   var writes=0;
   final api=GenealogyApiService(client:MockClient((request)async{if(request.method=='POST')writes++;return jsonResponse([]);}))..setAuthToken('mock-access');addTearDown(api.dispose);
   await tester.pumpWidget(MaterialApp(home:CalendarEventsScreen(apiService:api)));await tester.pumpAndSettle();await createDialog(tester);
-  await tester.enterText(find.byKey(titleKey),List.filled(128,'😀').join());await tapButton(tester,calendarLabels()['save']!);
+  await tester.enterText(find.byKey(titleKey),List.filled(128,'😀').join());await tapSave(tester);
   expect(find.text(calendarLabels()['titleLimit']!),findsOneWidget);
-  await tester.enterText(find.byKey(titleKey),'Valid title');await tester.enterText(find.byKey(descriptionKey),List.filled(10001,'a').join());await tapButton(tester,calendarLabels()['save']!);
+  await tester.enterText(find.byKey(titleKey),'Valid title');await tester.enterText(find.byKey(descriptionKey),List.filled(10001,'a').join());await tapSave(tester);
   expect(find.text(calendarLabels()['descriptionLimit']!),findsOneWidget);
-  await tester.enterText(find.byKey(descriptionKey),'Valid details');await tester.enterText(find.byKey(locationKey),List.filled(256,'a').join());await tapButton(tester,calendarLabels()['save']!);
+  await tester.enterText(find.byKey(descriptionKey),'Valid details');await tester.enterText(find.byKey(locationKey),List.filled(256,'a').join());await tapSave(tester);
   expect(find.text(calendarLabels()['locationLimit']!),findsOneWidget);expect(writes,0);
-  await tester.enterText(find.byKey(locationKey),'Valid venue');await tapButton(tester,calendarLabels()['save']!);
+  await tester.enterText(find.byKey(locationKey),'Valid venue');await tapSave(tester);
   expect(find.text(calendarLabels()['required']!),findsOneWidget);expect(writes,0);
  });
 
@@ -123,7 +134,7 @@ void main(){
   await tester.pumpWidget(MaterialApp(home:CalendarEventsScreen(apiService:api)));await tester.pumpAndSettle();await tapEventAction(tester,calendarLabels()['edit']!);
   expect(tester.widget<TextField>(find.byKey(descriptionKey)).controller!.text,'Approved private details');expect(tester.widget<TextField>(find.byKey(locationKey)).controller!.text,'Approved venue');
   await tester.enterText(find.byKey(titleKey),' Updated meeting ');await tester.enterText(find.byKey(descriptionKey),' Updated details ');await tester.enterText(find.byKey(locationKey),' New venue ');
-  await tapButton(tester,calendarLabels()['save']!);
+  await tapSave(tester);
   expect(patched,{'version':4,'title':'Updated meeting','description':'Updated details','location':'New venue'});
   expect(current['startsAt'],'2027-01-02T04:15:23.456Z');expect(current['eventType'],'COMMUNITY_MEETING');expect(current['audienceScope'],'INVITED_ONLY');
   expect(current['audienceSelection'],{'type':'BRANCH','branchId':'branch-1'});expect(current['reminderOffsets'],[60]);
@@ -136,7 +147,7 @@ void main(){
    if(request.method=='PATCH'){patched=jsonDecode(request.body) as Map<String,dynamic>;return jsonResponse({});}return jsonResponse([ordinaryEvent()]);
   }))..setAuthToken('mock-access');addTearDown(api.dispose);
   await tester.pumpWidget(MaterialApp(home:CalendarEventsScreen(apiService:api)));await tester.pumpAndSettle();await tapEventAction(tester,calendarLabels()['edit']!);
-  await tester.enterText(find.byKey(descriptionKey),'  ');await tester.enterText(find.byKey(locationKey),'');await tapButton(tester,calendarLabels()['save']!);
+  await tester.enterText(find.byKey(descriptionKey),'  ');await tester.enterText(find.byKey(locationKey),'');await tapSave(tester);
   expect(patched,{'version':4,'title':'Fictional meeting','description':'','location':''});
  });
 
@@ -144,8 +155,8 @@ void main(){
   var writes=0;
   final api=GenealogyApiService(client:MockClient((request)async{if(request.method=='PATCH')writes++;return jsonResponse([ordinaryEvent()]);}))..setAuthToken('mock-access');addTearDown(api.dispose);
   await tester.pumpWidget(MaterialApp(home:CalendarEventsScreen(apiService:api)));await tester.pumpAndSettle();await tapEventAction(tester,calendarLabels()['edit']!);
-  await tester.enterText(find.byKey(titleKey),'   ');await tapButton(tester,calendarLabels()['save']!);expect(find.text(calendarLabels()['titleLimit']!),findsOneWidget);
-  await tester.enterText(find.byKey(titleKey),'Valid title');await tester.enterText(find.byKey(descriptionKey),List.filled(5001,'😀').join());await tapButton(tester,calendarLabels()['save']!);
+  await tester.enterText(find.byKey(titleKey),'   ');await tapSave(tester);expect(find.text(calendarLabels()['titleLimit']!),findsOneWidget);
+  await tester.enterText(find.byKey(titleKey),'Valid title');await tester.enterText(find.byKey(descriptionKey),List.filled(5001,'😀').join());await tapSave(tester);
   expect(find.text(calendarLabels()['descriptionLimit']!),findsOneWidget);expect(writes,0);expect(find.byType(AlertDialog),findsOneWidget);
  });
 
@@ -157,7 +168,7 @@ void main(){
     reads++;return jsonResponse([{...ordinaryEvent(),if(reads>1)'title':'New server revision',if(reads>1)'version':5}]);
    }))..setAuthToken('mock-access');addTearDown(api.dispose);
    await tester.pumpWidget(MaterialApp(home:CalendarEventsScreen(apiService:api)));await tester.pumpAndSettle();await tapEventAction(tester,calendarLabels()['edit']!);
-   await tester.enterText(find.byKey(titleKey),'Retained draft');await tester.enterText(find.byKey(descriptionKey),'Retained private details');await tapButton(tester,calendarLabels()['save']!);
+   await tester.enterText(find.byKey(titleKey),'Retained draft');await tester.enterText(find.byKey(descriptionKey),'Retained private details');await tapSave(tester);
    expect(find.byType(AlertDialog),findsOneWidget);expect(tester.widget<TextField>(find.byKey(titleKey)).controller!.text,'Retained draft');
    expect(tester.widget<TextField>(find.byKey(descriptionKey)).controller!.text,'Retained private details');expect(find.text('Private server details'),findsNothing);
    expect(tester.widget<FilledButton>(saveButton()).onPressed,isNull);expect(writes,1);expect(reads,1);
@@ -175,7 +186,7 @@ void main(){
     return jsonResponse([ordinaryEvent()]);
    }))..setAuthToken('mock-access');addTearDown(api.dispose);
    await tester.pumpWidget(MaterialApp(home:CalendarEventsScreen(apiService:api)));await tester.pumpAndSettle();await tapEventAction(tester,calendarLabels()['edit']!);
-   await tester.enterText(find.byKey(titleKey),'Kept title');await tapButton(tester,calendarLabels()['save']!);
+   await tester.enterText(find.byKey(titleKey),'Kept title');await tapSave(tester);
    expect(tester.widget<TextField>(find.byKey(titleKey)).controller!.text,'Kept title');
    expect(tester.widget<TextField>(find.byKey(titleKey)).enabled,isTrue);
    expect(find.text(calendarLabels()['closeReload']!),findsNothing);
@@ -199,7 +210,7 @@ void main(){
    if(request.method=='PATCH'){patched=jsonDecode(request.body) as Map<String,dynamic>;return jsonResponse({});}return jsonResponse([{...ordinaryEvent(),'eventType':'MARRIAGE'}]);
   }))..setAuthToken('mock-access');addTearDown(api.dispose);
   await tester.pumpWidget(MaterialApp(home:CalendarEventsScreen(apiService:api)));await tester.pumpAndSettle();await tapEventAction(tester,calendarLabels()['edit']!);
-  expect(find.byKey(descriptionKey),findsNothing);expect(find.byKey(locationKey),findsNothing);await tester.enterText(find.byKey(titleKey),'Revised existing title');await tapButton(tester,calendarLabels()['save']!);
+  expect(find.byKey(descriptionKey),findsNothing);expect(find.byKey(locationKey),findsNothing);await tester.enterText(find.byKey(titleKey),'Revised existing title');await tapSave(tester);
   expect(patched,{'version':4,'title':'Revised existing title'});
  });
 
@@ -234,7 +245,7 @@ void main(){
    if(request.method=='PATCH'){writes++;return jsonResponse({},409);}reads++;return jsonResponse([ordinaryEvent()]);
   }))..setAuthToken('old');addTearDown(api.dispose);
   await tester.pumpWidget(MaterialApp(home:CalendarEventsScreen(apiService:api)));await tester.pumpAndSettle();await tapEventAction(tester,calendarLabels()['edit']!);
-  await tapButton(tester,calendarLabels()['save']!);await tapButton(tester,calendarLabels()['close']!);
+  await tapSave(tester);await tapButton(tester,calendarLabels()['close']!);
   await openEventActions(tester);
   expect(eventActionEnabled(tester,calendarLabels()['edit']!),isFalse);
   expect(eventActionEnabled(tester,calendarLabels()['cancel']!),isFalse);expect(writes,1);expect(reads,1);
@@ -295,7 +306,7 @@ void main(){
   final day=find.byKey(ValueKey('family-date-day-${replacementIso.substring(0,10)}'));await tester.ensureVisible(day);await tester.tap(day);await tester.pumpAndSettle();
   final choose=find.byKey(const ValueKey('family-date-choose'));await tester.ensureVisible(choose);await tester.tap(choose);await tester.pumpAndSettle();
   await tester.tap(find.text('OK').last);await tester.pumpAndSettle();
-  await tapButton(tester,calendarLabels()['save']!);
+  await tapSave(tester);
   expect(patch,{'version':4,'title':'Fictional meeting','description':'Approved private details','location':'Approved venue','startsAt':replacementIso});
  });
 

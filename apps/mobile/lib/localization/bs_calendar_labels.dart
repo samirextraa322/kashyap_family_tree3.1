@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../services/bs_calendar.dart';
+import '../services/friendly_time.dart';
 import 'launch_copy.dart';
 
 /// A BS month's name, for words built without a page.
@@ -73,4 +74,13 @@ extension BsCalendarLabels on BuildContext {
       '${bsNumber(date.day)} ${bsMonthName(date.month)}';
 
   String bsDate(BsDay date) => '${bsNumber(date.day)} ${bsMonthYear(date)}';
+
+  /// The day somebody just chose. A Nepali reader sees the Nepali date first,
+  /// with the other calendar after it.
+  String chosenDayAndTime(DateTime wall) {
+    final bs = usesNepali ? BsDay.fromAd(wall) : null;
+    if (bs == null) return friendlyWall(wall, nepali: usesNepali);
+    return '${bsDate(bs)}, ${friendlyClock(wall, nepali: true)}\n'
+        '${friendlyDate(wall, nepali: true)}';
+  }
 }

@@ -270,9 +270,14 @@ class _EventCardPreviewSheetState extends State<EventCardPreviewSheet> {
         Expanded(
           child: Text(
             widget.justSaved
-                ? copy(
-                    ne: 'कार्यक्रम बन्यो। परिवारलाई खबर गर्नुहोस्।',
-                    en: 'Event saved. Tell your family.')
+                ? switch (widget.event['invitedCount']) {
+                    final num count when count > 0 => copy(
+                        ne: 'निम्तो पठाइयो। एप नचलाउनेलाई यो कार्ड पठाउनुहोस्।',
+                        en: 'Invitations sent. Send this card to those without the app.'),
+                    _ => copy(
+                        ne: 'कार्यक्रम बन्यो। परिवारलाई खबर गर्नुहोस्।',
+                        en: 'Event saved. Tell your family.'),
+                  }
                 : copy(ne: 'कार्यक्रम कार्ड पठाउनुहोस्', en: 'Share event card'),
             style: theme.textTheme.titleLarge,
           ),

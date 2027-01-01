@@ -158,6 +158,9 @@ void main() {
     expect(find.byType(CalendarAudiencePicker), findsNothing);
     expect(find.text('Fictional Hari'), findsOneWidget);
     expect(find.textContaining('1 invited'), findsOneWidget);
+    // EVENT-64: the button says that it tells people, and how many.
+    expect(find.text('Invite 1 person'), findsOneWidget);
+    expect(find.text('Save'), findsNothing);
     expect(find.text('Change'), findsOneWidget);
   });
 

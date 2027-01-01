@@ -11,7 +11,7 @@ import 'package:kashyap_mobile/screens/calendar_audience_picker.dart';
 import 'package:kashyap_mobile/screens/calendar_event_form_widgets.dart';
 import 'package:kashyap_mobile/screens/calendar_events_screen.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
-import 'calendar_composition_test.dart' show tapButton, createDialog, chooseDate, chooseEveryone, titleKey;
+import 'calendar_composition_test.dart' show tapButton, tapSave, createDialog, chooseDate, chooseEveryone, titleKey;
 import 'native_session_test.dart' show jsonResponse;
 
 const audienceButton = 'Family or chosen people';
@@ -56,7 +56,7 @@ void main() {
       expect(chosen('calendar-audience-invited'), isFalse);
       expect(chosen('calendar-audience-community'), isFalse);
       expect(find.text(clearButton), findsNothing);
-      await tapButton(tester,calendarLabels()['save']!);
+      await tapSave(tester);
       expect(submitted!['audienceScope'],'PRIVATE');
       expect(submitted!.containsKey('audienceSelection'),isFalse);
       expect(submitted!.containsKey('audiencePreviewId'),isFalse);
@@ -85,11 +85,11 @@ void main() {
       await tester.pumpAndSettle(); await createDialog(tester);
       await tester.enterText(find.byKey(titleKey),'Private fictional event');
       await chooseDate(tester); await selectAudience(tester);
-      await tapButton(tester,calendarLabels()['save']!);
+      await tapSave(tester);
       expect(find.text(calendarLabels()['createFailed']!),findsOneWidget);
       expect(find.textContaining('sensitive diagnostic fixture'),findsNothing);
       expect(find.text(clearButton),findsOneWidget);
-      await tapButton(tester,calendarLabels()['save']!);
+      await tapSave(tester);
       expect(bodies.length,2);
       for (final body in bodies) {
         expect(body['audienceScope'],'INVITED_ONLY');
@@ -113,7 +113,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home:CalendarEventsScreen(apiService:api)));await tester.pumpAndSettle();await createDialog(tester);
     await tester.enterText(find.byKey(titleKey),'Private fictional event');await chooseDate(tester);await selectAudience(tester);
     await tapButton(tester,audienceButton);await tester.pageBack();await tester.pumpAndSettle();
-    expect(find.text(clearButton),findsOneWidget);await tapButton(tester,calendarLabels()['save']!);
+    expect(find.text(clearButton),findsOneWidget);await tapSave(tester);
     expect(submitted!['audienceScope'],'INVITED_ONLY');expect(submitted!['audiencePreviewId'],'preview-1');
   });
 
@@ -129,12 +129,12 @@ void main() {
     // Model a preview which expires between picker return and submission.
     Navigator.of(tester.element(find.byType(CalendarAudiencePicker))).pop({'audienceSelection':selection,'audiencePreviewId':'expired-preview',
       'expiresAt':DateTime.now().subtract(const Duration(minutes:1)).toIso8601String(),'recipientCount':1});
-    await tester.pumpAndSettle();await tapButton(tester,calendarLabels()['save']!);
+    await tester.pumpAndSettle();await tapSave(tester);
     expect(find.text(calendarLabels()['audienceExpired']!),findsOneWidget);expect(find.text(clearButton),findsOneWidget);expect(bodies,isEmpty);
-    await tapButton(tester,calendarLabels()['save']!);expect(bodies,isEmpty);
+    await tapSave(tester);expect(bodies,isEmpty);
     // Removing the list goes back to "family", never silently to everyone.
-    await tapButton(tester,clearButton);await tapButton(tester,calendarLabels()['save']!);expect(bodies,isEmpty);
-    await chooseEveryone(tester);await tapButton(tester,calendarLabels()['save']!);
+    await tapButton(tester,clearButton);await tapSave(tester);expect(bodies,isEmpty);
+    await chooseEveryone(tester);await tapSave(tester);
     expect(bodies.single['audienceScope'],'COMMUNITY');expect(bodies.single.containsKey('audienceSelection'),isFalse);
   });
 
@@ -153,7 +153,7 @@ void main() {
     expect(chosen('calendar-audience-community'), isFalse);
     await tester.enterText(find.byKey(titleKey), 'Fictional family meal');
     await chooseDate(tester);
-    await tapButton(tester, calendarLabels()['save']!);
+    await tapSave(tester);
     expect(find.text('Choose the family or people who should see it.'), findsOneWidget);
     expect(writes, 0);
   });
@@ -178,7 +178,7 @@ void main() {
       await tester.ensureVisible(option);
       await tester.tap(option);
       await tester.pumpAndSettle();
-      await tapButton(tester, calendarLabels()['save']!);
+      await tapSave(tester);
       // A shared event first offers its card.
       final close = find.byKey(const ValueKey('event-card-close'));
       if (close.evaluate().isNotEmpty) {
