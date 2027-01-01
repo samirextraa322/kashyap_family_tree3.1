@@ -24,7 +24,8 @@ class ServerWaitNotice extends StatelessWidget {
                   child: IgnorePointer(
                     child: SafeArea(
                       child: Material(
-                        color: context.colors.background,
+                        // Lighter than the page, so it is seen on a dark page too.
+                        color: context.colors.raised,
                         borderRadius: BorderRadius.circular(12),
                         child: Padding(
                           padding: const EdgeInsets.all(12),
