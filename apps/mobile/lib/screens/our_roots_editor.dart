@@ -7,6 +7,7 @@ import '../services/our_roots.dart';
 import '../theme/app_theme.dart';
 import '../widgets/localized_counter.dart';
 import '../widgets/look/look_parts.dart';
+import '../widgets/throw_away_question.dart';
 
 String rootsTopicTitle(BuildContext context, RootsTopic topic) {
   final copy = context.launchText;
@@ -123,25 +124,8 @@ class _RootsTextEditorState extends State<RootsTextEditor> {
   }
 
   Future<void> _askToLeave() async {
-    final copy = context.launchText;
-    final leave = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(copy(ne: 'लेखेको कुरा हटाउने?', en: 'Throw this away?')),
-        content: Text(copy(
-            ne: 'तपाईंले लेखेको कुरा पठाइएको छैन।',
-            en: 'What you wrote has not been sent.')),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(copy(ne: 'हटाउनुहोस्', en: 'Throw away'))),
-          FilledButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: Text(copy(ne: 'लेख्दै गर्नुहोस्', en: 'Keep writing'))),
-        ],
-      ),
-    );
-    if (leave == true && mounted) {
+    final leave = await askToThrowAway(context);
+    if (leave && mounted) {
       setState(() => _leaving = true);
       Navigator.pop(context, false);
     }
