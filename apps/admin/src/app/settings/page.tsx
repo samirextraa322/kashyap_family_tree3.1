@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Pencil, Settings } from 'lucide-react';
 import { ApplicationSettingDto, ApplicationSettingHistoryDto } from '@kashyap/contracts';
 import { useAuth } from '../../context/auth-context';
-import { ApiClient, SessionRefreshError } from '../../lib/api-client';
+import { ApiClient } from '../../lib/api-client';
 import { formatDateTimeNepal, formatPlainLabel, isUuid } from '../../lib/format';
 import { isFamilyReach, reachChange, reachExample, reachLabel, reachValues } from './family-reach';
 import {
@@ -27,7 +27,7 @@ import {
   Skeleton,
   Textarea,
 } from '../../components/ui';
-import { plainError } from '../../lib/plain-error';
+import { isRefusal, plainError } from '../../lib/plain-error';
 
 function formatSettingValue(setting: ApplicationSettingDto, branchNames: Map<string, string>): string {
   if (setting.type === 'BOOLEAN') {
@@ -111,6 +111,7 @@ export default function SettingsPage() {
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
   const permitted = !!user?.roles.some((r) => r === 'SUPER_ADMIN');
   const branchNames = useMemo(() => new Map(branches.map((b) => [b.id.toLowerCase(), b.nameEnglish])), [branches]);
 
@@ -185,6 +186,7 @@ export default function SettingsPage() {
     setReason('');
     setHistory(null);
     setError('');
+    setSaved(false);
     setBusy(true);
     try {
       const data = await ApiClient.applicationSettings<ApplicationSettingHistoryDto>(
@@ -193,7 +195,7 @@ export default function SettingsPage() {
       );
       if (current.current === token && epoch.current === request) setHistory(data);
     } catch (e) {
-      if (current.current === token && epoch.current === request) setError((e as Error).message);
+      if (current.current === token && epoch.current === request) setError(`The change history could not be loaded. ${plainError(e, '')}`.trim());
     } finally {
       if (current.current === token && epoch.current === request) setBusy(false);
     }
@@ -207,6 +209,7 @@ export default function SettingsPage() {
     const setting = selected;
     setBusy(true);
     setError('');
+    setSaved(false);
     setHistory(null);
     const parsedValue =
       setting.type === 'BOOLEAN'
@@ -218,38 +221,55 @@ export default function SettingsPage() {
               ? []
               : selectedBranches
           : Number(value);
+    const reread = () => Promise.all([
+      ApiClient.applicationSettings<ApplicationSettingDto[]>('', token),
+      ApiClient.applicationSettings<ApplicationSettingHistoryDto>(`/${setting.key}/history`, token),
+    ]);
+    const show = (catalog: ApplicationSettingDto[], h: ApplicationSettingHistoryDto) => {
+      setSettings(catalog);
+      setSelected(catalog.find((s) => s.key === setting.key)!);
+      setHistory(h);
+    };
     try {
       await ApiClient.applicationSettings<ApplicationSettingDto>(`/${setting.key}`, token, 'PATCH', {
         value: parsedValue,
         version: setting.version,
         reason,
       });
-      const [catalog, h] = await Promise.all([
-        ApiClient.applicationSettings<ApplicationSettingDto[]>('', token),
-        ApiClient.applicationSettings<ApplicationSettingHistoryDto>(`/${setting.key}/history`, token),
-      ]);
-      if (current.current === token && epoch.current === request) {
-        setSettings(catalog);
-        const updated = catalog.find((s) => s.key === setting.key)!;
-        setSelected(updated);
-        setValue(String(updated.value));
-        setReason('');
-        setHistory(h);
-      }
     } catch (err) {
+      // Not saved, or not known: the panel stays with what was typed, beside the value the server has now.
+      const status = (err as { status?: number }).status;
+      let problem = !isRefusal(err)
+        ? 'We did not get an answer, so we cannot tell whether it was saved.'
+        : status === 409
+          ? 'Not saved: someone else changed this setting first.'
+          : `Not saved: ${plainError(err)}.`.replace(/\.\.$/, '.');
+      try {
+        const [catalog, h] = await reread();
+        if (current.current !== token || epoch.current !== request) return;
+        show(catalog, h);
+        problem += ' The current value is shown above: check it before saving again.';
+      } catch {
+        problem += ' Close this and open the page again to see the current value.';
+      }
       if (current.current === token && epoch.current === request) {
-        setError((err as Error).message);
-        setSelected(null);
+        setError(problem);
+        setBusy(false);
+      }
+      return;
+    }
+    try {
+      const [catalog, h] = await reread();
+      if (current.current === token && epoch.current === request) {
+        show(catalog, h);
+        setValue(String(catalog.find((s) => s.key === setting.key)!.value));
         setReason('');
-        setValue('');
-        setSettings([]);
-        try {
-          const catalog = await ApiClient.applicationSettings<ApplicationSettingDto[]>('', token);
-          if (current.current === token && epoch.current === request) setSettings(catalog);
-        } catch {}
-        if (err instanceof SessionRefreshError && err.status === 409) {
-          setError('Setting changed; select it again and review before saving.');
-        }
+        setSaved(true);
+      }
+    } catch {
+      if (current.current === token && epoch.current === request) {
+        setReason('');
+        setError('Saved, but the new value could not be loaded. Close this and open the page again.');
       }
     } finally {
       if (current.current === token && epoch.current === request) setBusy(false);
@@ -276,11 +296,17 @@ export default function SettingsPage() {
         }));
       }
     } catch (e) {
-      if (current.current === token && epoch.current === request) setError((e as Error).message);
+      if (current.current === token && epoch.current === request) setError(`Older history could not be loaded. ${plainError(e, '')}`.trim());
     } finally {
       if (current.current === token && epoch.current === request) setBusy(false);
     }
   }
+
+  const close = () => {
+    setSelected(null);
+    // What was said about one setting does not belong to the list.
+    setError('');
+  };
 
   if (isLoading) {
     return (
@@ -398,7 +424,7 @@ export default function SettingsPage() {
       {/* Edit Setting Side Panel with history */}
       <Dialog
         open={Boolean(selected)}
-        onClose={() => setSelected(null)}
+        onClose={close}
         title={selected?.labelEnglish || 'Edit setting'}
         description={selected?.descriptionEnglish}
         variant="drawer"
@@ -407,8 +433,6 @@ export default function SettingsPage() {
       >
         {selected && (
           <div className="space-y-6">
-            {error && <Alert variant="error">{error}</Alert>}
-
             <form onSubmit={save} className="space-y-4">
               <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
                 Current value:{' '}
@@ -531,8 +555,11 @@ export default function SettingsPage() {
                 {formatSingleValue(selected, selected.type === 'STRING_ARRAY' ? nextArrayValue : value || null, branchNames)}
               </p>
 
+              {error && <Alert variant="error">{error}</Alert>}
+              {saved && <Alert variant="success">Saved. The change is in the history below.</Alert>}
+
               <div className="flex justify-end gap-2">
-                <Button variant="outline" size="sm" onClick={() => setSelected(null)}>
+                <Button variant="outline" size="sm" onClick={close}>
                   Cancel
                 </Button>
                 <Button
