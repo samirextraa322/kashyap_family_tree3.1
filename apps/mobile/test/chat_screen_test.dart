@@ -152,7 +152,7 @@ void main(){
   final api=ChatTestApi(connection,MockClient((request)async{requests.add(request);return http.Response('{"id":"attachment-message"}',201);}));
   api.setAuthToken('header.${base64Url.encode(utf8.encode(jsonEncode({'sub':'viewer'})))}.signature');addTearDown(api.dispose);
   await tester.pumpWidget(MaterialApp(home:ChatConversationScreen(api:api,conversation:const {'id':conversation,'title':'Fictional family','type':'DIRECT'},userId:'viewer')));await tester.pump();
-  await tester.tap(find.byTooltip('Attach file'));await tester.pumpAndSettle();expect(find.textContaining('Attachment selected'),findsOneWidget);
+  await tester.tap(find.byTooltip('Attach file'));await tester.pumpAndSettle();await tester.tap(find.byKey(const ValueKey('chat-attach-file')));await tester.pumpAndSettle();expect(find.textContaining('Attachment selected'),findsOneWidget);
   await tester.tap(find.byTooltip('Send message'));await tester.pumpAndSettle();
   expect(requests.single.url.path,'/chat/conversations/$conversation/attachments');final body=jsonDecode(requests.single.body) as Map;
   expect(body['mimeType'],'application/pdf');expect(body['dataBase64'],'JVBERi0xLjc=');expect(body['clientMessageId'],isNotEmpty);expect(body.containsKey('senderId'),isFalse);

@@ -200,7 +200,8 @@ void main() {
 
   testWidgets('CHATPHOTO-67 the small copy is not ready: the photo itself',
       (tester) async {
-    final page = await _open(tester, messages: [_message('photo', 1)],
+    final page = await _open(tester,
+        messages: [_message('photo', 1)],
         response: (r) async => !r.url.path.endsWith('/attachment')
             ? http.Response('{}', 200)
             : r.url.queryParameters['variant'] == 'display'
@@ -297,23 +298,30 @@ void main() {
 
   testWidgets('CHATPHOTO-67 chosen photo and queued photo use local bytes',
       (tester) async {
+    final methods = <String>[];
     const channel = MethodChannel('kashyap/chat_attachments');
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        channel,
-        (call) async => {
-              'mimeType': 'image/png',
-              'dataBase64': _png,
-              'fileName': 'fictional.png',
-            });
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel,
+        (call) async {
+      methods.add(call.method);
+      return {
+        'mimeType': 'image/png',
+        'dataBase64': _png,
+        'fileName': 'fictional.png',
+      };
+    });
     addTearDown(() => tester.binding.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, null));
     final page =
         await _open(tester, response: (_) async => http.Response('{}', 503));
     await tester.tap(find.byIcon(Icons.attach_file).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('chat-attach-photo')));
     await _loaded(tester);
     final picked = find.byWidgetPredicate(
         (w) => w is Image && w.width == 72 && w.height == 72);
     expect(picked, findsOneWidget);
+    // The phone's picker that makes big photos smaller.
+    expect(methods, ['pickPhoto']);
     await page.api.chatOutbox.enqueue(conversation, 'Attachment',
         attachment: {'mimeType': 'image/png', 'dataBase64': _png});
     await _loaded(tester);
@@ -565,6 +573,8 @@ void main() {
         .setMockMethodCallHandler(channel, null));
     await _open(tester);
     await tester.tap(find.byTooltip('Attach file'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('chat-attach-file')));
     await tester.pumpAndSettle();
     expect(find.text('fictional.pdf'), findsOneWidget);
     expect(find.byType(Image), findsNothing);

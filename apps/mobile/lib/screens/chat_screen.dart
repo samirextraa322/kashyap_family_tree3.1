@@ -1613,11 +1613,18 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     catch(e){if(mounted){setState(()=>_error=_storageError);}}
   }
   Future<void> _pickAttachment() async {
-    final invalidPrefix = context.launchText(
+    final badFile = context.launchText(
       ne: '५ MB सम्मको PNG, JPEG, WebP वा PDF छान्नुहोस्।',
       en: 'Choose PNG, JPEG, WebP or PDF up to 5 MB.',
     );
-    try{final value=await _files.invokeMapMethod<String,String>('pick');if(mounted&&value!=null&&widget.api.chatAccountId==widget.userId&&_draft.family.isCurrent){setState((){_attachment=Map<String,String>.from(value);_error=null;});}}
+    final badPhoto = context.launchText(
+      ne: 'यो फोटो खोल्न सकिएन। अर्को छान्नुहोस्।',
+      en: 'This photo could not be opened. Choose another.',
+    );
+    final picker = await showChatAttachSheet(context);
+    if (picker == null || !mounted) return;
+    final invalidPrefix = picker == 'pickPhoto' ? badPhoto : badFile;
+    try{final value=await _files.invokeMapMethod<String,String>(picker);if(mounted&&value!=null&&widget.api.chatAccountId==widget.userId&&_draft.family.isCurrent){setState((){_attachment=Map<String,String>.from(value);_error=null;});}}
     catch(_){if(mounted){setState(()=>_error=invalidPrefix);}}
   }
   Future<void> _downloadAttachment(Map message) async {

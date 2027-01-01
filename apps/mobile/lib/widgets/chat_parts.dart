@@ -447,6 +447,43 @@ class _ChatSwipeToReplyState extends State<ChatSwipeToReply> {
   }
 }
 
+/// What to send: a photo from the gallery, made smaller by the phone, or a
+/// file as it is. Answers with the phone's own name for the picker.
+Future<String?> showChatAttachSheet(BuildContext context) {
+  final copy = context.launchText;
+  return showModalBottomSheet<String>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (sheetContext) => SafeArea(
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ListTile(
+              key: const ValueKey('chat-attach-photo'),
+              minTileHeight: 56,
+              leading: Icon(Icons.photo_outlined,
+                  color: sheetContext.colors.text),
+              title: Text(copy(ne: 'फोटो', en: 'Photo')),
+              onTap: () => Navigator.pop(sheetContext, 'pickPhoto'),
+            ),
+            ListTile(
+              key: const ValueKey('chat-attach-file'),
+              minTileHeight: 56,
+              leading:
+                  Icon(Icons.attach_file, color: sheetContext.colors.text),
+              title: Text(copy(ne: 'PDF फाइल', en: 'PDF file')),
+              onTap: () => Navigator.pop(sheetContext, 'pick'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 /// Plain bottom sheet for choosing how long to mute a conversation.
 Future<String?> showChatMuteSheet(
   BuildContext context, {
