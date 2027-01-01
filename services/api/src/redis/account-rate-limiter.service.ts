@@ -1,0 +1,350 @@
+import { HttpException, HttpStatus, Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { createHash, randomUUID } from 'crypto';
+import {
+  APP_CONFIG,
+  AccountRateLimitsConfig,
+  AppConfig,
+  DEFAULT_ACCOUNT_RATE_LIMITS,
+  redisKeyPrefix,
+} from '../platform/config/app-config';
+import { RedisService } from './redis.service';
+
+export type AccountRateLimitBucket =
+  | 'uploads'
+  | 'posts'
+  | 'comments'
+  | 'chatMessages'
+  | 'chatSignals'
+  | 'chatGroups'
+  | 'invitesAndJoins';
+
+interface BucketCopy {
+  errorCode: string;
+  en: string;
+  ne: string;
+}
+
+const BUCKET_COPY: Readonly<Record<AccountRateLimitBucket | 'chatSockets', BucketCopy>> = {
+  uploads: {
+    errorCode: 'RATE_LIMIT_UPLOADS',
+    en: 'You uploaded many files. Please wait a little and try again.',
+    ne: 'तपाईंले धेरै फाइल पठाउनुभयो। केही समयपछि फेरि प्रयास गर्नुहोस्।',
+  },
+  posts: {
+    errorCode: 'RATE_LIMIT_POSTS',
+    en: 'You shared many posts. Please wait a little and try again.',
+    ne: 'तपाईंले धेरै पोस्ट राख्नुभयो। केही समयपछि फेरि प्रयास गर्नुहोस्।',
+  },
+  comments: {
+    errorCode: 'RATE_LIMIT_COMMENTS',
+    en: 'You wrote many comments. Please wait a little and try again.',
+    ne: 'तपाईंले धेरै टिप्पणी लेख्नुभयो। केही समयपछि फेरि प्रयास गर्नुहोस्।',
+  },
+  chatMessages: {
+    errorCode: 'RATE_LIMIT_CHAT_MESSAGES',
+    en: 'You sent many messages. Please wait a moment and try again.',
+    ne: 'तपाईंले धेरै सन्देश पठाउनुभयो। एकछिन पर्खेर फेरि प्रयास गर्नुहोस्।',
+  },
+  chatSignals: {
+    errorCode: 'RATE_LIMIT_CHAT_SIGNALS',
+    en: 'Too many chat updates right now. Please wait a moment.',
+    ne: 'अहिले धेरै च्याट सूचना आए। एकछिन पर्खनुहोस्।',
+  },
+  chatGroups: {
+    errorCode: 'RATE_LIMIT_CHAT_GROUPS',
+    en: 'You created many groups. Please wait a little and try again.',
+    ne: 'तपाईंले धेरै समूह बनाउनुभयो। केही समयपछि फेरि प्रयास गर्नुहोस्।',
+  },
+  invitesAndJoins: {
+    errorCode: 'RATE_LIMIT_INVITES',
+    en: 'You sent many invitations or requests. Please wait a little and try again.',
+    ne: 'तपाईंले धेरै निम्ता वा अनुरोध पठाउनुभयो। केही समयपछि फेरि प्रयास गर्नुहोस्।',
+  },
+  chatSockets: {
+    errorCode: 'RATE_LIMIT_CHAT_SOCKETS',
+    en: 'Too many chat connections open for your account. Close another device or tab and try again.',
+    ne: 'तपाईंको खाताबाट धेरै च्याट जडान खुलेका छन्। अर्को यन्त्र वा ट्याब बन्द गरेर फेरि प्रयास गर्नुहोस्।',
+  },
+};
+
+export interface AccountRateLimitPayload {
+  statusCode: 429;
+  errorCode: string;
+  retryAfterSeconds: number;
+  message: string;
+  messageNepali: string;
+}
+
+export class AccountRateLimitException extends HttpException {
+  readonly retryAfterSeconds: number;
+  readonly errorCode: string;
+
+  constructor(bucket: AccountRateLimitBucket | 'chatSockets', retryAfterSeconds: number) {
+    const wait = Math.max(1, Math.ceil(retryAfterSeconds));
+    const copy = BUCKET_COPY[bucket];
+    const body: AccountRateLimitPayload = {
+      statusCode: HttpStatus.TOO_MANY_REQUESTS,
+      errorCode: copy.errorCode,
+      retryAfterSeconds: wait,
+      message: copy.en,
+      messageNepali: copy.ne,
+    };
+    super(body, HttpStatus.TOO_MANY_REQUESTS);
+    this.retryAfterSeconds = wait;
+    this.errorCode = copy.errorCode;
+  }
+}
+
+export interface SocketLease {
+  allowed: boolean;
+  retryAfterSeconds: number;
+  refresh: () => Promise<void>;
+  release: () => Promise<void>;
+}
+
+const REDIS_TIMEOUT_MS = 1000;
+const FALLBACK_WARN_INTERVAL_MS = 60_000;
+const SOCKET_LEASE_TTL_MS = 90_000;
+const MAX_LOCAL_COUNTERS = 10_000;
+
+const FIXED_WINDOW_LUA = `
+local count = redis.call('INCR', KEYS[1])
+local remaining = redis.call('PTTL', KEYS[1])
+if remaining < 0 then
+  redis.call('PEXPIRE', KEYS[1], ARGV[1])
+  remaining = tonumber(ARGV[1])
+end
+return {count, remaining}
+`;
+
+const SOCKET_ACQUIRE_LUA = `
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', ARGV[1])
+local count = redis.call('ZCARD', KEYS[1])
+if count >= tonumber(ARGV[2]) then
+  return {0, count}
+end
+redis.call('ZADD', KEYS[1], ARGV[3], ARGV[4])
+redis.call('PEXPIRE', KEYS[1], ARGV[5])
+return {1, count + 1}
+`;
+
+const SOCKET_REFRESH_LUA = `
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', ARGV[1])
+local exists = redis.call('ZSCORE', KEYS[1], ARGV[2])
+if not exists then return 0 end
+redis.call('ZADD', KEYS[1], ARGV[3], ARGV[2])
+redis.call('PEXPIRE', KEYS[1], ARGV[4])
+return 1
+`;
+
+interface LocalEntry {
+  count: number;
+  expiresAt: number;
+}
+
+/**
+ * Shared calm per-account rate limits (SAFE-62).
+ *
+ * Uses Redis across API processes with an environment prefix and hashed account keys.
+ * Unlike secret-guessing limits, when Redis is unavailable these limits fall back to
+ * bounded process-local memory and emit one static warning at most once per minute so
+ * honest family members are never locked out.
+ */
+@Injectable()
+export class AccountRateLimiterService {
+  private readonly logger = new Logger(AccountRateLimiterService.name);
+  private readonly localCounters = new Map<string, LocalEntry>();
+  private readonly localSockets = new Map<string, Set<string>>();
+  private lastFallbackWarnAt = -Infinity;
+
+  constructor(
+    private readonly redis: RedisService,
+    @Optional() @Inject(APP_CONFIG) private readonly config?: Pick<AppConfig, 'redisKeyPrefix' | 'rateLimits'>,
+  ) {}
+
+  getPrefix(): string {
+    return this.config?.redisKeyPrefix ?? redisKeyPrefix();
+  }
+
+  getLimits(): AccountRateLimitsConfig {
+    return this.config?.rateLimits ?? DEFAULT_ACCOUNT_RATE_LIMITS;
+  }
+
+  /** Throws AccountRateLimitException (429) if the account exceeded the bucket window. */
+  async consume(bucket: AccountRateLimitBucket, accountId: string): Promise<void> {
+    const rule = this.getLimits()[bucket];
+    const windowMs = Math.max(1000, rule.windowSeconds * 1000);
+    const key = `${this.getPrefix()}:rl:${bucket}:${this.digest(accountId)}`;
+    const result = await this.incrementShared(key, windowMs);
+    if (result.count > rule.limit) {
+      throw new AccountRateLimitException(bucket, result.retryAfterSeconds);
+    }
+  }
+
+  /** Acquires one simultaneous chat socket slot for an account across servers. */
+  async acquireSocket(accountId: string): Promise<SocketLease> {
+    const limit = this.getLimits().chatSockets.limit;
+    const key = `${this.getPrefix()}:ws:${this.digest(accountId)}`;
+    const socketId = randomUUID();
+    const now = Date.now();
+    const expiresAt = now + SOCKET_LEASE_TTL_MS;
+
+    const shared = await this.tryEval(
+      SOCKET_ACQUIRE_LUA,
+      1,
+      key,
+      now,
+      limit,
+      expiresAt,
+      socketId,
+      SOCKET_LEASE_TTL_MS,
+    );
+
+    if (Array.isArray(shared) && shared.length === 2 && typeof shared[0] === 'number' && Number.isFinite(shared[0])) {
+      if (shared[0] !== 1) {
+        return {
+          allowed: false,
+          retryAfterSeconds: Math.max(1, Math.ceil(SOCKET_LEASE_TTL_MS / 1000)),
+          refresh: async () => undefined,
+          release: async () => undefined,
+        };
+      }
+      let released = false;
+      return {
+        allowed: true,
+        retryAfterSeconds: 0,
+        refresh: async () => {
+          if (released) return;
+          const refreshNow = Date.now();
+          await this.tryEval(
+            SOCKET_REFRESH_LUA,
+            1,
+            key,
+            refreshNow,
+            socketId,
+            refreshNow + SOCKET_LEASE_TTL_MS,
+            SOCKET_LEASE_TTL_MS,
+          );
+        },
+        release: async () => {
+          if (released) return;
+          released = true;
+          const client = this.redis.isReady() ? this.redis.getClient() : null;
+          if (!client) return;
+          try {
+            await this.withTimeout(client.zrem(key, socketId));
+          } catch {
+            this.warnFallback();
+          }
+        },
+      };
+    }
+
+    // Fallback: process-local socket count. Never lock out honest users during Redis outage.
+    this.warnFallback();
+    let set = this.localSockets.get(key);
+    if (!set) {
+      set = new Set<string>();
+      this.localSockets.set(key, set);
+    }
+    if (set.size >= limit) {
+      return {
+        allowed: false,
+        retryAfterSeconds: 5,
+        refresh: async () => undefined,
+        release: async () => undefined,
+      };
+    }
+    set.add(socketId);
+    let released = false;
+    return {
+      allowed: true,
+      retryAfterSeconds: 0,
+      refresh: async () => undefined,
+      release: async () => {
+        if (released) return;
+        released = true;
+        const current = this.localSockets.get(key);
+        current?.delete(socketId);
+        if (current && current.size === 0) this.localSockets.delete(key);
+      },
+    };
+  }
+
+  private async incrementShared(key: string, windowMs: number): Promise<{ count: number; retryAfterSeconds: number }> {
+    const raw = await this.tryEval(FIXED_WINDOW_LUA, 1, key, windowMs);
+    if (
+      Array.isArray(raw) &&
+      raw.length === 2 &&
+      typeof raw[0] === 'number' &&
+      typeof raw[1] === 'number' &&
+      Number.isFinite(raw[0]) &&
+      Number.isFinite(raw[1]) &&
+      raw[0] >= 1 &&
+      raw[1] >= 0
+    ) {
+      return {
+        count: raw[0],
+        retryAfterSeconds: Math.max(1, Math.ceil(raw[1] / 1000)),
+      };
+    }
+    this.warnFallback();
+    return this.incrementLocal(key, windowMs);
+  }
+
+  private incrementLocal(key: string, windowMs: number): { count: number; retryAfterSeconds: number } {
+    const now = Date.now();
+    if (this.localCounters.size >= MAX_LOCAL_COUNTERS) {
+      for (const [k, entry] of this.localCounters) {
+        if (entry.expiresAt <= now) this.localCounters.delete(k);
+      }
+      if (this.localCounters.size >= MAX_LOCAL_COUNTERS) {
+        // Bound memory under abuse while Redis is down; fail open for the newcomer.
+        return { count: 1, retryAfterSeconds: 1 };
+      }
+    }
+    const existing = this.localCounters.get(key);
+    if (!existing || existing.expiresAt <= now) {
+      this.localCounters.set(key, { count: 1, expiresAt: now + windowMs });
+      return { count: 1, retryAfterSeconds: Math.max(1, Math.ceil(windowMs / 1000)) };
+    }
+    existing.count += 1;
+    const remainingMs = Math.max(0, existing.expiresAt - now);
+    return { count: existing.count, retryAfterSeconds: Math.max(1, Math.ceil(remainingMs / 1000)) };
+  }
+
+  private async tryEval(script: string, numKeys: number, ...args: (string | number)[]): Promise<unknown> {
+    if (!this.redis?.isReady()) return undefined;
+    try {
+      return await this.withTimeout(this.redis.eval(script, numKeys, ...args));
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async withTimeout<T>(work: Promise<T>): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        work,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('timeout')), REDIS_TIMEOUT_MS);
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  private digest(subject: string): string {
+    return createHash('sha256').update(subject).digest('hex');
+  }
+
+  private warnFallback(): void {
+    const now = Date.now();
+    if (now - this.lastFallbackWarnAt >= FALLBACK_WARN_INTERVAL_MS) {
+      this.lastFallbackWarnAt = now;
+      this.logger.warn('ACCOUNT_RATE_LIMIT_REDIS_FALLBACK');
+    }
+  }
+}

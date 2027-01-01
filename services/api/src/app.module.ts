@@ -50,7 +50,7 @@ import { PrivacyRequestsModule } from './modules/privacy-requests';
       inject: [APP_CONFIG, RedisService],
       useFactory: (config: AppConfig, redis: RedisService) => ({
         throttlers: [{ ttl: config.throttle.ttlMs, limit: config.throttle.limit }],
-        storage: new GuessThrottlerStorage(redis),
+        storage: new GuessThrottlerStorage(redis, config.redisKeyPrefix),
       }),
     }),
     DatabaseModule,

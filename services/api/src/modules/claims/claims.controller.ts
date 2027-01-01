@@ -3,6 +3,7 @@ import {
   BadRequestException,
   Controller,
   Header,
+  Optional,
   Post,
   Get,
   Body,
@@ -11,6 +12,7 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
+import { AccountRateLimiterService } from '../../redis/redis.module';
 import {
   SubmitClaimDto,
   ResolveClaimCreationDto,
@@ -40,7 +42,8 @@ import { FamilyAdmins, Roles } from '../auth/decorators/roles.decorator';
 @Controller('claims')
 export class ClaimsController {
   constructor(private readonly claimsService: ClaimsService, private readonly memberDisputes: MemberDisputesService,
-    private readonly reviewQueue?: ClaimReviewQueueService, private readonly alone?: AloneDecisionsService) {}
+    private readonly reviewQueue?: ClaimReviewQueueService, private readonly alone?: AloneDecisionsService,
+    @Optional() private readonly rateLimiter?: AccountRateLimiterService) {}
 
   @Post()
   @UseGuards(JwtAuthGuard)
@@ -48,6 +51,7 @@ export class ClaimsController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: SubmitClaimDto,
   ): Promise<ClaimDetailDto> {
+    await this.rateLimiter?.consume('invitesAndJoins', user.id);
     return this.claimsService.submitClaim(user.id, dto);
   }
 

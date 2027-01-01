@@ -35,20 +35,20 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       this.logger.log(`Connected to Redis successfully at ${target.display}.`);
     });
 
-    this.client.on('error', (err) => {
+    this.client.on('error', () => {
       this.isConnected = false;
-      this.logger.warn(`Redis client error: ${err.message}`);
+      this.logger.warn('REDIS_CLIENT_ERROR');
     });
 
     try {
       await this.client.connect();
-    } catch (err) {
+    } catch {
       this.isConnected = false;
       if (['production', 'staging'].includes(process.env.NODE_ENV || '')) {
-        this.logger.error(`FATAL: Redis connection failed in production: ${err.message}`, err.stack);
-        throw new Error(`Production Redis connection failed: ${err.message}`);
+        this.logger.error('REDIS_CONNECT_FAILED_PRODUCTION');
+        throw new Error('REDIS_CONNECT_FAILED_PRODUCTION');
       } else {
-        this.logger.warn(`Redis connection failed in non-production: ${err.message}. Degraded mode.`);
+        this.logger.warn('REDIS_CONNECT_FAILED_DEGRADED');
       }
     }
   }

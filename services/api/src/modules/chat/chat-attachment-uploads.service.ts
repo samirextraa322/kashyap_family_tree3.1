@@ -10,6 +10,7 @@ import { getMediaHmacSecret } from '../../common/utils/media-hmac.config';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
 import { AuthenticatedUser } from '../auth';
 import { ChatService } from './chat.service';
+import { AccountRateLimiterService } from '../../redis/redis.module';
 import { MalwareScannerService, ScanResultStatus } from './chat-attachments.service';
 import { CHAT_ATTACHMENT_MAX_BYTES, CHAT_ATTACHMENT_MIME_TYPES, CHAT_AUDIO_MAX_BYTES, CHAT_AUDIO_MIME_TYPE, CHAT_VOICE_MAX_SECONDS, matchesMagicBytes } from './chat-attachment-rules';
 
@@ -37,6 +38,7 @@ export class ChatAttachmentUploadsService {
     @Optional() private readonly storage: MediaStorageService = new MediaStorageService(),
     @Optional() private readonly images?: ImageDerivativesService,
     @Optional() private readonly processor: ImageProcessorService = new ImageProcessorService(),
+    @Optional() private readonly rateLimiter?: AccountRateLimiterService,
   ) {}
 
   private sign(scope: string, parts: string[], expires: number): string {
@@ -58,6 +60,7 @@ export class ChatAttachmentUploadsService {
     const duration = input.durationSeconds;
     if (duration !== undefined && (!isAudio || typeof duration !== 'number' || !Number.isInteger(duration) || duration < 1 || duration > CHAT_VOICE_MAX_SECONDS)) throw new BadRequestException('A voice message can be 1 second to 5 minutes long');
     const mimeType = input.mimeType, byteSize = input.byteSize;
+    await this.rateLimiter?.consume('uploads', user.id);
     const expiresAt = new Date(Date.now() + UPLOAD_TTL_SECONDS * 1000);
     const intent = await this.db.transaction(async client => {
       await this.chat.assertCanPost(uuid(conversationId, 'conversation'), user, client);
@@ -136,6 +139,8 @@ export class ChatAttachmentUploadsService {
     const content = textField(body.content, 'Message', 4000), clientMessageId = uuid(body.clientMessageId, 'client message'), intentId = uuid(body.intentId, 'upload');
     const replyToMessageId = body.replyToMessageId === undefined || body.replyToMessageId === null ? null : uuid(body.replyToMessageId, 'reply message');
     const questionId = body.questionId === undefined || body.questionId === null ? null : uuid(body.questionId, 'question');
+    const priorBefore = (await this.db.query<{ id: string }>('SELECT id FROM chat_messages WHERE conversation_id=$1 AND sender_id=$2 AND client_message_id=$3', [conversationId, user.id, clientMessageId])).rows[0];
+    if (!priorBefore) await this.chat.consumeMessageLimit(user.id);
     let linked = false;
     const result = await this.db.transaction(async client => {
       await this.chat.assertCanPost(conversationId, user, client);

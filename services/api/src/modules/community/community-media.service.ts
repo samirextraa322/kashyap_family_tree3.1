@@ -1,4 +1,5 @@
-import { Injectable, BadRequestException, ConflictException, ForbiddenException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { Injectable, BadRequestException, ConflictException, ForbiddenException, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
+import { AccountRateLimiterService } from '../../redis/redis.module';
 import { randomUUID } from 'crypto';
 import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
@@ -16,7 +17,8 @@ import { NO_REASON_GIVEN } from './community-audience';
 @Injectable()
 export class CommunityMediaService {
  constructor(private readonly db:DatabaseService,private readonly community:CommunityService,private readonly audit:AuditOutboxRepository,
-  private readonly storage:MediaStorageService,private readonly scanner:MalwareScannerService,private readonly processor:ImageProcessorService,private readonly images:ImageDerivativesService){}
+  private readonly storage:MediaStorageService,private readonly scanner:MalwareScannerService,private readonly processor:ImageProcessorService,private readonly images:ImageDerivativesService,
+  @Optional() private readonly rateLimiter?:AccountRateLimiterService){}
  private async author(id:string,user:AuthenticatedUser,client:any){
   const account=(await client.query('SELECT is_active,is_suspended,deleted_at FROM user_accounts WHERE id=$1 FOR NO KEY UPDATE',[user.id])).rows[0];
   if(!account?.is_active||account.is_suspended||account.deleted_at)throw new ForbiddenException('Active account required');
@@ -45,6 +47,7 @@ export class CommunityMediaService {
    return {post,replay:null};
   };
   const previous=await this.db.transaction(check);if(previous.replay)return previous.replay;
+  await this.rateLimiter?.consume('uploads',user.id);
   const assetId=randomUUID(),fileName=`community_${assetId}.${input.mimeType==='image/jpeg'?'jpg':input.mimeType==='image/png'?'png':'webp'}`;
   const scan=await this.scanner.scanFile(input.buffer,fileName);
   if(scan.status==='INFECTED')throw new BadRequestException('Image rejected by malware scanning');

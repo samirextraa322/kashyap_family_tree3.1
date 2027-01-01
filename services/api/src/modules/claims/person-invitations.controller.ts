@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Header, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, Optional, Param, Post, UseGuards } from '@nestjs/common';
+import { AccountRateLimiterService } from '../../redis/redis.module';
 import { Throttle } from '@nestjs/throttler';
 import { IssuePersonInvitationDto, RedeemPersonInvitationDto } from '@kashyap/contracts';
 import { AuthenticatedUser, CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -8,7 +9,7 @@ import { PersonInvitationsService } from './person-invitations.service';
 @Controller('person-invitations')
 @UseGuards(JwtAuthGuard) // rate limit: global AppThrottlerGuard + @Throttle below
 export class PersonInvitationsController {
-  constructor(private readonly invitations: PersonInvitationsService) {}
+  constructor(private readonly invitations: PersonInvitationsService, @Optional() private readonly rateLimiter?: AccountRateLimiterService) {}
   /** Whether a code waits for the caller's own verified phone or e-mail. */
   @Get('mine')
   mine(@CurrentUser() user: AuthenticatedUser) {
@@ -25,7 +26,8 @@ export class PersonInvitationsController {
   @Post()
   @Header('Cache-Control', 'private, no-store')
   @Throttle({ default: { limit: 30, ttl: 60000 } })
-  issue(@CurrentUser() user: AuthenticatedUser, @Body() body: IssuePersonInvitationDto) {
+  async issue(@CurrentUser() user: AuthenticatedUser, @Body() body: IssuePersonInvitationDto) {
+    await this.rateLimiter?.consume('invitesAndJoins', user.id);
     return this.invitations.issue(user, body);
   }
   @Post('redeem')

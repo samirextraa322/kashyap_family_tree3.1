@@ -263,7 +263,7 @@ export class GenealogyLinkRepository {
       if (err.message === 'MAX_TREE_DEPTH_EXCEEDED') {
         throw err;
       }
-      this.logger.error(`Cycle check failed: ${err.message}`);
+      this.logger.error('GENEALOGY_CYCLE_CHECK_FAILED');
       throw err; // Fail-closed on cycle detection error
     }
   }

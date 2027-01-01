@@ -5,10 +5,11 @@ import { RedisService } from './redis.service';
 /** Only secret-guessing endpoints opt in; ordinary HTTP and health probes keep their existing storage. */
 export class GuessThrottlerStorage implements ThrottlerStorage {
   private readonly local = new ThrottlerStorageService();
-  constructor(private readonly redis: RedisService) {}
+  constructor(private readonly redis: RedisService, private readonly keyPrefix = '') {}
 
   async increment(key: string, ttl: number, limit: number, blockDuration: number, name: string) {
     if (!key.startsWith('guess:')) return this.local.increment(key, ttl, limit, blockDuration, name);
+    const redisKey = this.keyPrefix ? `${this.keyPrefix}:${key}` : key;
     let deadline: ReturnType<typeof setTimeout> | undefined;
     try {
       if (!this.redis.isReady()) throw new Error('unavailable');
@@ -21,7 +22,7 @@ export class GuessThrottlerStorage implements ThrottlerStorage {
           remaining = tonumber(ARGV[1])
         end
         return {count, remaining}
-      `, 1, key, ttl), new Promise<never>((_, reject) => {
+      `, 1, redisKey, ttl), new Promise<never>((_, reject) => {
         deadline = setTimeout(() => reject(new Error('unavailable')), 1000);
       })]);
       if (!Array.isArray(raw) || raw.length !== 2 || !raw.every(value => typeof value === 'number' && Number.isFinite(value)) || raw[0] < 1 || raw[1] < 0) throw new Error('unavailable');

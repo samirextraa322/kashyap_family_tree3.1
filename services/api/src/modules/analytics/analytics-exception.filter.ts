@@ -1,4 +1,4 @@
-import { ArgumentsHost, BadRequestException, Catch, NotFoundException, Optional } from '@nestjs/common';
+import { ArgumentsHost, BadRequestException, Catch, HttpException, NotFoundException, Optional } from '@nestjs/common';
 import { BaseExceptionFilter, HttpAdapterHost } from '@nestjs/core';
 import { AnalyticsEventName } from '@kashyap/contracts';
 import { AnalyticsService } from './analytics.service';
@@ -43,6 +43,16 @@ export class AnalyticsExceptionFilter extends BaseExceptionFilter {
       const code = extractErrorCode(exception);
       const userId = typeof req?.user?.id === 'string' ? req.user.id : null;
       this.analytics.record(AnalyticsEventName.ERROR_SHOWN, userId, { screen, code });
+    }
+    if (host.getType() === 'http' && exception instanceof HttpException && exception.getStatus() === 429) {
+      const body = exception.getResponse() as { retryAfterSeconds?: unknown } | string;
+      const retry = typeof body === 'object' && body !== null && typeof body.retryAfterSeconds === 'number' && Number.isFinite(body.retryAfterSeconds)
+        ? Math.max(1, Math.ceil(body.retryAfterSeconds))
+        : undefined;
+      if (retry !== undefined) {
+        const res = host.switchToHttp().getResponse<{ setHeader?(name: string, value: string): void; headersSent?: boolean }>();
+        if (!res?.headersSent) res?.setHeader?.('Retry-After', String(retry));
+      }
     }
     super.catch(exception, host);
   }

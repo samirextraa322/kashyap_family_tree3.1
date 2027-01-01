@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Header, HttpCode, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Optional, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { AccountRateLimiterService } from '../../redis/redis.module';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { assertFamilyDistantJoinEnabled } from '../../platform/config/family-distant-join';
@@ -18,7 +19,7 @@ class DistantJoinSwitchGuard {
 @Controller('distant-join')
 @UseGuards(DistantJoinSwitchGuard, JwtAuthGuard)
 export class DistantJoinController {
-  constructor(private readonly service: DistantJoinService) {}
+  constructor(private readonly service: DistantJoinService, @Optional() private readonly rateLimiter?: AccountRateLimiterService) {}
 
   // --- Part A: Distant relative already in tree ("second yes") ---
 
@@ -26,7 +27,8 @@ export class DistantJoinController {
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'Issue an invite for a distant relative already in the tree' })
-  issueInvite(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
+  async issueInvite(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
+    await this.rateLimiter?.consume('invitesAndJoins', user.id);
     return this.service.issueDistantInvite(user, body);
   }
 
@@ -87,7 +89,8 @@ export class DistantJoinController {
   @Post('unplaced/invites')
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Header('Cache-Control', 'private, no-store')
-  issueUnplacedInvite(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
+  async issueUnplacedInvite(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
+    await this.rateLimiter?.consume('invitesAndJoins', user.id);
     return this.service.issueUnplacedInvite(user, body);
   }
 
@@ -127,7 +130,8 @@ export class DistantJoinController {
   @HttpCode(200)
   @Throttle({ default: { limit: 30, ttl: 60000 } })
   @Header('Cache-Control', 'private, no-store')
-  sendUnplacedMyChat(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
+  async sendUnplacedMyChat(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
+    await this.rateLimiter?.consume('chatMessages', user.id);
     return this.service.sendUnplacedChat(user, body);
   }
 
@@ -170,7 +174,8 @@ export class DistantJoinController {
   @HttpCode(200)
   @Throttle({ default: { limit: 30, ttl: 60000 } })
   @Header('Cache-Control', 'private, no-store')
-  inviteUnplacedToPost(@CurrentUser() user: AuthenticatedUser, @Param('postId') postId: string, @Body() body: unknown) {
+  async inviteUnplacedToPost(@CurrentUser() user: AuthenticatedUser, @Param('postId') postId: string, @Body() body: unknown) {
+    await this.rateLimiter?.consume('invitesAndJoins', user.id);
     return this.service.inviteUnplacedToPost(user, postId, body);
   }
 
@@ -190,7 +195,8 @@ export class DistantJoinController {
   @HttpCode(200)
   @Throttle({ default: { limit: 30, ttl: 60000 } })
   @Header('Cache-Control', 'private, no-store')
-  adminSendChat(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: unknown) {
+  async adminSendChat(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: unknown) {
+    await this.rateLimiter?.consume('chatMessages', user.id);
     return this.service.sendUnplacedChat(user, body, id);
   }
 

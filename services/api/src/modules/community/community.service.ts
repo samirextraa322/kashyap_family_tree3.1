@@ -21,6 +21,7 @@ import { allowedFields, textField, uuid } from '../../common/validation/request-
 import { canSeeReactionCount, communityReactionConfig, storedReactionType } from '../../platform/config/community-reactions';
 import { branchAccess, canModerate, globalAdmin, member } from '../auth/membership.policy';
 import { CommunityAnswersService } from './community-answers.service';
+import { AccountRateLimiterService } from '../../redis/redis.module';
 import { hiddenForReporterSql, connectedPostSql, inAudienceSql, NO_REASON_GIVEN, postAudience, REPORTS_THAT_HIDE, type NoRelativesReason } from './community-audience';
 
 const POST_CATEGORIES = ['ANNOUNCEMENT', 'DISCUSSION', 'RITUAL', 'ACHIEVEMENT', 'MISSING_PERSON', 'PROPERTY_ROOM', 'ASSISTANCE', 'COMMUNITY_PROGRAM', 'MEMORY'];
@@ -44,7 +45,8 @@ export class CommunityService {
   private readonly privacy=new PrivacyEngineService();
   constructor(private readonly db: DatabaseService, private readonly audit: AuditOutboxRepository, @Optional() private readonly cohorts?: CapabilityCohortService,
     @Optional() @Inject(APP_CONFIG) private readonly config?: AppConfig, @Optional() private readonly photos?: PersonPhotoService,
-    @Optional() private readonly circles?: FamilyCirclesService, @Optional() private readonly answers?: CommunityAnswersService) {}
+    @Optional() private readonly circles?: FamilyCirclesService, @Optional() private readonly answers?: CommunityAnswersService,
+    @Optional() private readonly rateLimiter?: AccountRateLimiterService) {}
 
   /** The reader with their family circles, read once per request. */
   private async viewer(user: AuthenticatedUser, client?: PoolClient): Promise<ViewerContext> {
@@ -341,6 +343,10 @@ export class CommunityService {
       return { ...this.dto(existing, user, names), alreadyCreated: true };
     };
     try {
+      const existingBefore = clientPostId
+        ? (await this.db.query(`SELECT id FROM community_posts WHERE author_user_id=$1 AND client_post_id=$2 AND deleted_at IS NULL${selectedContentFamilySql('family_id')}`, [user.id, clientPostId])).rows[0]
+        : null;
+      if (!existingBefore) await this.rateLimiter?.consume('posts', user.id);
       return await this.db.transaction(async client => {
         await lockContentActor(client);
         const replayed = await replayExisting(client);
@@ -559,6 +565,10 @@ export class CommunityService {
       return { id: existing.id, postId: id, authorUserId: user.id, ...authorFields(names, user.id), content: existing.content, alreadyCreated: true };
     };
     try {
+      const existingBefore = clientCommentId
+        ? (await this.db.query('SELECT id FROM community_comments WHERE post_id=$1 AND author_user_id=$2 AND client_comment_id=$3 AND deleted_at IS NULL', [id, user.id, clientCommentId])).rows[0]
+        : null;
+      if (!existingBefore) await this.rateLimiter?.consume('comments', user.id);
       return await this.db.transaction(async client => {
         const post = await this.visiblePost(id, user, client);
         const replayed = await replayComment(client);

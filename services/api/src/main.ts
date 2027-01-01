@@ -32,7 +32,7 @@ async function bootstrap() {
       if (isOriginAllowed(origin)) {
         return callback(null, true);
       }
-      return callback(new Error(`Origin ${origin} is not allowed by CORS`), false);
+      return callback(new Error('CORS_ORIGIN_NOT_ALLOWED'), false);
     },
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
     credentials: true,

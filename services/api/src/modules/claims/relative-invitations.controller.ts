@@ -1,4 +1,5 @@
-import { Body, CanActivate, Controller, Get, Header, HttpCode, Injectable, Param, Post, Query, Res, UseGuards } from '@nestjs/common';
+import { Body, CanActivate, Controller, Get, Header, HttpCode, Injectable, Optional, Param, Post, Query, Res, UseGuards } from '@nestjs/common';
+import { AccountRateLimiterService } from '../../redis/redis.module';
 import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { assertRelativeInvitesEnabled } from '../../platform/config/relative-invites';
@@ -18,7 +19,7 @@ export class RelativeInvitesSwitch implements CanActivate {
 @Controller('relative-invitations')
 @UseGuards(RelativeInvitesSwitch, JwtAuthGuard)
 export class RelativeInvitationsController {
-  constructor(private readonly invitations: RelativeInvitationsService) {}
+  constructor(private readonly invitations: RelativeInvitationsService, @Optional() private readonly rateLimiter?: AccountRateLimiterService) {}
 
   @Get()
   @Header('Cache-Control', 'private, no-store')
@@ -31,6 +32,7 @@ export class RelativeInvitationsController {
   @Throttle({ default: { limit: 20, ttl: 60000 } })
   async issue(@CurrentUser() actor: AuthenticatedUser, @Body() body: unknown, @Res({ passthrough: true }) res: Response) {
     try {
+      await this.rateLimiter?.consume('invitesAndJoins', actor.id);
       return await this.invitations.issue(actor, body);
     } catch (error) {
       if (error instanceof RelativeInviteDailyLimit) res.setHeader('Retry-After', String(error.retryAfterSeconds));
