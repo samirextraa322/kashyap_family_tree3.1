@@ -196,7 +196,11 @@ export class CommunityService {
          (SELECT a.reason FROM community_post_appeals a WHERE a.post_id=p.id AND a.status='OPEN') AS appeal_reason,
          (SELECT json_build_object('assetId',a.id,'mimeType',a.mime_type,'fileName',a.file_name)
           FROM community_post_media m JOIN media_assets a ON a.id=m.asset_id
-          WHERE m.post_id=p.id AND m.removed_at IS NULL AND m.reel_status IS NULL AND m.reel_duration_seconds IS NULL AND a.quarantine_status='CLEAN' AND a.retention_status IN ('ACTIVE','LEGAL_HOLD')) AS media,
+          WHERE m.post_id=p.id AND m.removed_at IS NULL AND m.reel_status IS NULL AND m.reel_duration_seconds IS NULL AND a.quarantine_status='CLEAN' AND a.retention_status IN ('ACTIVE','LEGAL_HOLD') ORDER BY m.created_at,m.asset_id LIMIT 1) AS media,
+         COALESCE((SELECT json_agg(json_build_object('assetId',a.id,'mimeType',a.mime_type,'fileName',a.file_name) ORDER BY m.created_at,m.asset_id)
+          FROM community_post_media m JOIN media_assets a ON a.id=m.asset_id
+          WHERE m.post_id=p.id AND m.removed_at IS NULL AND m.reel_status IS NULL AND m.reel_duration_seconds IS NULL
+            AND a.quarantine_status='CLEAN' AND a.retention_status IN ('ACTIVE','LEGAL_HOLD')), '[]'::json) AS photos,
          (SELECT json_build_object(
             'status', m.reel_status,
             'durationSeconds', m.reel_duration_seconds,
@@ -291,7 +295,7 @@ export class CommunityService {
       sharing:privileged?{localityVisibility:row.locality_visibility,contactVisibility:row.contact_visibility,contactConsent:row.contact_consent}:undefined,
       ...(requestPlace() ? { familyId: row.family_id } : {}), id: row.id, title: row.title, content: row.content, category: row.category, branchId: row.branch_id,
       authorUserId: row.author_user_id, ...authorFields(names, row.author_user_id), moderationStatus: row.status,
-      media:row.media, commentsEnabled: row.comments_enabled !== false,
+      media:row.media, photos:row.photos ?? [], commentsEnabled: row.comments_enabled !== false,
       reel: !row.reel_info ? undefined : {
         status: row.reel_info.status,
         ...(row.reel_info.durationSeconds == null ? {} : { durationSeconds: Number(row.reel_info.durationSeconds) }),
@@ -461,7 +465,11 @@ export class CommunityService {
       if (post.author_user_id !== user.id && !canModerate(user,post.branch_id,post.family_id)) throw new ForbiddenException('Revision history requires author or moderator authority');
       return (await client.query(`SELECT r.version,r.title,r.content,r.category,r.reason,r.locality,r.locality_visibility AS "localityVisibility",r.contact_visibility AS "contactVisibility",r.contact_consent AS "contactConsent",r.created_at AS "createdAt",
           (SELECT json_agg(json_build_object('assetId',a.id,'mimeType',a.mime_type,'fileName',a.file_name))
-           FROM community_revision_media l JOIN media_assets a ON a.id=l.asset_id WHERE l.post_id=r.post_id AND l.version=r.version) AS media
+           FROM community_revision_media l JOIN media_assets a ON a.id=l.asset_id WHERE l.post_id=r.post_id AND l.version=r.version) AS media,
+          COALESCE((SELECT json_agg(json_build_object('assetId',a.id,'mimeType',a.mime_type,'fileName',a.file_name) ORDER BY m.created_at,m.asset_id)
+           FROM community_revision_media l JOIN community_post_media m ON m.asset_id=l.asset_id JOIN media_assets a ON a.id=l.asset_id
+           WHERE l.post_id=r.post_id AND l.version=r.version AND m.reel_status IS NULL AND m.reel_duration_seconds IS NULL
+             AND a.quarantine_status='CLEAN' AND a.retention_status IN ('ACTIVE','LEGAL_HOLD')), '[]'::json) AS photos
         FROM community_post_revisions r WHERE r.post_id=$1 ORDER BY r.version DESC LIMIT 50 OFFSET $2`,[id,(page-1)*50])).rows;
     });
   }

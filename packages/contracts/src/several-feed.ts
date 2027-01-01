@@ -23,6 +23,7 @@ export interface SeveralItemDto {
   authorNameNepali?: string | null;
   authorNameEnglish?: string | null;
   authorPhoto?: { personId: string; version: string };
+  photos?: { assetId: string; mimeType: string; fileName: string }[];
   media?: { assetId: string; mimeType: string; fileName: string } | null;
   category?: string;
   moderationStatus?: string;

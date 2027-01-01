@@ -43,7 +43,9 @@ export class CommunityMediaService {
   const check=async(client:any)=>{
    const post=await this.author(id,user,client),replay=await this.replay(id,input,client);if(replay)return {post,replay};
    if(post.version!==body.version)throw new ConflictException('Post changed; reload before uploading');
-   if((await client.query('SELECT asset_id FROM community_post_media WHERE post_id=$1 AND removed_at IS NULL',[id])).rows.length)throw new ConflictException('Remove the current image before adding another');
+   const current=(await client.query('SELECT asset_id,reel_status,reel_duration_seconds FROM community_post_media WHERE post_id=$1 AND removed_at IS NULL',[id])).rows;
+   if(current.some(row=>row.reel_status!==null||row.reel_duration_seconds!==null))throw new ConflictException('A reel post cannot hold photos');
+   if(current.length>=6)throw new ConflictException('A post can hold up to 6 photos');
    return {post,replay:null};
   };
   const previous=await this.db.transaction(check);if(previous.replay)return previous.replay;
@@ -83,11 +85,11 @@ export class CommunityMediaService {
   return updated.version;
  }
  async remove(id:string,user:AuthenticatedUser,body:any){
-  allowedFields(body,['version','reason']);const reason=(body.reason===undefined?NO_REASON_GIVEN:textField(body.reason,'Media change reason',1000,5));
+  allowedFields(body,['version','reason','assetId']);const assetId=body.assetId===undefined?null:uuid(body.assetId,'asset');const reason=(body.reason===undefined?NO_REASON_GIVEN:textField(body.reason,'Media change reason',1000,5));
   if(!Number.isSafeInteger(body.version)||body.version<1)throw new BadRequestException('Invalid version');
   return this.db.transaction(async client=>{
    const post=await this.author(id,user,client);if(post.version!==body.version)throw new ConflictException('Post changed; reload before removing');
-   const row=(await client.query('UPDATE community_post_media SET removed_at=NOW() WHERE post_id=$1 AND removed_at IS NULL AND reel_status IS NULL AND reel_duration_seconds IS NULL RETURNING asset_id',[id])).rows[0];
+   const row=(await client.query('UPDATE community_post_media SET removed_at=NOW() WHERE asset_id=(SELECT asset_id FROM community_post_media WHERE post_id=$1 AND removed_at IS NULL AND reel_status IS NULL AND reel_duration_seconds IS NULL AND ($2::uuid IS NULL OR asset_id=$2) ORDER BY created_at,asset_id LIMIT 1) RETURNING asset_id',[id,assetId])).rows[0];
    if(!row)throw new NotFoundException('No current image');
    return {version:await this.changed(post,user,reason,client,'COMMUNITY_MEDIA_REMOVED',row.asset_id)};
   });

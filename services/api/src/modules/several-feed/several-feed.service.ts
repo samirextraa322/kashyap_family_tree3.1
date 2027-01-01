@@ -244,6 +244,10 @@ export class SeveralFeedService {
           WHERE pm.post_id=p.id AND pm.removed_at IS NULL AND pm.reel_status IS NULL AND pm.reel_duration_seconds IS NULL
             AND a.bucket='private-community' AND a.quarantine_status='CLEAN' AND a.retention_status IN ('ACTIVE','LEGAL_HOLD')
           ORDER BY pm.created_at ASC,a.id ASC LIMIT 1),
+        'photos',COALESCE((SELECT json_agg(json_build_object('assetId',a.id,'mimeType',a.mime_type,'fileName',a.file_name) ORDER BY pm.created_at,pm.asset_id)
+          FROM community_post_media pm JOIN media_assets a ON a.id=pm.asset_id
+          WHERE pm.post_id=p.id AND pm.removed_at IS NULL AND pm.reel_status IS NULL AND pm.reel_duration_seconds IS NULL
+            AND a.bucket='private-community' AND a.quarantine_status='CLEAN' AND a.retention_status IN ('ACTIVE','LEGAL_HOLD')), '[]'::json),
         'likesCount',(SELECT count(*)::int FROM community_reactions r WHERE r.post_id=p.id
           AND (r.user_id=$1 OR NOT EXISTS(SELECT 1 FROM hidden_accounts h WHERE h.family_id=p.family_id AND h.id=r.user_id))),
         'isLiked',EXISTS(SELECT 1 FROM community_reactions r WHERE r.post_id=p.id AND r.user_id=$1),
