@@ -67,7 +67,18 @@ class PersonPrivacy {
   }
 }
 
+class PersonParentName {
+  final String nameNepali;
+  final String nameEnglish;
+  const PersonParentName({required this.nameNepali, required this.nameEnglish});
+  String displayName(bool nepali) {
+    final preferred = nepali ? nameNepali : nameEnglish;
+    return preferred.trim().isNotEmpty ? preferred : (nepali ? nameEnglish : nameNepali);
+  }
+}
+
 class PersonSummary {
+  final PersonParentName? childOf;
   final String id;
   final String primaryNameNepali;
   final String? primaryNameEnglish;
@@ -101,6 +112,7 @@ class PersonSummary {
   final bool fromConnectedFamily;
 
   PersonSummary({
+    this.childOf,
     required this.id,
     required this.primaryNameNepali,
     this.primaryNameEnglish,
@@ -169,6 +181,10 @@ class PersonSummary {
 
   factory PersonSummary.fromJson(Map<String, dynamic> json) {
     return PersonSummary(
+      childOf: json['childOf'] is Map<String, dynamic>
+          ? PersonParentName(nameNepali: json['childOf']['nameNepali'] ?? '',
+              nameEnglish: json['childOf']['nameEnglish'] ?? '')
+          : null,
       id: json['id'] ?? '',
       primaryNameNepali: json['primaryNameNepali'] ?? json['fullNameNepali'] ?? '',
       primaryNameEnglish: json['primaryNameEnglish'] ?? json['fullNameEnglish'],

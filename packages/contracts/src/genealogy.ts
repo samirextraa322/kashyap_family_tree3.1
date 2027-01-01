@@ -247,6 +247,7 @@ export interface PersonSearchQueryDto {
 }
 
 export interface PersonSearchItemDto {
+  childOf?: { nameNepali: string; nameEnglish: string };
   id: string;
   primaryNameNepali: string;
   primaryNameEnglish: string;

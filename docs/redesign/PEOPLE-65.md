@@ -58,3 +58,4 @@ Only Dart formatting/parsing and `git diff --check` were run; no Flutter analyze
 - **08:** not offered on one's own page, which has its own way to edit.
 - **03 extended:** three places open the sheet for oneself without a name; the heading and "Does 's spouse use the app?" had a hole there. They now say "your".
 - Checked by the manager: 72 tests here, the 51-step tour and 1,081 neighbouring app tests pass on the laptop. Not tried on a phone.
+- **Same names told apart (NAMES-66):** when a name occurs twice on a page of search results, each row says whose child it is ("Child of Ram"). The parent must pass the same conditions as a search for that parent; never for people of a connected family, never before full approval. One extra query, none when no name repeats (`names-66.integration.spec.ts`, 8 tests).

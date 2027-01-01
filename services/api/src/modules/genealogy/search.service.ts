@@ -9,7 +9,7 @@ import { KinshipReadPort } from './privacy/kinship-read';
 import { FamilyCirclesService } from './privacy/family-circles.service';
 import { connectedCards } from './connected-view';
 import { normalizeSearchQuery } from './search-normalization';
-import { PersonSearchQueryDto, PersonSearchResponseDto } from '@kashyap/contracts';
+import { PersonSearchItemDto, PersonSearchQueryDto, PersonSearchResponseDto } from '@kashyap/contracts';
 
 @Injectable()
 export class SearchService {
@@ -31,7 +31,7 @@ export class SearchService {
     const familyOnly = new Set(result.familyOnlyIds);
 
     // Apply explicit search projection with privacy masking
-    const projectedItems = result.items.map((item) => {
+    const projectedItems: PersonSearchItemDto[] = result.items.map((item) => {
       const card = across.get(item.id)?.card;
       if (card) {
         return {
@@ -50,6 +50,27 @@ export class SearchService {
       }
       return shown;
     });
+    // The screen chooses a language locally; count each possible displayed name on this page.
+    if (viewer?.userId && viewer.isVerifiedMember) {
+      const names = (item: PersonSearchItemDto) => [
+        item.primaryNameNepali?.trim() || item.primaryNameEnglish?.trim(),
+        item.primaryNameEnglish?.trim() || item.primaryNameNepali?.trim(),
+      ];
+      const counts = [new Map<string, number>(), new Map<string, number>()];
+      for (const item of projectedItems) names(item).forEach((name, i) => {
+        if (name) counts[i].set(name, (counts[i].get(name) ?? 0) + 1);
+      });
+      const repeated = projectedItems.filter(item => !item.nameOnly && !item.askOnly && !across.has(item.id) &&
+        names(item).some((name, i) => name && (counts[i].get(name) ?? 0) > 1));
+      if (repeated.length) {
+        const parents = await this.personRepo.searchParents(repeated.map(item => item.id), viewer,
+          result.hiddenIds ?? []);
+        for (const item of repeated) {
+          const parent = parents.find(row => row.child_id === item.id);
+          if (parent) item.childOf = { nameNepali: parent.nameNepali, nameEnglish: parent.nameEnglish };
+        }
+      }
+    }
     await this.personPhotos?.addPhotoVersions(projectedItems, viewer);
 
     return {

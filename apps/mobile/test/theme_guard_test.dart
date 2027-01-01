@@ -9,7 +9,6 @@ import 'package:flutter_test/flutter_test.dart';
 const _allowed = <String, (int, String)>{
   // White words and icons on the red, and the red fill itself.
   'screens/change_password_screen.dart': (2, 'red button'),
-  'screens/change_request_screen.dart': (1, 'spinner on the red button'),
   'screens/chat_screen.dart': (8, 'red buttons and unread badges'),
   'screens/community/community_comments_screen.dart': (2, 'red send button'),
   'screens/events/event_summary.dart': (1, 'the answer given, on Home'),

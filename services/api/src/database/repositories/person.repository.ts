@@ -5,7 +5,7 @@ import { DatabaseService } from '../database.service';
 import { familyOfBranchSql, FIRST_FAMILY_ID } from './families';
 import { Gender, LivingStatus, PrivacyVisibility, PersonSearchQueryDto, PersonSearchResponseDto, PersonSearchItemDto } from '@kashyap/contracts';
 import { PoolClient } from 'pg';
-import { appendPersonVisibilityConditions } from './person-visibility';
+import { type PersonVisibilityViewer, appendPersonVisibilityConditions } from './person-visibility';
 import { familyScopeCondition, nameMatchCondition } from './person-family-scope';
 import { personNameKeyColumns } from './name-keys';
 
@@ -334,6 +334,28 @@ export class PersonRepository {
   }
 
   /**
+   * One parent's name for children on a search page, only when the viewer could find that parent by
+   * searching: the same conditions and the same hidden list. Somebody of a connected family is never
+   * named here. Parent links have no status: a removed one is deleted.
+   */
+  async searchParents(ids: string[], viewer: PersonVisibilityViewer, hidden: string[]) {
+    const params: unknown[] = [ids];
+    const conditions = ["l.child_id = ANY($1::uuid[])", "p.gender IN ('MALE', 'FEMALE')"];
+    appendPersonVisibilityConditions(viewer, params, conditions);
+    if (hidden.length) conditions.push(`NOT (p.id = ANY($${params.push(hidden)}::uuid[]))`);
+    return (await this.db.query<{ child_id: string; nameNepali: string; nameEnglish: string }>(`
+      SELECT DISTINCT ON (l.child_id) l.child_id,
+        COALESCE(ne.full_name, '') AS "nameNepali", COALESCE(en.full_name, '') AS "nameEnglish"
+      FROM parent_links l JOIN persons p ON p.id = l.parent_id
+      LEFT JOIN LATERAL (SELECT full_name FROM person_names n WHERE n.person_id=p.id AND language='ne'
+        ORDER BY is_primary DESC, created_at, id LIMIT 1) ne ON TRUE
+      LEFT JOIN LATERAL (SELECT full_name FROM person_names n WHERE n.person_id=p.id AND language='en'
+        ORDER BY is_primary DESC, created_at, id LIMIT 1) en ON TRUE
+      WHERE ${conditions.join(' AND ')} AND COALESCE(ne.full_name, en.full_name, '') <> ''
+      ORDER BY l.child_id, CASE p.gender WHEN 'MALE' THEN 0 ELSE 1 END, l.created_at, l.id`, params)).rows;
+  }
+
+  /**
    * `familyScopeIds` also lists those Persons to an account outside the tree (see familyScopeCondition);
    * `familyOnlyIds` names the returned ones the viewer sees only for that reason.
    */
@@ -342,7 +364,7 @@ export class PersonRepository {
     viewer?: any,
     familyScopeIds?: string[],
     connectedIds?: string[],
-  ): Promise<PersonSearchResponseDto & { familyOnlyIds?: string[] }> {
+  ): Promise<PersonSearchResponseDto & { familyOnlyIds?: string[]; hiddenIds?: string[] }> {
     const page = Math.max(1, filter.page || 1);
     const limit = Math.min(100, Math.max(1, filter.limit || 20));
     const offset = (page - 1) * limit;
@@ -473,6 +495,7 @@ export class PersonRepository {
     }));
 
     return {
+      hiddenIds: behind,
       familyOnlyIds: (dataRes.rows as Array<{ id: string; family_only: boolean }>)
         .filter((r) => r.family_only).map((r) => r.id),
       items,

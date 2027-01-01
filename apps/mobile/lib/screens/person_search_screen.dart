@@ -1049,8 +1049,18 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                             _photo(person),
                             const SizedBox(height: 8),
                           ],
-                          Text(person.displayName(usesNepali),
-                              style: Theme.of(context).textTheme.titleMedium),
+                          MergeSemantics(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(person.displayName(usesNepali),
+                                    style: Theme.of(context).textTheme.titleMedium),
+                                if (person.childOf?.displayName(usesNepali) case final parent? when parent.trim().isNotEmpty)
+                                  Text(copy(ne: '$parentको सन्तान', en: 'Child of $parent'),
+                                      style: Theme.of(context).textTheme.bodySmall),
+                              ],
+                            ),
+                          ),
                         ],
                       ),
                       subtitle: Column(
