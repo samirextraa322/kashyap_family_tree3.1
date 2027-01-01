@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kashyap_mobile/screens/chat_screen.dart';
+import 'package:kashyap_mobile/screens/home/home_feed_slivers.dart';
 import 'package:kashyap_mobile/screens/community/community_comments_screen.dart';
 import 'package:kashyap_mobile/screens/community/community_post_card.dart';
 import 'package:kashyap_mobile/screens/family_code_join/enter_family_code_screen.dart';
@@ -556,4 +557,36 @@ void main() {
     expect(delta, greaterThan(0.03),
         reason: 'Empty dark family code box should contrast clearly with dark background');
   });
+
+  testWidgets('a Home card keeps its state when another appears above it',
+      (tester) async {
+    Widget list(List<String> names) => MaterialApp(
+        home: CustomScrollView(slivers: [
+          SliverList(
+              delegate: homeBlocksDelegate([
+            for (final name in names) _Counter(key: ValueKey(name)),
+          ])),
+        ]));
+    await tester.pumpWidget(list(['news']));
+    await tester.tap(find.byKey(const ValueKey('news')));
+    await tester.pump();
+    expect(find.text('1'), findsOneWidget);
+    await tester.pumpWidget(list(['greeting', 'news']));
+    expect(find.text('1'), findsOneWidget);
+  });
+}
+
+class _Counter extends StatefulWidget {
+  const _Counter({super.key});
+  @override
+  State<_Counter> createState() => _CounterState();
+}
+
+class _CounterState extends State<_Counter> {
+  int taps = 0;
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => setState(() => taps++),
+      child: SizedBox(height: 60, child: Text('$taps')));
 }

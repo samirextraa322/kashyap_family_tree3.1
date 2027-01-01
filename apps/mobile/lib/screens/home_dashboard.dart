@@ -1600,18 +1600,7 @@ class _HomeDashboardState extends State<HomeDashboard>
               // earlier request, greeting or news row appears/disappears.
               // The list delegate still builds/layouts children lazily.
               sliver: SliverList(
-                delegate: SliverChildBuilderDelegate(
-                  (context, index) => Semantics(
-                    sortKey: OrdinalSortKey(1 + index / 1000.0),
-                    explicitChildNodes: true,
-                    child: topBlocks[index],
-                  ),
-                  childCount: topBlocks.length,
-                  findChildIndexCallback: (key) {
-                    final index = topBlocks.indexWhere((child) => child.key == key);
-                    return index < 0 ? null : index;
-                  },
-                ),
+                delegate: homeBlocksDelegate(topBlocks),
               ),
             ),
             // The last line ends above the floating bar.
@@ -1622,13 +1611,9 @@ class _HomeDashboardState extends State<HomeDashboard>
           ],
         ),
           if (_feed.hasPendingUpdates && !widget.searching)
-            Semantics(
-              sortKey: const OrdinalSortKey(20),
-              explicitChildNodes: true,
-              child: NewFamilyNewsButton(
-                  key: const ValueKey('home-feed-new-updates'),
-                  onPressed: _showWaitingNews),
-            ),
+            NewFamilyNewsButton(
+                key: const ValueKey('home-feed-new-updates'),
+                onPressed: _showWaitingNews),
         ])),
       );
     }
