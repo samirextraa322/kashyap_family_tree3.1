@@ -1,4 +1,5 @@
-import { accountPersonSql, selectedFamilySql } from '../../common/family/request-place';
+import { requestPrivateBranches, requestRead } from '../request-query-budget';
+import { accountPersonSql, selectedFamilySql, requestPlace } from '../../common/family/request-place';
 import { Role } from '@kashyap/contracts';
 import { accountsOfPersonsSql, blockedBetweenSql, connectedPeople } from './family-door';
 
@@ -147,6 +148,8 @@ const NOTHING: BranchHidden = { persons: [], accounts: [] };
 
 /** Is any branch private? While none is, nothing below does anything and every answer is as before. */
 export async function anyPrivateBranch(db: Queryable): Promise<boolean> {
+  const known = requestPrivateBranches();
+  if (known !== undefined) return known;
   const found = (await db.query("SELECT EXISTS(SELECT 1 FROM family_branches WHERE is_private) AS found")) as { rows?: Array<{ found: boolean }> };
   return found.rows?.[0]?.found === true;
 }
@@ -156,6 +159,10 @@ export async function anyPrivateBranch(db: Queryable): Promise<boolean> {
  * anyPrivateBranch when this same request has just asked it, so that it is not a second trip to the database.
  */
 export async function branchHidden(db: Queryable, accountId: string | null | undefined, anyPrivate?: boolean): Promise<BranchHidden> {
+  return requestRead(`branchHidden:${accountId ?? ''}:${requestPlace()?.familyId ?? ''}`, () => readBranchHidden(db, accountId, anyPrivate));
+}
+
+async function readBranchHidden(db: Queryable, accountId: string | null | undefined, anyPrivate?: boolean): Promise<BranchHidden> {
   if (!(anyPrivate ?? (await anyPrivateBranch(db)))) return NOTHING;
   const found = (await db.query(
     `WITH gone AS MATERIALIZED (${hiddenPersonsSql('$1::uuid')})

@@ -237,14 +237,18 @@ export async function enforceHalfApprovedWall(
   personId: string | null,
   roles: readonly string[],
   request?: GuardRequest,
+  known?: { restricted: boolean; member: boolean; waiting: boolean },
 ): Promise<void> {
   if (familySqlScopeEnabled() && request?.method === 'POST' && /^\/families\/(?:[^/]+)\/(leave|unlink)$/.test(String(request.route?.path ?? request.url))) return;
-  if (!(await isPureHalfApprovedAccount(db, accountId, personId, roles))) return;
+  const restricted = known
+    ? !personId && !roles.some(r => r !== 'GUEST' && r !== 'REGISTERED_USER') && known.restricted && !known.member
+    : await isPureHalfApprovedAccount(db, accountId, personId, roles);
+  if (!restricted) return;
   if (!request) throwHalfApprovedRestricted();
   const routePath = typeof request.route?.path === 'string'
     ? request.route.path
     : request.path || request.originalUrl || request.url;
-  const waiting = (await db.query<{ waiting: boolean }>(
+  const waiting = known?.waiting ?? (await db.query<{ waiting: boolean }>(
     `SELECT EXISTS (${liveFamilyCodeWaitingSql()}) AS waiting`,
     [accountId],
   )).rows[0]?.waiting !== false;

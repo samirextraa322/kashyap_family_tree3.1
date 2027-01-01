@@ -14,7 +14,7 @@ import { UserRoleAssignment } from '../decorators/current-user.decorator';
 import { DatabaseService } from '../../../database/database.service';
 import { wallRequest } from '../family-wall';
 import { enforceHalfApprovedWall } from '../half-approved-wall';
-import { anyPrivateBranch } from '../../../database/repositories/branch-wall';
+import { readSignin, rememberSignin } from '../request-signin';
 import { authorityRoles } from '../../../common/authority/may-administer';
 
 export interface JwtPayload {
@@ -74,16 +74,9 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       });
     }
 
-    // Independent reads, started together: the database is a round trip away for each one.
-    // Every check below still runs, in the same order.
-    const [user, session, roleRecords, factor, anyPrivate] = await Promise.all([
-      this.userRepo.findById(payload.sub),
-      this.sessionRepo.findById(payload.sid),
-      this.userRepo.getUserRoles(payload.sub),
-      this.mfa.readFactor(payload.sub),
-      // For the wall below; asked here because it would be one more wait on every request.
-      request ? anyPrivateBranch(this.db) : false,
-    ]);
+    // A fresh statement snapshot: no authority or session state survives this request.
+    const signin = await readSignin(this.db, payload.sub, payload.sid, severalFamiliesEnabled(this.config) && request && !accountContextOnly(request) ? request : undefined);
+    const { user, session, roleRecords, factor, anyPrivate } = signin;
     // 1. Verify user exists and check active status in database (AUTH-FR-010)
     if (!user) {
       throw new UnauthorizedException({
@@ -126,7 +119,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     }
 
     const familyContext = severalFamiliesEnabled(this.config) && request && !accountContextOnly(request)
-      ? await readFamilyContext(this.db, user.id, request) : undefined;
+      ? await readFamilyContext(this.db, user.id, request, signin.places) : undefined;
 
     if (familyContext) setRequestPlace(familyContext);
 
@@ -154,12 +147,12 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     const branchIds = familyContext?.branchIds ?? roleRecords.map((r) => r.branch_id).filter((b): b is string => b !== null);
 
     // Global fail-closed wall for pure Stage 1 (half-approved) accounts (half-approved-wall.ts).
-    await enforceHalfApprovedWall(this.db, user.id, user.person_id ?? null, roles, request);
+    await enforceHalfApprovedWall(this.db, user.id, user.person_id ?? null, roles, request, signin);
 
     // Ids of another family's records name nothing from here on (family-wall.ts).
     if (request) await wallRequest(this.db, user.id, request, anyPrivate);
 
-    return {
+    const actor = {
       id: user.id,
       phoneNumber: user.phone_number || '',
       roles,
@@ -169,5 +162,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       personId: familyContext ? familyContext.personId ?? undefined : user.person_id || undefined,
       ...(familyContext ? { familyContext } : {}),
     };
+    rememberSignin(actor, signin);
+    return actor;
   }
 }

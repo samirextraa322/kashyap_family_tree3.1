@@ -1,3 +1,4 @@
+import { requestSignin } from './request-signin';
 import { authorityRoles } from '../../common/authority/may-administer';
 import { Body, Controller, Get, Header, Post, UseGuards } from '@nestjs/common';
 import { CurrentUser, AuthenticatedUser } from './decorators/current-user.decorator';
@@ -11,7 +12,10 @@ export class MfaController {
   constructor(private readonly mfa: MfaService, private readonly sessions: SessionRepository) {}
   @Get('status')
   @Header('Cache-Control', 'no-store')
-  async status(@CurrentUser() user: AuthenticatedUser) { return this.mfa.status(user.id, await this.sessions.findById(user.sessionId), authorityRoles(user)); }
+  async status(@CurrentUser() user: AuthenticatedUser) {
+    const known = requestSignin(user);
+    return this.mfa.status(user.id, known ? known.session : await this.sessions.findById(user.sessionId), authorityRoles(user), known?.factor);
+  }
   @Post('enroll')
   @Header('Cache-Control', 'no-store')
   enroll(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) { return this.mfa.execute(user, 'enroll', body); }

@@ -27,7 +27,7 @@ export interface FamilyScopeRequest {
   originalUrl?: string;
   url?: string;
 }
-interface Place {
+export interface Place {
   id: string; family_id: string; person_id: string | null;
   role: 'OWNER' | 'ADMIN' | 'MEMBER'; pinned: boolean;
   assignments: UserRoleAssignment[];
@@ -46,7 +46,7 @@ const field = (value: unknown): unknown => value && typeof value === 'object'
 
 /** One live read; family authority never comes from JWT claims or the first membership. */
 export async function readFamilyContext(
-  db: DatabaseService, accountId: string, request: FamilyScopeRequest,
+  db: DatabaseService, accountId: string, request: FamilyScopeRequest, knownPlaces?: Place[],
 ): Promise<FamilyContext | undefined> {
   const supplied = [request.params?.familyId, field(request.query), field(request.body), request.headers?.['x-family-id']]
     .filter((v) => v !== undefined);
@@ -55,36 +55,8 @@ export async function readFamilyContext(
   if (new Set(scopes).size > 1) refuse();
   // Only a current participant's existing personal pair chat can bypass a place.
   // This proof shares the existing context statement; groups and creation never match.
-  const path = (request.originalUrl ?? request.url ?? '').split('?')[0];
-  const conversation = path.match(/^(?:\/api(?:\/v1)?)?\/chat\/conversations\/([0-9a-f-]{36})(?:\/|$)/i)?.[1];
-  const upload = path.match(/^(?:\/api(?:\/v1)?)?\/chat\/attachment-uploads\/([0-9a-f-]{36})$/i)?.[1];
-  const personal = conversation && uuid.test(conversation) ? conversation : null;
-  const intent = upload && uuid.test(upload) ? upload : null;
-  const places = (await db.query<Place>(`
-    WITH initialized AS MATERIALIZED (SELECT initialize_family_photo($1::uuid)),
-    personal AS MATERIALIZED (SELECT c.id FROM chat_conversations c JOIN chat_participants cp ON cp.conversation_id=c.id
-      WHERE c.id=COALESCE($2::uuid,(SELECT conversation_id FROM chat_attachment_uploads WHERE id=$3::uuid AND user_id=$1))
-        AND c.conversation_type='DIRECT' AND c.family_id IS NULL
-        AND c.direct_key NOT LIKE 'unplaced:%' AND c.direct_key NOT LIKE 'fcjoin:%'
-        AND cp.user_id=$1 AND cp.left_at IS NULL AND cp.removed_at IS NULL)
-    SELECT m.id, m.family_id, m.person_id, m.role,
-           EXISTS (SELECT 1 FROM personal) AS personal_chat,(SELECT id FROM personal) AS personal_chat_id,
-           (m.family_id = COALESCE(u.legacy_family_id, (SELECT family_id FROM persons WHERE id = u.person_id))) IS TRUE AS pinned,
-           m.version, m.policy_version,
-           (m.person_id IS NULL OR COALESCE(p.claimed_user_id = u.id AND p.is_claimed, FALSE)) AS valid,
-           (u.person_id IS NOT NULL OR EXISTS (SELECT 1 FROM family_memberships past WHERE past.account_id = u.id)) AS has_history,
-           COALESCE((SELECT jsonb_agg(jsonb_build_object('role', r.role, 'branchId', r.branch_id,
-                       'familyId', CASE WHEN r.family_grant THEN b.family_id END))
-             FROM user_roles r JOIN branches b ON b.id = r.branch_id
-             WHERE r.user_id = u.id AND b.family_id = m.family_id
-               AND (NOT r.family_grant OR m.role IN ('OWNER', 'ADMIN'))
-               AND r.role IN ('VERIFIED_MEMBER', 'BRANCH_ADMIN', 'BRANCH_VERIFIER', 'COMMUNITY_MODERATOR', 'CULTURAL_HISTORIAN')
-               -- Preserve ordinary branch metadata and membership for branch-qualified requests.
-               -- It conveys no administration and cannot follow a stale role to a different branch.
-               AND (r.role <> 'VERIFIED_MEMBER' OR r.branch_id = p.branch_id)), '[]'::jsonb) AS assignments
-      FROM initialized CROSS JOIN user_accounts u LEFT JOIN family_memberships m ON m.account_id = u.id AND m.status = 'ACTIVE'
-      LEFT JOIN persons p ON p.id = m.person_id AND p.family_id = m.family_id
-     WHERE u.id = $1`, [accountId, personal, intent])).rows;
+  const [personal, intent] = personalChatSelectors(request);
+  const places = knownPlaces ?? (await db.query<Place>(signinPlacesSql(), [accountId, personal, intent])).rows;
   const personalChat = places[0]?.personal_chat === true;
   if (places.some((p) => p.valid === false)) refuse();
   if (!places.length || !places[0].id) {
@@ -115,3 +87,39 @@ export function accountContextOnly(request: FamilyScopeRequest): boolean {
   if (/^(?:\/api(?:\/v1)?)?\/family-code-join\/(?!admin(?:\/|$))/.test(path)) return true;
   return /^(?:\/api(?:\/v1)?)?\/(?:capabilities|auth\/(?:me|logout|logout-all|sessions(?:\/[^/]+\/revoke)?|mfa\/.*)|(?:me|profile)\/(?:export|sessions(?:\/[^/]+)?|delete(?:\/keep)?|delete-challenge)|me\/families)$/.test(path);
 }
+
+export function personalChatSelectors(request: FamilyScopeRequest): [string | null, string | null] {
+  const path = (request.originalUrl ?? request.url ?? '').split('?')[0];
+  const conversation = path.match(/^(?:\/api(?:\/v1)?)?\/chat\/conversations\/([0-9a-f-]{36})(?:\/|$)/i)?.[1];
+  const upload = path.match(/^(?:\/api(?:\/v1)?)?\/chat\/attachment-uploads\/([0-9a-f-]{36})$/i)?.[1];
+  const personal = conversation && uuid.test(conversation) ? conversation : null;
+  const intent = upload && uuid.test(upload) ? upload : null;
+  return [personal, intent];
+}
+
+/** Same canonical projection, embedded in the fresh sign-in statement. */
+export function signinPlacesSql(): string { return `
+    WITH initialized AS MATERIALIZED (SELECT initialize_family_photo($1::uuid)),
+    personal AS MATERIALIZED (SELECT c.id FROM chat_conversations c JOIN chat_participants cp ON cp.conversation_id=c.id
+      WHERE c.id=COALESCE($2::uuid,(SELECT conversation_id FROM chat_attachment_uploads WHERE id=$3::uuid AND user_id=$1))
+        AND c.conversation_type='DIRECT' AND c.family_id IS NULL
+        AND c.direct_key NOT LIKE 'unplaced:%' AND c.direct_key NOT LIKE 'fcjoin:%'
+        AND cp.user_id=$1 AND cp.left_at IS NULL AND cp.removed_at IS NULL)
+    SELECT m.id, m.family_id, m.person_id, m.role,
+           EXISTS (SELECT 1 FROM personal) AS personal_chat,(SELECT id FROM personal) AS personal_chat_id,
+           (m.family_id = COALESCE(u.legacy_family_id, (SELECT family_id FROM persons WHERE id = u.person_id))) IS TRUE AS pinned,
+           m.version, m.policy_version,
+           (m.person_id IS NULL OR COALESCE(p.claimed_user_id = u.id AND p.is_claimed, FALSE)) AS valid,
+           (u.person_id IS NOT NULL OR EXISTS (SELECT 1 FROM family_memberships past WHERE past.account_id = u.id)) AS has_history,
+           COALESCE((SELECT jsonb_agg(jsonb_build_object('role', r.role, 'branchId', r.branch_id,
+                       'familyId', CASE WHEN r.family_grant THEN b.family_id END))
+             FROM user_roles r JOIN branches b ON b.id = r.branch_id
+             WHERE r.user_id = u.id AND b.family_id = m.family_id
+               AND (NOT r.family_grant OR m.role IN ('OWNER', 'ADMIN'))
+               AND r.role IN ('VERIFIED_MEMBER', 'BRANCH_ADMIN', 'BRANCH_VERIFIER', 'COMMUNITY_MODERATOR', 'CULTURAL_HISTORIAN')
+               -- Preserve ordinary branch metadata and membership for branch-qualified requests.
+               -- It conveys no administration and cannot follow a stale role to a different branch.
+               AND (r.role <> 'VERIFIED_MEMBER' OR r.branch_id = p.branch_id)), '[]'::jsonb) AS assignments
+      FROM initialized CROSS JOIN user_accounts u LEFT JOIN family_memberships m ON m.account_id = u.id AND m.status = 'ACTIVE'
+      LEFT JOIN persons p ON p.id = m.person_id AND p.family_id = m.family_id
+     WHERE u.id = $1`; }

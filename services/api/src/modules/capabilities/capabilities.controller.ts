@@ -25,11 +25,14 @@ export class CapabilitiesController {
   @Get()
   @ApiOperation({ summary: 'Feature capabilities, minimum app version and calendar dataset version' })
   async get(@Req() req: Request, @Res() res: Response): Promise<void> {
-    const bsApproved = this.settings ? await this.settings.bsConversionApproved() : false;
+
     // The ETag hashes the resolved payload, so it changes exactly when this user's effective result changes
     // (membership or rollout edits that matter) and carries no cohort names or other users.
     const user = (req as Request & { user?: AuthenticatedUser }).user;
-    const reels = this.cohorts && user ? await this.cohorts.communityReelsFor(user.id) : true;
+    const [bsApproved, reels] = await Promise.all([
+      this.settings ? this.settings.bsConversionApproved() : false,
+      this.cohorts && user ? this.cohorts.communityReelsFor(user.id) : true,
+    ]);
     const base = capabilities(process.env, this.config.minAppVersion, bsApproved, reels, this.config.publicHelpEmail ?? null);
     const places = severalFamiliesEnabled(this.config) && user && this.db
       ? (await this.db.query<{familyId:string;placeVersion:string}>(`SELECT f.id AS "familyId",${placeVersionSql()} AS "placeVersion"

@@ -25,10 +25,10 @@ describe('R3 JWT contract adapter', () => {
   beforeEach(() => {
     process.env.JWT_SECRET = 'fictional-test-signing-secret-32-characters';
     mfaEnforce.mockClear();
-    query.mockReset().mockResolvedValue({ rows: [
+    query.mockReset().mockImplementation(async () => ({ rows: [{user,session:{id:payload.sid,user_id:user.id,revoked_at:null,expires_at:new Date(Date.now()+60000),authenticated_at:new Date()},roleRecords:records,factor:null,anyPrivate:false,restricted:false,member:true,waiting:false,places: [
       { id: 'a',family_id:A,person_id:'person-a',role:'OWNER',pinned:true,assignments:[] },
       { id: 'b',family_id:B,person_id:'person-b',role:'MEMBER',pinned:false,assignments:[] },
-    ] });
+    ] }] }));
   });
   it('T01/T02: adapts person and roles before returning the authenticated actor', async () => {
     const actor = await strategy(true).validate({ method: 'GET',headers:{'x-family-id':B} },payload);
@@ -55,13 +55,13 @@ describe('R3 JWT contract adapter', () => {
   });
   it('T15: account sessions need no selected family, even after the pin ends', async () => {
     await strategy(true).validate({method:'GET',route:{path:'/auth/sessions'}},payload);
-    expect(query).not.toHaveBeenCalled();
+    expect(query).toHaveBeenCalledTimes(1);
   });
-  it('T15/performance: disabled adapter returns the exact legacy actor, adds zero database calls', async () => {
+  it('T15/performance: disabled adapter returns the exact legacy actor, uses one fresh database statement', async () => {
     expect(await strategy(false).validate({method:'GET',headers:{'x-family-id':B}},payload)).toEqual({
       id:user.id,phoneNumber:'',roles:[Role.BRANCH_ADMIN],branchIds:['branch-a'],
       roleAssignments:[{role:Role.BRANCH_ADMIN,branchId:'branch-a',familyId:A}],sessionId:payload.sid,personId:'person-a',
     });
-    expect(query).not.toHaveBeenCalled();
+    expect(query).toHaveBeenCalledTimes(1);
   });
 });

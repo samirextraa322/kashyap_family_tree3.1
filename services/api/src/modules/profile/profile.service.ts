@@ -1,3 +1,4 @@
+import type { RequestSignin } from '../auth';
 import { familyPictureUrl } from '../../common/family/family-picture';
 import { selfPersonForUpdate } from '../../common/family/self-person';
 import { profileAssetScopeSql } from '../../common/family/profile-asset-scope';
@@ -123,8 +124,8 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
 
   }
 
-  async getMe(userId: string, client?: any) {
-    const user = await this.userRepo.findById(userId, client);
+  async getMe(userId: string, client?: any, known?: RequestSignin) {
+    const user = known && !client ? known.user && { ...known.user } : await this.userRepo.findById(userId, client);
     if (!user) throw new NotFoundException('User account not found');
 
     const place = severalFamiliesEnabled(this.appConfig) ? requestPlace() : undefined;
@@ -152,7 +153,7 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
       }
       return person ? { person, names: names ?? await this.personRepo.findNamesByPersonId(person.id, client) } : null;
     };
-    const rolesRead = together(() => this.db.query('SELECT role, branch_id FROM user_roles WHERE user_id = $1', [userId], client));
+    const rolesRead = together(() => known && !client ? Promise.resolve({ rows: [...known.roleRecords].sort((a, b) => (a.profile_order ?? 0) - (b.profile_order ?? 0)) }) : this.db.query('SELECT role, branch_id FROM user_roles WHERE user_id = $1', [userId], client).then(result => ({ rows: result.rows })));
     const personRead = together(readPerson);
     const prefRead = together(() => this.db.query('SELECT * FROM notification_preferences WHERE user_id = $1', [userId], client));
     const minorRead = together(() => this.minorState(userId, client));

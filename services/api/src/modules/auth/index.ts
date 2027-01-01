@@ -18,3 +18,5 @@ export { HALF_APPROVED_ALLOWLIST, isHalfApprovedRouteAllowed, isPureHalfApproved
 export { SessionIssuer } from './session-issuer';
 
 export type { FamilyContext } from './family-context';
+export { requestSignin } from './request-signin';
+export type { RequestSignin } from './request-signin';

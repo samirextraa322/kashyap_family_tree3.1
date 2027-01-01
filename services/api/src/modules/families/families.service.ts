@@ -157,13 +157,10 @@ export class FamiliesService {
   async mine(accountId: string): Promise<MyFamiliesDto> {
     return this.db.transaction(async (tx) => {
       const families = await this.summaries(tx, accountId, null, true);
-      const refused = await this.refusalFor(tx, accountId);
-      const appRole = await tx.query(
-        `SELECT 1 FROM user_roles WHERE user_id = $1 AND NOT family_grant
-            AND role::text NOT IN ('VERIFIED_MEMBER', 'REGISTERED_USER', 'GUEST') LIMIT 1`, [accountId]);
+      const { refused, hasAppRole } = await this.startStatus(tx, accountId);
       return {
         families, canStartFamily: !refused, ...(refused ? { cannotStartReason: refused } : {}),
-        ...(appRole.rows.length ? { hasAppRole: true } : {}),
+        ...(hasAppRole ? { hasAppRole: true } : {}),
       };
     });
   }
@@ -366,8 +363,13 @@ export class FamiliesService {
 
   /** Why the account may not start a family now, or null. */
   private async refusalFor(tx: PoolClient, accountId: string): Promise<FamilyStartRefusal | null> {
+    return (await this.startStatus(tx, accountId)).refused;
+  }
+
+  private async startStatus(tx: PoolClient, accountId: string): Promise<{refused: FamilyStartRefusal | null; hasAppRole: boolean}> {
     const account = (await tx.query(
       `SELECT u.person_id, u.unlinked_profile,
+              EXISTS (SELECT 1 FROM user_roles WHERE user_id=u.id AND NOT family_grant AND role::text NOT IN ('VERIFIED_MEMBER','REGISTERED_USER','GUEST')) AS has_app_role,
               (u.is_phone_verified OR u.created_by_qr_at IS NOT NULL OR EXISTS (SELECT 1 FROM account_email_identities e
                  WHERE e.user_id = u.id AND e.verified_at IS NOT NULL)) AS verified,
               EXISTS (SELECT 1 FROM family_memberships m WHERE m.account_id = u.id AND m.status = 'ACTIVE') AS member,
@@ -380,18 +382,19 @@ export class FamiliesService {
          FROM user_accounts u WHERE u.id = $1 AND u.is_active = TRUE AND u.is_suspended = FALSE AND u.deleted_at IS NULL`,
       [accountId, OPEN_CLAIMS, HOURS_BETWEEN_STARTS],
     )).rows[0];
-    if (!account?.verified) return 'ACCOUNT_NOT_VERIFIED';
-    if (!familySqlScopeEnabled() && (account.person_id || account.member || account.has_role)) return 'ALREADY_IN_A_FAMILY';
+    const answer = (refused: FamilyStartRefusal | null) => ({refused, hasAppRole: account?.has_app_role === true});
+    if (!account?.verified) return answer('ACCOUNT_NOT_VERIFIED');
+    if (!familySqlScopeEnabled() && (account.person_id || account.member || account.has_role)) return answer('ALREADY_IN_A_FAMILY');
     const stored = typeof account.unlinked_profile === 'string' ? JSON.parse(account.unlinked_profile) : account.unlinked_profile;
-    if (!readPersonalProfile(stored?.personalProfile)) return 'PROFILE_REQUIRED';
+    if (!readPersonalProfile(stored?.personalProfile)) return answer('PROFILE_REQUIRED');
     // Whoever runs a family sees and decides for others, so only somebody known to be an adult does.
     const minor = isMinor((await loadAccountBirthDate(tx, accountId)).birthDate, todayInNepal());
-    if (minor === true) return 'MINOR_NOT_ALLOWED';
-    if (minor === null) return 'ADULT_AGE_NOT_KNOWN';
-    if (account.claiming || account.asking) return 'JOIN_ALREADY_ASKED';
-    if (account.started >= FAMILIES_PER_ACCOUNT) return 'FAMILY_LIMIT_REACHED';
-    if (account.just_started) return 'FAMILY_TOO_SOON';
-    return null;
+    if (minor === true) return answer('MINOR_NOT_ALLOWED');
+    if (minor === null) return answer('ADULT_AGE_NOT_KNOWN');
+    if (account.claiming || account.asking) return answer('JOIN_ALREADY_ASKED');
+    if (account.started >= FAMILIES_PER_ACCOUNT) return answer('FAMILY_LIMIT_REACHED');
+    if (account.just_started) return answer('FAMILY_TOO_SOON');
+    return answer(null);
   }
 
   private async summaries(tx: PoolClient, accountId: string, familyId: string | null = null, directory = false): Promise<FamilySummaryDto[]> {

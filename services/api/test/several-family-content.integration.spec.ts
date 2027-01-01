@@ -67,7 +67,7 @@ describe('R6/R7 T03/T07 selected family content', () => {
       await f.db.query("INSERT INTO parent_links(parent_id,child_id,parent_type,confidence,family_id) VALUES($1,$2,'BIOLOGICAL','VERIFIED',$3)",[[pa,pb][side],personId,family]);
       relatives.push({userId,personId,token:await f.token(userId)});
     }
-    token=await f.token(account);config.severalFamilies.enabled=true;
+    token=await f.token(account);config.severalFamilies.enabled=true;config.severalFamilies.backfillsReady=true;
   },180000);
   afterAll(async () => {if(config)config.severalFamilies.enabled=false;await f?.close();if(storage)rmSync(storage,{recursive:true,force:true});if(previousStorage===undefined)delete process.env.STORAGE_PATH;else process.env.STORAGE_PATH=previousStorage;});
   it.each([0,1])('T03: direction %i list/search/names/counts and direct service guesses stay inside the selected family',async side => {

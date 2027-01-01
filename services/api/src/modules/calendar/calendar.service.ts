@@ -903,8 +903,10 @@ export class CalendarService {
     if(options?.monthBs!==undefined&&(!Number.isInteger(options.monthBs)||options.monthBs<1||options.monthBs>12))throw new BadRequestException('monthBs must be 1..12');
     if(options?.branchId)uuid(options.branchId,'branch');
     if(options?.audienceScope&&!Object.values(EventAudienceScope).includes(options.audienceScope))throw new BadRequestException('Invalid event audience');
-    await syncLateClaimerCalendarInbox(this.db,actor.id);
-    await syncLateClaimerReminders(this.db,actor.id);
+    await Promise.all([
+      syncLateClaimerCalendarInbox(this.db,actor.id),
+      syncLateClaimerReminders(this.db,actor.id),
+    ]);
     // A day is over once Nepal's calendar has moved past it. Tithi-only events have no day to judge.
     const today=nepalDay(new Date()),todayBs=adToBs(new Date());
     const past=options?.when==='past';
@@ -942,8 +944,10 @@ export class CalendarService {
     if(options?.monthBs!==undefined&&(!Number.isInteger(options.monthBs)||options.monthBs<1||options.monthBs>12))throw new BadRequestException('monthBs must be 1..12');
     if(options?.branchId)uuid(options.branchId,'branch');
     if(options?.audienceScope&&!Object.values(EventAudienceScope).includes(options.audienceScope))throw new BadRequestException('Invalid event audience');
-    await syncLateClaimerCalendarInbox(this.db,actor.id);
-    await syncLateClaimerReminders(this.db,actor.id);
+    await Promise.all([
+      syncLateClaimerCalendarInbox(this.db,actor.id),
+      syncLateClaimerReminders(this.db,actor.id),
+    ]);
     const rows=(await this.db.query(`SELECT e.* FROM calendar_events e JOIN user_accounts u ON u.id=$1
       WHERE ${recurrenceVisibility()} AND ${eventListVisibility('e','u','$1::uuid')}
       AND (($2::int IS NULL OR left(e.date_bs,4)=$2::text OR e.tithi_year_bs=$2)
@@ -961,8 +965,10 @@ export class CalendarService {
   }
   async periodEvents(actor:AuthenticatedUser,options:{source?:string;view?:string;date?:string;before?:string}){
     const period=calendarPeriod(options.source,options.view,options.date),cursor=periodCursor(options.before,period);
-    await syncLateClaimerCalendarInbox(this.db,actor.id);
-    await syncLateClaimerReminders(this.db,actor.id);
+    await Promise.all([
+      syncLateClaimerCalendarInbox(this.db,actor.id),
+      syncLateClaimerReminders(this.db,actor.id),
+    ]);
     const dateFilter=period.source==='AD'?"e.starts_at>=(bounds.period_start::date::timestamp AT TIME ZONE 'Asia/Kathmandu') AND e.starts_at<(bounds.period_end::date::timestamp AT TIME ZONE 'Asia/Kathmandu')":
       period.view==='DAY'?"e.date_bs=bounds.period_start":"left(e.date_bs,7)=bounds.period_start OR (e.date_bs IS NULL AND e.tithi_year_bs=bounds.period_year AND e.tithi_month_bs=bounds.period_month)";
     const displayDate=period.source==='AD'?"to_char(e.starts_at AT TIME ZONE 'Asia/Kathmandu','YYYY-MM-DD')":"e.date_bs";
@@ -1020,8 +1026,10 @@ export class CalendarService {
   }
   async getEvent(id:string,actor:AuthenticatedUser):Promise<CalendarEventDetailDto>{
     const eventId=uuid(id);
-    await syncLateClaimerCalendarInbox(this.db,actor.id);
-    await syncLateClaimerReminders(this.db,actor.id);
+    await Promise.all([
+      syncLateClaimerCalendarInbox(this.db,actor.id),
+      syncLateClaimerReminders(this.db,actor.id),
+    ]);
     const e=requestPlace() ? (await this.db.query(`SELECT e.* FROM calendar_events e JOIN user_accounts u ON u.id=$2 WHERE e.id=$1 AND ${eventViewableOrSuperAdmin()}`,[eventId,actor.id])).rows[0] : (await this.db.query(`SELECT * FROM calendar_events WHERE id=$1`,[eventId])).rows[0];
     if(!e)throw new NotFoundException('Calendar event not found');
     if(!await this.canViewEvent(e,actor))throw new NotFoundException('Calendar event not found');
