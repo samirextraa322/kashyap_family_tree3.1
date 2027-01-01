@@ -1,3 +1,4 @@
+import { trackedInterval, stopInterval } from '../../platform/runtime/drain';
 import { requestFamilySql } from '../../database/repositories/families';
 import { confirmationEdgesSql, confirmationCandidatesSql, confirmationBranchCandidatesSql } from './confirmation-sql';
 import { selectedContentFamilySql, selectedFamilySql, accountPersonSql } from '../../common/family/request-place';
@@ -114,14 +115,14 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit(): void {
     if (process.env.NODE_ENV === 'test' || !runsBackgroundJobs()) return;
-    this.timer = setInterval(() => {
-      void this.tellAdminsOfExpired().catch(() => this.logger.warn('Unanswered additions could not be passed to an admin'));
+    this.timer = trackedInterval(() => {
+      return this.tellAdminsOfExpired().catch(() => this.logger.warn('Unanswered additions could not be passed to an admin'));
     }, EXPIRED_TICK_MS);
     this.timer.unref();
   }
 
-  onModuleDestroy(): void {
-    if (this.timer) clearInterval(this.timer);
+  async onModuleDestroy(): Promise<void> {
+    if (this.timer) await stopInterval(this.timer);
   }
 
   /** Nobody answered in time, so the addition is now the admins' to decide: they are told, once. */

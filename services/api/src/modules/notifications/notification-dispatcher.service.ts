@@ -1,3 +1,4 @@
+import { registerDrainJob, isDraining } from '../../platform/runtime/drain';
 import { noticeFamilyAccessSql } from './notice-family';
 import { eachFamilyJob, runFamilyJob } from '../../common/family/family-job';
 import { familySqlScopeEnabled, requestPlace } from '../../common/family/request-place';
@@ -87,6 +88,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
   private get outboxLanes() { return this.config?.push.maxParallelBatches ?? 1; }
 
   onModuleInit(): Promise<void> {
+    registerDrainJob(this);
     if (this.stopped) return Promise.resolve();
     if (process.env.NODE_ENV === 'test') {this.lifecycle='TEST_DISABLED';return Promise.resolve();}
     if (!runsBackgroundJobs()) {this.lifecycle=IN_WORKER_PROCESS;return Promise.resolve();}
@@ -105,10 +107,10 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
    * much shorter backlog interval while the previous cycle found more work than it could claim (E0-6).
    */
   private scheduleCycle(delayMs: number): void {
-    if (this.stopped) return;
+    if (this.stopped || isDraining()) return;
     this.workerTimer = setTimeout(() => {
       this.workerTimer = null;
-      if (this.stopped) return;
+      if (this.stopped || isDraining()) return;
       this.workerCycle = this.runWorkerCycle().then(backlog => backlog, () => false).then(backlog => {
         this.workerCycle = null;
         this.scheduleCycle(backlog ? this.backlogIntervalMs : this.idleIntervalMs);

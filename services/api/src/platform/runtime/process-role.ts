@@ -1,3 +1,4 @@
+import { isDraining } from './drain';
 /**
  * Process role (backlog E0-3, review A-5).
  *
@@ -18,7 +19,7 @@ export function processRole(env: NodeJS.ProcessEnv = process.env): ProcessRole {
 }
 
 /** True when this process should run background loops. */
-export const runsBackgroundJobs = (env: NodeJS.ProcessEnv = process.env): boolean => processRole(env) !== 'api';
+export const runsBackgroundJobs = (env: NodeJS.ProcessEnv = process.env): boolean => !isDraining() && processRole(env) !== 'api';
 
 /** Lifecycle reported by a loop that is intentionally left to the worker process. */
 export const IN_WORKER_PROCESS = 'IN_WORKER_PROCESS' as const;

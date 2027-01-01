@@ -1,3 +1,4 @@
+import { registerDrainJob, isDraining } from '../platform/runtime/drain';
 import { Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { runsBackgroundJobs } from '../platform/runtime/process-role';
 import { DatabaseService } from './database.service';
@@ -21,9 +22,10 @@ export class NameKeyBackfillService implements OnModuleInit, OnApplicationBootst
   constructor(private readonly db: DatabaseService) {}
 
   onModuleInit(): void {
+    registerDrainJob(this);
     if (process.env.NODE_ENV === 'test' || !runsBackgroundJobs() || this.db?.getIsMemoryDb?.()) return;
     this.timer = setInterval(() => {
-      if (this.running) return;
+      if (this.running || isDraining()) return;
       this.running = this.tick()
         .catch(() => {
           this.logger.error('NAME_KEY_BACKFILL_TICK_FAILED');
@@ -38,9 +40,9 @@ export class NameKeyBackfillService implements OnModuleInit, OnApplicationBootst
 
   onApplicationBootstrap(): void {
     if (process.env.NODE_ENV === 'test' || !runsBackgroundJobs() || this.db.getIsMemoryDb()) return;
-    void this.backfillAll().catch(() =>
-      this.logger.error('NAME_KEY_BACKFILL_FAILED'),
-    );
+    this.running = this.backfillAll().then(() => 0).catch(() => {
+      this.logger.error('NAME_KEY_BACKFILL_FAILED');return 0;
+    }).finally(() => { this.running = undefined; });
   }
 
   async onModuleDestroy(): Promise<void> {
@@ -95,7 +97,7 @@ export class NameKeyBackfillService implements OnModuleInit, OnApplicationBootst
   /** Runs batches until nothing is left (or `maxBatches` is reached). Returns the total updated. */
   async backfillAll(batchSize = 500, maxBatches = Number.POSITIVE_INFINITY): Promise<number> {
     let total = 0;
-    for (let i = 0; i < maxBatches; i += 1) {
+    for (let i = 0; i < maxBatches && !isDraining(); i += 1) {
       const updated = await this.backfillBatch(batchSize);
       total += updated;
       if (updated === 0) break;

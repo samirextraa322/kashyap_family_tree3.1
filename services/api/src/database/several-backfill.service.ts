@@ -1,3 +1,4 @@
+import { registerDrainJob, isDraining } from '../platform/runtime/drain';
 import { Inject, Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { existsSync, readFileSync } from 'fs';
@@ -35,6 +36,7 @@ export class SeveralBackfillService implements OnApplicationBootstrap, OnModuleD
   constructor(private readonly db: DatabaseService, @Inject(APP_CONFIG) private readonly config: AppConfig) {}
 
   onApplicationBootstrap(): void {
+    registerDrainJob(this);
     if (this.config.severalFamilies.enabled) this.logger.warn('FAMILY_SEVERAL_ENABLED held off until background backfills are complete');
     if (this.db.getIsMemoryDb()) return;
     // Readiness polling also runs on API-only processes. No startup await and no request-path SQL.
@@ -43,7 +45,7 @@ export class SeveralBackfillService implements OnApplicationBootstrap, OnModuleD
   }
 
   private schedule(delay: number): void {
-    if (this.stopped) return;
+    if (this.stopped || isDraining()) return;
     this.timer = setTimeout(() => {
       this.running = this.tick().then(ready => {
         this.failures = 0;

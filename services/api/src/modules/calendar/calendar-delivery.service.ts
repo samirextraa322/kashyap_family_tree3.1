@@ -1,3 +1,4 @@
+import { trackedInterval, stopInterval } from '../../platform/runtime/drain';
 import { eachFamilyJob } from '../../common/family/family-job';
 import { accountPersonSql, selectedContentFamilySql } from '../../common/family/request-place';
 import { ConflictException, Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
@@ -38,13 +39,13 @@ export class CalendarDeliveryService implements OnModuleInit, OnModuleDestroy {
   }
 
   onModuleInit(){
-    if(process.env.NODE_ENV!=='test'&&runsBackgroundJobs())this.timer=setInterval(async()=>{
+    if(process.env.NODE_ENV!=='test'&&runsBackgroundJobs())this.timer=trackedInterval(async()=>{
       if(this.busy)return;this.busy=true;
       try{await this.emitDueReminders();await this.emitDueEventDayReminders();await this.emitDueRsvpNotices();}catch{this.logger.error('Calendar reminder transaction failed; pending reminders will retry');}
       finally{this.busy=false;}
     },15000);
   }
-  onModuleDestroy(){if(this.timer)clearInterval(this.timer);}
+  async onModuleDestroy(){if(this.timer)await stopInterval(this.timer);}
 
   async recordCreationClosure(actorId:string,creationKey:string,client:any){
     // Closure is audit evidence only; no event recipients or notifications exist.

@@ -14,6 +14,8 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   private pool: Pool | null = null;
   private readonly deadlines = new WeakMap<PoolClient, number>();
   private journalPool: Pool | null = null;
+  private healthPool: Pool | null = null;
+  private healthCheck: ReturnType<DatabaseService['probeHealth']> | null = null;
   private memDb: IMemoryDb | null = null;
   private isMemoryDb = false;
   private isConnected = false;
@@ -136,6 +138,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleDestroy() {
+    if(this.healthPool)await this.healthPool.end();
     if(this.journalPool)await this.journalPool.end();
     if (this.pool) {
       await this.pool.end();
@@ -170,6 +173,51 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       this.logger.error(`DATABASE_QUERY_UNAVAILABLE sqlstate=${diagnosticSqlstate(err)}`);
       throw err;
     }
+  }
+
+  /** Push claim and permission queries each have a 20s acquisition/query budget. */
+  pushLeaseQuery<R extends QueryResultRow = Record<string, unknown>>(text: string, params: unknown[] = []): Promise<QueryResult<R>> {
+    return this.pushLeaseClient(client => client.query<R>(text, params), performance.now() + 20000);
+  }
+
+  /** Journal provider outcomes before the attempt lease ends, including acquisition and COMMIT. */
+  pushAttemptTransaction<T>(callback: (client: PoolClient) => Promise<T>, deadlineAt: number): Promise<T> {
+    return this.pushLeaseClient(async client => {
+      await client.query('BEGIN');
+      try {
+        const result = await callback(client);
+        await client.query('COMMIT');
+        return result;
+      } catch (error: unknown) { await client.query('ROLLBACK'); throw error; }
+    }, deadlineAt);
+  }
+
+  private pushLeaseClient<T>(work: (client: PoolClient) => Promise<T>, deadlineAt: number): Promise<T> {
+    if (!this.pool) return Promise.reject(new Error('DATABASE_UNAVAILABLE'));
+    if (performance.now() >= deadlineAt) return Promise.reject(new Error('PUSH_LEASE_TIMEOUT'));
+    const pool = this.pool;
+    return new Promise<T>((resolve, reject) => {
+      let client: PoolClient | undefined;
+      let expired = false;
+      const timer = setTimeout(() => {
+        expired = true;
+        client?.release(true);
+        client = undefined;
+        reject(new Error('PUSH_LEASE_TIMEOUT'));
+      }, Math.max(0, deadlineAt - performance.now()));
+      void (async () => {
+        try {
+          const acquired = await pool.connect();
+          if (expired) { acquired.release(true); return; }
+          if (performance.now() >= deadlineAt) { acquired.release(true); reject(new Error('PUSH_LEASE_TIMEOUT')); return; }
+          client = acquired;
+          const result = await work(client);
+          if (!expired) { client.release(); client = undefined; resolve(result); }
+        } catch (error: unknown) {
+          if (!expired) { client?.release(true); client = undefined; reject(error); }
+        } finally { clearTimeout(timer); }
+      })();
+    });
   }
 
   /** Autocommit write evidence must survive caller rollback, including saturated worker pools. */
@@ -250,9 +298,27 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   }
 
   async checkHealth(): Promise<{ status: 'up' | 'down'; latencyMs: number; isMemoryDb: boolean; error?: string }> {
+    if (!this.healthCheck) this.healthCheck = this.probeHealth().finally(() => { this.healthCheck = null; });
+    return this.healthCheck;
+  }
+
+  private async probeHealth(): Promise<{ status: 'up' | 'down'; latencyMs: number; isMemoryDb: boolean; error?: string }> {
     const start = Date.now();
+    let client: PoolClient | undefined;
+    let failed = false;
     try {
-      await this.query('SELECT 1');
+      if (!this.pool) throw new Error('DATABASE_UNAVAILABLE');
+      if (this.isMemoryDb) await this.query('SELECT 1');
+      else {
+        // A separate single health connection cannot queue behind ordinary requests.
+        // The first connection crosses countries (TLS and sign-in), so it gets 2.5 s.
+        // Driver acquisition and statement deadlines stop/release the underlying work.
+        this.healthPool ??= new Pool({ ...this.pool.options, password: this.pool.options.password,
+          max: 1, connectionTimeoutMillis: 2500, statement_timeout: 1000, query_timeout: 1000 });
+        if (this.healthPool.listenerCount('error') === 0) this.observePoolErrors(this.healthPool, 'MAIN');
+        client = await this.healthPool.connect();
+        await client.query('SELECT 1');
+      }
       this.isConnected = true;
       return {
         status: 'up',
@@ -260,6 +326,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
         isMemoryDb: this.isMemoryDb,
       };
     } catch {
+      failed = true;
       this.isConnected = false;
       return {
         status: 'down',
@@ -267,6 +334,6 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
         isMemoryDb: this.isMemoryDb,
         error: 'DATABASE_UNAVAILABLE',
       };
-    }
+    } finally { client?.release(failed); }
   }
 }

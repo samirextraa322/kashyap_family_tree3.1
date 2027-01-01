@@ -1,5 +1,6 @@
+import { bounded } from '../platform/runtime/drain';
 import { Injectable, OnModuleInit, OnModuleDestroy, Logger } from '@nestjs/common';
-import Redis from 'ioredis';
+import Redis, { Command } from 'ioredis';
 import { resolveRedisTarget } from './redis-connection';
 
 @Injectable()
@@ -56,7 +57,8 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   async onModuleDestroy() {
     if (this.client) {
       try {
-        await this.client.quit();
+        const quit = await bounded(this.client.quit(), 1000, null);
+        if (quit === null) this.client.disconnect();
       } catch {
         this.client.disconnect();
       }
@@ -71,6 +73,16 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
 
   isReady(): boolean {
     return this.isConnected && this.client !== null && this.client.status === 'ready';
+  }
+
+  async checkHealth(): Promise<'up' | 'down'> {
+    if (!this.isReady() || !this.client) return 'down';
+    try {
+      const command = new Command('ping', [], { replyEncoding: 'utf8' }); // without it the reply is a Buffer
+      command.setTimeout(1000);
+      return await this.client.sendCommand(command) === 'PONG' && this.isReady() ? 'up' : 'down';
+    }
+    catch { return 'down'; }
   }
 
   async get(key: string): Promise<string | null> {

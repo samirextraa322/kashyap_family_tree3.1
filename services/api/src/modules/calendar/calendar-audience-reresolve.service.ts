@@ -1,3 +1,4 @@
+import { trackedInterval, stopInterval } from '../../platform/runtime/drain';
 import { eachFamilyJob, runFamilyJob } from '../../common/family/family-job';
 import { accountPersonSql, selectedContentFamilySql } from '../../common/family/request-place';
 import { ForbiddenException, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
@@ -72,17 +73,17 @@ export class CalendarAudienceReresolveService implements OnModuleInit, OnModuleD
 
   onModuleInit(): void {
     if (process.env.NODE_ENV !== 'test' && runsBackgroundJobs()) {
-      this.timer = setInterval(() => {
-        void this.runCycle();
+      this.timer = trackedInterval(() => {
+        return this.runCycle();
       }, POLL_INTERVAL_MS);
       this.timer.unref();
     }
   }
 
-  onModuleDestroy(): void {
+  async onModuleDestroy(): Promise<void> {
     this.stopped = true;
     if (this.timer) {
-      clearInterval(this.timer);
+      await stopInterval(this.timer);
       this.timer = undefined;
     }
   }

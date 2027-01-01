@@ -16,7 +16,8 @@ export type PushBatchOutcome = PushProviderOutcome | { status: 'TRANSIENT' };
 
 /** `eventType` only chooses the general wording of the notification. */
 export interface PushFamilySource {familyId:string;familyName:string}
-export interface PushBatchItem { authorize?:()=>Promise<boolean>; family?:PushFamilySource; token: string; deliveryId: string; eventType?: string; language?: string | null }
+/** deadlineAt is a monotonic performance.now() deadline inside the claimed attempt lease. */
+export interface PushBatchItem { deadlineAt?: number; authorize?:()=>Promise<boolean>; family?:PushFamilySource; token: string; deliveryId: string; eventType?: string; language?: string | null }
 
 /** Acceptance is an authenticated provider acknowledgement, never device delivery. */
 export interface PushNotificationProvider {

@@ -1,3 +1,4 @@
+import { registerDrainJob, isDraining } from '../platform/runtime/drain';
 import { Injectable, OnModuleInit, OnModuleDestroy, ForbiddenException, ConflictException, BadRequestException } from '@nestjs/common';
 import { Role } from '@kashyap/contracts';
 import { DatabaseService } from '../database/database.service';
@@ -10,7 +11,8 @@ import { runsBackgroundJobs } from '../platform/runtime/process-role';
 export class OrphanCleanupService implements OnModuleInit,OnModuleDestroy {
  private timer?:NodeJS.Timeout;private running?:Promise<number>;
  constructor(private readonly db:DatabaseService,private readonly storage:MediaStorageService,private readonly audit:AuditOutboxRepository){}
- onModuleInit(){if((process.env.NODE_ENV!=='test'||process.env.RUN_ORPHAN_WORKER==='true')&&runsBackgroundJobs()){this.timer=setInterval(()=>{if(!this.running)this.running=this.processPending().catch(()=>0).finally(()=>{this.running=undefined;});},60000);this.timer.unref();}}
+ onModuleInit(){
+    registerDrainJob(this);if((process.env.NODE_ENV!=='test'||process.env.RUN_ORPHAN_WORKER==='true')&&runsBackgroundJobs()){this.timer=setInterval(()=>{if(!isDraining()&&!this.running)this.running=this.processPending().catch(()=>0).finally(()=>{this.running=undefined;});},60000);this.timer.unref();}}
  async onModuleDestroy(){if(this.timer)clearInterval(this.timer);await this.running;}
  async approve(user:AuthenticatedUser,runId:string,itemIds:unknown,reason:unknown){
   if(!user.roleAssignments?.some(r=>r.role===Role.SUPER_ADMIN&&r.branchId===null))throw new ForbiddenException('Global Super Admin required for orphan review');

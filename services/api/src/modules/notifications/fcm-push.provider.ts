@@ -1,3 +1,4 @@
+import { bounded, isDraining } from '../../platform/runtime/drain';
 import type { PushFamilySource } from './push-provider.interface';
 import { Injectable } from '@nestjs/common';
 import { createHash, createPrivateKey, sign } from 'crypto';
@@ -120,7 +121,16 @@ export class FcmPushProvider implements PushNotificationProvider {
     const {token,deliveryId}=item;
     if (deliveryId.length!==36 || !uuid.test(deliveryId) || typeof token!=='string' || token.length<16 || token.length>500 || /\s|[\x00-\x1f\x7f]/.test(token)) return {status:'REJECTED'};
     try {
-      if (item.authorize && !await item.authorize()) return {status:'SKIPPED'};
+      const remaining = () => (item.deadlineAt ?? Infinity) - performance.now();
+      if (isDraining() || remaining() < 8000) return {status:'TRANSIENT'}; // Nothing sent; retry the durable attempt later.
+      if (item.authorize) {
+        const authorized = await bounded(item.authorize(), Math.min(40000, remaining() - 8000), null);
+        if (authorized === null) return {status:'TRANSIENT'};
+        if (!authorized) return {status:'SKIPPED'};
+      }
+      if (isDraining() || remaining() < 8000) return {status:'TRANSIENT'};
+    } catch { return {status:'TRANSIENT'}; } // Authorization failed before any send request.
+    try {
       const result=await this.request(`https://fcm.googleapis.com/v1/projects/${credentials.project}/messages:send`,{
         method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+access},
         body:JSON.stringify({message:{token,notification:item.family ? {...pushText(item.eventType,item.language),title:item.family.familyName} : pushText(item.eventType,item.language),data:{deliveryId,kind:pushKind(item.eventType),...(item.family ? {familyId:item.family.familyId} : {})}}}),

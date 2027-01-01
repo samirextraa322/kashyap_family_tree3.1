@@ -1,3 +1,4 @@
+import { isDraining } from '../../platform/runtime/drain';
 import { familySqlScopeEnabled, selectedContentFamilySql } from '../../common/family/request-place';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { randomUUID } from 'crypto';
@@ -30,6 +31,9 @@ const DISPATCH_LEASE = "INTERVAL '5 minutes'";
 const ATTEMPT_LEASE = "INTERVAL '2 minutes'";
 const STALE_RETRY_SQL = "clock_timestamp()+INTERVAL '60 seconds'";
 const MAX_TRANSIENT_ATTEMPTS = 5;
+// 20s claim + 8s OAuth + ceil(N/25)*8s HTTP + 15s journal < 120s: 200 devices take at most 107s.
+// With several families every device also waits up to 2*20s for its permission checks: one wave, 25 devices, 91s.
+const leaseSafeDevices = () => familySqlScopeEnabled() ? 25 : 200;
 const RESULT_STATUSES = ['ACCEPTED', 'INVALID_TOKEN', 'REJECTED', 'UNKNOWN', 'SKIPPED', 'TRANSIENT'];
 
 type Decision = 'SEND' | 'ACCOUNT' | 'CATEGORY' | 'CHANNEL' | 'REVOKED' | 'STALE' | 'ELAPSED' | 'COALESCED';
@@ -57,7 +61,7 @@ export class PushBatchService {
     @Inject(PUSH_NOTIFICATION_PROVIDER) private readonly provider: PushNotificationProvider,
     @Optional() @Inject(APP_CONFIG) private readonly config?: AppConfig) {}
 
-  private get batchSize() { return Math.min(500, Math.max(1, this.config?.push.batchSize ?? 500)); }
+  private get batchSize() { return Math.min(leaseSafeDevices(), Math.max(1, this.config?.push.batchSize ?? 500)); }
   private get parallel() { return Math.max(1, this.config?.push.maxParallelBatches ?? 4); }
 
   /** Only with the real FCM provider; the legacy gateway and development paths keep per-dispatch delivery. */
@@ -67,6 +71,7 @@ export class PushBatchService {
   private current: Promise<PushBatchRun> | null = null;
 
   runOnce(policy: PushBatchPolicy): Promise<PushBatchRun> {
+    if (isDraining()) return Promise.resolve({ claimed: 0, sent: 0, deferred: 0, skipped: 0, backlog: false });
     if (!this.current) this.current = this.runPass(policy).finally(() => { this.current = null; });
     return this.current;
   }
@@ -116,8 +121,11 @@ export class PushBatchService {
     await this.plan(send);
     const candidates = (await this.db.query<{ id: string }>(`SELECT id FROM push_delivery_attempts WHERE dispatch_id=ANY($1::uuid[])
       AND (status='PLANNED' OR (status='RETRY' AND next_attempt_at<=clock_timestamp())) ORDER BY id`, [send])).rows.map(r => r.id);
+    // Leave excess devices PLANNED: finalize keeps their dispatch PENDING for the next pass.
+    const selected = candidates.slice(0, this.batchSize * this.parallel);
+    if (selected.length < candidates.length) run.backlog = true;
     const chunks: string[][] = [];
-    for (let i = 0; i < candidates.length; i += this.batchSize) chunks.push(candidates.slice(i, i + this.batchSize));
+    for (let i = 0; i < selected.length; i += this.batchSize) chunks.push(selected.slice(i, i + this.batchSize));
     let next = 0;
     const lane = async () => {
       for (;;) {
@@ -264,7 +272,8 @@ export class PushBatchService {
     const byAttempt = new Map(chunkCheck.regs.map(r => [r.attempt_id, r]));
     const go = chunkCheck.go;
     if (!go.length) return { sent: 0, deferred: chunkCheck.deferred };
-    const claimed = (await this.db.query<Claimed>(`UPDATE push_delivery_attempts SET status='SENDING',claim_id=gen_random_uuid(),
+    const leaseStarted = performance.now();
+    const claimed = (await this.db.pushLeaseQuery<Claimed>(`UPDATE push_delivery_attempts SET status='SENDING',claim_id=gen_random_uuid(),
       lease_expires_at=clock_timestamp()+${ATTEMPT_LEASE},completed_at=NULL
       WHERE id=ANY($1::uuid[]) AND (status='PLANNED' OR (status='RETRY' AND next_attempt_at<=clock_timestamp()))
         AND dispatch_id IN (SELECT id FROM notification_dispatches WHERE worker_id=$2 AND delivery_status='PROCESSING')
@@ -278,13 +287,13 @@ export class PushBatchService {
       if (!reg) { results.push({ attempt: claim.id, claim: claim.claim_id, outcome: 'SKIPPED', hash: null }); continue; }
       try {
         const token = openPushToken(reg.token_envelope, JSON.stringify([reg.id, reg.user_id, reg.session_family_id, reg.platform, reg.generation]));
-        items.push({ token, deliveryId: claim.dispatch_id, eventType: claim.event_type, language: reg.language,...(familySqlScopeEnabled() ? {authorize:async()=>{
-          const device=(await this.db.query(`SELECT 1 FROM push_delivery_attempts a
+        items.push({ deadlineAt: leaseStarted + 110000, token, deliveryId: claim.dispatch_id, eventType: claim.event_type, language: reg.language,...(familySqlScopeEnabled() ? {authorize:async()=>{
+          const device=(await this.db.pushLeaseQuery(`SELECT 1 FROM push_delivery_attempts a
             JOIN notification_dispatches d ON d.id=a.dispatch_id JOIN push_token_registrations r ON r.id=a.registration_id AND r.generation=a.token_generation
             JOIN user_accounts u ON u.id=r.user_id LEFT JOIN notification_preferences p ON p.user_id=u.id
             WHERE a.id=$1 AND a.claim_id=$2 AND a.status='SENDING' AND a.lease_expires_at>clock_timestamp()
               AND d.worker_id=$3 AND d.delivery_status='PROCESSING' AND ${ELIGIBLE_REGISTRATION}`,[claim.id,claim.claim_id,owner])).rows.length>0;
-          const decision=(await this.decide([claim.dispatch_id],policy)).get(claim.dispatch_id);
+          const decision=(await this.decide([claim.dispatch_id],policy,{query:(sql,params)=>this.db.pushLeaseQuery(sql,params)})).get(claim.dispatch_id);
           return device && decision?.decision==='SEND' && !policy.resumeAt(decision.timeZone);
         }} : {}),...(claim.family ? {family:claim.family} : {}) });
         itemClaims.push(claim);
@@ -302,13 +311,13 @@ export class PushBatchService {
           hash: ok && outcome!.status === 'ACCEPTED' ? (outcome as { receiptHash: string }).receiptHash : null });
       });
     }
-    await this.record(results);
+    await this.record(results, Math.min(leaseStarted + 119000, performance.now() + 15000));
     return { sent: items.length, deferred: chunkCheck.deferred };
   }
 
-  private async record(results: Result[]) {
+  private async record(results: Result[], deadlineAt: number) {
     const arrays = [results.map(r => r.attempt), results.map(r => r.claim), results.map(r => r.outcome), results.map(r => r.hash)];
-    await this.db.transaction(async client => {
+    await this.db.pushAttemptTransaction(async client => {
       const inserted = (await client.query<{ attempt_id: string; outcome: string }>(`INSERT INTO push_provider_observations(attempt_id,claim_id,outcome,receipt_hash)
         SELECT * FROM unnest($1::uuid[],$2::uuid[],$3::text[],$4::text[]) ON CONFLICT(attempt_id,claim_id) DO NOTHING RETURNING attempt_id,outcome`, arrays)).rows;
       await client.query(`UPDATE push_delivery_attempts a SET
@@ -335,7 +344,7 @@ export class PushBatchService {
         SELECT 'PUSH_PROVIDER_OUTCOME','push_delivery_attempts',a.id::text,d.recipient_user_id::text,'SYSTEM',jsonb_build_object('outcome',x.outcome),'PENDING'
         FROM unnest($1::uuid[],$2::text[]) x(id,outcome) JOIN push_delivery_attempts a ON a.id=x.id
         JOIN notification_dispatches d ON d.id=a.dispatch_id`, [fresh, inserted.map(r => r.outcome)]);
-    });
+    }, deadlineAt);
   }
 
   /** Same aggregate as PushDeliveryService.result(), plus: devices waiting for a transient retry keep the dispatch PENDING. */

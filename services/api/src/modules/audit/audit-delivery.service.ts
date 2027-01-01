@@ -1,3 +1,4 @@
+import { registerDrainJob, isDraining } from '../../platform/runtime/drain';
 import { Injectable, Logger, Optional, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { NotificationDispatcherService } from '../notifications/notification-dispatcher.service';
 import { MigrationService } from '../../database/migration.service';
@@ -19,6 +20,7 @@ export class AuditDeliveryService implements OnModuleInit,OnModuleDestroy {
  constructor(private readonly migrations:MigrationService,private readonly outbox:AuditOutboxRepository,private readonly audit:AuditRepository,
   @Optional() private readonly notifications?:NotificationDispatcherService){}
  async onModuleInit(){
+    registerDrainJob(this);
   if(process.env.NODE_ENV==='test'){this.lifecycle='TEST_DISABLED';return;}
   if(!runsBackgroundJobs()){this.lifecycle=IN_WORKER_PROCESS;return;}
   await this.migrations.runMigrations();
@@ -28,7 +30,7 @@ export class AuditDeliveryService implements OnModuleInit,OnModuleDestroy {
   this.lifecycle='RUNNING';
  }
  tick():Promise<{processed:number;failed:number}>{
-  if(this.stopped)return Promise.resolve({processed:0,failed:0});
+  if(this.stopped||isDraining())return Promise.resolve({processed:0,failed:0});
   if(this.running)return this.running;
   this.lastStartedAt=new Date().toISOString();
   this.running=this.outbox.drainOutbox(this.audit,20).then(result=>{

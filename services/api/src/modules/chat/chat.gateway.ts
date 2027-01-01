@@ -1,3 +1,4 @@
+import { bounded } from '../../platform/runtime/drain';
 import { originAllowed } from '../../platform/security/request-settings';
 import { runFamilyRequest } from '../../common/family/request-place';
 import { MAX_PENDING_SOCKETS_PER_ADDRESS, MAX_SOCKETS_PER_MEMBER, SocketPlaces, socketAddress, chatSocketCap } from './chat-socket-cap';
@@ -53,6 +54,14 @@ export class ChatGateway implements OnApplicationBootstrap, OnModuleDestroy {
    this.server.handleUpgrade(req,socket,head,ws=>this.connect(ws,signedIn));
   };
   this.httpServer.on('upgrade',this.upgrade);
+ }
+ async drain(){
+  if(this.upgrade)this.httpServer?.off('upgrade',this.upgrade);
+  const closed=[...(this.server?.clients??[])].map(ws=>new Promise<void>(resolve=>{
+   ws.once('close',()=>resolve());ws.close(1012,'Service restart');
+  }));
+  await bounded(Promise.all(closed),1000,[]);
+  this.server?.clients.forEach(ws=>ws.terminate());
  }
  onModuleDestroy(){
   if(this.upgrade)this.httpServer?.off('upgrade',this.upgrade);

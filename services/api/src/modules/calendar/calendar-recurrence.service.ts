@@ -1,3 +1,4 @@
+import { trackedInterval, stopInterval } from '../../platform/runtime/drain';
 import { eachFamilyJob } from '../../common/family/family-job';
 import { selectedContentFamilySql, selectedAccountRolesSql, selectedFamilySql, accountPersonSql } from '../../common/family/request-place';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
@@ -14,10 +15,10 @@ export class CalendarRecurrenceService implements OnModuleInit, OnModuleDestroy 
  private timer?:NodeJS.Timeout; private busy=false;
  private readonly logger=new Logger(CalendarRecurrenceService.name);
  constructor(private readonly db:DatabaseService,private readonly audit:AuditOutboxRepository,private readonly delivery:CalendarDeliveryService){}
- onModuleInit(){if(process.env.NODE_ENV!=='test'&&runsBackgroundJobs())this.timer=setInterval(async()=>{
+ onModuleInit(){if(process.env.NODE_ENV!=='test'&&runsBackgroundJobs())this.timer=trackedInterval(async()=>{
   if(this.busy)return;this.busy=true;try{await this.materializeDue();}catch{this.logger.error('Annual recurrence transaction failed; work remains pending');}finally{this.busy=false;}
  },60000);}
- onModuleDestroy(){if(this.timer)clearInterval(this.timer);}
+ async onModuleDestroy(){if(this.timer)await stopInterval(this.timer);}
  private async actor(tx:any,id:string,review=false){
   if(selectedFamilySql()){
    await tx.query(`SELECT m.id FROM family_memberships m WHERE m.account_id=$1 AND m.family_id=${selectedFamilySql()} AND m.status='ACTIVE' FOR SHARE`,[id]);

@@ -1,3 +1,4 @@
+import { trackedInterval, stopInterval } from '../../platform/runtime/drain';
 import { eachFamilyJob } from '../../common/family/family-job';
 import { accountPersonSql, selectedContentFamilySql, requestPlace } from '../../common/family/request-place';
 import { inFamilySql } from '../../database/repositories/families';
@@ -83,10 +84,10 @@ export class BirthdayService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit(): void {
     if (process.env.NODE_ENV === 'test' || !runsBackgroundJobs() || !this.enabled) return;
-    this.timer = setInterval(() => { void this.tick(); }, TICK_MS);
+    this.timer = trackedInterval(() => { return this.tick(); }, TICK_MS);
     this.timer.unref();
   }
-  onModuleDestroy(): void { if (this.timer) clearInterval(this.timer); }
+  async onModuleDestroy(): Promise<void> { if (this.timer) await stopInterval(this.timer); }
 
   private async tick(): Promise<void> {
     if (this.busy) return;

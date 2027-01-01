@@ -1,3 +1,4 @@
+import { trackedInterval, stopInterval } from '../../platform/runtime/drain';
 import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { familyCodeJoinEnabled } from '../../platform/config/family-code-join';
 import { runsBackgroundJobs } from '../../platform/runtime/process-role';
@@ -21,15 +22,15 @@ export class FamilyCodeJoinReminderService implements OnModuleInit, OnModuleDest
     if (process.env.NODE_ENV === 'test') return;
     if (!runsBackgroundJobs()) return;
     if (!familyCodeJoinEnabled()) return;
-    this.timer = setInterval(() => {
-      void this.tick();
+    this.timer = trackedInterval(() => {
+      return this.tick();
     }, REMINDER_CHECK_INTERVAL_MS);
     this.timer.unref();
   }
 
-  onModuleDestroy(): void {
+  async onModuleDestroy(): Promise<void> {
     if (this.timer) {
-      clearInterval(this.timer);
+      await stopInterval(this.timer);
       this.timer = null;
     }
   }

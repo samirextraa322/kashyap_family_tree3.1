@@ -125,8 +125,8 @@ describe('Batched push lane (real PostgreSQL, fictional FCM)', () => {
     console.info(`E0-6 throughput: 10000 reminders, ${fake.calls.length} FCM calls, ${runs} runs, ${seconds.toFixed(1)} s, max in flight ${fake.maxInFlight}`);
     expect(await statuses(userIds)).toEqual({ SENT: 10000 });
     expect(fake.calls.reduce((n, c) => n + c.size, 0)).toBe(10000);
-    expect(Math.max(...fake.calls.map(c => c.size))).toBeLessThanOrEqual(500);
-    expect(fake.calls.length).toBe(20);
+    expect(Math.max(...fake.calls.map(c => c.size))).toBeLessThanOrEqual(200); // what surely fits in one attempt lease
+    expect(fake.calls.length).toBe(50);
     expect(fake.maxInFlight).toBeLessThanOrEqual(4);
     expect(fake.maxInFlight).toBeGreaterThan(1);
     expect([...fake.sent.values()].every(n => n === 1)).toBe(true);

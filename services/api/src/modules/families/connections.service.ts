@@ -1,3 +1,4 @@
+import { trackedInterval, stopInterval } from '../../platform/runtime/drain';
 import { BadRequestException, HttpException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { createHash, randomBytes } from 'crypto';
 import type { PoolClient } from 'pg';
@@ -125,14 +126,14 @@ export class FamilyConnectionsService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit(): void {
     if (process.env.NODE_ENV === 'test' || !runsBackgroundJobs() || this.db.getIsMemoryDb()) return;
-    this.timer = setInterval(() => {
-      void this.tellOpened().catch(() => this.logger.warn('Opened connections could not be told'));
+    this.timer = trackedInterval(() => {
+      return this.tellOpened().catch(() => this.logger.warn('Opened connections could not be told'));
     }, OPENED_TICK_MS);
     this.timer.unref();
   }
 
-  onModuleDestroy(): void {
-    if (this.timer) clearInterval(this.timer);
+  async onModuleDestroy(): Promise<void> {
+    if (this.timer) await stopInterval(this.timer);
   }
 
   /**

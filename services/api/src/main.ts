@@ -1,3 +1,5 @@
+import { installDrain } from './platform/runtime/drain';
+import { ChatGateway } from './modules/chat';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
@@ -19,7 +21,7 @@ async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false });
   const appConfig = loadAppConfig();
   applyHttpSecurity(app, appConfig);
-  app.enableShutdownHooks(['SIGINT', 'SIGTERM']);
+  installDrain(app, { http: app.getHttpServer(), sockets: () => app.get(ChatGateway).drain() });
   applyRequestParsers(app);
   app.use(requestQueryBudget);
   const isOriginAllowed = (origin: string | undefined): boolean => originAllowed(origin, appConfig);

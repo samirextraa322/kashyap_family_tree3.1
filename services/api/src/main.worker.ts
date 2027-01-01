@@ -1,3 +1,4 @@
+import { installDrain } from './platform/runtime/drain';
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { processRole } from './platform/runtime/process-role';
@@ -15,7 +16,7 @@ async function bootstrap() {
   // Imported after ROLE is fixed so every provider sees the worker role.
   const { AppModule } = await import('./app.module');
   const app = await NestFactory.createApplicationContext(AppModule);
-  app.enableShutdownHooks(['SIGINT', 'SIGTERM']);
+  installDrain(app);
   logger.log('Background worker running (no HTTP). Stop with SIGTERM or Ctrl+C.');
 }
 bootstrap();

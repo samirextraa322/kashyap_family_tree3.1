@@ -1,3 +1,4 @@
+import { trackedInterval, stopInterval } from '../../platform/runtime/drain';
 import { notFormerCodeFamilySql } from '../../database/repositories/family-code-waiting';
 import {
   BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, Logger,
@@ -100,14 +101,14 @@ export class NewcomersService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit(): void {
     if (process.env.NODE_ENV === 'test' || !runsBackgroundJobs()) return;
-    this.timer = setInterval(() => {
-      void this.tellAdmins().catch(() => this.logger.warn('Waiting newcomers could not be passed to an admin'));
+    this.timer = trackedInterval(() => {
+      return this.tellAdmins().catch(() => this.logger.warn('Waiting newcomers could not be passed to an admin'));
     }, TICK_MS);
     this.timer.unref();
   }
 
-  onModuleDestroy(): void {
-    if (this.timer) clearInterval(this.timer);
+  async onModuleDestroy(): Promise<void> {
+    if (this.timer) await stopInterval(this.timer);
   }
 
   /** "Please add me", or a change to the one already waiting. Says nothing about who else is in the tree. */
