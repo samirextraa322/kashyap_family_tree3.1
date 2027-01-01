@@ -69,6 +69,9 @@ GenealogyApiService _api({bool signedIn = true, bool asked = false}) {
             'stage': 'STAGE_0'});
         case '/family-code-join/me':
           return jsonResponse({'items': [_request()]});
+        case '/newcomers/waiting':
+          return jsonResponse(
+              {'items': [], 'seesFamily': false, 'adminAfterDays': 2});
         case '/relative-invitations/progress':
           return jsonResponse({'progress': !asked ? null : {
             'status': 'WAITING',

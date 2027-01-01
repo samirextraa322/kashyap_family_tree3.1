@@ -215,7 +215,8 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     if (mounted && session == widget.apiService.pushSessionGeneration) {
       setState(() {
         _needsCode = needs;
-        _asked = asked?.status == 'WAITING' ? asked : null;
+        // Only where searching cannot show anyone yet is it put away.
+        _asked = needs == true && asked?.status == 'WAITING' ? asked : null;
       });
     }
   }
