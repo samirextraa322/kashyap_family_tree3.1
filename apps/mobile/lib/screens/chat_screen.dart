@@ -1,3 +1,4 @@
+import 'chat/chat_photo.dart';
 import '../services/review_features.dart';
 import 'dart:async';
 import 'dart:math';
@@ -671,9 +672,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   String _lastMessage(Map<dynamic, dynamic> last, {required bool group}) {
     final copy = context.launchText;
     final text = last['text']?.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
-    final body = switch (last['kind']) {
+    final body = switch (last['attachment'] is Map && isChatPhoto(last['attachment']['mimeType']) ? 'PHOTO' : last['kind']) {
       'VOICE' => copy(ne: 'आवाज सन्देश', en: 'Voice message'),
-      'PHOTO' => copy(ne: 'फोटो', en: 'Photo'),
+      'PHOTO' => text != null && !isPhotoPlaceholder(text) ? text : copy(ne: 'फोटो', en: 'Photo'),
       'FILE' => copy(ne: 'फाइल', en: 'File'),
       'EVENT' => copy(ne: 'कार्यक्रम', en: 'Event'),
       _ => text == null || text.isEmpty ? copy(ne: 'सन्देश', en: 'Message') : text,
@@ -904,6 +905,16 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
   VoiceHint? _hintShown;
   static const _files=MethodChannel('kashyap/chat_attachments');
   Map<String,String>? _attachment;
+  late final ChatPhotos _photos = ChatPhotos(
+    current: () => mounted && widget.api.chatAccountId == widget.userId && _draft.family.isCurrent,
+    load: (id) => _draft.family.run(() => widget.api.downloadChatPhoto(widget.conversation['id'] as String, id, widget.userId)),
+  );
+  void _photoSessionChanged() {
+    if (!mounted) return;
+    if (!_photos.current()) { _photos.retain({}); _attachment = null; }
+    setState(() {});
+  }
+
   Map<dynamic,dynamic>? _replyTo;
   Map<String, dynamic>? _draftWords() => _text.text.trim().isEmpty ? null : {
       'content': _text.text,
@@ -1081,6 +1092,8 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
   }
   @override
   void initState(){
+    widget.api.sessionChanges.addListener(_photoSessionChanged);
+    widget.api.familyPlaces.addListener(_photoSessionChanged);
     super.initState();
     if(widget.conversation['lastReadSequence'] is num){
       _initialLastReadSequence=widget.conversation['lastReadSequence'] as num;
@@ -1445,7 +1458,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
 
   Future<void> _stop() async {_epoch++;_reconnect?.cancel();await _subscription?.cancel();await _connection?.close();_connection=null;}
   @override
-  void dispose(){_closedText=_text.text;_draft.dispose();_highlightTimer?.cancel();_scrollController.dispose();_callPoll?.cancel();_active=false;_voice.removeListener(_voiceChanged);_voice.dispose();unawaited(_outboxSubscription?.cancel());WidgetsBinding.instance.removeObserver(this);unawaited(_stop());_composerFocus.dispose();_text.dispose();super.dispose();}
+  void dispose(){widget.api.sessionChanges.removeListener(_photoSessionChanged);widget.api.familyPlaces.removeListener(_photoSessionChanged);_photos.dispose();_closedText=_text.text;_draft.dispose();_highlightTimer?.cancel();_scrollController.dispose();_callPoll?.cancel();_active=false;_voice.removeListener(_voiceChanged);_voice.dispose();unawaited(_outboxSubscription?.cancel());WidgetsBinding.instance.removeObserver(this);unawaited(_stop());_composerFocus.dispose();_text.dispose();super.dispose();}
   @override
   void didChangeAppLifecycleState(AppLifecycleState state){
     _active=state==AppLifecycleState.resumed;
@@ -1604,12 +1617,12 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
       ne: '५ MB सम्मको PNG, JPEG, WebP वा PDF छान्नुहोस्।',
       en: 'Choose PNG, JPEG, WebP or PDF up to 5 MB.',
     );
-    try{final value=await _files.invokeMapMethod<String,String>('pick');if(mounted&&value!=null&&widget.api.chatAccountId==widget.userId){setState((){_attachment=Map<String,String>.from(value);_error=null;});}}
+    try{final value=await _files.invokeMapMethod<String,String>('pick');if(mounted&&value!=null&&widget.api.chatAccountId==widget.userId&&_draft.family.isCurrent){setState((){_attachment=Map<String,String>.from(value);_error=null;});}}
     catch(_){if(mounted){setState(()=>_error=invalidPrefix);}}
   }
   Future<void> _downloadAttachment(Map message) async {
-    try{final response=await widget.api.downloadChatAttachment(widget.conversation['id'] as String,message['id'] as String,widget.userId);
-      if(!mounted||widget.api.chatAccountId!=widget.userId){return;}
+    try{final response=await _draft.family.run(() => widget.api.downloadChatAttachment(widget.conversation['id'] as String,message['id'] as String,widget.userId));
+      if(!mounted||widget.api.chatAccountId!=widget.userId||!_draft.family.isCurrent||!_messages.any((row) => row['id']==message['id'] && row['isDeleted']!=true && row['isHidden']!=true)){return;}
       await _files.invokeMethod('save',{'dataBase64':base64Encode(response.bodyBytes),'mimeType':message['attachment']['mimeType'],'fileName':message['attachment']['fileName']});
     }catch(e){if(mounted){setState(()=>_error=friendlyError(e, nepali: context.usesNepali));}}
   }
@@ -1902,6 +1915,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
 
   List<Widget> _buildMessages(BuildContext context) {
     final rows = _messages.whereType<Map>().toList();
+    _photos.retain({for (final m in rows) if (m['isDeleted'] != true && m['isHidden'] != true && m['attachment'] is Map && isChatPhoto(m['attachment']['mimeType'])) m['id'] as String});
     final days = [for (final m in rows) chatDay(m)];
     final children = <Widget>[];
     final boundary = _initialLastReadSequence;
@@ -2042,7 +2056,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
   Widget _buildBubbleContent(
       BuildContext context, Map<dynamic, dynamic> m) {
     final copy = context.launchText;
-    if (m['isDeleted'] == true) {
+    if (m['isDeleted'] == true || m['isHidden'] == true) {
       return Text(
         copy(ne: 'सन्देश हटाइयो', en: 'Message removed'),
         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
@@ -2067,6 +2081,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
       );
     }
     final attachment = m['attachment'] is Map ? m['attachment'] as Map : null;
+    final isPhoto = isChatPhoto(attachment?['mimeType']);
     final isVoice = attachment?['mimeType'] == voiceMimeType && (NativeVoiceAudio.supported || widget.voiceAudio != null);
     final rawCard = m['eventCard'] is Map ? m['eventCard'] as Map : null;
     final rawReply = m['replyTo'] is Map ? m['replyTo'] as Map : null;
@@ -2081,7 +2096,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
       mainAxisSize: MainAxisSize.min,
       children: [
         if (rawReply != null) _buildReplyQuote(context, rawReply),
-        if ((content.isNotEmpty || rawCard == null) && !(isVoice && isVoicePlaceholder(content)))
+        if (!isPhoto && (content.isNotEmpty || rawCard == null) && !(isVoice && isVoicePlaceholder(content)))
           Text(
             content,
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
@@ -2099,7 +2114,22 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
             durationSeconds: attachment?['durationSeconds'] is int ? attachment!['durationSeconds'] as int : null,
             onToggle: () => _toggleVoice(m),
           )
-        else if (m['attachment'] != null)
+        else if (isPhoto)
+          ChatPhoto(key: ValueKey('chat-photo-${m['id']}'), photos: _photos,
+            id: m['id'] as String,
+            sender: memberName(m, 'senderName', nepali: context.usesNepali) ?? copy(ne: 'सदस्य', en: 'Member'),
+            onLongPress: () => showChatMessageActions(context, _messageActions(context, m)),
+            onOpen: (data) async {
+              if (!_photos.current()) return;
+              await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) =>
+                ChatPhotoViewer(bytes: data.bytes, onSave: () => _downloadAttachment(m),
+                  api: widget.api, family: _draft.family,
+                  changes: Listenable.merge([widget.api.sessionChanges, widget.api.familyPlaces, _photos]),
+                  current: () => _photos.current() && _messages.any((row) => row['id'] == m['id'] && row['isDeleted'] != true && row['isHidden'] != true))));
+              await MemoryImage(data.bytes).evict();
+            }),
+        if (isPhoto && !isPhotoPlaceholder(content)) Text(content),
+        if (!isVoice && !isPhoto && m['attachment'] != null)
           TextButton.icon(
             style: TextButton.styleFrom(
               foregroundColor: context.colors.accent,
@@ -2114,6 +2144,14 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     );
   }
 
+  String _replyPreview(BuildContext context, Map<dynamic, dynamic> reply) {
+    final kind = reply['attachment'] is Map ? chatMessageKind(reply) : reply['kind']?.toString() ?? 'TEXT';
+    final content = reply['content']?.toString();
+    return chatQuotePreview(context,
+      kind: kind == 'PHOTO' && !isPhotoPlaceholder(content ?? '') ? 'TEXT' : kind,
+      content: content);
+  }
+
   Widget _buildReplyQuote(BuildContext context, Map<dynamic, dynamic> reply) {
     final copy = context.launchText;
     final available = reply['available'] == true;
@@ -2125,11 +2163,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
         ? copy(ne: 'तपाईं', en: 'You')
         : memberName(reply, 'senderName', nepali: context.usesNepali) ??
             copy(ne: 'सदस्य', en: 'Member');
-    final preview = chatQuotePreview(
-      context,
-      kind: reply['kind']?.toString() ?? 'TEXT',
-      content: reply['content']?.toString(),
-    );
+    final preview = _replyPreview(context, reply);
     final targetId = reply['id']?.toString();
     final targetSeq = reply['sequence'] is num ? reply['sequence'] as num : null;
     return ChatReplyQuoteCard(
@@ -2297,6 +2331,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     QueuedChatMessage row,
     Map<String, String> outboxLabels,
   ) {
+    if (!_photos.current()) return const SizedBox.shrink();
     final failed = row.state == 'failed';
     final behind = !failed && _pending
         .takeWhile((other) => other.id != row.id)
@@ -2359,7 +2394,9 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                     ],
                   ),
                 ),
-              Text(
+              if (isChatPhoto(row.attachment?['mimeType']))
+                ChatLocalPhoto(dataBase64: row.attachment!['dataBase64']!, width: 128, height: 96),
+              if (!isChatPhoto(row.attachment?['mimeType']) || !isPhotoPlaceholder(row.content)) Text(
                 row.attachment?['mimeType'] == voiceMimeType
                     ? '${context.launchText(ne: 'आवाज सन्देश', en: 'Voice message')} · ${voiceClock(context, int.parse(row.attachment!['durationSeconds']!))}'
                     : row.content,
@@ -2790,7 +2827,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
           ),
           if (_pending.isNotEmpty)
             ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 180),
+              constraints: BoxConstraints(maxHeight: _attachment == null ? 180 : 120),
               child: ListView(
                 shrinkWrap: true,
                 padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -2866,7 +2903,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                 ],
               ),
             ),
-          if (_attachment != null)
+          if (_attachment != null && _photos.current())
             Container(
               margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
@@ -2876,21 +2913,27 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
               ),
               child: Row(
                 children: [
-                  Icon(Icons.attach_file,
-                      size: 18, color: context.colors.muted),
+                  if (isChatPhoto(_attachment?['mimeType']))
+                    ChatLocalPhoto(dataBase64: _attachment!['dataBase64']!, width: 72, height: 72)
+                  else Icon(Icons.attach_file, size: 18, color: context.colors.muted),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: Text(
-                      copy(
-                        ne: 'संलग्न फाइल चयन गरियो',
-                        en: 'Attachment selected',
-                      ),
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
+                    child: isChatPhoto(_attachment?['mimeType'])
+                        ? const SizedBox.shrink()
+                        : Text(
+                            _attachment?['fileName'] ??
+                                copy(ne: 'संलग्न फाइल चयन गरियो', en: 'Attachment selected'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
                   ),
-                  TextButton(
+                  // The same cross as on the answered message below.
+                  IconButton(
+                    key: const ValueKey('chat-attachment-clear'),
+                    tooltip: copy(ne: 'हटाउनुहोस्', en: 'Clear attachment'),
                     onPressed: () => setState(() => _attachment = null),
-                    child: Text(copy(ne: 'हटाउनुहोस्', en: 'Clear attachment')),
+                    icon: const AppIcon(AppGlyph.close, size: 20),
                   ),
                 ],
               ),
@@ -2916,11 +2959,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                   : memberName(_replyTo!, 'senderName',
                           nepali: context.usesNepali) ??
                       copy(ne: 'सदस्य', en: 'Member'),
-              previewText: chatQuotePreview(
-                context,
-                kind: chatMessageKind(_replyTo!),
-                content: _replyTo!['content']?.toString(),
-              ),
+              previewText: _replyPreview(context, {..._replyTo!, 'kind': chatMessageKind(_replyTo!)}),
               onCancel: () {
                 setState(() => _replyTo = null);
                 _draft.changed();

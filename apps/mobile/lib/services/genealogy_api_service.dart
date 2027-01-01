@@ -1927,6 +1927,17 @@ class GenealogyApiService {
     return method=='GET'?response:json.decode(response.body);
   }
 
+  /// The smaller copy of a chat photo. The server makes it a little after the
+  /// photo was sent (503 until then): the photo itself is shown meanwhile.
+  Future<Uint8List> downloadChatPhoto(String conversationId, String messageId, String owner) async {
+    final response = await _send('GET', Uri.parse('$baseUrl/chat/conversations/$conversationId/messages/$messageId/attachment?variant=display'), boundAccountId: owner);
+    if (response.statusCode == 200) return response.bodyBytes;
+    if (response.statusCode != 503) throw ApiRequestException(response.statusCode, 'Chat photo unavailable');
+    final original = await _send('GET', Uri.parse('$baseUrl/chat/conversations/$conversationId/messages/$messageId/attachment'), boundAccountId: owner);
+    if (original.statusCode != 200) throw ApiRequestException(original.statusCode, 'Chat photo unavailable');
+    return original.bodyBytes;
+  }
+
   Future<http.Response> downloadChatAttachment(String conversationId,String messageId,String owner) async {
     final response=await _send('GET',Uri.parse('$baseUrl/chat/conversations/$conversationId/messages/$messageId/attachment'),boundAccountId:owner);
     if(response.statusCode!=200){throw Exception('Attachment unavailable (${response.statusCode})');}
