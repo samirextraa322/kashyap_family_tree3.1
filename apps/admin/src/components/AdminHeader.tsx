@@ -251,7 +251,7 @@ export function AdminHeader({ onOpenMenu, menuButtonRef, menuOpen }: AdminHeader
                   {crumb.href && !isLast ? (
                     <Link
                       href={crumb.href}
-                      className="truncate text-[#574D44] hover:text-[#A8182D] hover:underline"
+                      className="-my-3 inline-flex min-h-[44px] min-w-[44px] items-center truncate text-[#574D44] hover:text-[#A8182D] hover:underline"
                     >
                       {crumb.label}
                     </Link>

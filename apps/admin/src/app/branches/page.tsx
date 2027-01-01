@@ -33,6 +33,7 @@ import {
   Skeleton,
   Textarea,
 } from '../../components/ui';
+import { plainError } from '../../lib/plain-error';
 
 const empty = {
   code: '',
@@ -92,7 +93,7 @@ export default function BranchesPage() {
         setCatalog({ items: data.items, nextAfter: data.nextAfter ?? null });
       })
       .catch((e: unknown) => {
-        if (valid(token, request)) setError(e instanceof Error ? e.message : 'Unable to load branches');
+        if (valid(token, request)) setError(plainError(e, 'Unable to load branches'));
       })
       .finally(() => {
         if (valid(token, request)) setBusy(false);
@@ -138,7 +139,7 @@ export default function BranchesPage() {
         });
       }
     } catch (e: unknown) {
-      if (valid(token, request)) setError(e instanceof Error ? e.message : 'Request failed');
+      if (valid(token, request)) setError(plainError(e, 'Request failed'));
     } finally {
       if (valid(token, request)) setBusy(false);
     }
@@ -175,7 +176,7 @@ export default function BranchesPage() {
         });
       }
     } catch (e: unknown) {
-      if (valid(token, request)) setError(e instanceof Error ? e.message : 'Request failed');
+      if (valid(token, request)) setError(plainError(e, 'Request failed'));
     } finally {
       if (valid(token, request)) setBusy(false);
     }
@@ -266,7 +267,7 @@ export default function BranchesPage() {
       if (valid(token, request)) {
         clearSelection();
         setCatalog({ items: [], nextAfter: null });
-        setError(e instanceof Error ? e.message : 'Request failed');
+        setError(plainError(e, 'Request failed'));
         if (e instanceof SessionRefreshError && e.status === 409) {
           setError('Someone else updated this record just now. Please select it again and check before saving.');
         }
@@ -295,7 +296,7 @@ export default function BranchesPage() {
         setCatalog((old) => ({ items: [...old.items, ...c.items], nextAfter: c.nextAfter ?? null }));
       }
     } catch (e: unknown) {
-      if (valid(token, request)) setError(e instanceof Error ? e.message : 'Request failed');
+      if (valid(token, request)) setError(plainError(e, 'Request failed'));
     } finally {
       if (valid(token, request)) setBusy(false);
     }
@@ -314,7 +315,7 @@ export default function BranchesPage() {
         setHistory((old) => ({ items: [...(old?.items || []), ...h.items], nextBefore: h.nextBefore ?? null }));
       }
     } catch (e: unknown) {
-      if (valid(token, request)) setError(e instanceof Error ? e.message : 'Request failed');
+      if (valid(token, request)) setError(plainError(e, 'Request failed'));
     } finally {
       if (valid(token, request)) setBusy(false);
     }

@@ -182,10 +182,10 @@ test.describe('End-to-End Genealogy, Tree & Duplicate Governance Flow (Milestone
     // 2. Navigate to Tree
     await page.click('a[href="/tree"]');
     await expect(page).toHaveURL(/\/tree/);
-    await expect(page.locator('h1:has-text("Interactive tree canvas")')).toBeVisible();
+    await expect(page.locator('h1:has-text("Family tree")')).toBeVisible();
 
     // 3. Search for Father and select as focus root
-    const searchInput = page.locator('input[placeholder*="Search focus person"]');
+    const searchInput = page.locator('input[placeholder*="Search by name"]');
     await searchInput.fill(fName);
     await page.waitForTimeout(500);
 

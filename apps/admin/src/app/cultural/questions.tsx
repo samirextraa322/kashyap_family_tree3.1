@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp } from 'lucide-react';
 import { ApiClient } from '../../lib/api-client';
 import { Alert, Badge, Button, Card, CardContent, Dialog, Field, Select, Skeleton, Textarea } from '../../components/ui';
 import { FAMILY_TOPICS } from './stories';
+import { plainError } from '../../lib/plain-error';
 
 interface Question {
   id: string;
@@ -28,7 +29,7 @@ export function WeeklyQuestions({ token }: { token: string }) {
     setCurrentId(result.currentId ?? null);
   }, [token]);
   useEffect(() => {
-    load().catch((e: Error) => setError(e.message));
+    load().catch((e: unknown) => setError(plainError(e)));
   }, [load]);
 
   async function change(path: string, body: object) {

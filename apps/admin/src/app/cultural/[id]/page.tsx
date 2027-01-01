@@ -15,6 +15,7 @@ import {
 } from '../../../components/ui';
 import { CATEGORY_LABELS, categoryLabel, FAMILY_TOPICS, familyAudience, NEEDS_RELIED_ON, WRITER_ROLES } from '../stories';
 import { PhonePreview, type PreviewStory } from '../preview';
+import { plainError } from '../../../lib/plain-error';
 
 interface Revision {
   revision: number;
@@ -141,7 +142,7 @@ export default function StoryEditorPage() {
     const key = `${user?.id ?? ''}:${id ?? 'new'}`;
     if (!accessToken || !user || loaded.current === key) return;
     loaded.current = key;
-    load().catch((e: Error) => setError(e.message));
+    load().catch((e: unknown) => setError(plainError(e)));
   }, [accessToken, user, id, load]);
 
   const editable = id ? !!detail?.can.edit : writer;
@@ -351,7 +352,7 @@ export default function StoryEditorPage() {
   if (id && !detail) {
     return (
       <PageContainer width="reading">
-        <ErrorState title="Could not open this story" message={error} onRetry={() => { setError(''); load().catch((e: Error) => setError(e.message)); }} />
+        <ErrorState title="Could not open this story" message={error} onRetry={() => { setError(''); load().catch((e: unknown) => setError(plainError(e))); }} />
         <Link href="/cultural" className="inline-flex min-h-[44px] items-center text-sm font-medium underline sm:min-h-0">Back to all stories</Link>
       </PageContainer>
     );

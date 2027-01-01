@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { GenealogyAudienceSelection, PersonSearchItemDto } from '@kashyap/contracts';
 import { ApiClient } from '../../lib/api-client';
 import { Alert, Button, Field, Input, Select } from '../../components/ui';
+import { plainError } from '../../lib/plain-error';
 
 export function GenealogyAudience({
   token,
@@ -69,7 +70,7 @@ export function GenealogyAudience({
       const result = await ApiClient.searchPersons({ query: q, page: 1, limit: 20 }, token);
       if (attempt === epoch.current) setRoots(result.items);
     } catch (e: unknown) {
-      if (attempt === epoch.current) setError(e instanceof Error ? e.message : 'Search failed');
+      if (attempt === epoch.current) setError(plainError(e, 'Search failed'));
     } finally {
       if (attempt === epoch.current) setBusy(false);
     }

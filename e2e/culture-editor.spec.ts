@@ -20,7 +20,7 @@ async function mockApi(page: Page, role: string, signedIn: boolean) {
 }
 async function signIn(page: Page) {
   await page.locator('#login-phone').fill('9800000031');
-  await page.getByRole('button', { name: 'Send OTP' }).click();
+  await page.getByRole('button', { name: 'Send code' }).click();
   await page.locator('#login-otp').fill('123456');
   await page.getByRole('button', { name: 'Verify and sign in' }).click();
 }

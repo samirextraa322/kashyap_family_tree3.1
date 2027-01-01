@@ -15,6 +15,7 @@ import { ADMIN_ROLES, categoryLabel, FAMILY_TOPICS, familyAudience, WRITER_ROLES
 import { FamilyTopics } from './coverage';
 import { WeeklyQuestions } from './questions';
 import { addPreparedPictures, type NeedsPicture } from './prepared-pictures';
+import { plainError } from '../../lib/plain-error';
 
 interface Row {
   id: string;
@@ -68,7 +69,7 @@ export default function CulturalPage() {
         setRows(result.items ?? []);
         setNextPage(result.nextPage ?? null);
       })
-      .catch((e: Error) => current && setError(e.message));
+      .catch((e: unknown) => current && setError(plainError(e)));
     return () => {
       current = false;
     };

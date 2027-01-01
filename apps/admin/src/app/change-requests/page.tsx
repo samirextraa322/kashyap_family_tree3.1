@@ -31,6 +31,7 @@ import { AddMePanel } from './add-me';
 import { askedName, FamilyGroupHead, groupTogether } from './family-group';
 import { nameMatches } from '../../lib/queue-search';
 import { Monogram } from '../../components/Monogram';
+import { plainError } from '../../lib/plain-error';
 
 function RelationshipPreview({ token, id, version }: { token: string; id: string; version: number }) {
   const [preview, setPreview] = useState<{ before: boolean; after: boolean } | null>();
@@ -237,7 +238,7 @@ export default function ChangeRequestsAdminPage() {
       if (!open) setReviewNotes('');
     } catch (err: unknown) {
       if (scopeRef.current !== scope || listSequence.current !== sequence) return;
-      setLoadError(err instanceof Error ? err.message : 'Unable to load change requests');
+      setLoadError(plainError(err, 'Unable to load change requests'));
     } finally {
       if (scopeRef.current === scope && listSequence.current === sequence) setLoading(false);
     }

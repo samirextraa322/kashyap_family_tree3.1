@@ -18,6 +18,7 @@ import {
   Select,
 } from '../../components/ui';
 import { CalendarEventDetailDto, Role } from '@kashyap/contracts';
+import { plainError } from '../../lib/plain-error';
 
 interface RecurrenceRule {
   id: string;
@@ -108,7 +109,7 @@ export function RecurringReminders({ events }: { events: CalendarEventDetailDto[
     refresh(generation)
       .catch((e: unknown) => {
         if (epoch.current === generation) {
-          setMessage(e instanceof Error ? e.message : 'Unable to load reminders');
+          setMessage(plainError(e, 'Unable to load reminders'));
         }
       })
       .finally(() => {
@@ -130,7 +131,7 @@ export function RecurringReminders({ events }: { events: CalendarEventDetailDto[
       if (reload && epoch.current === generation) await refresh(generation);
     } catch (e: unknown) {
       if (epoch.current === generation) {
-        setMessage(e instanceof Error ? e.message : 'Request failed');
+        setMessage(plainError(e, 'Request failed'));
       }
     } finally {
       if (epoch.current === generation) setBusy(false);

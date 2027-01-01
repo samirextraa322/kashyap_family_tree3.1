@@ -32,6 +32,7 @@ import {
 } from '@kashyap/contracts';
 import { useAsk } from '../../components/confirm';
 import { useReveal } from '../../components/useReveal';
+import { plainError } from '../../lib/plain-error';
 
 const names = (links: Array<{ person?: { primaryNameNepali?: string; primaryNameEnglish?: string } }> | undefined) =>
   (links ?? []).map((link) => link.person?.primaryNameNepali || link.person?.primaryNameEnglish || 'Private relative').join(', ') ||
@@ -478,7 +479,7 @@ export default function DuplicatesPage() {
         setComparison(comp);
       } catch (err: unknown) {
         if (!isCurrent()) return;
-        setMergeError(err instanceof Error ? err.message : 'Unable to load comparison');
+        setMergeError(plainError(err, 'Unable to load comparison'));
       } finally {
         if (isCurrent()) {
           setLoadingCompare(false);
@@ -541,7 +542,7 @@ export default function DuplicatesPage() {
       }
     } catch (err: unknown) {
       if (!isCurrent()) return;
-      setError(err instanceof Error ? err.message : 'Unable to load duplicate candidates');
+      setError(plainError(err, 'Unable to load duplicate candidates'));
     } finally {
       if (isCurrent()) {
         setLoading(false);
@@ -586,7 +587,7 @@ export default function DuplicatesPage() {
       await fetchCandidates();
     } catch (err: unknown) {
       if (!mountedRef.current || compareSeqRef.current !== seq) return;
-      setMergeError(err instanceof Error ? err.message : 'Could not save your choice');
+      setMergeError(plainError(err, 'Could not save your choice'));
     } finally {
       dismissingRef.current = false;
       if (mountedRef.current) {
@@ -711,7 +712,7 @@ export default function DuplicatesPage() {
       await fetchCandidates({ allowDuringMerge: true });
     } catch (err: unknown) {
       if (!mountedRef.current) return;
-      setMergeError(err instanceof Error ? err.message : 'Failed to execute merge');
+      setMergeError(plainError(err, 'Failed to execute merge'));
     } finally {
       mergingRef.current = false;
       if (mountedRef.current) {

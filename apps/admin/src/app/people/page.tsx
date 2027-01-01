@@ -37,6 +37,7 @@ import {
   LivingStatus,
   PrivacyVisibility,
 } from '@kashyap/contracts';
+import { plainError } from '../../lib/plain-error';
 
 
 export default function PeoplePage() {
@@ -146,7 +147,7 @@ export default function PeoplePage() {
       setTotal(typeof res.total === 'number' ? res.total : res.items.length);
     } catch (err: unknown) {
       if (!isCurrent()) return;
-      setError(err instanceof Error ? err.message : 'Unable to load people directory');
+      setError(plainError(err, 'Unable to load people directory'));
     } finally {
       if (isCurrent()) setLoading(false);
     }
@@ -310,7 +311,7 @@ export default function PeoplePage() {
       resetAddForm();
       void fetchPersons();
     } catch (err: unknown) {
-      setModalError(err instanceof Error ? err.message : 'Failed to create person');
+      setModalError(plainError(err, 'Failed to create person'));
     } finally {
       setCreatingPerson(false);
     }
@@ -354,7 +355,7 @@ export default function PeoplePage() {
       document.body.removeChild(link);
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err: unknown) {
-      setExportError(err instanceof Error ? err.message : 'Export failed');
+      setExportError(plainError(err, 'Export failed'));
     } finally {
       setExporting(false);
     }

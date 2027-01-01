@@ -41,6 +41,7 @@ import {
   EventAudienceScope,
   GenealogyAudienceSelection,
 } from '@kashyap/contracts';
+import { plainError } from '../../lib/plain-error';
 
 const calendarApiBase = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:3000';
 const pendingCreateStorageKey = 'kashyap_calendar_pending_create';
@@ -216,7 +217,7 @@ export default function CalendarAdminPage() {
       if (mayUnblock) setBlockedEdits(new Set());
     } catch (err: unknown) {
       if (requestScopeRef.current !== requestScope || eventListSequence.current !== sequence) return;
-      setLoadError(err instanceof Error ? err.message : 'Unable to load events');
+      setLoadError(plainError(err, 'Unable to load events'));
     } finally {
       if (requestScopeRef.current === requestScope && eventListSequence.current === sequence) {
         setLoading(false);
@@ -361,9 +362,7 @@ export default function CalendarAdminPage() {
         type: 'error',
         text: pendingCreateRef.current
           ? 'Not confirmed; retry or recover the same creation.'
-          : err instanceof Error
-          ? err.message
-          : 'Failed to save event',
+          : plainError(err, 'Failed to save event'),
       });
     } finally {
       if (createBusyRef.current === task) {
@@ -430,7 +429,7 @@ export default function CalendarAdminPage() {
       if (requestScopeRef.current !== requestScope) return;
       setMessage({
         type: 'error',
-        text: error instanceof Error ? error.message : 'RSVP could not be saved',
+        text: plainError(error, 'RSVP could not be saved'),
       });
     } finally {
       if (requestScopeRef.current === requestScope) setRsvpPending(null);
@@ -457,7 +456,7 @@ export default function CalendarAdminPage() {
       if (requestScopeRef.current === requestScope) {
         setMessage({
           type: 'error',
-          text: error instanceof Error ? error.message : 'Member search failed',
+          text: plainError(error, 'Member search failed'),
         });
       }
     } finally {
@@ -485,7 +484,7 @@ export default function CalendarAdminPage() {
       if (requestScopeRef.current === requestScope) {
         setMessage({
           type: 'error',
-          text: error instanceof Error ? error.message : 'Unable to load history',
+          text: plainError(error, 'Unable to load history'),
         });
       }
     }
@@ -531,7 +530,7 @@ export default function CalendarAdminPage() {
     } catch (error: unknown) {
       setMessage({
         type: 'error',
-        text: error instanceof Error ? error.message : 'Invalid event details',
+        text: plainError(error, 'Invalid event details'),
       });
       return;
     }
@@ -668,7 +667,7 @@ export default function CalendarAdminPage() {
                     <button
                       type="button"
                       onClick={() => setSelectedEvent(ev)}
-                      className="min-w-0 flex-1 break-words text-left text-base font-semibold text-maroon-800 hover:underline"
+                      className="inline-flex min-h-[44px] min-w-0 flex-1 items-center break-words text-left text-base font-semibold text-maroon-800 hover:underline"
                     >
                       {ev.title}
                     </button>
@@ -726,7 +725,7 @@ export default function CalendarAdminPage() {
                       <button
                         type="button"
                         onClick={() => setSelectedEvent(ev)}
-                        className="text-left font-semibold text-maroon-800 hover:underline"
+                        className="inline-flex min-h-[44px] items-center text-left font-semibold text-maroon-800 hover:underline"
                       >
                         {ev.title}
                       </button>
@@ -778,7 +777,7 @@ export default function CalendarAdminPage() {
                     <button
                       type="button"
                       onClick={() => setSelectedEvent(ev)}
-                      className="break-words text-left text-base font-bold text-slate-900 hover:text-maroon-800 hover:underline"
+                      className="inline-flex min-h-[44px] items-center break-words text-left text-base font-bold text-slate-900 hover:text-maroon-800 hover:underline"
                     >
                       {ev.title}
                     </button>

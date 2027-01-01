@@ -195,38 +195,6 @@ export default function NotificationsPage() {
         </div>
       </div>
 
-      {options && (
-        <Card>
-          <CardContent>
-            <fieldset className="space-y-2.5">
-              <legend className="text-sm font-semibold text-slate-900">Preferences</legend>
-              <div className="grid gap-2 sm:grid-cols-2">
-                {settings.filter(({ key }) => key in options).map(({ key, label }) => (
-                  <label
-                    key={key}
-                    className="flex min-h-[44px] items-center gap-2 rounded-xl bg-[#FAF8F5] px-3 py-2 text-sm text-[#2B2520]"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={options[key]}
-                      disabled={busy}
-                      onChange={(e) =>
-                        void task(async () =>
-                          setOptions(
-                            await request('/preferences', 'PATCH', { [key]: e.target.checked }),
-                          ),
-                        )
-                      }
-                    />
-                    <span>{label}</span>
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-          </CardContent>
-        </Card>
-      )}
-
       <ol aria-label="Notification inbox" className="space-y-3">
         {inbox?.items.map((item) => (
           <li
@@ -298,6 +266,38 @@ export default function NotificationsPage() {
           Load older notifications
         </Button>
       )}
+      {options && (
+        <Card>
+          <CardContent>
+            <fieldset className="space-y-2.5">
+              <legend className="text-sm font-semibold text-slate-900">Preferences</legend>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {settings.filter(({ key }) => key in options).map(({ key, label }) => (
+                  <label
+                    key={key}
+                    className="flex min-h-[44px] items-center gap-2 rounded-xl bg-[#FAF8F5] px-3 py-2 text-sm text-[#2B2520]"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={options[key]}
+                      disabled={busy}
+                      onChange={(e) =>
+                        void task(async () =>
+                          setOptions(
+                            await request('/preferences', 'PATCH', { [key]: e.target.checked }),
+                          ),
+                        )
+                      }
+                    />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          </CardContent>
+        </Card>
+      )}
+
     </PageContainer>
   );
 }

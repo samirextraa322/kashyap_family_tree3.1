@@ -18,6 +18,7 @@ import {
   PageHeader,
   Skeleton,
 } from '../../components/ui';
+import { plainError } from '../../lib/plain-error';
 
 interface ContentReportItem {
   id: string;
@@ -71,7 +72,7 @@ export default function ContentReportsPage() {
       setItems(result.items);
     } catch (e: unknown) {
       if (!isCurrent()) return;
-      setError(e instanceof Error ? e.message : 'Reports could not load');
+      setError(plainError(e, 'Reports could not load'));
     }
   }, [accessToken, status]);
 
@@ -105,7 +106,7 @@ export default function ContentReportsPage() {
       setNotice(decision === 'ACTIONED' ? 'Report handled.' : 'Report dismissed.');
       await load();
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Could not update report');
+      setError(plainError(e, 'Could not update report'));
     } finally {
       setBusyId(null);
     }

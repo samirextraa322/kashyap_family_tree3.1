@@ -18,6 +18,7 @@ import {
   Skeleton,
 } from '../../components/ui';
 import { TreeNodeDto, LivingStatus, PersonSearchItemDto } from '@kashyap/contracts';
+import { plainError } from '../../lib/plain-error';
 
 function TreeCanvasContent() {
   const searchParams = useSearchParams();
@@ -73,7 +74,7 @@ function TreeCanvasContent() {
       })
       .catch((err: unknown) => {
         if (!active) return;
-        setError(err instanceof Error ? err.message : 'Failed to load family tree');
+        setError(plainError(err, 'Failed to load family tree'));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -223,8 +224,8 @@ function TreeCanvasContent() {
     <PageContainer className="flex min-h-[calc(100vh-140px)] flex-col gap-4 space-y-0">
       <PageHeader
         eyebrow="Family records"
-        title="Interactive tree canvas"
-        description="Search for a person to explore their ancestors and descendants."
+        title="Family tree"
+        description="Search for a person to see their parents, children, and other relatives."
         actions={
           <div className="relative w-full sm:w-72">
             <Search
@@ -233,8 +234,8 @@ function TreeCanvasContent() {
             />
             <Input
               type="search"
-              aria-label="Search focus person"
-              placeholder="Search focus person..."
+              aria-label="Search for a person"
+              placeholder="Search by name"
               value={searchQuery}
               onChange={(e) => void handleSearch(e.target.value)}
               className="pl-9 text-sm"

@@ -43,7 +43,7 @@ test('Authenticator setup, one-time recovery display and new-session enforcement
     await expect(view).toHaveURL(/\/login$/);
     await view.request.post(`${API}/auth/test-clear-cooldown`, { data: { phoneNumber } });
     await view.locator('input[type="tel"]').fill(phoneNumber.slice(4));
-    await view.getByRole('button', { name: /Send OTP/ }).click();
+    await view.getByRole('button', { name: /Send code/ }).click();
     const challengeOtp = await (await view.request.get(`${API}/auth/test-otp`, { params: { phoneNumber } })).json();
     await view.locator('input[placeholder="6-digit code"]').fill(challengeOtp.otp);
     await view.getByRole('button', { name: /Verify and sign in/ }).click();

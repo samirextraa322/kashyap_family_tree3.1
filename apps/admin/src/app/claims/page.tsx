@@ -315,7 +315,6 @@ export default function ClaimsAdminPage() {
 
       {accessToken && familyAccess.status === 'ready' && familyAccess.family && <div className="space-y-8">
         <FamilyCodeGate>{token => <FamilyCodeWaiting key={`${token}:${familyAccess.family!.familyId}`} token={token} familyId={familyAccess.family!.familyId}/>}</FamilyCodeGate>
-        <AloneDecisions key={`${accessToken}:${familyAccess.family.familyId}`} token={accessToken} familyId={familyAccess.family.familyId}/>
       </div>}
 
       {/* Status Filter Bar */}
@@ -678,6 +677,9 @@ export default function ClaimsAdminPage() {
             />
           )}
         </div>
+      )}
+      {accessToken && familyAccess.status === 'ready' && familyAccess.family && (
+        <AloneDecisions key={`${accessToken}:${familyAccess.family.familyId}`} token={accessToken} familyId={familyAccess.family.familyId}/>
       )}
     </PageContainer>
   );

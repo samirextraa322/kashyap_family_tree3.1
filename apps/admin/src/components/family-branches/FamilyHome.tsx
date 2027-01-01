@@ -398,7 +398,6 @@ export function FamilyHome({
         </div>
       )}
 
-      <CodeSharingSetting key={family.familyId} familyId={family.familyId} accessToken={accessToken} />
       {!loading && (
         <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] lg:items-start">
           <section
@@ -636,6 +635,7 @@ export function FamilyHome({
           </div>
         </div>
       )}
+      <CodeSharingSetting key={family.familyId} familyId={family.familyId} accessToken={accessToken} />
     </PageContainer>
   );
 }

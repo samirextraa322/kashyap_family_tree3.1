@@ -67,6 +67,7 @@ import {
   plainImportError,
 } from './issues';
 import { FamilyPreview } from './FamilyPreview';
+import { plainError } from '../../lib/plain-error';
 
 type Page = { items: GenealogyImportBatch[]; nextAfter: string | null };
 type Runs = { items: GenealogyImportRun[]; nextBefore: number | null };
@@ -244,7 +245,7 @@ export default function ImportsPage() {
       } catch (x: unknown) {
         if (!valid(token, e)) return;
         const status = x instanceof ApiError ? x.status : undefined;
-        const msg = x instanceof Error ? x.message : '';
+        const msg = plainError(x, '');
         if (isSwitchOffError(status, msg)) {
           setPromotion(null);
           setSwitchOff(true);

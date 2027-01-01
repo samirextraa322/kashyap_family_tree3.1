@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ApiClient } from '../../lib/api-client';
 import { Badge, Card, CardContent, ErrorState, Skeleton } from '../../components/ui';
 import { FAMILY_TOPICS } from './stories';
+import { plainError } from '../../lib/plain-error';
 
 interface Group {
   name: string;
@@ -55,7 +56,7 @@ export function FamilyTopics({ token }: { token: string }) {
   const [error, setError] = useState('');
   const load = useCallback(() => {
     setError('');
-    ApiClient.rootsCoverage<Coverage>(token).then(setData).catch((e: Error) => setError(e.message));
+    ApiClient.rootsCoverage<Coverage>(token).then(setData).catch((e: unknown) => setError(plainError(e)));
   }, [token]);
   useEffect(load, [load]);
 

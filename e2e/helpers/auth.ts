@@ -44,7 +44,7 @@ export async function login(page:Page, phone='9800000001',next?:string) {
   trackTokens(page);
   const clear=await page.request.post(`${API}/auth/test-clear-cooldown`,{data:{phoneNumber:phone}});expect(clear.ok()).toBeTruthy();
   await page.goto(next==='/cultural'?'/login?next=/cultural':'/login');await page.locator('input[type="tel"]').fill(phone);
-  await page.getByRole('button',{name:/Send OTP/}).click();
+  await page.getByRole('button',{name:/Send code/}).click();
   await expect(page.getByText('Verification code',{exact:true})).toBeVisible();
   const response=await page.request.get(`${API}/auth/test-otp`,{params:{phoneNumber:`+977${phone}`}});expect(response.ok()).toBeTruthy();
   const {otp}=await response.json();await page.locator('input[placeholder="6-digit code"]').fill(otp);
