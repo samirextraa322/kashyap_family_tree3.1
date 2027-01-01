@@ -113,6 +113,11 @@ const OPEN_CLAIM_STATUSES = [
   'DISPUTED',
 ];
 
+/** SQL: did this request's account ask the same family again later and withdraw? `request` is an internal alias. */
+const withdrawnSinceSql = (request: string) => `EXISTS (SELECT 1 FROM family_code_join_requests later
+  WHERE later.account_id = ${request}.account_id AND later.family_id = ${request}.family_id
+    AND later.status = 'WITHDRAWN' AND later.created_at > ${request}.created_at)`;
+
 const iso = (value: Date | string | null | undefined): string | null =>
   value ? new Date(value).toISOString() : null;
 
@@ -964,7 +969,8 @@ export class FamilyCodeJoinService {
       const rows = (await tx.query<JoinRequestRow>(
         `SELECT * FROM family_code_join_requests
           WHERE family_id = $1 AND ${refused
-            ? "status = 'DECLINED' AND undo_until > CURRENT_TIMESTAMP ORDER BY decided_at DESC, id ASC LIMIT 20"
+            ? `status = 'DECLINED' AND undo_until > CURRENT_TIMESTAMP AND NOT ${withdrawnSinceSql('family_code_join_requests')}
+               ORDER BY decided_at DESC, id ASC LIMIT 20`
             : "status = 'WAITING' ORDER BY created_at ASC, id ASC"}`,
         [familyId],
       )).rows;
@@ -1044,6 +1050,10 @@ export class FamilyCodeJoinService {
       }))) throw requestNotFound();
       const fail = (errorCode: string): never => { throw new ConflictException({ errorCode }); };
       if (req.status !== 'DECLINED') fail('REQUEST_NOT_DECLINED');
+      // The person asked again and then took that back: their last word stands.
+      if ((await tx.query(
+        `SELECT 1 FROM family_code_join_requests r WHERE r.id = $1 AND ${withdrawnSinceSql('r')}`, [req.id],
+      )).rows.length) fail('REQUEST_NOT_DECLINED');
       const timely = (await tx.query<{ ok: boolean }>(
         'SELECT $1::timestamptz > CURRENT_TIMESTAMP AS ok', [req.undo_until],
       )).rows[0]?.ok;
@@ -1056,7 +1066,8 @@ export class FamilyCodeJoinService {
           (person?.is_claimed || person?.claimed_user_id || person?.living_status !== 'LIVING')) fail('PLACE_TAKEN');
       await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('fcjoin:family:' || $1, 0))", [req.family_id]);
       const other = (await tx.query<{ ok: boolean }>(
-        `SELECT EXISTS (SELECT 1 FROM family_code_join_requests WHERE account_id = $1 AND status = 'WAITING')
+        // This family only: a request elsewhere neither stops the undo nor is told to this admin.
+        `SELECT EXISTS (SELECT 1 FROM family_code_join_requests WHERE account_id = $1 AND family_id = $2 AND status = 'WAITING')
           OR EXISTS (SELECT 1 FROM family_memberships WHERE account_id = $1 AND family_id = $2 AND status = 'ACTIVE') AS ok`,
         [req.account_id, req.family_id],
       )).rows[0]?.ok;
