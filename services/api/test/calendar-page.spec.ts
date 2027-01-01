@@ -1,3 +1,4 @@
+import * as eligibility from '../src/modules/calendar/calendar-eligibility';
 import { FamilyCirclesService, viewerCircleDataSql, viewerCircles, type ViewerCircleData } from '../src/modules/genealogy';
 import { syncLateClaimerRemindersWithVisibility } from '../src/modules/calendar/calendar-late-claimer';
 import { loadCalendarPage } from '../src/modules/calendar/calendar-page';
@@ -54,6 +55,20 @@ function fixture(size:number,tripMs=0,named=false) {
 }
 
 describe('DEPTH-62 calendar page bulk reads',()=>{
+  it('a refusal before the first question leaves no failure that nobody handles (it would stop the server)',async()=>{
+    const {service}=fixture(1);
+    const unheard:unknown[]=[];const listen=(error:unknown)=>{unheard.push(error);};
+    process.on('unhandledRejection',listen);
+    const refused=jest.spyOn(eligibility,'recurrenceVisibility').mockImplementation(()=>{throw new Error('FAMILY_NOT_CHOSEN');});
+    Reflect.set(service,'settings',{familyReach:async()=>{throw new Error('FAMILY_NOT_CHOSEN');}});
+    try{
+      await expect(service.listEvents(actor)).rejects.toThrow('FAMILY_NOT_CHOSEN');
+      await expect(service.browseEvents(actor)).rejects.toThrow('FAMILY_NOT_CHOSEN');
+      await expect(service.periodEvents(actor,{source:'AD',view:'DAY',date:'2027-01-01'})).rejects.toThrow('FAMILY_NOT_CHOSEN');
+      await new Promise(resolve=>setTimeout(resolve,20));
+      expect(unheard).toEqual([]);
+    }finally{refused.mockRestore();process.removeListener('unhandledRejection',listen);}
+  });
   it('DEPTH-62: five and forty events use five statements and the same single uuid-array projection',async()=>{
     for(const size of [5,40]){
       const {service,calls,events}=fixture(size);
