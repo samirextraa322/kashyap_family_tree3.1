@@ -1,8 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+import 'package:flutter/rendering.dart' show ScrollCacheExtent, SliverPaintOrder;
 import '../config/app_layout.dart';
 import '../models/person.dart';
 import '../localization/bs_calendar_labels.dart';
@@ -1582,10 +1583,17 @@ class _HomeDashboardState extends State<HomeDashboard>
         child: StatusShade(child: Stack(fit: StackFit.expand, children: [
           CustomScrollView(
           controller: _scrollController,
+          paintOrder: SliverPaintOrder.lastIsTop,
           scrollCacheExtent: const ScrollCacheExtent.pixels(250),
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
-            SliverToBoxAdapter(child: header),
+            SliverToBoxAdapter(
+              child: Semantics(
+                sortKey: const OrdinalSortKey(0),
+                explicitChildNodes: true,
+                child: header,
+              ),
+            ),
             SliverPadding(
               padding: const EdgeInsets.symmetric(horizontal: 18),
               // Keep keyed cards attached to their existing state when an
@@ -1593,7 +1601,11 @@ class _HomeDashboardState extends State<HomeDashboard>
               // The list delegate still builds/layouts children lazily.
               sliver: SliverList(
                 delegate: SliverChildBuilderDelegate(
-                  (context, index) => topBlocks[index],
+                  (context, index) => Semantics(
+                    sortKey: OrdinalSortKey(1 + index / 1000.0),
+                    explicitChildNodes: true,
+                    child: topBlocks[index],
+                  ),
                   childCount: topBlocks.length,
                   findChildIndexCallback: (key) {
                     final index = topBlocks.indexWhere((child) => child.key == key);
@@ -1610,9 +1622,13 @@ class _HomeDashboardState extends State<HomeDashboard>
           ],
         ),
           if (_feed.hasPendingUpdates && !widget.searching)
-            NewFamilyNewsButton(
-                key: const ValueKey('home-feed-new-updates'),
-                onPressed: _showWaitingNews),
+            Semantics(
+              sortKey: const OrdinalSortKey(20),
+              explicitChildNodes: true,
+              child: NewFamilyNewsButton(
+                  key: const ValueKey('home-feed-new-updates'),
+                  onPressed: _showWaitingNews),
+            ),
         ])),
       );
     }
@@ -2011,7 +2027,8 @@ class _HomeDashboardState extends State<HomeDashboard>
               personId: item.id,
               photoVersion: item.photoVersion,
               name: title,
-              size: HomeHeroCard.faceSize)
+              size: HomeHeroCard.faceSize,
+              decorative: true)
           : null,
       ask: asks
           ? EventReplyBox(
@@ -2160,7 +2177,8 @@ class _HomeDashboardState extends State<HomeDashboard>
                           photoVersion: p.photoVersion,
                           name: p.displayName(usesNepali),
                           size: 56,
-                          deceased: p.livingStatus == LivingStatus.deceased),
+                          deceased: p.livingStatus == LivingStatus.deceased,
+                          decorative: true),
                       const SizedBox(height: 6),
                       Text(p.displayName(usesNepali).split(RegExp(r'\s+')).first,
                           maxLines: 1,

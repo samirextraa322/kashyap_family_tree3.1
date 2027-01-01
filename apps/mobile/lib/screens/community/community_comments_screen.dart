@@ -335,6 +335,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
           Expanded(
             child: PullToRefresh(
               onRefresh: () => _load(),
+              showSemanticsAction: false,
               label: copy(
                 ne: 'टिप्पणी फेरि लोड गर्नुहोस्',
                 en: 'Refresh comments',
@@ -560,7 +561,8 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                   api: widget.api,
                   photo: widget.post['authorPhoto'],
                   name: name,
-                  size: 40),
+                  size: 40,
+                  decorative: true),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -634,6 +636,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
             photo: comment['authorPhoto'],
             name: authorDisplay,
             size: 36,
+            decorative: true,
           ),
           const SizedBox(width: 12),
           Expanded(

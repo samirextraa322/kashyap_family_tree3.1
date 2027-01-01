@@ -1072,7 +1072,13 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         Expanded(
           child: Stack(
             children: [
-              Positioned.fill(child: view),
+              Positioned.fill(
+                child: Semantics(
+                  sortKey: const OrdinalSortKey(1),
+                  explicitChildNodes: true,
+                  child: view,
+                ),
+              ),
               if (!_listView && _hints)
                 Positioned(
                   left: 16,
@@ -1104,7 +1110,11 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                 Positioned(
                   right: 12,
                   bottom: 10,
-                  child: _floatingButtons(context),
+                  child: Semantics(
+                    sortKey: const OrdinalSortKey(20),
+                    explicitChildNodes: true,
+                    child: _floatingButtons(context),
+                  ),
                 ),
             ],
           ),
@@ -1287,19 +1297,29 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     final fill = quiet ? context.colors.stone : AppTheme.sindoor;
     final ink = quiet ? context.colors.text : AppTheme.onSindoor;
     if (small) {
-      return FloatingActionButton.small(
-        key: const ValueKey('tree-add'),
-        heroTag: null,
-        backgroundColor: fill,
-        foregroundColor: ink,
-        tooltip: label,
-        onPressed: onPressed,
-        child: AppIcon(AppGlyph.addPerson, size: 22, color: ink),
+      return Semantics(
+        container: true,
+        button: true,
+        label: label,
+        onTap: onPressed,
+        excludeSemantics: true,
+        child: FloatingActionButton.small(
+          key: const ValueKey('tree-add'),
+          heroTag: null,
+          backgroundColor: fill,
+          foregroundColor: ink,
+          tooltip: label,
+          onPressed: onPressed,
+          child: AppIcon(AppGlyph.addPerson, size: 22, color: ink),
+        ),
       );
     }
     return Semantics(
+      container: true,
       button: true,
       label: label,
+      onTap: onPressed,
+      excludeSemantics: true,
       child: SizedBox(
         width: 56,
         height: 56,

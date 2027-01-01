@@ -184,7 +184,10 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
     final category = notice['category'];
     if (subject != null && (category == 'CHAT' || category == 'REMEMBRANCE')) {
       return HeritageAvatar(
-          name: subject, size: 44, deceased: category == 'REMEMBRANCE');
+          name: subject,
+          size: 44,
+          deceased: category == 'REMEMBRANCE',
+          decorative: true);
     }
     final glyph = switch (category) {
       'EVENT' || 'BIRTHDAY' => AppGlyph.event,

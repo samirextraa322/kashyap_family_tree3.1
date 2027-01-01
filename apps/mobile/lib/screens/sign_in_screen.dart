@@ -707,7 +707,7 @@ class _SignInScreenState extends State<SignInScreen>
         _email ? AutofillHints.email : AutofillHints.telephoneNumber,
       ],
       decoration: InputDecoration(
-        hintText: _email ? 'you@example.com' : '+97798XXXXXXXX',
+        hintText: _email ? 'a@mail.com' : '+97798…',
         prefixIcon: Icon(
           _email ? Icons.mail_outline : Icons.phone_outlined,
           color: context.colors.muted,

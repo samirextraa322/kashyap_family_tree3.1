@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/semantics.dart';
 import '../services/home_preloader.dart';
 
 import '../config/app_layout.dart';
@@ -703,7 +704,10 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
       extendBody: true,
       bottomNavigationBar: HeritageNavigation(
           selected: _tab, onSelect: _selectTab, tabs: widget.tabs),
-      body: Builder(builder: _aboveBar),
+      body: Semantics(
+          sortKey: const OrdinalSortKey(0),
+          explicitChildNodes: true,
+          child: Builder(builder: _aboveBar)),
     ));
   }
 
@@ -1029,7 +1033,8 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                           photoVersion: person.photoVersion,
                           name: person.displayName(usesNepali),
                           deceased:
-                              person.livingStatus == LivingStatus.deceased),
+                              person.livingStatus == LivingStatus.deceased,
+                          decorative: true),
                       title: Text(person.displayName(usesNepali),
                           style: Theme.of(context).textTheme.titleMedium),
                       subtitle: Column(

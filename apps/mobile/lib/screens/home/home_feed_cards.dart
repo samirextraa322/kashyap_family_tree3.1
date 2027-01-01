@@ -152,7 +152,7 @@ class _NeedsReplyRow extends StatelessWidget {
       }
     } else if (item.kind == NeedsReplyKind.addition) {
       title = item.title;
-      leading = HeritageAvatar(name: title, size: 48);
+      leading = HeritageAvatar(name: title, size: 48, decorative: true);
       subtitle = item.subtitle ?? '';
       actionLabel = copy(ne: 'जाँच्नुहोस्', en: 'Check');
     } else {
@@ -161,7 +161,8 @@ class _NeedsReplyRow extends StatelessWidget {
       title = item.title.trim().isNotEmpty ? item.title.trim() : fallbackName;
       leading = HeritageAvatar(
           name: title,
-          size: 48);
+          size: 48,
+          decorative: true);
       subtitle = req?.kind == 'spouse'
           ? copy(
               ne: 'तपाईंको जीवनसाथीको रूपमा जोडिन अनुरोध',
@@ -624,6 +625,7 @@ class HomeNewlyJoinedCard extends StatelessWidget {
                     photoVersion: relative.photoVersion,
                     name: name,
                     size: 44,
+                    decorative: true,
                   ),
                 ),
                 const SizedBox(width: 12),

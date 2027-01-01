@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
 import '../../localization/bs_calendar_labels.dart';
@@ -128,7 +129,10 @@ class PageHeader extends StatelessWidget {
               below!,
             ],
           );
-    return AnnotatedRegion<SystemUiOverlayStyle>(
+    return Semantics(
+        sortKey: const OrdinalSortKey(0),
+        explicitChildNodes: true,
+        child: AnnotatedRegion<SystemUiOverlayStyle>(
         value: pageBars(context),
         child: LayoutBuilder(builder: (context, box) {
           // Where the words end: the picture is washed out at least that far.
@@ -153,7 +157,7 @@ class PageHeader extends StatelessWidget {
                             20, top + 10, 14, large ? 0 : (compact ? 6 : 14)),
                     child: words)),
           ]);
-        }));
+        })));
   }
 }
 

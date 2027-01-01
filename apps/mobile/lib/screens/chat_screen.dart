@@ -530,12 +530,20 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       ),
       floatingActionButton: !admitted
           ? null
-          : FloatingActionButton(
-              tooltip: compose,
-              backgroundColor: AppTheme.sindoor,
-              foregroundColor: Colors.white,
-              onPressed: _busy ? null : _newMessage,
-              child: const AppIcon(AppGlyph.edit),
+          : Semantics(
+              container: true,
+              button: true,
+              enabled: !_busy,
+              label: compose,
+              onTap: _busy ? null : _newMessage,
+              excludeSemantics: true,
+              child: FloatingActionButton(
+                tooltip: compose,
+                backgroundColor: AppTheme.sindoor,
+                foregroundColor: Colors.white,
+                onPressed: _busy ? null : _newMessage,
+                child: const AppIcon(AppGlyph.edit),
+              ),
             ),
       body: _access == SocialAccess.checking
           ? const LoadingRows.page()
@@ -783,7 +791,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   : MemberAvatar(
                       api: widget.apiService,
                       photo: row['partnerPhoto'],
-                      name: title),
+                      name: title,
+                      decorative: true),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(

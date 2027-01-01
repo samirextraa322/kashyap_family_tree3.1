@@ -254,6 +254,7 @@ class CommunityPostCard extends StatelessWidget {
                   family: family,
                   photo: post['authorPhoto'],
                   name: authorDisplay,
+                  decorative: true,
                 ),
                 const SizedBox(width: 12),
                 Expanded(

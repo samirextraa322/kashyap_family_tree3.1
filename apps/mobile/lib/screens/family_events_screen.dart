@@ -1,5 +1,6 @@
 import 'events/several_remembrance_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 
 import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
@@ -522,17 +523,21 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
               onPressed: _add)
           : null,
       // Rows arriving move the dates too.
-      body: NotificationListener<ScrollMetricsNotification>(
-        onNotification: (_) {
-          _addButton.currentState?.settle();
-          return false;
-        },
-        child: NotificationListener<ScrollNotification>(
-          onNotification: (notification) {
-            _addButton.currentState?.scrolled(notification);
+      body: Semantics(
+        sortKey: const OrdinalSortKey(1),
+        explicitChildNodes: true,
+        child: NotificationListener<ScrollMetricsNotification>(
+          onNotification: (_) {
+            _addButton.currentState?.settle();
             return false;
           },
-          child: KeyedSubtree(key: _page, child: view),
+          child: NotificationListener<ScrollNotification>(
+            onNotification: (notification) {
+              _addButton.currentState?.scrolled(notification);
+              return false;
+            },
+            child: KeyedSubtree(key: _page, child: view),
+          ),
         ),
       ),
     );
