@@ -25,8 +25,7 @@ type Queryable = { query(sql: string, params?: unknown[]): Promise<unknown> };
  * Never sets connection-wide state and never reads request input.
  */
 export async function allowSeveralFamiliesInTx(tx: Queryable): Promise<void> {
-  if (!familySqlScopeEnabled()) return;
-  await tx.query('SELECT set_config($1, $2, true)', [SEVERAL_FAMILIES_GUARD_GUC, 'on']);
+  await tx.query('SELECT set_config($1, $2, true)', [SEVERAL_FAMILIES_GUARD_GUC, familySqlScopeEnabled() ? 'on' : 'off']);
 }
 
 export function isSeveralFamiliesGuardError(error: unknown): boolean {

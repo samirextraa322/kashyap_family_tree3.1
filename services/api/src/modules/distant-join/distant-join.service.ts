@@ -1727,7 +1727,11 @@ export class DistantJoinService {
       if (!person || person.family_id !== row.family_id) {
         throw new NotFoundException('Person not found');
       }
-      if (!(await this.links.visiblePeople(tx, actor.id, [personId])).has(personId)) {
+      // Membership is the live family-admin authority, even before its derived
+      // branch role rows have been synchronized. The family and private-branch
+      // checks above still apply to admins.
+      if (!(await this.isFamilyAdmin(tx, actor, row.family_id))
+        && !(await this.links.visiblePeople(tx, actor.id, [personId])).has(personId)) {
         throw new NotFoundException('Person not found');
       }
       if (person.is_claimed || person.claimed_user_id) {

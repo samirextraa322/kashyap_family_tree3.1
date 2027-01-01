@@ -23,6 +23,7 @@ describe('E3-4 LinkService.commit() (unit)', () => {
     wouldCycle?: boolean;
     mutualConsentBranches?: 'ALL' | ReadonlySet<string>;
     openClaim?: boolean;
+    personInsertError?: Error & { code: string };
   } = {}) {
     const executedSql: string[] = [];
     const lockOrder: string[] = [];
@@ -132,6 +133,7 @@ describe('E3-4 LinkService.commit() (unit)', () => {
           return { rows: opts.unclaimedChildren ?? [] };
         }
         if (sql.includes('INSERT INTO persons')) {
+          if (opts.personInsertError) throw opts.personInsertError;
           return { rows: [{ id: newRaviPersonId }] };
         }
         if (sql.includes('INSERT INTO profile_claims')) {
@@ -198,6 +200,19 @@ describe('E3-4 LinkService.commit() (unit)', () => {
 
     return { service, tx, executedSql, lockOrder, audit, users, analytics, linkRepo };
   }
+
+  it('DEFECT-01: second-family release guard returns 409 after savepoint rollback, without partial identity writes', async () => {
+    const { service, executedSql, audit, users } = makeCommitMocks({
+      personInsertError: Object.assign(new Error('Several family places are not released'), { code: '23514' }),
+    });
+    await expect(service.commit(requestId, { acceptorId: anilAccountId })).rejects.toMatchObject({
+      status: 409, response: { errorCode: 'SEVERAL_FAMILIES_NOT_ENABLED' },
+    });
+    expect(executedSql).toContain('ROLLBACK TO SAVEPOINT link_commit_work');
+    expect(executedSql.some((sql) => sql.includes('INSERT INTO person_names') || sql.includes('INSERT INTO profile_claims') || sql.includes("'needs_review'"))).toBe(false);
+    expect(audit.recordAuditIntent).not.toHaveBeenCalled();
+    expect(users.assignRole).not.toHaveBeenCalled();
+  });
 
   it('AC-GEN-06-1: locks request -> Person -> account, commits newcomer in one tx, bumps graph_version, writes 1 audit + 100% sample, records analytics post-commit', async () => {
     const { service, executedSql, lockOrder, audit, users, analytics } = makeCommitMocks();

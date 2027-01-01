@@ -387,6 +387,31 @@ describe('PLACE-46: distant relatives and place not known yet (PostgreSQL)', () 
       }
     });
 
+    it('PLACE-46: a disconnected family admin can propose first; a later admin gets 409 with no partial writes', async () => {
+      const inv = await t.must(t.who.Pokowner, 'post', '/distant-join/unplaced/invites', { kind: 'NEEDS_PLACE' });
+      const guest = await adultAccount('PlacementOrder Fictional');
+      const unplaced = await t.must(guest, 'post', '/distant-join/unplaced/accept', { token: inv.token });
+      const free = await t.person('OrderSpot');
+      await t.parent('Narayan', 'OrderSpot');
+      await t.person('OrderAdmin');
+      const admin = await t.signIn('OrderAdmin');
+      await t.db.query("UPDATE family_memberships SET role='ADMIN' WHERE account_id=$1 AND family_id=$2", [admin.userId, t.family]);
+      const first = await t.call(admin, 'post', `/distant-join/unplaced/${unplaced.id}/place-existing`, { personId: free });
+      expect(first.status).toBe(200);
+      expect(first.body.status).toBe('WAITING_SECOND');
+      const before = (await t.db.query('SELECT * FROM unplaced_memberships WHERE id=$1', [unplaced.id])).rows;
+      const second = await t.call(t.who.Pokowner, 'post', `/distant-join/unplaced/${unplaced.id}/place-existing`, { personId: free });
+      expect(second.status).toBe(409);
+      expect(second.body.errorCode).toBe('UNPLACED_ALREADY_HANDLED');
+      expect((await t.db.query('SELECT * FROM unplaced_memberships WHERE id=$1', [unplaced.id])).rows).toEqual(before);
+      expect((await t.db.query('SELECT id FROM distant_relative_joins WHERE source_unplaced_id=$1', [unplaced.id])).rows).toEqual([{ id: first.body.distantJoinId }]);
+      expect((await t.db.query('SELECT claimed_user_id FROM persons WHERE id=$1', [free])).rows[0].claimed_user_id).toBeNull();
+      expect((await t.db.query('SELECT person_id FROM user_accounts WHERE id=$1', [guest.userId])).rows[0].person_id).toBeNull();
+      await t.must(t.who.Pokowner, 'post', `/distant-join/unplaced/${unplaced.id}/end`, { reason: 'Fictional regression completed' });
+      // Do not leave an extra admin for the subsequent sole-admin scenarios.
+      await t.db.query("UPDATE family_memberships SET role='MEMBER' WHERE account_id=$1 AND family_id=$2", [admin.userId, t.family]);
+    });
+
     it('prevents two admins from placing the same unplaced member at once, enforces one account per person, and supports admin end', async () => {
       const inv = await t.must(t.who.Pokowner, 'post', '/distant-join/unplaced/invites', { kind: 'NEEDS_PLACE' });
       const guest = await adultAccount('RaceGuest Fictional');

@@ -2107,9 +2107,11 @@ export class LinkService {
       }
       await tx.query('RELEASE SAVEPOINT link_commit_work');
       return { row: committedRow, childAccountId: childAccount.id, childName: null };
-    } catch {
+    } catch (error) {
       await tx.query('ROLLBACK TO SAVEPOINT link_commit_work');
       await tx.query('RELEASE SAVEPOINT link_commit_work');
+      if (error instanceof ConflictException
+        && (error.getResponse() as { errorCode?: string }).errorCode === 'SEVERAL_FAMILIES_NOT_ENABLED') throw error;
       return failReview('COMMIT_TRANSACTION_FAILED');
     }
   }

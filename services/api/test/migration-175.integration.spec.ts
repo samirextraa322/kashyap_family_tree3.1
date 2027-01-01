@@ -8,6 +8,7 @@ import { APP_CONFIG, AppConfig } from '../src/platform/config/app-config';
 import { UserRepository } from '../src/database/repositories/user.repository';
 import { runFamilyRequest, setRequestPlace } from '../src/common/family/request-place';
 import { identityTransaction, joinAccountToPerson, lockAccountAndPerson } from '../src/modules/claims';
+import { allowSeveralFamiliesInTx, startMembership } from '../src/database/repositories/families';
 
 const PERSONAL = {
   personalProfile: {
@@ -214,6 +215,34 @@ describe('DEFECT-01/DEFECT-02 migration 175 release guard and person name valida
     }
   });
 
+  it('DEFECT-01: a reused savepoint transaction closes the gate and the same connection resets after rollback', async () => {
+    const member = await memberInA('SavepointGate');
+    const target = await makeFreePerson(b, branchB, 'SavepointGateB');
+    const tx = await f.db.getClient();
+    const setting = async () => (await tx.query<{ v: string | null }>("SELECT current_setting('kft.several_families_enabled',true) AS v")).rows[0].v ?? '';
+    try {
+      await tx.query('BEGIN');
+      config.severalFamilies.enabled = true;
+      await allowSeveralFamiliesInTx(tx);
+      expect(await setting()).toBe('on');
+      await tx.query('SAVEPOINT inner_grant');
+      config.severalFamilies.enabled = false;
+      await allowSeveralFamiliesInTx(tx);
+      expect(await setting()).toBe('off');
+      await tx.query('ROLLBACK TO SAVEPOINT inner_grant');
+      expect(await setting()).toBe('on'); // PostgreSQL restores the outer value.
+      await expect(startMembership(tx, member.userId, target)).rejects.toMatchObject({ status: 409 });
+      await tx.query('ROLLBACK');
+      await tx.query('BEGIN');
+      expect(await setting()).toBe('');
+      await tx.query('COMMIT');
+    } finally {
+      config.severalFamilies.enabled = false;
+      await tx.query('ROLLBACK');
+      tx.release();
+    }
+  });
+
   it('DEFECT-01: two concurrent approvals into B and C both succeed when switch is on and keep legacy pin on A', async () => {
     const member = await memberInA('Concurrent');
     const targetB = await makeFreePerson(b, branchB, 'ConcB');
@@ -298,6 +327,41 @@ describe('DEFECT-01/DEFECT-02 migration 175 release guard and person name valida
     expect(ownerBPerson).toBeTruthy();
     expect(ownerC).toBeTruthy();
     expect(ownerCPerson).toBeTruthy();
+  });
+
+  it('DEFECT-01: rollback waits for an in-flight second place and refuses after it commits', async () => {
+    const member = await memberInA('RollbackRace');
+    const target = await makeFreePerson(b, branchB, 'RollbackRaceB');
+    const writer = await f.db.getClient();
+    const rollback = await f.db.getClient();
+    let down: Promise<unknown> | undefined;
+    try {
+      await writer.query('BEGIN');
+      await writer.query("SELECT set_config('kft.several_families_enabled','on',true)");
+      await writer.query('UPDATE persons SET claimed_user_id=$1,is_claimed=true WHERE id=$2', [member.userId, target]);
+      await writer.query('INSERT INTO family_memberships(account_id,family_id,person_id) VALUES($1,$2,$3)', [member.userId, b, target]);
+      const pid = (await rollback.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+      await rollback.query('BEGIN');
+      let finished = false;
+      down = rollback.query(sql175(true)).then(() => null, (error: unknown) => error).finally(() => { finished = true; });
+      let blocked = false;
+      const deadline = Date.now() + 5000;
+      while (!finished && !blocked && Date.now() < deadline) {
+        blocked = (await f.db.query<{ blocked: boolean }>('SELECT cardinality(pg_blocking_pids($1)) > 0 AS blocked', [pid])).rows[0].blocked;
+        if (!blocked) await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      expect(blocked).toBe(true);
+      await writer.query('COMMIT');
+      await expect(down).resolves.toMatchObject({ message: 'Cannot roll back while several active family places exist' });
+    } finally {
+      await writer.query('ROLLBACK');
+      await down;
+      await rollback.query('ROLLBACK');
+      writer.release();
+      rollback.release();
+      await f.db.query("UPDATE family_memberships SET status='ENDED',person_id=NULL,ended_at=NOW() WHERE account_id=$1 AND family_id=$2", [member.userId, b]);
+      await f.db.query('UPDATE persons SET claimed_user_id=NULL,is_claimed=false WHERE id=$1', [target]);
+    }
   });
 
   it('DEFECT-02: missing/blank firstName and invalid names return 400 with clear error codes across create/update/guardian', async () => {

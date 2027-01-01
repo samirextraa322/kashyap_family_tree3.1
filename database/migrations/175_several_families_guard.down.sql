@@ -1,5 +1,8 @@
 -- Refuse rollback while any account holds active places or claims in more than one family.
 DO $$ BEGIN
+  -- Serialize the audit and function replacement with in-flight grants. Without
+  -- these locks an uncommitted second place could commit after the audit passed.
+  LOCK TABLE persons, family_memberships IN SHARE ROW EXCLUSIVE MODE;
   IF EXISTS (SELECT 1 FROM family_memberships WHERE status = 'ACTIVE' GROUP BY account_id HAVING count(*) > 1) THEN
     RAISE EXCEPTION 'Cannot roll back while several active family places exist';
   END IF;
