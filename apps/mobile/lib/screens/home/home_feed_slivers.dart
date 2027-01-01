@@ -180,8 +180,8 @@ SliverChildBuilderDelegate homeBlocksDelegate(List<Widget> blocks) =>
       ),
       childCount: blocks.length,
       findChildIndexCallback: (key) {
-        if (key is! ValueKey<Key>) return null;
-        final index = blocks.indexWhere((child) => child.key == key.value);
+        final wanted = key is ValueKey<Key> ? key.value : key;
+        final index = blocks.indexWhere((child) => child.key == wanted);
         return index < 0 ? null : index;
       },
     );
