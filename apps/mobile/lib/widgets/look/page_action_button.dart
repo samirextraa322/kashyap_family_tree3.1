@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 
 import '../../theme/app_theme.dart';
 import 'app_icon.dart';
@@ -112,6 +113,8 @@ class PageActionButtonState extends State<PageActionButton> {
             duration: duration,
             curve: Curves.easeOut,
             child: Semantics(
+              sortKey: const OrdinalSortKey(20),
+              container: true,
               button: true,
               label: widget.label,
               onTap: widget.onPressed,

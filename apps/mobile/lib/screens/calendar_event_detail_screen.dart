@@ -1065,6 +1065,54 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     // A private event with nobody invited has nothing to list.
     final showRoster = _rosterAsked &&
         !(scope == 'PRIVATE' && (_roster == null || _roster!.total == 0));
+    final canReply = !cancelled &&
+        scope != 'PRIVATE' &&
+        !over &&
+        // Nobody is asked to reply to their own event.
+        !(widget.api.chatAccountId != null &&
+            event['createdByUserId'] == widget.api.chatAccountId);
+    final largeShort =
+        MediaQuery.textScalerOf(context).scale(10) >= 15 &&
+            MediaQuery.sizeOf(context).height < 700;
+    final replyButtons = canReply
+        ? EventReplyButtons(
+            selected: _queuedRsvp?.isPending == true
+                ? _queuedRsvp!.response
+                : event['myRsvp'],
+            onSelected: _busy ? null : _rsvp)
+        : null;
+    final replyExtras = canReply
+        ? <Widget>[
+            if (_queuedRsvp case final queued?) ...[
+              const SizedBox(height: 8),
+              _buildQueuedRsvpNotice(context, queued),
+            ],
+            if (event['askPartySize'] == true && event['myRsvp'] == 'GOING') ...[
+              const SizedBox(height: 10),
+              EventPartySizePicker(
+                value: event['myPartySize'] is int
+                    ? event['myPartySize'] as int
+                    : null,
+                enabled: !_busy,
+                onChanged: (next) => _rsvp(
+                  'GOING',
+                  partySize: next,
+                  clearPartySize: next == null,
+                ),
+              ),
+            ],
+            if (ownProxyNote != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                ownProxyNote,
+                key: const ValueKey('detail-own-proxy-note'),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: context.colors.muted,
+                ),
+              ),
+            ],
+          ]
+        : const <Widget>[];
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       // A saved copy is already something to read, so no bar over it.
       if (_busy && _staleAt == null) const LinearProgressIndicator(),
@@ -1106,48 +1154,16 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
         ),
         const SizedBox(height: 12),
       ],
-      EventSummary(event: event),
-      if (!cancelled &&
-          scope != 'PRIVATE' &&
-          !over &&
-          // Nobody is asked to reply to their own event.
-          !(widget.api.chatAccountId != null &&
-              event['createdByUserId'] == widget.api.chatAccountId)) ...[
+      EventSummary(
+        event: event,
+        afterTitle: largeShort && replyButtons != null ? replyButtons : null,
+      ),
+      if (canReply && !largeShort) ...[
         const SizedBox(height: 18),
-        EventReplyButtons(
-            selected: _queuedRsvp?.isPending == true
-                ? _queuedRsvp!.response
-                : event['myRsvp'],
-            onSelected: _busy ? null : _rsvp),
-        if (_queuedRsvp case final queued?) ...[
-          const SizedBox(height: 8),
-          _buildQueuedRsvpNotice(context, queued),
-        ],
-        if (event['askPartySize'] == true && event['myRsvp'] == 'GOING') ...[
-          const SizedBox(height: 10),
-          EventPartySizePicker(
-            value: event['myPartySize'] is int
-                ? event['myPartySize'] as int
-                : null,
-            enabled: !_busy,
-            onChanged: (next) => _rsvp(
-              'GOING',
-              partySize: next,
-              clearPartySize: next == null,
-            ),
-          ),
-        ],
-        if (ownProxyNote != null) ...[
-          const SizedBox(height: 8),
-          Text(
-            ownProxyNote,
-            key: const ValueKey('detail-own-proxy-note'),
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: context.colors.muted,
-            ),
-          ),
-        ],
-      ] else if (!cancelled &&
+        replyButtons!,
+      ],
+      if (canReply) ...replyExtras
+      else if (!cancelled &&
           scope != 'PRIVATE' &&
           widget.api.chatAccountId != null &&
           event['createdByUserId'] == widget.api.chatAccountId) ...[
@@ -1215,7 +1231,11 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
   /// The carved window with the white sheet rising over it.
   Widget _page(BuildContext context, Map<String, dynamic> event) {
     final size = MediaQuery.sizeOf(context);
-    final photo = (size.height * .3).clamp(150.0, 270.0);
+    final largeShort =
+        MediaQuery.textScalerOf(context).scale(10) >= 15 && size.height < 700;
+    final photo = largeShort
+        ? MediaQuery.paddingOf(context).top + 56.0
+        : (size.height * .3).clamp(150.0, 270.0);
     return NotificationListener<ScrollNotification>(
       onNotification: (scroll) {
         final past = scroll.depth == 0 && scroll.metrics.pixels > photo - 90;

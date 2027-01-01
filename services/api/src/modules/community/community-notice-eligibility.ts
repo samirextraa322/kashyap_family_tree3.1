@@ -14,13 +14,20 @@ const active = (user: string) => `${user}.is_active=TRUE AND ${user}.is_suspende
 // Automatic publication is the author's own action, so it notifies nobody. Nor does a report an admin
 // found nothing in: the post never went away, and the author is not told that somebody reported it.
 // Aliases: p=post, o=outbox, u=recipient. Recheck the current decision and authority.
-export function communityNoticeEligibility(): string {
+export interface CommunityNoticeEligibilityOptions {
+  inFamily?: (family: string) => string;
+  actorActive?: string;
+}
+
+export function communityNoticeEligibility(opts?: CommunityNoticeEligibilityOptions): string {
+ const activeCheck = opts?.actorActive ?? active('u');
+ const inFamily = opts?.inFamily ?? ((family: string) => inFamilySql('u.id', family));
  return `o.action='COMMUNITY_POST_MODERATED' AND o.entity_type='community_post'
   AND o.entity_id=p.id::text AND p.author_user_id=u.id AND p.deleted_at IS NULL
   AND (o.new_value->>'version')=p.version::text
   AND (o.new_value->>'automatic') IS DISTINCT FROM 'true'
   AND NOT (COALESCE(o.old_value->>'status','')='PUBLISHED' AND COALESCE(o.new_value->>'status','')='PUBLISHED')
-  AND ${active('u')} AND ${mayReadBranch('u.id', 'p')} AND ${inFamilySql('u.id', 'p.family_id')}`;
+  AND ${activeCheck} AND ${mayReadBranch('u.id', 'p')} AND ${inFamily('p.family_id')}`;
 }
 
 /** One quiet line in the app for each post and day; the number is counted when it is read. */

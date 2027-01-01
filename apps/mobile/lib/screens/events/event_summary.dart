@@ -13,9 +13,13 @@ import '../access_invite_screen.dart' show inviteShareChannel;
 
 /// The top of the event page: what, how soon, when and where.
 class EventSummary extends StatelessWidget {
-  const EventSummary({super.key, required this.event});
+  const EventSummary({super.key, required this.event, this.afterTitle});
 
   final Map<String, dynamic> event;
+
+  /// Optional widget (such as RSVP buttons) placed directly below the title
+  /// and countdown so elders can reply immediately at large text.
+  final Widget? afterTitle;
 
   @override
   Widget build(BuildContext context) {
@@ -72,6 +76,10 @@ class EventSummary extends StatelessWidget {
                 foreground: context.colors.marigoldInk),
         ],
       ),
+      if (afterTitle != null) ...[
+        const SizedBox(height: 14),
+        afterTitle!,
+      ],
       if (description is String && description.isNotEmpty) ...[
         const SizedBox(height: 4),
         Text(description,

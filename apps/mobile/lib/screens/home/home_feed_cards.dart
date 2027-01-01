@@ -63,6 +63,10 @@ class HomeNeedsReplySection extends StatelessWidget {
           action: hasMore
               ? TextButton(
                   key: const ValueKey('home-needs-reply-see-all'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: context.colors.muted,
+                    minimumSize: const Size(48, 48),
+                  ),
                   onPressed: onSeeAll,
                   child: Text(copy(ne: 'सबै हेर्नुहोस्', en: 'See all')),
                 )
@@ -148,7 +152,7 @@ class _NeedsReplyRow extends StatelessWidget {
       }
     } else if (item.kind == NeedsReplyKind.addition) {
       title = item.title;
-      leading = HeritageAvatar(name: title, size: 48);
+      leading = HeritageAvatar(name: title, size: 48, decorative: true);
       subtitle = item.subtitle ?? '';
       actionLabel = copy(ne: 'जाँच्नुहोस्', en: 'Check');
     } else {
@@ -157,7 +161,8 @@ class _NeedsReplyRow extends StatelessWidget {
       title = item.title.trim().isNotEmpty ? item.title.trim() : fallbackName;
       leading = HeritageAvatar(
           name: title,
-          size: 48);
+          size: 48,
+          decorative: true);
       subtitle = req?.kind == 'spouse'
           ? copy(
               ne: 'तपाईंको जीवनसाथीको रूपमा जोडिन अनुरोध',
@@ -208,9 +213,14 @@ class _NeedsReplyRow extends StatelessWidget {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    leading,
-                    const SizedBox(height: 8),
-                    textColumn,
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        leading,
+                        const SizedBox(width: 12),
+                        Expanded(child: textColumn),
+                      ],
+                    ),
                     const SizedBox(height: 10),
                     actionButton,
                   ],
@@ -615,6 +625,7 @@ class HomeNewlyJoinedCard extends StatelessWidget {
                     photoVersion: relative.photoVersion,
                     name: name,
                     size: 44,
+                    decorative: true,
                   ),
                 ),
                 const SizedBox(width: 12),

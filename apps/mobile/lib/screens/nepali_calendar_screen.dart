@@ -563,17 +563,15 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
             PageHeader(
                 leading: widget.showBackButton ? const HeaderBack() : null,
                 actions: [
-                  // The word fills its round button, whatever the text size.
+                  // Pill button so "Today" / "आज" has room beside the round icons.
                   TextButton(
                     style: TextButton.styleFrom(
-                        padding: const EdgeInsets.all(4),
-                        shape: const CircleBorder(),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        minimumSize: const Size(48, 48),
+                        shape: const StadiumBorder(),
                         foregroundColor: context.colors.text),
                     onPressed: today == null ? null : () => _select(today),
-                    child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child:
-                            Text(context.launchText(ne: 'आज', en: 'Today'))),
+                    child: Text(context.launchText(ne: 'आज', en: 'Today')),
                   ),
                   if (widget.messagesAction != null) widget.messagesAction!
                 ],
@@ -668,111 +666,115 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
                   ne: 'यस दिन कुनै पारिवारिक कार्यक्रम छैन।',
                   en: 'No family events for this day.'))
             else ...[
-              for (final birthday in dayBirthdays)
-                _clear(ListTile(
-                  key: ValueKey('calendar-birthday-${birthday.id}'),
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(
-                      remembranceIds.contains(
-                              '${birthday.familyId}|${birthday.id}')
-                          ? Icons.wb_twilight_outlined
-                          : Icons.cake_outlined,
-                      color: context.colors.accent),
-                  title: Text(birthday.displayTitle(context)),
-                  subtitle: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (_useSeveral && birthday.familyId != null)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 3, top: 2),
-                          child: FamilyTag(
-                            api: widget.api,
-                            familyId: birthday.familyId!,
-                            label: severalFamilyLabel(
-                              widget.api,
-                              birthday.familyId!,
-                              birthday.familyName ?? '',
-                              nepali: context.usesNepali,
-                            ),
-                          ),
-                        ),
-                      Text(
+              RowsCard(children: [
+                for (final birthday in dayBirthdays)
+                  _clear(ListTile(
+                    key: ValueKey('calendar-birthday-${birthday.id}'),
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                    leading: Icon(
                         remembranceIds.contains(
                                 '${birthday.familyId}|${birthday.id}')
-                            ? context.launchText(
-                                ne: 'सम्झना दिन', en: 'Remembrance day')
-                            : context.launchText(
-                                ne: 'जन्मदिन', en: 'Birthday'),
-                        style: theme.textTheme.bodySmall,
-                      ),
-                    ],
-                  ),
-                  trailing: const AppIcon(AppGlyph.next),
-                  onTap: () => _open(remembranceIds.contains(
-                          '${birthday.familyId}|${birthday.id}')
-                      ? SeveralRemembranceScreen(
-                          api: widget.api,
-                          item: _severalByDay[_day.iso]!.firstWhere((item) =>
-                              item.isRemembrance && item.id == birthday.id &&
-                              item.familyId == birthday.familyId),
-                        )
-                      : PersonDetailScreen(
-                    personId: birthday.id,
-                    apiService: widget.api,
-                    familyId: birthday.familyId,
+                            ? Icons.wb_twilight_outlined
+                            : Icons.cake_outlined,
+                        color: context.colors.accent),
+                    title: Text(birthday.displayTitle(context)),
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (_useSeveral && birthday.familyId != null)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 3, top: 2),
+                            child: FamilyTag(
+                              api: widget.api,
+                              familyId: birthday.familyId!,
+                              label: severalFamilyLabel(
+                                widget.api,
+                                birthday.familyId!,
+                                birthday.familyName ?? '',
+                                nepali: context.usesNepali,
+                              ),
+                            ),
+                          ),
+                        Text(
+                          remembranceIds.contains(
+                                  '${birthday.familyId}|${birthday.id}')
+                              ? context.launchText(
+                                  ne: 'सम्झना दिन', en: 'Remembrance day')
+                              : context.launchText(
+                                  ne: 'जन्मदिन', en: 'Birthday'),
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                    trailing: const AppIcon(AppGlyph.next),
+                    onTap: () => _open(remembranceIds.contains(
+                            '${birthday.familyId}|${birthday.id}')
+                        ? SeveralRemembranceScreen(
+                            api: widget.api,
+                            item: _severalByDay[_day.iso]!.firstWhere((item) =>
+                                item.isRemembrance && item.id == birthday.id &&
+                                item.familyId == birthday.familyId),
+                          )
+                        : PersonDetailScreen(
+                      personId: birthday.id,
+                      apiService: widget.api,
+                      familyId: birthday.familyId,
+                    )),
                   )),
-                )),
-              for (final event in _events)
-                _clear(ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: event.cancelled
-                      ? Icon(Icons.event_busy, color: context.colors.muted)
-                      : AppIcon(AppGlyph.event, color: context.colors.accent),
-                  title: Text(
-                      event.title.isEmpty
-                          ? context.launchText(
-                              ne: 'पारिवारिक कार्यक्रम', en: 'Family event')
-                          : event.title,
-                      style: event.cancelled
-                          ? TextStyle(
-                              color: context.colors.muted,
-                              decoration: TextDecoration.lineThrough)
-                          : null),
-                  subtitle: event.cancelled || (_useSeveral && event.familyId != null)
-                      ? Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (_useSeveral && event.familyId != null)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 2, bottom: 2),
-                                child: FamilyTag(
-                                  api: widget.api,
-                                  familyId: event.familyId!,
-                                  label: severalFamilyLabel(
-                                    widget.api,
-                                    event.familyId!,
-                                    event.familyName ?? '',
-                                    nepali: context.usesNepali,
+                for (final event in _events)
+                  _clear(ListTile(
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                    leading: event.cancelled
+                        ? Icon(Icons.event_busy, color: context.colors.muted)
+                        : AppIcon(AppGlyph.event, color: context.colors.accent),
+                    title: Text(
+                        event.title.isEmpty
+                            ? context.launchText(
+                                ne: 'पारिवारिक कार्यक्रम', en: 'Family event')
+                            : event.title,
+                        style: event.cancelled
+                            ? TextStyle(
+                                color: context.colors.muted,
+                                decoration: TextDecoration.lineThrough)
+                            : null),
+                    subtitle: event.cancelled || (_useSeveral && event.familyId != null)
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (_useSeveral && event.familyId != null)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 2, bottom: 2),
+                                  child: FamilyTag(
+                                    api: widget.api,
+                                    familyId: event.familyId!,
+                                    label: severalFamilyLabel(
+                                      widget.api,
+                                      event.familyId!,
+                                      event.familyName ?? '',
+                                      nepali: context.usesNepali,
+                                    ),
                                   ),
                                 ),
-                              ),
-                            if (event.cancelled)
-                              Text(
-                                  context.launchText(
-                                      ne: 'कार्यक्रम रद्द भयो', en: 'Cancelled'),
-                                  style: TextStyle(
-                                      color: context.colors.accent,
-                                      fontWeight: FontWeight.w600)),
-                          ],
-                        )
-                      : null,
-                  trailing: const AppIcon(AppGlyph.next),
-                  onTap: () => _open(CalendarEventDetailScreen(
-                    api: widget.api,
-                    eventId: event.id,
-                    familyId: event.familyId,
+                              if (event.cancelled)
+                                Text(
+                                    context.launchText(
+                                        ne: 'कार्यक्रम रद्द भयो', en: 'Cancelled'),
+                                    style: TextStyle(
+                                        color: context.colors.accent,
+                                        fontWeight: FontWeight.w600)),
+                            ],
+                          )
+                        : null,
+                    trailing: const AppIcon(AppGlyph.next),
+                    onTap: () => _open(CalendarEventDetailScreen(
+                      api: widget.api,
+                      eventId: event.id,
+                      familyId: event.familyId,
+                    )),
                   )),
-                )),
+              ]),
             ],
           ],
         );

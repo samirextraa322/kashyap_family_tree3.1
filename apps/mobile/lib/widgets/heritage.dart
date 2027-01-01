@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import '../config/app_layout.dart';
 import '../localization/launch_copy.dart';
 import '../theme/app_theme.dart';
@@ -42,12 +43,17 @@ class HeritageAvatar extends StatelessWidget {
   /// A photo the signed-in account is already allowed to see, loaded by the
   /// caller through the API. Initials show while it loads or if it fails.
   final ImageProvider? photo;
+
+  /// True when the person's name is already shown beside the avatar so screen
+  /// readers do not announce it twice.
+  final bool decorative;
   const HeritageAvatar(
       {super.key,
       required this.name,
       this.size = 52,
       this.deceased = false,
-      this.photo});
+      this.photo,
+      this.decorative = false});
 
   /// Soft background and readable ink, as (background, foreground).
   static const palette = <(Color, Color)>[
@@ -164,27 +170,31 @@ class HeritageAvatar extends StatelessWidget {
                             height: 1.2,
                             fontWeight: FontWeight.w600)))));
     final image = photo;
+    final circle = Container(
+        width: size,
+        height: size,
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+            color: background,
+            borderRadius: BorderRadius.circular(size / 2)),
+        child: image == null
+            ? fallback
+            : Image(
+                image: image,
+                width: size,
+                height: size,
+                fit: BoxFit.cover,
+                excludeFromSemantics: true,
+                frameBuilder: (_, child, frame, synchronous) =>
+                    synchronous || frame != null ? child : fallback,
+                errorBuilder: (_, __, ___) => fallback));
+    if (decorative) {
+      return ExcludeSemantics(child: circle);
+    }
     return Semantics(
         label: name,
         excludeSemantics: true,
-        child: Container(
-            width: size,
-            height: size,
-            clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-                color: background,
-                borderRadius: BorderRadius.circular(size / 2)),
-            child: image == null
-                ? fallback
-                : Image(
-                    image: image,
-                    width: size,
-                    height: size,
-                    fit: BoxFit.cover,
-                    excludeFromSemantics: true,
-                    frameBuilder: (_, child, frame, synchronous) =>
-                        synchronous || frame != null ? child : fallback,
-                    errorBuilder: (_, __, ___) => fallback)));
+        child: circle);
   }
 }
 
@@ -277,19 +287,23 @@ class HeritageNavigation extends StatelessWidget {
                             context, shown, names, base, box.maxWidth))))));
     // What scrolls behind fades into the page, so nothing shows cut off in
     // the strip under the bar. Taps go through it.
-    return Stack(children: [
-      Positioned.fill(
-          child: IgnorePointer(
-              child: DecoratedBox(
-                  key: const ValueKey('nav-fade'),
-                  decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [page.withValues(alpha: 0), page],
-                          stops: const [0, .7]))))),
-      floating,
-    ]);
+    return Semantics(
+      sortKey: const OrdinalSortKey(100),
+      explicitChildNodes: true,
+      child: Stack(children: [
+        Positioned.fill(
+            child: IgnorePointer(
+                child: DecoratedBox(
+                    key: const ValueKey('nav-fade'),
+                    decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [page.withValues(alpha: 0), page],
+                            stops: const [0, .7]))))),
+        floating,
+      ]),
+    );
   }
 
   /// Every tab is as wide as the others, so the middle one is in the middle of

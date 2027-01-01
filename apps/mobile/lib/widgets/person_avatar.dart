@@ -18,7 +18,8 @@ class PersonAvatar extends StatefulWidget {
       required this.name,
       required this.photoVersion,
       this.size = 52,
-      this.deceased = false});
+      this.deceased = false,
+      this.decorative = false});
 
   final GenealogyApiService api;
   final FamilyOperation? family;
@@ -29,6 +30,7 @@ class PersonAvatar extends StatefulWidget {
   final String? photoVersion;
   final double size;
   final bool deceased;
+  final bool decorative;
 
   @override
   State<PersonAvatar> createState() => _PersonAvatarState();
@@ -121,6 +123,7 @@ class _PersonAvatarState extends State<PersonAvatar> {
             name: widget.name,
             size: widget.size,
             deceased: widget.deceased,
+            decorative: widget.decorative,
             photo: bytes == null
                 ? null
                 : ResizeImage(MemoryImage(bytes), width: pixels)));
@@ -136,13 +139,15 @@ class MemberAvatar extends StatelessWidget {
     this.family,
       required this.photo,
       required this.name,
-      this.size = 46});
+      this.size = 46,
+      this.decorative = false});
 
   final GenealogyApiService api;
   final FamilyOperation? family;
   final Object? photo;
   final String name;
   final double size;
+  final bool decorative;
 
   @override
   Widget build(BuildContext context) {
@@ -150,7 +155,7 @@ class MemberAvatar extends StatelessWidget {
     final personId = value is Map ? value['personId'] : null;
     final version = value is Map ? value['version'] : null;
     if (personId is! String || version is! String) {
-      return HeritageAvatar(name: name, size: size);
+      return HeritageAvatar(name: name, size: size, decorative: decorative);
     }
     return PersonAvatar(
         api: api,
@@ -158,6 +163,7 @@ class MemberAvatar extends StatelessWidget {
         personId: personId,
         photoVersion: version,
         name: name,
-        size: size);
+        size: size,
+        decorative: decorative);
   }
 }

@@ -1072,7 +1072,13 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         Expanded(
           child: Stack(
             children: [
-              Positioned.fill(child: view),
+              Positioned.fill(
+                child: Semantics(
+                  sortKey: const OrdinalSortKey(1),
+                  explicitChildNodes: true,
+                  child: view,
+                ),
+              ),
               if (!_listView && _hints)
                 Positioned(
                   left: 16,
@@ -1104,7 +1110,11 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                 Positioned(
                   right: 12,
                   bottom: 10,
-                  child: _floatingButtons(context),
+                  child: Semantics(
+                    sortKey: const OrdinalSortKey(20),
+                    explicitChildNodes: true,
+                    child: _floatingButtons(context),
+                  ),
                 ),
             ],
           ),
@@ -1287,19 +1297,29 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     final fill = quiet ? context.colors.stone : AppTheme.sindoor;
     final ink = quiet ? context.colors.text : AppTheme.onSindoor;
     if (small) {
-      return FloatingActionButton.small(
-        key: const ValueKey('tree-add'),
-        heroTag: null,
-        backgroundColor: fill,
-        foregroundColor: ink,
-        tooltip: label,
-        onPressed: onPressed,
-        child: AppIcon(AppGlyph.addPerson, size: 22, color: ink),
+      return Semantics(
+        container: true,
+        button: true,
+        label: label,
+        onTap: onPressed,
+        excludeSemantics: true,
+        child: FloatingActionButton.small(
+          key: const ValueKey('tree-add'),
+          heroTag: null,
+          backgroundColor: fill,
+          foregroundColor: ink,
+          tooltip: label,
+          onPressed: onPressed,
+          child: AppIcon(AppGlyph.addPerson, size: 22, color: ink),
+        ),
       );
     }
     return Semantics(
+      container: true,
       button: true,
       label: label,
+      onTap: onPressed,
+      excludeSemantics: true,
       child: SizedBox(
         width: 56,
         height: 56,
@@ -1826,8 +1846,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     final colors = context.colors;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final pal = dark ? HeritageAvatar.darkPalette : HeritageAvatar.palette;
-    final c1 = pal[0].$1;
-    final c2 = pal[4].$1;
+    final c1 = Color.lerp(pal[0].$1, pal[0].$2, dark ? .55 : .35)!;
+    final c2 = Color.lerp(pal[4].$1, pal[4].$2, dark ? .55 : .35)!;
     final ring = colors.surface;
     Widget dot(Color fill) => DecoratedBox(
           decoration: BoxDecoration(shape: BoxShape.circle, color: ring),
@@ -2970,11 +2990,9 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
 
   String _semanticsLabel(BuildContext context, TreeNode node, bool focus) {
     final name = _nodeName(context, node);
-    final other = context.usesNepali ? node.nameEnglish : node.nameNepali;
     final generation = _generationText(context, node);
     return [
       name,
-      if (other != null && other.trim().isNotEmpty && other != name) other,
       if (generation != null) generation,
       if (!node.nameOnly) _statusText(context, node),
       if (_isMe(node)) _you(context),

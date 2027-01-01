@@ -869,8 +869,10 @@ class TreePerson extends StatelessWidget {
           // The layout measures the card, so a long name stands whole and no
           // two people meet. With very large words two lines stay, or a family
           // would no longer fit on the screen it opens on.
-          maxLines: MediaQuery.textScalerOf(context).scale(10) > 13 ? 2 : 4,
-          overflow: TextOverflow.ellipsis,
+          maxLines: isAddPlace
+              ? null
+              : (MediaQuery.textScalerOf(context).scale(10) > 13 ? 2 : 4),
+          overflow: isAddPlace ? TextOverflow.visible : TextOverflow.ellipsis,
           style: nameStyle,
         ),
         for (final line in lines)
@@ -963,6 +965,8 @@ class TreePerson extends StatelessWidget {
     return Semantics(
       button: true,
       label: semanticsLabel,
+      onTap: onTap,
+      excludeSemantics: true,
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(

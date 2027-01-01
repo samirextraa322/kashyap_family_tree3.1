@@ -60,7 +60,7 @@ class CalendarDay extends StatelessWidget {
             customBorder: const CircleBorder(),
             onTap: enabled ? onTap : null,
             child: SizedBox(
-              height: 48,
+              height: 54,
               child: Center(
                 child: AspectRatio(
                   aspectRatio: 1,
@@ -70,19 +70,20 @@ class CalendarDay extends StatelessWidget {
                         color:
                             selected ? AppTheme.sindoor : Colors.transparent),
                     child: Padding(
-                      padding: const EdgeInsets.all(2),
+                      padding: const EdgeInsets.all(4),
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         child: Column(mainAxisSize: MainAxisSize.min, children: [
                           Text(number,
                               style: theme.titleMedium?.copyWith(
-                                  fontSize: 18, height: 1.1, color: ink)),
+                                  fontSize: 18, height: 1.05, color: ink)),
                           if (second != null && showsOther(context))
                             Text(second,
                                 key: otherKey,
                                 maxLines: 1,
                                 style: theme.bodySmall?.copyWith(
-                                    fontSize: 13, height: 1.05, color: quiet)),
+                                    fontSize: 13, height: 1.0, color: quiet)),
+                          const SizedBox(height: 1),
                           SizedBox(
                             height: 6,
                             child: marked

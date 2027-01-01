@@ -233,9 +233,10 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
     final hasFocus = _focus.hasFocus;
     final screenW = MediaQuery.sizeOf(context).width;
     final boxW = ((screenW - 40 - 7 * 6) / familyCodeLength).clamp(28.0, 42.0);
-    final boxH = (boxW * 1.32).clamp(44.0, 56.0);
+    final boxH = (boxW * 1.32).clamp(48.0, 56.0);
     final fontSize = (boxW * 0.56).clamp(16.0, 23.0);
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => _focus.requestFocus(),
@@ -256,13 +257,13 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
                   decoration: BoxDecoration(
                     color: i == code.length && hasFocus
                         ? colors.softPeach
-                        : colors.surface,
+                        : (isDark ? colors.raised : colors.surface),
                     borderRadius: BorderRadius.circular(12),
                     boxShadow: [
                       BoxShadow(
-                        color: colors.shadow.withValues(alpha: 0.10),
-                        blurRadius: 6,
-                        offset: const Offset(0, 1),
+                        color: colors.shadow.withValues(alpha: 0.22),
+                        blurRadius: 8,
+                        offset: const Offset(0, 2),
                       ),
                     ],
                   ),

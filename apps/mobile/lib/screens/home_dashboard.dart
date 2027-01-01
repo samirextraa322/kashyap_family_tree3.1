@@ -1,8 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+import 'package:flutter/rendering.dart' show ScrollCacheExtent, SliverPaintOrder;
 import '../config/app_layout.dart';
 import '../models/person.dart';
 import '../localization/bs_calendar_labels.dart';
@@ -1582,24 +1583,24 @@ class _HomeDashboardState extends State<HomeDashboard>
         child: StatusShade(child: Stack(fit: StackFit.expand, children: [
           CustomScrollView(
           controller: _scrollController,
+          paintOrder: SliverPaintOrder.lastIsTop,
           scrollCacheExtent: const ScrollCacheExtent.pixels(250),
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
-            SliverToBoxAdapter(child: header),
+            SliverToBoxAdapter(
+              child: Semantics(
+                sortKey: const OrdinalSortKey(0),
+                explicitChildNodes: true,
+                child: header,
+              ),
+            ),
             SliverPadding(
               padding: const EdgeInsets.symmetric(horizontal: 18),
               // Keep keyed cards attached to their existing state when an
               // earlier request, greeting or news row appears/disappears.
               // The list delegate still builds/layouts children lazily.
               sliver: SliverList(
-                delegate: SliverChildBuilderDelegate(
-                  (context, index) => topBlocks[index],
-                  childCount: topBlocks.length,
-                  findChildIndexCallback: (key) {
-                    final index = topBlocks.indexWhere((child) => child.key == key);
-                    return index < 0 ? null : index;
-                  },
-                ),
+                delegate: homeBlocksDelegate(topBlocks),
               ),
             ),
             // The last line ends above the floating bar.
@@ -1935,6 +1936,10 @@ class _HomeDashboardState extends State<HomeDashboard>
       HomeSectionTitle(copy(ne: 'आउने कार्यक्रम', en: 'Coming up'),
           action: TextButton(
               key: const ValueKey('home-all-events'),
+              style: TextButton.styleFrom(
+                foregroundColor: context.colors.muted,
+                minimumSize: const Size(48, 48),
+              ),
               onPressed: widget.onEvents ?? widget.onCalendar,
               child: Text(primary == null && dates != null
                   ? copy(ne: 'कार्यक्रम थप्नुहोस्', en: 'Add event')
@@ -2007,7 +2012,8 @@ class _HomeDashboardState extends State<HomeDashboard>
               personId: item.id,
               photoVersion: item.photoVersion,
               name: title,
-              size: HomeHeroCard.faceSize)
+              size: HomeHeroCard.faceSize,
+              decorative: true)
           : null,
       ask: asks
           ? EventReplyBox(
@@ -2156,7 +2162,8 @@ class _HomeDashboardState extends State<HomeDashboard>
                           photoVersion: p.photoVersion,
                           name: p.displayName(usesNepali),
                           size: 56,
-                          deceased: p.livingStatus == LivingStatus.deceased),
+                          deceased: p.livingStatus == LivingStatus.deceased,
+                          decorative: true),
                       const SizedBox(height: 6),
                       Text(p.displayName(usesNepali).split(RegExp(r'\s+')).first,
                           maxLines: 1,

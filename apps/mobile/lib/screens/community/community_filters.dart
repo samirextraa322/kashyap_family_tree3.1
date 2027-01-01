@@ -142,7 +142,7 @@ class _CommunityFilterChipsState extends State<CommunityFilterChips> {
       inMutuallyExclusiveGroup: true,
       child: Material(
         key: ValueKey('community-filter-${filter.name}'),
-        color: chosen ? AppTheme.sindoor : context.colors.field,
+        color: chosen ? context.colors.softPeach : context.colors.field,
         shape: const StadiumBorder(),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -157,7 +157,7 @@ class _CommunityFilterChipsState extends State<CommunityFilterChips> {
                 child: Text(context.launchText(ne: filter.ne, en: filter.en),
                     style: Theme.of(context).textTheme.titleSmall?.copyWith(
                         color: chosen
-                            ? AppTheme.onSindoor
+                            ? context.colors.accent
                             : context.colors.text)),
               ),
             ),

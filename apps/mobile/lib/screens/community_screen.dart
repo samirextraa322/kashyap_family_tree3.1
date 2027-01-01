@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 
 import '../services/away_time.dart';
 import '../services/friendly_error.dart';
@@ -1394,7 +1395,10 @@ class _CommunityScreenState extends State<CommunityScreen>
                           : (_reels ? _composeReel : _choose),
                     )
                   : null,
-          body: StatusShade(
+          body: Semantics(
+                  sortKey: const OrdinalSortKey(1),
+                  explicitChildNodes: true,
+                  child: StatusShade(
                   child: _withNewerPosts(_loading
                       ? Column(children: [
                           _buildHeader(context),
@@ -1649,7 +1653,7 @@ class _CommunityScreenState extends State<CommunityScreen>
                             ],
                           ),
                         )))),
-                ),
+                )),
         ));
   }
 

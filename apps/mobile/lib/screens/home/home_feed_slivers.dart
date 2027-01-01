@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 
 import '../../localization/launch_copy.dart';
 import '../../theme/app_theme.dart';
@@ -143,20 +144,44 @@ class NewFamilyNewsButton extends StatelessWidget {
         top: 8,
         left: 20,
         right: 20,
-        child: Center(
-          child: OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              backgroundColor: context.colors.softPeach,
-              foregroundColor: context.colors.accent,
-              side: BorderSide.none,
+        child: Semantics(
+          sortKey: const OrdinalSortKey(20),
+          explicitChildNodes: true,
+          child: Center(
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                backgroundColor: context.colors.softPeach,
+                foregroundColor: context.colors.accent,
+                side: BorderSide.none,
+              ),
+              onPressed: onPressed,
+              icon: const Icon(Icons.arrow_upward, size: 18),
+              label: Text(context.launchText(
+                ne: 'नयाँ समाचार',
+                en: 'New family news',
+              )),
             ),
-            onPressed: onPressed,
-            icon: const Icon(Icons.arrow_upward, size: 18),
-            label: Text(context.launchText(
-              ne: 'नयाँ समाचार',
-              en: 'New family news',
-            )),
           ),
         ),
       );
 }
+
+/// Home's blocks, read aloud in the order they stand. The wrapper carries the
+/// block's own key, so a card keeps its state when another appears above it.
+SliverChildBuilderDelegate homeBlocksDelegate(List<Widget> blocks) =>
+    SliverChildBuilderDelegate(
+      (context, index) => Semantics(
+        key: blocks[index].key == null
+            ? null
+            : ValueKey<Key>(blocks[index].key!),
+        sortKey: OrdinalSortKey(1 + index / 1000.0),
+        explicitChildNodes: true,
+        child: blocks[index],
+      ),
+      childCount: blocks.length,
+      findChildIndexCallback: (key) {
+        final wanted = key is ValueKey<Key> ? key.value : key;
+        final index = blocks.indexWhere((child) => child.key == wanted);
+        return index < 0 ? null : index;
+      },
+    );

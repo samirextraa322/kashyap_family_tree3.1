@@ -1,7 +1,7 @@
 import { lockContentActor } from '../../common/family/content-actor';
 import { accountPersonSql, selectedContentFamilySql, selectedRoleSql, requestPlace, contentSourceColumnsSql, contentSourceValueSql, selectedAccountRolesSql } from '../../common/family/request-place';
 import { branchHidden } from '../../database/repositories/branch-wall';
-import { familyForWrite, inFamilySql } from '../../database/repositories/families';
+import { accountFamiliesSql, familyForWrite, inFamilySql } from '../../database/repositories/families';
 import { searchPattern } from '../../common/search/feed-search';
 import type { PoolClient } from 'pg';
 import { createHash } from 'crypto';
@@ -911,8 +911,13 @@ export class CalendarService {
     const today=nepalDay(new Date()),todayBs=adToBs(new Date());
     const past=options?.when==='past';
     const over=`COALESCE(CASE WHEN e.starts_at IS NOT NULL THEN e.starts_at<$8::timestamptz ELSE e.date_bs<$9::text END,false)`;
-    const matching=`SELECT e.* FROM calendar_events e JOIN user_accounts u ON u.id=$1
-      WHERE ${recurrenceVisibility()} AND ${eventListVisibility('e','u','$1::uuid')}
+    const actorCte=`actor AS MATERIALIZED (SELECT u.id, ARRAY(${accountFamiliesSql('$1::uuid')}) AS families, EXISTS(SELECT 1 FROM family_branches WHERE status='ACTIVE' AND is_private) AS has_private_branch FROM user_accounts u WHERE u.id=$1)`;
+    const eventVis=eventListVisibility('e','u','$1::uuid',undefined,{
+      inFamily:(family)=>`${family}=ANY(actor.families)`,
+      hasPrivateBranch:'actor.has_private_branch',
+    });
+    const matching=`WITH ${actorCte} SELECT e.* FROM actor JOIN user_accounts u ON u.id=actor.id CROSS JOIN calendar_events e
+      WHERE ${recurrenceVisibility()} AND ${eventVis}
       AND (($2::int IS NULL OR left(e.date_bs,4)=$2::text OR e.tithi_year_bs=$2)
         AND ($3::int IS NULL OR substring(e.date_bs,6,2)=$3::text OR substring(e.date_bs,6,2)=LPAD($3::text,2,'0') OR e.tithi_month_bs=$3)
         OR (e.date_bs IS NULL AND e.starts_at>=$6::timestamptz AND e.starts_at<$7::timestamptz))

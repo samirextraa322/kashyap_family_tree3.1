@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
 import '../../localization/bs_calendar_labels.dart';
@@ -85,14 +86,20 @@ class PageHeader extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
                 if (back != null || buttons.isNotEmpty)
-                  Wrap(
-                    alignment: WrapAlignment.end,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 0,
-                    runSpacing: 6,
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       if (back != null) back,
-                      ...buttons,
+                      if (buttons.isNotEmpty)
+                        Expanded(
+                          child: Wrap(
+                            alignment: WrapAlignment.end,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 0,
+                            runSpacing: 6,
+                            children: buttons,
+                          ),
+                        ),
                     ],
                   ),
                 child,
@@ -122,7 +129,10 @@ class PageHeader extends StatelessWidget {
               below!,
             ],
           );
-    return AnnotatedRegion<SystemUiOverlayStyle>(
+    return Semantics(
+        sortKey: const OrdinalSortKey(0),
+        explicitChildNodes: true,
+        child: AnnotatedRegion<SystemUiOverlayStyle>(
         value: pageBars(context),
         child: LayoutBuilder(builder: (context, box) {
           // Where the words end: the picture is washed out at least that far.
@@ -142,12 +152,12 @@ class PageHeader extends StatelessWidget {
                     // When only a narrow screen stacked 3 buttons, keep the
                     // top offset so those buttons align with the other tabs.
                     padding: textLarge
-                        ? EdgeInsets.fromLTRB(20, top, 14, compact ? 4 : 0)
+                        ? EdgeInsets.fromLTRB(20, top + 8, 14, compact ? 4 : 6)
                         : EdgeInsets.fromLTRB(
                             20, top + 10, 14, large ? 0 : (compact ? 6 : 14)),
                     child: words)),
           ]);
-        }));
+        })));
   }
 }
 
@@ -302,19 +312,32 @@ class _Round extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => Semantics(
+  Widget build(BuildContext context) {
+    final isPill = child is TextButton;
+    return Semantics(
       container: true,
       child: DecoratedBox(
-          decoration: BoxDecoration(
-              color: context.colors.surface.withValues(alpha: .86),
-              shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                    color: context.colors.shadow.withValues(alpha: .12),
-                    blurRadius: 10,
-                    offset: const Offset(0, 2))
-              ]),
-          child: SizedBox(width: 48, height: 48, child: Center(child: child))));
+        decoration: BoxDecoration(
+          color: context.colors.surface.withValues(alpha: .86),
+          shape: isPill ? BoxShape.rectangle : BoxShape.circle,
+          borderRadius: isPill ? BorderRadius.circular(24) : null,
+          boxShadow: [
+            BoxShadow(
+              color: context.colors.shadow.withValues(alpha: .12),
+              blurRadius: 10,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: isPill
+            ? ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                child: child,
+              )
+            : SizedBox(width: 48, height: 48, child: Center(child: child)),
+      ),
+    );
+  }
 }
 
 /// A way back on a header.

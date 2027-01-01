@@ -530,12 +530,20 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       ),
       floatingActionButton: !admitted
           ? null
-          : FloatingActionButton(
-              tooltip: compose,
-              backgroundColor: AppTheme.sindoor,
-              foregroundColor: Colors.white,
-              onPressed: _busy ? null : _newMessage,
-              child: const AppIcon(AppGlyph.edit),
+          : Semantics(
+              container: true,
+              button: true,
+              enabled: !_busy,
+              label: compose,
+              onTap: _busy ? null : _newMessage,
+              excludeSemantics: true,
+              child: FloatingActionButton(
+                tooltip: compose,
+                backgroundColor: AppTheme.sindoor,
+                foregroundColor: Colors.white,
+                onPressed: _busy ? null : _newMessage,
+                child: const AppIcon(AppGlyph.edit),
+              ),
             ),
       body: _access == SocialAccess.checking
           ? const LoadingRows.page()
@@ -762,6 +770,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               group
                   ? Container(
@@ -782,7 +791,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   : MemberAvatar(
                       api: widget.apiService,
                       photo: row['partnerPhoto'],
-                      name: title),
+                      name: title,
+                      decorative: true),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
@@ -817,11 +827,15 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               if (!stacked) ...[
                 const SizedBox(width: 8),
                 Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisAlignment: MainAxisAlignment.start,
                   crossAxisAlignment: CrossAxisAlignment.end,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (time != null) time,
+                    if (time != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: time,
+                      ),
                     if (badge != null)
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
