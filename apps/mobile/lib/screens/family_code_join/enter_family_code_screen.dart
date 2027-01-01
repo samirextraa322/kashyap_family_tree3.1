@@ -45,6 +45,7 @@ class EnterFamilyCodeScreen extends StatefulWidget {
 class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
   final _input = TextEditingController();
   final _focus = FocusNode();
+  final _seeTreeKey = GlobalKey();
   late final int _session;
   FamilyCodePreview? _preview;
   bool _busy = false;
@@ -173,6 +174,13 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
       setState(() {
         _preview = preview;
         _busy = false;
+      });
+      // The answer and its button come below the boxes: the keyboard goes and
+      // they are brought into view, so nobody waits at a page that did work.
+      _focus.unfocus();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final found = _seeTreeKey.currentContext;
+        if (found != null) Scrollable.ensureVisible(found, alignment: 1);
       });
       familyCodeJoinStatusPulse.value++;
     } catch (error) {
@@ -357,7 +365,7 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
                       ],
                       _codeBoxes(context),
                       const SizedBox(height: 8),
-                      Text(
+                      if (preview == null) Text(
                         copy(ne: 'कोड लेख्न बाकसहरू थिच्नुहोस्', en: 'Tap the boxes to type'),
                         textAlign: TextAlign.center,
                         style: Theme.of(context).textTheme.bodySmall,
@@ -484,6 +492,7 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
                         ),
                         const SizedBox(height: 22),
                         FamilyPrimaryButton(
+                          key: _seeTreeKey,
                           buttonKey: const Key('fcjoin-see-tree'),
                           label: copy(
                             ne: widget.api.familyPlaces.places.isEmpty ? 'वंशवृक्ष हेर्नुहोस्' : '${preview.familyName(nepali: true)}मा जोडिन अनुरोध गर्नुहोस्',

@@ -74,6 +74,9 @@ class StartChoiceScreen extends StatelessWidget {
                           : theme.textTheme.headlineLarge,
                     ),
                   ),
+                  // With large text the two choices matter more than a
+                  // welcome that repeats them.
+                  if (!largeText) ...[
                   const SizedBox(height: 10),
                   Text(
                     copy(
@@ -84,6 +87,7 @@ class StartChoiceScreen extends StatelessWidget {
                       color: colors.muted,
                     ),
                   ),
+                  ],
                 ],
               ),
             ),

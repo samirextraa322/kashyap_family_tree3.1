@@ -23,6 +23,7 @@ import '../widgets/when_code_waits.dart';
 import 'package:flutter/material.dart';
 import '../models/person.dart';
 import '../services/genealogy_api_service.dart';
+import '../services/relative_invitations.dart';
 import '../theme/app_theme.dart';
 import 'person_detail_screen.dart';
 import 'read_only_tree_screen.dart';
@@ -198,12 +199,24 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
   bool? _needsCode;
   bool _codeAccepted = false;
 
+  /// The invitation this newcomer has said yes to, while nobody has answered.
+  JoinProgress? _asked;
+
   Future<void> _loadNeedsCode() async {
     if (!_canFindFamily) return;
     final session = widget.apiService.pushSessionGeneration;
     final needs = await needsFamilyCode(widget.apiService);
+    JoinProgress? asked;
+    try {
+      asked = await widget.apiService.joinProgress();
+    } catch (_) {
+      // Without an answer the ways in stay as they were.
+    }
     if (mounted && session == widget.apiService.pushSessionGeneration) {
-      setState(() => _needsCode = needs);
+      setState(() {
+        _needsCode = needs;
+        _asked = asked?.status == 'WAITING' ? asked : null;
+      });
     }
   }
 
@@ -532,6 +545,8 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
             _canFindFamily ? null : (_currentMyPersonId ?? _selectedPerson?.id);
       }
     });
+    // It may have been answered or taken back since this was last asked.
+    if (tab == AppTab.tree) unawaited(_loadNeedsCode());
     if (tab == AppTab.tree &&
         _treeId == null &&
         widget.apiService.authToken != null) {
@@ -1267,7 +1282,11 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
             HeritageHeading(
               context.launchText(ne: 'परिवार खोज्नुहोस्', en: 'Find my family'),
               icon: Icons.account_tree_outlined,
-              subtitle: switch (_needsCode) {
+              subtitle: _asked != null
+                  ? context.launchText(
+                      ne: 'हामीले ${_asked!.inviter(true)}लाई सोध्यौं। उहाँले हो भनेपछि तपाईंको परिवार यहाँ खुल्छ।',
+                      en: 'We asked ${_asked!.inviter(false)}. Once they say yes, your family opens here.')
+                  : switch (_needsCode) {
                 null => null,
                 true => NoFamilyYet.why(context),
                 false => context.launchText(
@@ -1284,7 +1303,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                       child: Text(context.launchText(
                           ne: 'पारिवारिक कोड मिल्यो।',
                           en: 'Family code accepted.')))),
-            if (_needsCode == true)
+            if (_needsCode == true && _asked == null)
               Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: NoFamilyYet(
@@ -1299,7 +1318,8 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                           MaterialPageRoute<bool>(
                               builder: (_) => AskToBeAddedScreen(
                                   api: widget.apiService))))),
-            WhenCodeWaits(
+            if (_asked == null)
+              WhenCodeWaits(
                 api: widget.apiService,
                 child: OutlinedButton.icon(
                   key: const Key('family-search-invitation'),
@@ -1325,9 +1345,11 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                     ne: 'वंशवृक्ष हेर्न व्यक्ति छान्नुहोस्।',
                     en: 'Choose a person to start.'),
                 icon: Icons.account_tree_outlined),
-          searchField,
-          const SizedBox(height: 16),
-          ...searchResultWidgets,
+          if (!discovery || _asked == null) ...[
+            searchField,
+            const SizedBox(height: 16),
+            ...searchResultWidgets,
+          ],
             ]),
           ),
         ])));

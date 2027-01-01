@@ -1271,6 +1271,8 @@ class _SignInScreenState extends State<SignInScreen>
           ],
           Expanded(
             child: SingleChildScrollView(
+              // A new key starts each step at the top, with its heading.
+              key: ValueKey('sign-in-page-${_step.name}'),
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               padding: EdgeInsets.fromLTRB(
                 24,

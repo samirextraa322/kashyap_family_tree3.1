@@ -836,6 +836,10 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
               labelText: copy(
                   ne: 'जन्ममिति', en: 'Birth date'),
               hintText: dateTypingHint(context, bs: _calendar == 'BS'),
+              // The example is the help; half of it is no help.
+              hintMaxLines: 3,
+              // Once typed, the box is no taller than what was typed.
+              maintainHintSize: false,
               helper: TypedDateWords(_birth, bs: _calendar == 'BS'),
               suffixIcon: IconButton(
                 key: const Key('onboarding-birth-date-pick'),

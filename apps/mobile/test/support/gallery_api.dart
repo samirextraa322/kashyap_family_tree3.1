@@ -1204,6 +1204,11 @@ class GalleryApi extends GenealogyApiService {
   Future<ChatConnection> openChatConnection() async =>
       GalleryChatConnection(fixture.messagesFor);
 
+  /// The fictional family's answer, for a server that adds its own first steps.
+  static Future<http.Response> answer(
+          GalleryFixture fixture, http.Request request) =>
+      _route(fixture, request);
+
   static Future<http.Response> _route(
     GalleryFixture fixture,
     http.Request request,

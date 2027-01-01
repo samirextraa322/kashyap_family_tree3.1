@@ -603,7 +603,11 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
                           )
                         : FamilyCodeNamesTreeView(
                             nodes: _tree?.nodes ?? const [],
-                            highlightWaitingId: _request.id,
+                            // Somebody who said "this is me" waits on that
+                            // person's place; somebody added waits on their own
+                            // dotted one, which carries the request's id.
+                            highlightWaitingId:
+                                _request.targetPersonId ?? _request.id,
                             bottomPadding: 20,
                             onNodeTap: (node) {
                               ScaffoldMessenger.of(context)
@@ -874,6 +878,9 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
                       children: [
                         Row(
                           children: [
+                            // With large text the words need the whole card.
+                            if (MediaQuery.textScalerOf(context).scale(16) <=
+                                21) ...[
                             FamilyCodeFaceCircle(
                               name: full,
                               toneKey: _request.id,
@@ -881,6 +888,7 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
                               waiting: true,
                             ),
                             const SizedBox(width: 14),
+                            ],
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,

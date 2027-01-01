@@ -614,7 +614,10 @@ class _CommunityScreenState extends State<CommunityScreen>
     final words = filter == CommunityFilter.memories
         ? context.launchText(ne: 'सम्झना लेख्नुहोस्', en: 'Write a memory')
         : context.launchText(ne: 'पोस्ट लेख्नुहोस्', en: 'Write a post');
+    // With large text the floating "Write" lies over this button and does the
+    // same, so only that one is shown.
     if (!_canCompose ||
+        MediaQuery.textScalerOf(context).scale(16) > 21 ||
         filter == CommunityFilter.events ||
         filter == CommunityFilter.help ||
         filter == CommunityFilter.announcements && !_canAnnounce) {
