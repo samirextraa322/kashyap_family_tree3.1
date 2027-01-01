@@ -1033,8 +1033,8 @@ String familyCodeJoinErrorText(Object error, {required bool nepali}) {
           ? 'अस्वीकार फिर्ता लिने सात दिनको समय सकियो।'
           : 'The seven days to undo this refusal have passed.',
       'REQUEST_NOT_DECLINED' => nepali
-          ? 'यो अनुरोध अहिले अस्वीकार गरिएको अवस्थामा छैन।'
-          : 'This request is no longer declined.',
+          ? 'यो अस्वीकार अब फिर्ता लिन मिल्दैन।'
+          : 'This refusal can no longer be undone.',
       'CODE_CLOSED' => nepali
           ? 'पुरानो कोड अब चल्दैन। उहाँले नयाँ कोडबाट अनुरोध गर्नुपर्छ।'
           : 'The old code is no longer available. They need to ask again with a new code.',
