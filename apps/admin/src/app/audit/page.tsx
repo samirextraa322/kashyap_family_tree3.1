@@ -29,6 +29,7 @@ import {
   Alert,
 } from '../../components/ui';
 import { apiFetch } from '../../lib/session';
+import { plainError } from '../../lib/plain-error';
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:3000';
 
@@ -52,11 +53,17 @@ interface IntegrityResult {
   failure?: { reason: string };
 }
 
+const BREAKS: Record<string, string> = {
+  DIGEST_MISMATCH: 'a saved record was changed after it was written',
+  PREDECESSOR_MISMATCH: 'a record is missing or out of order',
+};
+
 export default function AuditPage() {
   const { accessToken, isLoading, user } = useAuth();
   const [items, setItems] = useState<AuditRow[]>([]);
   const [next, setNext] = useState<string | null>(null);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<{ text: string; cursor?: string } | null>(null);
+  const [checkError, setCheckError] = useState('');
   const [busy, setBusy] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [integrity, setIntegrity] = useState<IntegrityResult | null>(null);
@@ -69,10 +76,16 @@ export default function AuditPage() {
     async (cursor?: string) => {
       if (isLoading || !accessToken || !mayOpen('/audit', user?.roles ?? [])) return;
       setBusy(true);
-      setError('');
+      setError(null);
+      // A new search never leaves the rows of the last one standing under it.
+      if (!cursor) {
+        setItems([]);
+        setNext(null);
+      }
       try {
         const q = new URLSearchParams({
-          ...(action ? { action } : {}),
+          // The server matches the exact action name; the list shows it in ordinary words.
+          ...(action.trim() ? { action: action.trim().replace(/\s+/g, '_').toUpperCase() } : {}),
           ...(entity ? { entityId: entity } : {}),
           ...(from ? { from: new Date(from).toISOString() } : {}),
           ...(to ? { to: new Date(to).toISOString() } : {}),
@@ -100,7 +113,7 @@ export default function AuditPage() {
         setItems((prev) => (cursor ? [...prev, ...rows] : rows));
         setNext(nextCursor);
       } catch (e) {
-        setError((e as Error).message);
+        setError({ text: plainError(e), cursor });
       } finally {
         setBusy(false);
       }
@@ -111,7 +124,8 @@ export default function AuditPage() {
   async function verify() {
     if (!accessToken || isLoading) return;
     setBusy(true);
-    setError('');
+    setCheckError('');
+    setIntegrity(null);
     try {
       const r = await apiFetch(`${API}/audit/integrity`, {
         headers: { Authorization: `Bearer ${accessToken}` },
@@ -129,7 +143,7 @@ export default function AuditPage() {
       }
       setIntegrity(data as IntegrityResult);
     } catch (e) {
-      setError((e as Error).message);
+      setCheckError(plainError(e));
     } finally {
       setBusy(false);
     }
@@ -156,12 +170,8 @@ export default function AuditPage() {
         description="Saved audit metadata. Restricted evidence and message bodies are excluded from this view."
       />
 
-      {error && (
-        <ErrorState
-          title="Could not load audit history"
-          message={error}
-          onRetry={() => void load()}
-        />
+      {error && !error.cursor && (
+        <ErrorState title="Could not load audit history" message={error.text} onRetry={() => void load()} />
       )}
 
       <AuditDeliveryPanel key={`${user?.id}:${user?.roles.join(',')}`} />
@@ -179,15 +189,16 @@ export default function AuditPage() {
             </Button>
             {integrity && (
               <p role="status" className="text-sm text-slate-800">
-                <Badge variant={integrity.status === 'VALID' ? 'success' : 'warning'}>
+                <Badge variant={integrity.status === 'VERIFIED' ? 'success' : 'warning'}>
                   {formatEnumLabel(integrity.status)}
                 </Badge>{' '}
                 · {integrity.verifiedRecords} verified records · {integrity.legacyRecords}{' '}
                 historical records unverified
-                {integrity.failure ? ` · ${integrity.failure.reason}` : ''}
+                {integrity.failure ? ` · ${BREAKS[integrity.failure.reason] ?? 'the check found a problem'}` : ''}
               </p>
             )}
           </div>
+          {checkError && <Alert variant="error">The check could not be done. {checkError}</Alert>}
           <p className="text-xs text-slate-600">
             Verification checks the stored chain. Older hashes are preserved and reported
             separately. External backups are required to detect privileged database replacement.
@@ -207,7 +218,7 @@ export default function AuditPage() {
             <Field label="Action" htmlFor="audit-action">
               <Input
                 id="audit-action"
-                placeholder="Search by action"
+                placeholder="e.g. Account suspend"
                 value={action}
                 onChange={(e) => setAction(e.target.value)}
               />
@@ -252,7 +263,7 @@ export default function AuditPage() {
           </CardContent>
         </Card>
       ) : items.length === 0 ? (
-        <EmptyState
+        error ? null : <EmptyState
           icon={Activity}
           title="No audit records match these filters"
           description="Try clearing the action, record ID, or date filters to see recorded events."
@@ -412,6 +423,15 @@ export default function AuditPage() {
             </Table>
           </TableWrapper>
         </>
+      )}
+
+      {/* Said beside the button that was pressed, not at the top of a long page. */}
+      {error?.cursor && (
+        <ErrorState
+          title="Older records could not be loaded"
+          message={error.text}
+          onRetry={() => void load(error.cursor)}
+        />
       )}
 
       {next && (
