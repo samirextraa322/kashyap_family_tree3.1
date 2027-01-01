@@ -279,7 +279,7 @@ class _ShraddhaDayFormState extends State<_ShraddhaDayForm> {
             FilledButton(
               key: const Key('shraddha-save'),
               onPressed: _busy ? null : _save,
-              child: Text(copy(ne: 'सुरक्षित गर्नुहोस्', en: 'Save')),
+              child: Text(copy(ne: 'राख्नुहोस्', en: 'Save')),
             ),
           ],
         ),

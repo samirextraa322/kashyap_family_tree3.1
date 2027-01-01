@@ -1206,7 +1206,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                                   onSignOut: widget.onSignOut,
                                   recordTaken: true),
                               child: Text(copy(
-                                  ne: 'यो तपाईं हो?', en: 'Is this you?')))),
+                                  ne: 'यो तपाईं हुनुहुन्छ?', en: 'Is this you?')))),
                   ]),
             )),
       ],

@@ -647,7 +647,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
             const SizedBox(height: 12),
             if (!calendarSessionCurrent)
               Text(context.launchText(
-                ne: 'कार्यक्रम हेर्न सक्रिय सत्रबाट पात्रो खोल्नुहोस्।',
+                ne: 'कार्यक्रम हेर्न फेरि साइन इन गरेर पात्रो खोल्नुहोस्।',
                 en: 'Open the calendar from your active session to see family events.',
               ))
             else if (_loading) ...[

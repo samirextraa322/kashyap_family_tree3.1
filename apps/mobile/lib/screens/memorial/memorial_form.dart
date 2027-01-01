@@ -396,7 +396,7 @@ class _MemorialFormState extends State<MemorialForm> {
     if (reason.isEmpty) {
       setState(() {
         _submitError = copy(
-          ne: 'परिवार समीक्षकहरूका लागि छोटो टिपोट अनिवार्य छ।',
+          ne: 'जाँच्ने व्यक्तिका लागि छोटो टिपोट लेख्नुहोस्।',
           en: 'Add a short note for family reviewers before sending.',
         );
       });
@@ -629,7 +629,7 @@ class _MemorialFormState extends State<MemorialForm> {
                 ? (_submitting
                     ? copy(ne: 'पठाउँदैछ…', en: 'Sending…')
                     : copy(
-                        ne: 'समीक्षाका लागि पठाउनुहोस्',
+                        ne: 'जाँच्न पठाउनुहोस्',
                         en: 'Send for review',
                       ))
                 : copy(ne: 'अर्को', en: 'Continue'),
@@ -828,7 +828,7 @@ class _TithiStep extends StatelessWidget {
         const SizedBox(height: 8),
         Text(
           copy(
-            ne: 'तपाईंको परिवारमा तिथि मानिन्छ भने थाहा भए अनुसार नै लेख्नुहोस्। परिवार समीक्षकले पुष्टि नगरेसम्म यसलाई अपुष्ट रूपमा देखाइनेछ।',
+            ne: 'परिवारमा तिथि मानिन्छ भने थाहा भएको मात्र लेख्नुहोस्। जाँच्ने व्यक्तिले पक्का नगरेसम्म “पक्का भएको छैन” देखिन्छ।',
             en: 'If your family observes a Tithi, write it exactly as your family knows it. It will be shown as not yet verified until a family reviewer confirms it.',
           ),
           style: Theme.of(context).textTheme.bodySmall,
@@ -1025,7 +1025,7 @@ class _ReviewStep extends StatelessWidget {
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               SoftPill(
-                copy(ne: 'अपुष्ट', en: 'Not yet verified'),
+                copy(ne: 'पक्का भएको छैन', en: 'Not yet verified'),
                 background: context.colors.marigoldSoft,
                 foreground: context.colors.marigoldInk,
               ),
@@ -1076,7 +1076,7 @@ class _ReviewStep extends StatelessWidget {
               en: 'Note for family reviewers',
             ),
             hintText: copy(
-              ne: 'यो जानकारी कहाँबाट प्राप्त भयो छोटकरीमा लेख्नुहोस्',
+              ne: 'यो कुरा कहाँबाट थाहा भयो, छोटकरीमा लेख्नुहोस्',
               en: 'Briefly explain where this information comes from',
             ),
           ),

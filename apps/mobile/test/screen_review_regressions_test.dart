@@ -81,7 +81,7 @@ void main() {
     expect(find.textContaining('३ जना'), findsOneWidget);
     expect(find.textContaining('समूह बनाउने'), findsWidgets);
     expect(find.text('सेभ गर्नुहोस्'), findsNothing);
-    expect(find.text('सुरक्षित गर्नुहोस्'), findsOneWidget);
+    expect(find.text('राख्नुहोस्'), findsOneWidget);
   });
 
   testWidgets('profile actions stack vertically at 1.3x Nepali text on 360px screen',

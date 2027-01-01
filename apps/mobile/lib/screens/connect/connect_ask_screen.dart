@@ -312,7 +312,7 @@ class _ConnectAskScreenState extends State<ConnectAskScreen> {
               FamilyInfoNote(
                 glyph: AppGlyph.lock,
                 text: copy(
-                  ne: 'तपाईंले एक पटक चल्ने कोड पाउनुहुनेछ। जीवनसाथीले सहमति दिएपछि तपाईंले कसले जवाफ दियो भनेर पक्का गर्नुहुन्छ, अनि दुवै परिवारका व्यवस्थापकलाई ७ दिन आपत्ति जनाउने समय हुन्छ।',
+                  ne: 'तपाईंले एक पटक चल्ने कोड पाउनुहुनेछ। जीवनसाथीले हुन्छ भनेपछि कसले जवाफ दियो, पक्का गर्नुहोस्। त्यसपछि दुवै परिवारका व्यवस्थापकले ७ दिनसम्म आपत्ति जनाउन सक्नुहुन्छ।',
                   en: 'You will get a one-time code. After your spouse says yes, you check who answered, and admins of both families have 7 days to object.',
                 ),
               ),

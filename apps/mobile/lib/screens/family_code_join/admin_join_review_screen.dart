@@ -735,7 +735,7 @@ class _AdminJoinReviewScreenState extends State<AdminJoinReviewScreen> {
                     buttonKey: const Key('fcjoin-admin-approve'),
                     label: _busy
                         ? copy(ne: 'पर्खनुहोस्…', en: 'Please wait…')
-                        : copy(ne: 'जोडिने अनुरोध स्वीकृत गर्नुहोस्', en: 'Approve join request'),
+                        : copy(ne: 'स्वीकार गर्नुहोस्', en: 'Approve join request'),
                     onPressed: _busy
                         ? null
                         : () {

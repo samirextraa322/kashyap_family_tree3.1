@@ -486,7 +486,7 @@ class _AnswerForSheetState extends State<AnswerForSheet> {
                                 Text(
                                   copy(
                                     ne: localDigits(
-                                      '${_targets.length} जना देखाइएका छन्। सबै खोज्न पाहुना सूची खोल्नुहोस्।',
+                                      '${context.bsNumber(_targets.length)} जना देखाइएका छन्। सबै खोज्न पाहुना सूची खोल्नुहोस्।',
                                       nepali: true,
                                     ),
                                     en: _targets.length == 1

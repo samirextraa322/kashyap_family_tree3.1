@@ -1,0 +1,102 @@
+file,line,kind,present,proposal,sureness
+services/api/src/modules/auth/email/email-provider.ts,10,WRONG,५ मिनेटमा म्याद सकिन्छ।,५ मिनेटमा म्याद सकिन्छ। यो कोड कसैलाई नदिनुहोस्।,sure
+services/api/src/modules/auth/email/email-provider.ts,14,WRONG,तपाईंको खाता हटाइयो। वंशवृक्षको तथ्याङ्क परिवारको अभिलेखका रूपमा सुरक्षित रहन्छ।,तपाईंको खाता हटाइयो। परिवारको वंशवृक्षमा भएका विवरण रहन्छन्। यो तपाईंले गर्नुभएको होइन भने परिवारका व्यवस्थापकलाई भन्नुहोस्।,sure
+apps/mobile/lib/screens/claim_profile_screen.dart,285,WRONG,के यो तपाईं हो?,के यो तपाईं हुनुहुन्छ?,sure
+apps/mobile/lib/screens/person_search_screen.dart,1209,WRONG,यो तपाईं हो?,यो तपाईं हुनुहुन्छ?,sure
+apps/mobile/lib/widgets/old_account.dart,34,WRONG,यो तपाईं हो?,यो तपाईं हुनुहुन्छ?,sure
+apps/mobile/lib/services/phone_guard.dart,27,WRONG,यो तपाईं नै हो?,यो तपाईं नै हुनुहुन्छ?,sure
+apps/mobile/lib/widgets/invite_relative.dart,711,WRONG,के उहाँ $name नै हो?,के उहाँ $name नै हुनुहुन्छ?,sure
+apps/mobile/lib/screens/connect/connect_detail_screen.dart,605,WRONG,"हो, उहाँ नै हो","हो, उहाँ नै हुनुहुन्छ",sure
+apps/mobile/lib/screens/our_roots_screen.dart,801,WRONG,अहिले तपाईं र जाँच्नेले मात्र देख्छन्।,अहिले तपाईं र जाँच्नेले मात्र देख्नुहुन्छ।,sure
+apps/mobile/lib/screens/our_roots_screen.dart,876,WRONG,अहिले तपाईं र जाँच्नेले मात्र देख्छन्।,अहिले तपाईं र जाँच्नेले मात्र देख्नुहुन्छ।,sure
+services/api/src/modules/notifications/push-text.ts,19,WRONG,नातेदारले तपाईंको परिवारमा कसैलाई थप्न चाहन्छन्। कृपया हेर्नुहोस्।,नातेदार तपाईंको परिवारमा कसैलाई थप्न चाहनुहुन्छ। हेर्नुहोस्।,sure
+services/api/src/modules/notifications/push-text.ts,20,WRONG,नातेदारले तपाईंको परिवारमा कसैलाई थप्न चाहन्छन्। कृपया हेर्नुहोस्।,नातेदार तपाईंको परिवारमा कसैलाई थप्न चाहनुहुन्छ। हेर्नुहोस्।,sure
+apps/mobile/lib/services/native_push_inbox_router.dart,53,WRONG,नातेदारले तपाईंको परिवारमा कसैलाई थप्न चाहन्छन्। कृपया हेर्नुहोस्।,नातेदार तपाईंको परिवारमा कसैलाई थप्न चाहनुहुन्छ। हेर्नुहोस्।,sure
+apps/mobile/lib/screens/event_guests_row.dart,121,WRONG,पाहुनाहरू सुरक्षित भयो।,पाहुनाको सूची राखियो।,sure
+apps/mobile/lib/screens/calendar_recurrence_screen.dart,171,WRONG,सन् २०००–२०९०,हेर्ने साल (सन् २०००–२०९०),sure
+services/api/src/modules/change-requests/diff.service.ts,8,WRONG,स्थिति,जीवित कि दिवंगत,sure
+services/api/src/modules/genealogy/duplicate.service.ts,285,WRONG,लिंग,लिङ्ग,sure
+apps/mobile/lib/screens/home/home_feed_cards.dart,916,WRONG,परिवारका जेष्ठसँग सोध्नुहोस्,परिवारका पाकालाई सोध्नुहोस्,sure
+apps/mobile/lib/screens/home/home_feed_cards.dart,933,WRONG,जेष्ठलाई सोध्नुहोस्,पाकालाई सोध्नुहोस्,sure
+apps/mobile/lib/screens/family_code_join/half_approved_shell.dart,1184,WRONG,English मा हेर्नुहोस्,अङ्ग्रेजीमा हेर्नुहोस्,sure
+apps/mobile/lib/screens/new_family/start_choice_screen.dart,148,INCONSISTENT,"मसँग आफन्तले पठाएको लिंक, कोड वा QR कोड छ।","मसँग आफन्तले पठाएको लिङ्क, कोड वा QR कोड छ।",sure
+apps/mobile/lib/screens/connect/connect_answer_screen.dart,434,INCONSISTENT,पेस्ट गर्नुहोस्,टाँस्नुहोस्,sure
+apps/mobile/lib/screens/home/home_feed_cards.dart,1135,TONE,"आफन्तले समयमै जवाफ दिनुभएन, त्यसैले निम्तोको म्याद सकियो। उहाँलाई फोन गरेर नयाँ निम्तो माग्नुहोस्।",यो निम्तोको म्याद सकियो। आफन्तलाई फोन गरेर नयाँ निम्तो माग्नुहोस्।,sure
+apps/mobile/lib/screens/my_claims_screen.dart,469,TONE,पहिलेको अनुरोध दर्ता भयो कि जाँच्नुहोस्। अर्को अनुरोध पठाउन हतार नगर्नुहोस्।,पहिलेको अनुरोध पुग्यो कि पुगेन जाँच्नुहोस्। त्यसपछि अर्को अनुरोध पठाउन सक्नुहुन्छ।,fairly
+apps/mobile/lib/services/family_book/book_layout.dart,315,TONE,इनको थप परिवार यस पुस्तकमा समावेश छैन।,उहाँका अरू आफन्त यस किताबमा छैनन्।,fairly
+apps/mobile/lib/screens/memorial/memorial_data.dart,213,HARD,"यो अभिलेख अभिलेखित छ, त्यसैले स्मृति पृष्ठ थप्न मिल्दैन।",यो विवरण हटाएर राखिएको छ। अहिले स्मृति पृष्ठ थप्न मिल्दैन।,fairly
+apps/mobile/lib/screens/memorial/memorial_data.dart,263,HARD,कृपया पहिले वंशवृक्षबाट विद्यमान व्यक्ति छान्नुहोस्।,पहिले वंशवृक्षमा भएका व्यक्ति छान्नुहोस्।,sure
+apps/mobile/lib/screens/memorial/memorial_data.dart,268,HARD,परिवार समीक्षकहरूका लागि छोटो टिपोट अनिवार्य छ।,जाँच्ने व्यक्तिका लागि छोटो टिपोट लेख्नुहोस्।,sure
+apps/mobile/lib/screens/memorial/memorial_form.dart,398,HARD,परिवार समीक्षकहरूका लागि छोटो टिपोट अनिवार्य छ।,जाँच्ने व्यक्तिका लागि छोटो टिपोट लेख्नुहोस्।,sure
+apps/mobile/lib/screens/memorial/memorial_form.dart,1063,HARD,यो जानकारी कहाँबाट प्राप्त भयो छोटकरीमा लेख्नुहोस्,"यो कुरा कहाँबाट थाहा भयो, छोटकरीमा लेख्नुहोस्",sure
+apps/mobile/lib/localization/calendar_labels.dart,4,HARD,बाँकी सिर्जना जाँच वा बन्द गर्नुहोस्,पहिलेको प्रयास जाँच्नुहोस् वा बन्द गर्नुहोस्,fairly
+apps/mobile/lib/localization/calendar_labels.dart,8,HARD,कार्यक्रम सुरक्षित भएको पुष्टि भएन। उही कार्यक्रम पुनः प्रयास गर्न सुरक्षित थिच्नुहोस् वा पात्रोको बाँकी सिर्जना पुनः प्रयास बटन थिच्नुहोस्।,कार्यक्रम बन्यो कि बनेन थाहा भएन। फेरि पठाउन “राख्नुहोस्” थिच्नुहोस्। वा पात्रोमा “पहिलेको प्रयास जाँच्नुहोस्” थिच्नुहोस्।,fairly
+apps/mobile/lib/screens/calendar_events_screen.dart,1547,HARD,बाँकी सिर्जना पुनः प्रयास,पहिलेको प्रयास जाँच्नुहोस्,fairly
+apps/mobile/lib/screens/nepali_calendar_screen.dart,650,HARD,कार्यक्रम हेर्न सक्रिय सत्रबाट पात्रो खोल्नुहोस्।,कार्यक्रम हेर्न फेरि साइन इन गरेर पात्रो खोल्नुहोस्।,fairly
+apps/mobile/lib/screens/device_sessions_screen.dart,24,HARD,उपकरण सूची अनुपलब्ध छ।,फोन र यन्त्रको सूची खोल्न सकिएन।,sure
+apps/mobile/lib/screens/device_sessions_screen.dart,26,HARD,सबै सत्र बन्द भएको पुष्टि भएन।,सबै फोन र यन्त्रबाट साइन आउट भयो कि भएन थाहा भएन।,sure
+apps/mobile/lib/screens/chat_screen.dart,2933,HARD,संलग्न फाइल चयन गरियो,फाइल छानियो,sure
+apps/mobile/lib/screens/chat_screen.dart,967,HARD,यो कुराकानीमा पहुँच समाप्त भयो।,अब यो कुराकानी खोल्न मिल्दैन।,sure
+apps/mobile/lib/screens/cultural_content_screen.dart,72,HARD,सांस्कृतिक सामग्री पुनः लोड गर्नुहोस्,कथा र लेख फेरि ल्याउनुहोस्,fairly
+apps/mobile/lib/screens/official_notices_screen.dart,153,HARD,प्रशासनिक सूचनाहरू,व्यवस्थापकका सूचना,fairly
+apps/mobile/lib/screens/community/community_comments_screen.dart,316,HARD,टिप्पणी रिपोर्ट प्रकरणहरू,टिप्पणीका उजुरी,sure
+apps/mobile/lib/screens/community/community_post_card.dart,167,HARD,फोटो प्रशोधन पुनः प्रयास,फोटो फेरि तयार गर्नुहोस्,sure
+apps/mobile/lib/screens/community/community_editors.dart,1340,HARD,पुनः अपलोड गर्नुहोस्,फेरि पठाउनुहोस्,sure
+services/api/src/modules/change-requests/diff.service.ts,17,HARD,शिक्षा,पढाइ,sure
+services/api/src/modules/change-requests/diff.service.ts,19,HARD,जीवनी,जीवनका कुरा,fairly
+services/api/src/modules/genealogy/link.service.ts,253,WRONG,पारिवारिक सम्बन्ध अनुरोध प्रमाणिकरण समीक्षाको लागि पठाइएको छ।,नाता जोड्ने अनुरोध जाँचका लागि पठाइयो।,sure
+services/api/src/modules/notifications/notification-dispatcher.service.ts,1042,WRONG,पारिवारिक सम्बन्ध अनुरोध प्रमाणिकरण समीक्षाको लागि पठाइएको छ।,नाता जोड्ने अनुरोध जाँचका लागि पठाइयो।,sure
+services/api/src/modules/notifications/notification-dispatcher.service.ts,947,HARD,तपाईंको दाबी तह १ बाट सिफारिस भएको छ।,पहिलो जाँचमा तपाईंको अनुरोध अघि बढाउन सिफारिस भयो।,fairly
+services/api/src/modules/notifications/notification-dispatcher.service.ts,952,HARD,दाबीमा संशोधन आवश्यक छ।,तपाईंको अनुरोधमा केही सच्याउनुपर्छ।,sure
+services/api/src/modules/notifications/notification-dispatcher.service.ts,955,TONE,तपाईंको दाबी अस्वीकृत भएको छ।,तपाईंको अनुरोध स्वीकार भएन।,fairly
+services/api/src/modules/notifications/notification-dispatcher.service.ts,962,HARD,दाबी विवादको समीक्षा अपडेट उपलब्ध छ।,अनुरोधबारेको उजुरी जाँचमा नयाँ जानकारी छ।,fairly
+services/api/src/modules/notifications/notification-dispatcher.service.ts,1013,HARD,कार्यक्रम अपडेट उपलब्ध छ।,कार्यक्रममा केही फेरिएको छ।,sure
+services/api/src/modules/calendar/calendar-late-claimer.ts,6,HARD,कार्यक्रम अपडेट उपलब्ध छ।,कार्यक्रममा केही फेरिएको छ।,sure
+services/api/src/modules/notifications/notification-dispatcher.service.ts,1024,HARD,कार्यक्रमको उपस्थितिसम्बन्धी जवाफ अपडेट भएको छ।,कार्यक्रममा आउनेबारेको जवाफ फेरिएको छ।,sure
+services/api/src/modules/notifications/push-text.ts,29,WRONG,तपाईंको अनुरोध फेरि पर्खाइमा छ।,स्वीकृति फिर्ता लिइयो। तपाईंको अनुरोध फेरि पर्खाइमा छ।,sure
+services/api/src/modules/notifications/push-text.ts,38,WRONG,पारिवारिक सम्बन्धको अनुरोध,पारिवारिक सम्बन्धबारे नयाँ जानकारी,sure
+services/api/src/modules/auth/email/email-provider.ts,4,WRONG,वंशज — Verification code,वंशज — पुष्टि कोड,sure
+services/api/src/modules/auth/email/email-provider.ts,13,WRONG,वंशज — Account deleted,वंशज — खाता हटाइयो,sure
+apps/mobile/lib/screens/calendar_recurrence_screen.dart,164,TOO LONG,स्वीकृतिका लागि पठाउनुहोस्,जाँच्न पठाउनुहोस्,fairly
+apps/mobile/lib/screens/family_code_join/add_yourself_screen.dart,372,TOO LONG,व्यवस्थापकलाई अनुरोध पठाउनुहोस्,अनुरोध पठाउनुहोस्,sure
+apps/mobile/lib/screens/family_code_join/admin_join_review_screen.dart,738,TOO LONG,जोडिने अनुरोध स्वीकृत गर्नुहोस्,स्वीकार गर्नुहोस्,fairly
+apps/mobile/lib/screens/person_invitation_screen.dart,230,TOO LONG,निमन्त्रणा स्वीकार गर्नुहोस्,स्वीकार गर्नुहोस्,sure
+apps/mobile/lib/screens/memorial/memorial_form.dart,616,TOO LONG,समीक्षाका लागि पठाउनुहोस्,जाँच्न पठाउनुहोस्,sure
+apps/mobile/lib/localization/calendar_labels.dart,26,TOO LONG,मस्यौदा हटाएर फेरि लोड गर्नुहोस्,लेखेको हटाएर खोल्नुहोस्,fairly
+apps/mobile/lib/localization/account_deletion_labels.dart,16,TOO LONG,"हो, ३० दिनपछि मेरो खाता हटाउनुहोस्",३० दिनपछि हटाउनुहोस्,sure
+apps/mobile/lib/screens/connect/connect_ask_screen.dart,315,TOO LONG,"तपाईंले एक पटक चल्ने कोड पाउनुहुनेछ। जीवनसाथीले सहमति दिएपछि तपाईंले कसले जवाफ दियो भनेर पक्का गर्नुहुन्छ, अनि दुवै परिवारका व्यवस्थापकलाई ७ दिन आपत्ति जनाउने समय हुन्छ।","तपाईंले एक पटक चल्ने कोड पाउनुहुनेछ। जीवनसाथीले हुन्छ भनेपछि कसले जवाफ दियो, पक्का गर्नुहोस्। त्यसपछि दुवै परिवारका व्यवस्थापकले ७ दिनसम्म आपत्ति जनाउन सक्नुहुन्छ।",fairly
+apps/mobile/lib/screens/memorial/memorial_form.dart,815,TOO LONG,तपाईंको परिवारमा तिथि मानिन्छ भने थाहा भए अनुसार नै लेख्नुहोस्। परिवार समीक्षकले पुष्टि नगरेसम्म यसलाई अपुष्ट रूपमा देखाइनेछ।,परिवारमा तिथि मानिन्छ भने थाहा भएको मात्र लेख्नुहोस्। जाँच्ने व्यक्तिले पक्का नगरेसम्म “पक्का भएको छैन” देखिन्छ।,fairly
+apps/mobile/lib/screens/memorial/memorial_form.dart,1012,HARD,अपुष्ट,पक्का भएको छैन,sure
+apps/mobile/lib/screens/memorial/memorial_page.dart,531,INCONSISTENT,अपुष्ट,पक्का भएको छैन,sure
+apps/mobile/lib/screens/authenticator_screen.dart,158,HARD,तपाईंको हालको प्रमाणीकरणकर्ताबाट नयाँ कोड प्रविष्ट गर्नुहोस्। कोड नवीकरण गर्दा वा प्रमाणीकरणकर्ता बदल्दा पुराना रिकभरी कोडहरू अमान्य हुन्छन् र अन्य सत्रहरू साइन आउट हुन्छन्।,अहिले कोड बनाउने एपबाट नयाँ कोड लेख्नुहोस्। नयाँ रिकभरी कोड लिएमा वा कोड बनाउने एप बदलेमा पुराना रिकभरी कोड चल्दैनन्। अरू फोन र यन्त्रबाट पनि साइन आउट हुन्छ।,fairly
+apps/mobile/lib/screens/authenticator_screen.dart,167,HARD,यो सेटअप कुञ्जी आफ्नो प्रमाणीकरणकर्तामा प्रविष्ट गर्नुहोस्। सेटअप १० मिनेटपछि समाप्त हुन्छ।,यो कुञ्जी कोड बनाउने एपमा लेख्नुहोस्। यो काम १० मिनेटभित्र पूरा गर्नुहोस्।,fairly
+apps/mobile/lib/screens/authenticator_screen.dart,157,HARD,प्रमाणीकरणकर्ता व्यवस्थापन,कोड बनाउने एपको सेटिङ,fairly
+apps/mobile/lib/screens/events/answer_for_sheet.dart,489,WRONG,${_targets.length} जना देखाइएका छन्। सबै खोज्न पाहुना सूची खोल्नुहोस्।,${context.bsNumber(_targets.length)} जना देखाइएका छन्। सबै खोज्न पाहुना सूची खोल्नुहोस्।,sure
+apps/mobile/lib/screens/home/several_family_home.dart,985,WRONG,${places.places.length} परिवार,${context.bsNumber(places.places.length)} परिवार,sure
+apps/mobile/lib/localization/chat_group_labels.dart,64,TONE,सर्भरले यो सन्देश स्वीकार गरेन।,यो सन्देश पठाउन मिलेन।,fairly
+apps/mobile/lib/localization/calendar_labels.dart,29,INCONSISTENT,सुरक्षित गर्नुहोस्,राख्नुहोस्,fairly
+apps/mobile/lib/localization/chat_group_labels.dart,8,INCONSISTENT,सुरक्षित गर्नुहोस्,राख्नुहोस्,fairly
+apps/mobile/lib/screens/calendar_audience_picker.dart,479,INCONSISTENT,सुरक्षित गर्नुहोस्,राख्नुहोस्,fairly
+apps/mobile/lib/screens/family_group_screen.dart,1359,INCONSISTENT,सुरक्षित गर्नुहोस्,राख्नुहोस्,fairly
+apps/mobile/lib/screens/personal_profile_onboarding.dart,1016,INCONSISTENT,सुरक्षित गर्नुहोस्,राख्नुहोस्,fairly
+apps/mobile/lib/screens/memorial/shraddha_day_form.dart,282,INCONSISTENT,सुरक्षित गर्नुहोस्,राख्नुहोस्,fairly
+apps/mobile/lib/screens/new_family/first_people_screen.dart,708,INCONSISTENT,सुरक्षित गर्नुहोस्,राख्नुहोस्,fairly
+apps/mobile/lib/screens/branches/branch_detail_screen.dart,1059,INCONSISTENT,सुरक्षित गर्नुहोस्,राख्नुहोस्,fairly
+apps/mobile/lib/localization/chat_group_labels.dart,69,INCONSISTENT,पुनः प्रयास,फेरि प्रयास गर्नुहोस्,sure
+apps/mobile/lib/widgets/profile_photo_editor.dart,261,INCONSISTENT,पुनः प्रयास,फेरि प्रयास गर्नुहोस्,sure
+apps/mobile/lib/widgets/profile_photo_editor.dart,378,INCONSISTENT,पुनः प्रयास,फेरि प्रयास गर्नुहोस्,sure
+apps/mobile/lib/screens/community/community_editors.dart,1042,INCONSISTENT,पुनः प्रयास,फेरि प्रयास गर्नुहोस्,sure
+apps/mobile/lib/screens/community/community_editors.dart,1125,INCONSISTENT,पुनः प्रयास,फेरि प्रयास गर्नुहोस्,sure
+apps/mobile/lib/screens/community/community_editors.dart,1567,INCONSISTENT,पुनः प्रयास,फेरि प्रयास गर्नुहोस्,sure
+apps/mobile/lib/screens/events/event_roster_screen.dart,431,INCONSISTENT,पुनः प्रयास,फेरि प्रयास गर्नुहोस्,sure
+apps/mobile/lib/screens/calendar_events_screen.dart,1581,INCONSISTENT,पुनः प्रयास गर्नुहोस्,फेरि प्रयास गर्नुहोस्,sure
+apps/mobile/lib/screens/kinship_path_sheet.dart,317,INCONSISTENT,फेरि प्रयास,फेरि प्रयास गर्नुहोस्,sure
+apps/mobile/lib/screens/link_requests_screen.dart,1151,INCONSISTENT,फेरि प्रयास,फेरि प्रयास गर्नुहोस्,sure
+apps/mobile/lib/screens/access_invite_screen.dart,1008,INCONSISTENT,फेरि प्रयास,फेरि प्रयास गर्नुहोस्,sure
+apps/mobile/lib/screens/access_invite_screen.dart,1262,INCONSISTENT,फेरि प्रयास,फेरि प्रयास गर्नुहोस्,sure
+apps/mobile/lib/screens/family_book_screen.dart,301,INCONSISTENT,फेरि प्रयास,फेरि प्रयास गर्नुहोस्,sure
+apps/mobile/lib/screens/home/home_feed_slivers.dart,125,INCONSISTENT,फेरि प्रयास,फेरि प्रयास गर्नुहोस्,sure
+apps/mobile/lib/screens/branches/branch_done_screen.dart,82,INCONSISTENT,पूर्ववत् गर्नुहोस्,फिर्ता लिनुहोस्,sure
+apps/mobile/lib/screens/branches/branch_detail_screen.dart,285,INCONSISTENT,पूर्ववत् गर्नुहोस्,फिर्ता लिनुहोस्,sure
+apps/mobile/lib/screens/branches/branch_done_screen.dart,451,INCONSISTENT,पूर्ववत्,फिर्ता लिनुहोस्,sure
+apps/mobile/lib/screens/branches/branch_detail_screen.dart,928,INCONSISTENT,पूर्ववत्,फिर्ता लिनुहोस्,sure

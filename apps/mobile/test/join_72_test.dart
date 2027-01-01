@@ -386,7 +386,7 @@ void main() {
         await open(tester, add(value));
         expect(
             find.text(ne
-                ? 'व्यवस्थापकलाई अनुरोध पठाउनुहोस्'
+                ? 'अनुरोध पठाउनुहोस्'
                 : 'Send request to an admin'),
             findsOneWidget);
         expect(
@@ -407,7 +407,7 @@ void main() {
         await open(tester, admin(value));
         expect(
             find.text(ne
-                ? 'जोडिने अनुरोध स्वीकृत गर्नुहोस्'
+                ? 'स्वीकार गर्नुहोस्'
                 : 'Approve join request'),
             findsOneWidget);
         expect(

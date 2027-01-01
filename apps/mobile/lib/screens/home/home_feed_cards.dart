@@ -913,7 +913,7 @@ class HomeElderQuestionCard extends StatelessWidget {
         ? copy(ne: 'कथा सुनाउनुहोस्', en: 'Tell a story')
         : targetName != null && targetName.isNotEmpty
             ? copy(ne: '$targetName सँग सोध्नुहोस्', en: 'Ask $targetName')
-            : copy(ne: 'परिवारका जेष्ठसँग सोध्नुहोस्', en: 'Ask an elder');
+            : copy(ne: 'घरका ठूलाबडालाई सोध्नुहोस्', en: 'Ask an elder');
     return Container(
       key: ValueKey('feed-elder-question-$questionId'),
       margin: const EdgeInsets.only(bottom: 12),
@@ -930,7 +930,7 @@ class HomeElderQuestionCard extends StatelessWidget {
                 ? copy(ne: 'आज घरमा सोध्नुहोस्', en: 'Ask at home tonight')
                 : story
                     ? copy(ne: 'कथा सुनाउनुहोस्', en: 'Tell a story')
-                    : copy(ne: 'जेष्ठलाई सोध्नुहोस्', en: 'Ask an elder'),
+                    : copy(ne: 'ठूलाबडालाई सोध्नुहोस्', en: 'Ask an elder'),
             style: theme.textTheme.bodySmall?.copyWith(
               color: context.colors.marigoldInk,
               fontWeight: FontWeight.w600,
@@ -1132,7 +1132,7 @@ class HomeUnlinkedSection extends StatelessWidget {
                   Text(
                       onDeclinedSeen == null
                           ? copy(
-                              ne: 'आफन्तले समयमै जवाफ दिनुभएन, त्यसैले निम्तोको म्याद सकियो। उहाँलाई फोन गरेर नयाँ निम्तो माग्नुहोस्।',
+                              ne: 'यो निम्तोको म्याद सकियो। आफन्तलाई फोन गरेर नयाँ निम्तो माग्नुहोस्।',
                               en: 'Your relative did not answer in time, so the invitation ran out. Call them and ask for a new one.')
                           : copy(
                           ne: 'निम्तोबाट जोडिन मिलेन। यो गल्ती जस्तो लागे आफन्तलाई फोन गर्नुहोस् र नयाँ निम्तो माग्नुहोस्।',

@@ -798,7 +798,7 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
         const SizedBox(height: 4),
         Text(
             copy(
-                ne: 'अहिले तपाईं र जाँच्नेले मात्र देख्छन्।',
+                ne: 'अहिले तपाईं र जाँच्ने व्यक्तिले मात्र देख्नुहुन्छ।',
                 en: 'Only you and the checkers see this now.'),
             style: theme.bodySmall),
         Wrap(spacing: 16, children: [
@@ -873,7 +873,7 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
                       ne: 'जाँच्नेले भन्नुभयो: ${article.note}',
                       en: 'The checker says: ${article.note}')
                   : copy(
-                      ne: 'अहिले तपाईं र जाँच्नेले मात्र देख्छन्।',
+                      ne: 'अहिले तपाईं र जाँच्ने व्यक्तिले मात्र देख्नुहुन्छ।',
                       en: 'Only you and the checkers see this now.'),
               style: theme.bodyMedium),
           if (article.sentBack)

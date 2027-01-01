@@ -982,7 +982,7 @@ class _SeveralFamilyHomeState extends State<SeveralFamilyHome>
         final ownName = chosen?.own(usesNepali);
         final countText = localDigits(
           copy(
-            ne: '${places.places.length} परिवार',
+            ne: '${context.bsNumber(places.places.length)} परिवार',
             en: '${places.places.length} families',
           ),
           nepali: usesNepali,

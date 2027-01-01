@@ -1365,7 +1365,7 @@ class _EditFamilyState extends State<_EditFamily> {
               key: const Key('family-edit-save'),
               style: FilledButton.styleFrom(minimumSize: _buttonSize),
               onPressed: _saving || !_current ? null : _save,
-              child: Text(copy(ne: 'सुरक्षित गर्नुहोस्', en: 'Save'))),
+              child: Text(copy(ne: 'राख्नुहोस्', en: 'Save'))),
         ],
       ),
     );

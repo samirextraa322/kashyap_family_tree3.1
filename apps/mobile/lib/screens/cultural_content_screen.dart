@@ -69,7 +69,7 @@ class _CulturalContentScreenState extends State<CulturalContentScreen> {
       ),
       body: PullToRefresh(
         onRefresh: _load,
-        label: copy(ne: 'सांस्कृतिक सामग्री पुनः लोड गर्नुहोस्', en: 'Refresh cultural content'),
+        label: copy(ne: 'कथा र लेख फेरि ल्याउनुहोस्', en: 'Refresh cultural content'),
         child: ListView(physics: const AlwaysScrollableScrollPhysics(), 
         padding: pageInsets(context, const EdgeInsets.fromLTRB(20, 8, 20, 28)),
         children: [

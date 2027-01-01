@@ -282,7 +282,7 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
     return Scaffold(
         appBar: AppBar(
             title: Text(copy(
-                ne: 'के यो तपाईं हो?', en: 'Is this you?'))),
+                ne: 'के यो तपाईं हुनुहुन्छ?', en: 'Is this you?'))),
         body: !current
             ? Center(child: Text(labels['session']!))
             : ListView(padding: pageInsets(context, const EdgeInsets.all(20)), children: [

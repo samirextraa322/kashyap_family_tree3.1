@@ -1009,7 +1009,7 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
         TextButton(
           key: const Key('family-code-retry'),
           onPressed: _loadCodes,
-          child: Text(copy(ne: 'फेरि प्रयास', en: 'Try again')),
+          child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again')),
         ),
       ] else if (_codes.isEmpty)
         Text(copy(
@@ -1263,7 +1263,7 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
                 TextButton(
                   key: const Key('access-invite-retry'),
                   onPressed: () => _load(),
-                  child: Text(copy(ne: 'फेरि प्रयास', en: 'Try again')),
+                  child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again')),
                 ),
               ] else if (_invites.isEmpty)
                 Text(

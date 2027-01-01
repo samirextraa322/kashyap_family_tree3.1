@@ -369,7 +369,7 @@ class _AddYourselfScreenState extends State<AddYourselfScreen> {
                     label: _busy
                         ? copy(ne: 'पठाउँदै…', en: 'Sending…')
                         : copy(
-                            ne: 'व्यवस्थापकलाई अनुरोध पठाउनुहोस्',
+                            ne: 'अनुरोध पठाउनुहोस्',
                             en: 'Send request to an admin',
                           ),
                     onPressed: _busy || _relation == null ? null : _submit,

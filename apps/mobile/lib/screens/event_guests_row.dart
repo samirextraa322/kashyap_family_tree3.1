@@ -118,7 +118,7 @@ class _EventGuestsRowState extends State<EventGuestsRow> {
         Semantics(
             liveRegion: true,
             child: Text(
-                copy(ne: 'पाहुनाहरू सुरक्षित भयो।', en: 'Guests saved.'),
+                copy(ne: 'पाहुनाको सूची राखियो।', en: 'Guests saved.'),
                 style: theme.textTheme.titleSmall)),
       if (_error != null)
         Text(_error!,

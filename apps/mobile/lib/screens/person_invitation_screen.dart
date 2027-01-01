@@ -227,7 +227,7 @@ class _PersonInvitationScreenState extends State<PersonInvitationScreen> {
                     child: Text(_busy
                         ? copy(ne: 'जाँच हुँदैछ…', en: 'Checking…')
                         : copy(
-                            ne: 'निमन्त्रणा स्वीकार गर्नुहोस्',
+                            ne: 'स्वीकार गर्नुहोस्',
                             en: 'Accept invitation'))),
                 TextButton(
                   onPressed: _busy ? null : () => Navigator.maybePop(context),

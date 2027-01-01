@@ -150,7 +150,7 @@ class _OfficialNoticesScreenState extends State<OfficialNoticesScreen> {
     final errorMessage = _errorKey == null ? null : _errorMessage(context, _errorKey!);
     return Scaffold(
       appBar: AppBar(
-        title: Text(copy(ne: 'प्रशासनिक सूचनाहरू', en: 'Official notices')),
+        title: Text(copy(ne: 'व्यवस्थापकका सूचना', en: 'Official notices')),
       ),
       body: !_sameSession
           ? Center(

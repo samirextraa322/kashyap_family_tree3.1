@@ -31,7 +31,7 @@ Future<void> showOldAccountHelp(BuildContext context,
                     children: [
                       Text(
                           recordTaken
-                              ? copy(ne: 'यो तपाईं हो?', en: 'Is this you?')
+                              ? copy(ne: 'यो तपाईं हुनुहुन्छ?', en: 'Is this you?')
                               : copy(
                                   ne: 'पहिले पनि एप चलाउनुभएको थियो?',
                                   en: 'Used the app before?'),

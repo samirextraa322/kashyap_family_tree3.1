@@ -37,7 +37,7 @@ describe('ResendEmailProvider (E5-1)', () => {
     expect(payload).toMatchObject({
       from: 'Bansaj <otp@example.org>',
       to: ['delivered@resend.dev'],
-      subject: 'वंशज — Verification code',
+      subject: 'वंशज — पुष्टि कोड',
     });
     expect(payload.text).toContain('482913');
     expect(payload.text).toContain('Expires in five minutes');

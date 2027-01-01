@@ -24,7 +24,7 @@ Future<bool> unlockPhone(BuildContext context) async {
   var answer = 'none';
   try {
     answer = await _channel.invokeMethod<String>('unlock', {
-          'title': copy(ne: 'यो तपाईं नै हो?', en: 'Is this you?'),
+          'title': copy(ne: 'यो तपाईं नै हुनुहुन्छ?', en: 'Is this you?'),
           'text': copy(
               ne: 'फोनको आफ्नो लक खोल्नुहोस्।', en: 'Unlock with your phone’s own lock.'),
         }) ??

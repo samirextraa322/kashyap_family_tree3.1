@@ -176,7 +176,7 @@ void main() {
     await tester.tap(find.byKey(const Key('first-people-slot-father')));
     await tester.pumpAndSettle();
 
-    expect(find.text('सुरक्षित गर्नुहोस्'), findsOneWidget);
+    expect(find.text('राख्नुहोस्'), findsOneWidget);
     final field = tester.widget<TextField>(
       find.byKey(const Key('first-people-person-input')),
     );
@@ -344,6 +344,6 @@ void main() {
     await tester.tap(find.byKey(const Key('family-send')));
     await tester.pumpAndSettle();
     expect(find.textContaining('उहाँ नै हुनुहुन्छ?'), findsOneWidget);
-    expect(find.text('हो, उहाँ नै हो'), findsOneWidget);
+    expect(find.text('हो, उहाँ नै हुनुहुन्छ'), findsOneWidget);
   });
 }

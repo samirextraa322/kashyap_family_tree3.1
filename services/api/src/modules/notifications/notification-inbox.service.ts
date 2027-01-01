@@ -45,7 +45,7 @@ function linkRequestInboxMessage(action: string): string {
     case 'LINK_REQUEST_COMMITTED':
       return 'पारिवारिक सम्बन्ध अनुरोध पूरा भएको छ। (A family link request was completed)';
     case 'LINK_REQUEST_NEEDS_REVIEW':
-      return 'पारिवारिक सम्बन्ध अनुरोध प्रमाणिकरण समीक्षाको लागि पठाइएको छ। (A family link request was sent for verifier review)';
+      return 'नाता जोड्ने अनुरोध जाँचका लागि पठाइयो। (A family link request was sent for verifier review)';
     case 'LINK_REQUEST_DECLINED':
       return 'पारिवारिक सम्बन्ध अनुरोध अस्वीकार गरिएको छ। (A family link request was declined)';
     case 'LINK_REQUEST_WITHDRAWN':
@@ -60,7 +60,7 @@ function linkRequestInboxMessage(action: string): string {
 }
 
 export const FAMILY_ADD_MESSAGE =
-  'नातेदारले तपाईंको परिवारमा कसैलाई थप्न चाहन्छन्। कृपया हेर्नुहोस्। (A relative wants to add someone to your family. Please check.)';
+  'नातेदार तपाईंको परिवारमा कसैलाई थप्न चाहनुहुन्छ। हेर्नुहोस्। (A relative wants to add someone to your family. Please check.)';
 export const FAMILY_ADD_NOT_RIGHT_MESSAGE =
   'तपाईंको थप अहिले थपिएको छैन। अब परिवारको व्यवस्थापकले हेर्नुहुनेछ। (Your addition is not added yet. A family admin will look at it next.)';
 export const FAMILY_ADD_CONFIRMED_MESSAGE = 'तपाईंको थप पुष्टि भयो। (Your addition was confirmed)';
@@ -227,11 +227,11 @@ export class NotificationInboxService {
         : action === 'CALENDAR_EVENT_DAY_REMINDER' && newValue?.reminderKind === 'EVENING_BEFORE'
           ? 'भोलि बिहान पारिवारिक कार्यक्रम छ। (Tomorrow morning: family ceremony)'
         : ['CALENDAR_EVENT_REMINDER_DUE','CALENDAR_EVENT_DAY_REMINDER'].includes(action) ? 'कार्यक्रमको सम्झना उपलब्ध छ। (An event reminder is available)'
-        : action === 'CALENDAR_EVENT_RSVP_CHANGED' ? 'कार्यक्रमको उपस्थितिसम्बन्धी जवाफ अपडेट भएको छ। (An event attendance response was updated)'
+        : action === 'CALENDAR_EVENT_RSVP_CHANGED' ? 'कार्यक्रममा आउनेबारेको जवाफ फेरिएको छ। (An event attendance response was updated)'
         : action === 'CALENDAR_EVENT_CREATED' ? 'नयाँ पारिवारिक कार्यक्रम थपिएको छ। (A new family event was added)'
         : action === 'CALENDAR_EVENT_RSVP_REMINDER' ? 'कार्यक्रमको जवाफ दिनुहोस्। (Please reply to a family event)'
         : action === 'CALENDAR_EVENT_PHOTOS_ADDED' ? 'कार्यक्रममा नयाँ फोटो थपिए। (New event photos were added)'
-        : 'कार्यक्रम अपडेट उपलब्ध छ। (An event update is available)',
+        : 'कार्यक्रममा केही फेरिएको छ। (An event update is available)',
     };
     if (['DISTANT_SECOND_YES_NEEDED', 'DISTANT_SECOND_YES_ANSWERED', 'UNPLACED_MEMBER_WAITING'].includes(action)) return {
       category: 'WORKFLOW', destination: '/distant-join', message: `${FAMILY_NOTICES[action].ne} (${FAMILY_NOTICES[action].en})`,

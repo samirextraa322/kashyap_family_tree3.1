@@ -166,7 +166,7 @@ describe('Organizer RSVP inbox notice shows who replied without storing it in DB
       const hiddenNotice = hiddenInbox.items.find((item: { action: string }) => item.action === 'CALENDAR_EVENT_RSVP_CHANGED');
       expect(hiddenNotice).toBeDefined();
       expect(hiddenNotice.messageEn).toBe('An event attendance response was updated');
-      expect(hiddenNotice.messageNe).toBe('कार्यक्रमको उपस्थितिसम्बन्धी जवाफ अपडेट भएको छ।');
+      expect(hiddenNotice.messageNe).toBe('कार्यक्रममा आउनेबारेको जवाफ फेरिएको छ।');
       expect(JSON.stringify(hiddenNotice)).not.toContain('Unknown');
       expect(JSON.stringify(hiddenNotice)).not.toContain('Sita');
     } finally {

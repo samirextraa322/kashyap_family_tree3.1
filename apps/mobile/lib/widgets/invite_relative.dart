@@ -708,7 +708,7 @@ class _JoinReplyCardState extends State<JoinReplyCard> {
                 style: theme.bodyMedium),
           ],
           const SizedBox(height: 10),
-          Text(copy(ne: 'के उहाँ $name नै हो?', en: 'Is this $name?'),
+          Text(copy(ne: 'के उहाँ $name नै हुनुहुन्छ?', en: 'Is this $name?'),
               style: theme.titleMedium),
           Text(
               copy(

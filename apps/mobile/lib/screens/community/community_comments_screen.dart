@@ -318,7 +318,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
           if (widget.post['canViewReports'] == true)
             IconButton(
               tooltip: copy(
-                ne: 'टिप्पणी रिपोर्ट प्रकरणहरू',
+                ne: 'टिप्पणीका उजुरी',
                 en: 'Comment report cases',
               ),
               onPressed: () => Navigator.push(

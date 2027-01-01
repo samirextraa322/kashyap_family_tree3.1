@@ -250,7 +250,7 @@ export function neutralLinkInboxMessage(action: string): string {
     case 'LINK_REQUEST_COMMITTED':
       return 'पारिवारिक सम्बन्ध अनुरोध पूरा भएको छ। (A family link request was completed)';
     case 'LINK_REQUEST_NEEDS_REVIEW':
-      return 'पारिवारिक सम्बन्ध अनुरोध प्रमाणिकरण समीक्षाको लागि पठाइएको छ। (A family link request was sent for verifier review)';
+      return 'नाता जोड्ने अनुरोध जाँचका लागि पठाइयो। (A family link request was sent for verifier review)';
     case 'LINK_REQUEST_DECLINED':
       return 'पारिवारिक सम्बन्ध अनुरोध अस्वीकार गरिएको छ। (A family link request was declined)';
     case 'LINK_REQUEST_WITHDRAWN':

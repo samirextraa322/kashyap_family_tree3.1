@@ -705,7 +705,7 @@ class _PersonNameSheetState extends State<_PersonNameSheet> {
                 minimumSize: const Size.fromHeight(52),
               ),
               onPressed: _save,
-              child: Text(copy(ne: 'सुरक्षित गर्नुहोस्', en: 'Save')),
+              child: Text(copy(ne: 'राख्नुहोस्', en: 'Save')),
             ),
             const SizedBox(height: 8),
             if (widget.hasExisting)

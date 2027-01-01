@@ -428,7 +428,7 @@ class _EventRosterScreenState extends State<EventRosterScreen>
                         onPressed: _busy ? null : _load,
                         icon: const Icon(Icons.refresh),
                         label: Text(
-                            copy(ne: 'पुनः प्रयास', en: 'Try again'))),
+                            copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'))),
                   ],
                   if (roster != null) ..._content(context, roster),
                 ],

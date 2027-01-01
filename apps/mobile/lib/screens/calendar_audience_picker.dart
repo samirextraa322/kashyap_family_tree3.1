@@ -476,7 +476,7 @@ class _CalendarAudiencePickerState extends State<CalendarAudiencePicker>
                     if (!checkCalendarSession()) return;
                     Navigator.pop(context, {'personIds': _people.keys.toList()});
                   },
-                  child: Text(copy(ne: 'सुरक्षित गर्नुहोस्', en: 'Save')),
+                  child: Text(copy(ne: 'राख्नुहोस्', en: 'Save')),
                 ),
               ),
             ),

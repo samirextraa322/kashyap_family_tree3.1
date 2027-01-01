@@ -1163,7 +1163,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
                 TextButton(
                     key: const Key('link-retry'),
                     onPressed: _load,
-                    child: Text(copy(ne: 'फेरि प्रयास', en: 'Try again'))),
+                    child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'))),
               ] else if (_incoming.isEmpty &&
                   _outgoing.isEmpty &&
                   _toConfirm.isEmpty)

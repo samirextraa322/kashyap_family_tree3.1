@@ -103,8 +103,8 @@ void main() {
       await tester.ensureVisible(
           find.byKey(const ValueKey('calendar-choose-people')));
       await tester.ensureVisible(
-          find.text(ne ? 'सुरक्षित गर्नुहोस्' : 'Save'));
-      await tester.tap(find.text(ne ? 'सुरक्षित गर्नुहोस्' : 'Save'));
+          find.text(ne ? 'राख्नुहोस्' : 'Save'));
+      await tester.tap(find.text(ne ? 'राख्नुहोस्' : 'Save'));
       await tester.pumpAndSettle();
       await tester.ensureVisible(
           find.byKey(const ValueKey('calendar-choose-people')));

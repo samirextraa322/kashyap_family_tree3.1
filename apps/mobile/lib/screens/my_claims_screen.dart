@@ -466,7 +466,7 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
                         en: 'We could not check if it was sent'),
                     icon: Icons.sync_problem,
                     subtitle: copy(
-                        ne: 'पहिलेको अनुरोध दर्ता भयो कि जाँच्नुहोस्। अर्को अनुरोध पठाउन हतार नगर्नुहोस्।',
+                        ne: 'पहिलेको अनुरोध पुग्यो कि पुगेन जाँच्नुहोस्। त्यसपछि अर्को अनुरोध पठाउन सक्नुहुन्छ।',
                         en: 'Check whether your earlier request was received before sending another.'),
                   ),
                   FilledButton(

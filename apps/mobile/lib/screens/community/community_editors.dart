@@ -1040,7 +1040,7 @@ class _CommunityRevisionScreenState extends State<CommunityRevisionScreen> {
               if (_error != null)
                 TextButton(
                   onPressed: _loading ? null : () => _load(_page),
-                  child: Text(copy(ne: 'पुनः प्रयास', en: 'Retry')),
+                  child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry')),
                 ),
             ],
           ),
@@ -1123,7 +1123,7 @@ class _CommunityModerationHistoryScreenState
                   Text(_error!),
                   TextButton(
                     onPressed: () => _load(_cursor),
-                    child: Text(copy(ne: 'पुनः प्रयास', en: 'Retry')),
+                    child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry')),
                   ),
                 ] else ...[
                   if (_items.isEmpty)
@@ -1338,7 +1338,7 @@ class _CommunityImageEditorState extends State<CommunityImageEditor> {
                           en: 'Submit image for review',
                         )
                       : copy(ne: 'फोटो थप्नुहोस्', en: 'Add photo')
-                  : copy(ne: 'पुनः अपलोड गर्नुहोस्', en: 'Retry image upload'),
+                  : copy(ne: 'फेरि पठाउनुहोस्', en: 'Retry image upload'),
             ),
           ),
         ],
@@ -1565,7 +1565,7 @@ class _CommunityReportEvidenceScreenState
                       before: _before,
                       beforeEscalation: _beforeEscalation,
                     ),
-                    child: Text(copy(ne: 'पुनः प्रयास', en: 'Retry')),
+                    child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry')),
                   ),
                 ],
                 if (_page != null) ...[
@@ -1869,7 +1869,7 @@ class _CommunityReelEditorState extends State<CommunityReelEditor> {
                       ne: 'समीक्षाको लागि पठाउनुहोस्',
                       en: 'Send for moderation',
                     )
-                  : copy(ne: 'पुनः अपलोड गर्नुहोस्', en: 'Retry upload'),
+                  : copy(ne: 'फेरि पठाउनुहोस्', en: 'Retry upload'),
             ),
           ),
           if (!_busy && _uploadId != null)

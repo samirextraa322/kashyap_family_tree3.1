@@ -312,7 +312,7 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
               child: Text(copy(ne: 'सबै पढियो', en: 'Mark all read'))),
           PopupMenuItem(value: () => Navigator.push(context, MaterialPageRoute<void>(
               builder: (_) => OfficialNoticesScreen(apiService: widget.apiService))),
-            child: Text(copy(ne: 'प्रशासनिक सूचनाहरू', en: 'Official notices'))),
+            child: Text(copy(ne: 'व्यवस्थापकका सूचना', en: 'Official notices'))),
           PopupMenuItem(key: const ValueKey('notification-settings'), value: _openSettings,
             child: Text(copy(ne: 'सूचना सेटिङ', en: 'Notification settings'))),
         ]),

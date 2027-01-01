@@ -611,7 +611,7 @@ class _ConnectDetailScreenState extends State<ConnectDetailScreen>
           const SizedBox(height: 18),
           ConnectEqualButtons(
             firstKey: const Key('connect-confirm-yes'),
-            firstLabel: copy(ne: 'हो, उहाँ नै हो', en: 'Yes, that is them'),
+            firstLabel: copy(ne: 'हो, उहाँ नै हुनुहुन्छ', en: 'Yes, that is them'),
             onFirst: (_busy || _lostAnswer)
                 ? null
                 : () => _confirmWhoAnswered(true),

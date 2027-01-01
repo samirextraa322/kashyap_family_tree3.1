@@ -164,7 +164,7 @@ class CommunityPostCard extends StatelessWidget {
           value: CommunityPostMenuAction.retryImage,
           child: Text(
             copy(
-              ne: 'फोटो प्रशोधन पुनः प्रयास',
+              ne: 'फोटो फेरि तयार गर्नुहोस्',
               en: 'Retry image processing',
             ),
           ),

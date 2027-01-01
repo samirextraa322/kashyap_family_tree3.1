@@ -357,7 +357,7 @@ void main() {
         await edit(tester, story);
         await tester.enterText(find.byKey(const ValueKey('calendar-title')), 'Maya — fictional puja updated');
         tester.testTextInput.hide();
-        await _tap(tester, find.widgetWithText(FilledButton, ne ? 'सुरक्षित गर्नुहोस्' : 'Save'));
+        await _tap(tester, find.widgetWithText(FilledButton, ne ? 'राख्नुहोस्' : 'Save'));
         expect(story.writes, 1);
         expect(tester.widget<TextField>(find.byKey(const ValueKey('calendar-title'))).controller!.text, 'Maya — fictional puja updated');
         await Scrollable.ensureVisible(tester.element(find.byKey(const ValueKey('calendar-edit-failure'))), alignment: 0.5);

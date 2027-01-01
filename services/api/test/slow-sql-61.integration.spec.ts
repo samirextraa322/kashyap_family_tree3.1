@@ -511,7 +511,7 @@ describe('SLOW-SQL-61 parity and relative speed', () => {
           );
           await db.query(
             `INSERT INTO notification_inbox(outbox_id,recipient_user_id,family_id,category,action,message,destination,created_at,read_at)
-             VALUES($1,$2,$3,'EVENT','CALENDAR_EVENT_UPDATED','कार्यक्रम अपडेट उपलब्ध छ। (An event update is available)','/calendar',$4,$5)`,
+             VALUES($1,$2,$3,'EVENT','CALENDAR_EVENT_UPDATED','कार्यक्रममा केही फेरिएको छ। (An event update is available)','/calendar',$4,$5)`,
             [oid, reader, familyId, ts, readAt],
           );
         } else if (mod < 7) {

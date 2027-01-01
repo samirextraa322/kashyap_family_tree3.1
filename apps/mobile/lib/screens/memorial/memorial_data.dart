@@ -210,7 +210,7 @@ String memorialErrorMessage(BuildContext context, Object error) {
         );
       case 'PERSON_ARCHIVED':
         return copy(
-          ne: 'यो अभिलेख अभिलेखित छ, त्यसैले स्मृति पृष्ठ थप्न मिल्दैन।',
+          ne: 'यो विवरण हटाएर राखिएको छ। अहिले स्मृति पृष्ठ थप्न मिल्दैन।',
           en: 'This person record is archived and cannot receive a memorial.',
         );
       case 'PERSON_NOT_FOUND':
@@ -260,12 +260,12 @@ String memorialErrorMessage(BuildContext context, Object error) {
         );
       case 'MEMORIAL_PERSON_REQUIRED':
         return copy(
-          ne: 'कृपया पहिले वंशवृक्षबाट विद्यमान व्यक्ति छान्नुहोस्।',
+          ne: 'पहिले वंशवृक्षमा भएका व्यक्ति छान्नुहोस्।',
           en: 'Choose an existing person from the family tree first.',
         );
       case 'JUSTIFICATION_REQUIRED':
         return copy(
-          ne: 'परिवार समीक्षकहरूका लागि छोटो टिपोट अनिवार्य छ।',
+          ne: 'जाँच्ने व्यक्तिका लागि छोटो टिपोट लेख्नुहोस्।',
           en: 'Add a short note for family reviewers before sending.',
         );
       case 'DUPLICATE_CANDIDATE_DETECTED':

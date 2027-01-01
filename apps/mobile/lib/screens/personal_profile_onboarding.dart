@@ -1013,7 +1013,7 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
                                           ne: 'सुरक्षित हुँदैछ…',
                                           en: 'Saving…')
                                       : copy(
-                                          ne: 'सुरक्षित गर्नुहोस्',
+                                          ne: 'राख्नुहोस्',
                                           en: 'Save'))),
                           // Said before anything is typed: a new number or
                           // e-mail has made a new, empty account.

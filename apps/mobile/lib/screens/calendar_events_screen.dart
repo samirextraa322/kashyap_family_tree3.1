@@ -1547,7 +1547,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
               page: _page,
               label: pending
                   ? copy(
-                      ne: 'बाँकी सिर्जना पुनः प्रयास',
+                      ne: 'पहिलेको प्रयास जाँच्नुहोस्',
                       en: 'Retry pending creation')
                   : labels['create']!,
               onPressed: _create),
@@ -1581,7 +1581,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                             FilledButton(
                                 onPressed: _loadEvents,
                                 child: Text(copy(
-                                    ne: 'पुनः प्रयास गर्नुहोस्', en: 'Retry'))),
+                                    ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry'))),
                           ],
                         ),
                       ),

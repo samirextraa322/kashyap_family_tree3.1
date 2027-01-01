@@ -258,7 +258,7 @@ class _ProfilePhotoEditorState extends State<ProfilePhotoEditor> {
                   TextButton(
                     onPressed: _busy ? null : _retry,
                     child: Text(
-                      copy(ne: 'पुनः प्रयास', en: 'Retry processing'),
+                      copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry processing'),
                     ),
                   ),
               ],
@@ -375,7 +375,7 @@ class _ProfilePhotoEditorState extends State<ProfilePhotoEditor> {
                   TextButton(
                     onPressed: _busy ? null : _retry,
                     child: Text(
-                      copy(ne: 'पुनः प्रयास', en: 'Retry processing'),
+                      copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry processing'),
                     ),
                   ),
               ],

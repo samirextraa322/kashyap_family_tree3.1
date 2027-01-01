@@ -312,7 +312,7 @@ class BookBuilder {
     }
 
     if (person.moreNotLoaded) {
-      final note = _t('इनको थप परिवार यस पुस्तकमा समावेश छैन।',
+      final note = _t('उहाँका अरू आफन्त यस किताबमा छैनन्।',
           'More of this family is not included in this book.');
       final height = measure(note, BookStyle.meta, inner);
       rows.add((height + 4, (y) => _text(x, y, inner, note, BookStyle.meta)));

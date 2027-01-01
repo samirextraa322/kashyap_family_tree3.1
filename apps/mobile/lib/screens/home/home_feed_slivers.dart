@@ -122,7 +122,7 @@ class HomeFeedTopBlock extends StatelessWidget {
                 ),
                 TextButton(
                   onPressed: onRetry,
-                  child: Text(copy(ne: 'फेरि प्रयास', en: 'Retry')),
+                  child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry')),
                 ),
               ],
             ),

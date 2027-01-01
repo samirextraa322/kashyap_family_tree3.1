@@ -431,7 +431,7 @@ class _ConnectAnswerFlowScreenState extends State<ConnectAnswerFlowScreen> {
               const SizedBox(height: 10),
               FamilySecondaryButton(
                 buttonKey: const Key('connect-code-paste'),
-                label: copy(ne: 'पेस्ट गर्नुहोस्', en: 'Paste'),
+                label: copy(ne: 'टाँस्नुहोस्', en: 'Paste'),
                 icon: const Icon(Icons.content_paste_outlined, size: 20),
                 onPressed: _busy ? null : _pasteCode,
               ),

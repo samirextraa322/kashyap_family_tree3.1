@@ -298,7 +298,7 @@ class _FamilyBookScreenState extends State<FamilyBookScreen> {
                     action: FilledButton(
                         onPressed: () => _load(start: _start),
                         child: Text(
-                            copy(ne: 'फेरि प्रयास', en: 'Try again')))),
+                            copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again')))),
                 _Stage.ready => _graph!.people.length < 2
                     ? _centre(
                         copy(

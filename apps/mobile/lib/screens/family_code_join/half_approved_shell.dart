@@ -1181,7 +1181,7 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
                   padding: const EdgeInsets.only(bottom: 10),
                   child: FamilySecondaryButton(
                     icon: const Icon(Icons.language, size: 20),
-                    label: copy(ne: 'English मा हेर्नुहोस्', en: 'नेपालीमा हेर्नुहोस्'),
+                    label: copy(ne: 'अङ्ग्रेजीमा हेर्नुहोस्', en: 'नेपालीमा हेर्नुहोस्'),
                     onPressed: () =>
                         widget.onLanguageSelected!(Locale(nepali ? 'en' : 'ne')),
                   ),

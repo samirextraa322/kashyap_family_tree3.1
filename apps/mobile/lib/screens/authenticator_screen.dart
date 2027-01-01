@@ -154,8 +154,8 @@ class _AuthenticatorScreenState extends State<AuthenticatorScreen> {
           ..._recoveryCodes!.map((code) => Text(code)),
           ElevatedButton(onPressed: () { setState(() { _recoveryCodes = null; }); _load(); }, child: Text(copy(ne: 'मैले कोड सुरक्षित राखें — जारी राख्नुहोस्', en: 'I saved the codes — continue'))),
         ] else if (management) ...[
-          Text(copy(ne: 'प्रमाणीकरणकर्ता व्यवस्थापन', en: 'Manage authenticator')),
-          Text(copy(ne: 'तपाईंको हालको प्रमाणीकरणकर्ताबाट नयाँ कोड प्रविष्ट गर्नुहोस्। कोड नवीकरण गर्दा वा प्रमाणीकरणकर्ता बदल्दा पुराना रिकभरी कोडहरू अमान्य हुन्छन् र अन्य सत्रहरू साइन आउट हुन्छन्।', en: 'Enter a fresh code from your current authenticator. Renewing codes or replacing the authenticator invalidates old recovery codes and signs out other sessions.')),
+          Text(copy(ne: 'कोड बनाउने एपको सेटिङ', en: 'Manage authenticator')),
+          Text(copy(ne: 'अहिले कोड बनाउने एपबाट नयाँ कोड लेख्नुहोस्। नयाँ रिकभरी कोड लिएमा वा कोड बनाउने एप बदलेमा पुराना रिकभरी कोड चल्दैनन्। अरू फोन र यन्त्रबाट पनि साइन आउट हुन्छ।', en: 'Enter a fresh code from your current authenticator. Renewing codes or replacing the authenticator invalidates old recovery codes and signs out other sessions.')),
           TextField(controller: _code, autocorrect: false, enableSuggestions: false, keyboardType: TextInputType.number,
             decoration: InputDecoration(labelText: copy(ne: 'हालको प्रमाणीकरणकर्ता कोड', en: 'Current authenticator code')), onChanged: (_) => setState(() {})),
           ElevatedButton(onPressed: _busy || !valid ? null : () => _submit(requestedOperation: 'recovery-codes/renew'), child: Text(copy(ne: 'रिकभरी कोड नवीकरण गर्नुहोस्', en: 'Renew recovery codes'))),
@@ -164,7 +164,7 @@ class _AuthenticatorScreenState extends State<AuthenticatorScreen> {
           if (setup && _secret == null) Text(copy(ne: 'तपाईंको खातामा अतिरिक्त सुरक्षा बन्द छ।', en: 'Extra security is off for your account.')),
           Text(setup ? copy(ne: 'वंशज एपका लागि समय-आधारित प्रमाणीकरणकर्ता सेटअप गर्नुहोस्।', en: 'Set up a time-based authenticator for Bansaj.') : copy(ne: 'जारी राख्न आफ्नो प्रमाणीकरणकर्ता कोड प्रविष्ट गर्नुहोस्।', en: 'Enter your authenticator code to continue.')),
           if (_secret != null) ...[
-            Text(copy(ne: 'यो सेटअप कुञ्जी आफ्नो प्रमाणीकरणकर्तामा प्रविष्ट गर्नुहोस्। सेटअप १० मिनेटपछि समाप्त हुन्छ।', en: 'Enter this setup key in your authenticator. Setup expires after 10 minutes.')),
+            Text(copy(ne: 'यो कुञ्जी कोड बनाउने एपमा लेख्नुहोस्। यो काम १० मिनेटभित्र पूरा गर्नुहोस्।', en: 'Enter this setup key in your authenticator. Setup expires after 10 minutes.')),
             Text(_secret!),
             TextButton(onPressed: _busy ? null : () {
               _code.clear();

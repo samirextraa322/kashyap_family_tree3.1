@@ -528,7 +528,7 @@ class _DeathTithiCard extends StatelessWidget {
                 key: const Key('memorial-tithi-status'),
                 tithi.verified
                     ? copy(ne: 'प्रमाणित', en: 'Verified')
-                    : copy(ne: 'अपुष्ट', en: 'Not yet verified'),
+                    : copy(ne: 'पक्का भएको छैन', en: 'Not yet verified'),
                 background:
                     tithi.verified ? context.colors.surface : context.colors.marigoldSoft,
                 foreground:

@@ -944,22 +944,22 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
       case 'CLAIM_SUBMITTED':
         return 'तपाईंको प्रोफाइल दाबी दर्ता गरिएको छ। (Your profile claim has been submitted)';
       case 'CLAIM_TIER1_VOUCHED':
-        return 'तपाईंको दाबी तह १ बाट सिफारिस भएको छ। (Claim vouched at Tier 1)';
+        return 'पहिलो जाँचमा तपाईंको अनुरोध अघि बढाउन सिफारिस भयो। (Claim vouched at Tier 1)';
       case 'CLAIM_CORRECTION_REQUESTED':
       case 'CLAIM_TIER1_CORRECTION_REQUESTED':
       case 'CLAIM_TIER1_CORRECTION_REQUIRED':
       case 'CLAIM_TIER2_CORRECTION_REQUIRED':
-        return 'दाबीमा संशोधन आवश्यक छ। (Correction requested for your claim)';
+        return 'तपाईंको अनुरोधमा केही सच्याउनुपर्छ। (Correction requested for your claim)';
       case 'CLAIM_TIER1_REJECTED':
       case 'CLAIM_TIER2_REJECTED':
-        return 'तपाईंको दाबी अस्वीकृत भएको छ। (Your claim was rejected)';
+        return 'तपाईंको अनुरोध स्वीकार भएन। (Your claim was rejected)';
       case 'CLAIM_TIER1_ESCALATED':
         return 'तपाईंको दाबी उच्च तहमा पठाइएको छ। (Your claim has been escalated)';
       case 'CLAIM_APPROVED_AND_LINKED':
         return 'बधाई छ! तपाईंको प्रोफाइल दाबी स्वीकृत भई खाता जोडिएको छ। (Profile claim approved and linked)';
       case 'DISPUTE_RESOLVED':
       case 'DISPUTE_DISMISSED':
-        return 'दाबी विवादको समीक्षा अपडेट उपलब्ध छ। (A claim dispute review update is available)';
+        return 'अनुरोधबारेको उजुरी जाँचमा नयाँ जानकारी छ। (A claim dispute review update is available)';
       case 'CLAIM_DISPUTED':
       case 'CLAIM_DISPUTE':
       case 'DISPUTE_FILED':
@@ -1010,7 +1010,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
       case BIRTHDAY_ACTION:
         return BIRTHDAY_MESSAGE;
       case 'CALENDAR_EVENT_UPDATED':
-        return 'कार्यक्रम अपडेट उपलब्ध छ। (An event update is available)';
+        return 'कार्यक्रममा केही फेरिएको छ। (An event update is available)';
       case 'CALENDAR_EVENT_CANCELLED':
         return 'कार्यक्रम रद्द भएको छ। (An event was cancelled)';
       case 'CALENDAR_EVENT_DAY_REMINDER':
@@ -1021,7 +1021,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
       case 'CALENDAR_EVENT_REMINDER_DUE':
         return 'कार्यक्रमको सम्झना उपलब्ध छ। (An event reminder is available)';
       case 'CALENDAR_EVENT_RSVP_CHANGED':
-        return 'कार्यक्रमको उपस्थितिसम्बन्धी जवाफ अपडेट भएको छ। (An event attendance response was updated)';
+        return 'कार्यक्रममा आउनेबारेको जवाफ फेरिएको छ। (An event attendance response was updated)';
       case 'CALENDAR_EVENT_RSVP_REMINDER':
         return 'कार्यक्रमको जवाफ दिनुहोस्। (Please reply to a family event)';
       case 'CALENDAR_EVENT_PHOTOS_ADDED':
@@ -1039,7 +1039,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
       case 'LINK_REQUEST_COMMITTED':
         return 'पारिवारिक सम्बन्ध अनुरोध पूरा भएको छ। (A family link request was completed)';
       case 'LINK_REQUEST_NEEDS_REVIEW':
-        return 'पारिवारिक सम्बन्ध अनुरोध प्रमाणिकरण समीक्षाको लागि पठाइएको छ। (A family link request was sent for verifier review)';
+        return 'नाता जोड्ने अनुरोध जाँचका लागि पठाइयो। (A family link request was sent for verifier review)';
       case 'LINK_REQUEST_DECLINED':
         return 'पारिवारिक सम्बन्ध अनुरोध अस्वीकार गरिएको छ। (A family link request was declined)';
       case 'LINK_REQUEST_WITHDRAWN':

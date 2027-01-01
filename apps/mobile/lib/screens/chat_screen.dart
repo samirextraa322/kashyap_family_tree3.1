@@ -964,7 +964,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
   static const _storageError='\u0000storage',_accessEnded='\u0000accessEnded',_interrupted='\u0000interrupted';
   String _errorText(BuildContext context,String error)=>switch(error){
     _storageError=>chatOutboxLabels(nepali:context.usesNepali)['storage']!,
-    _accessEnded=>context.launchText(ne:'यो कुराकानीमा पहुँच समाप्त भयो।',en:'Conversation access has ended.'),
+    _accessEnded=>context.launchText(ne:'अब यो कुराकानी खोल्न मिल्दैन।',en:'Conversation access has ended.'),
     _interrupted=>context.launchText(ne:'जडान टुट्यो। पुनः जोडिँदैछ…',en:'Connection interrupted. Reconnecting…'),
     _=>error,
   };
@@ -2930,7 +2930,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                         ? const SizedBox.shrink()
                         : Text(
                             _attachment?['fileName'] ??
-                                copy(ne: 'संलग्न फाइल चयन गरियो', en: 'Attachment selected'),
+                                copy(ne: 'फाइल छानियो', en: 'Attachment selected'),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: Theme.of(context).textTheme.bodySmall,

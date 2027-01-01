@@ -282,7 +282,7 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
         ne: '${branchChangeHeadline(context, change)} फिर्ता गरिनेछ। पछि केही फेरिएको भए सर्भरले रोक्नेछ।',
         en: '${branchChangeHeadline(context, change)} will be undone. If something changed since, the server will stop it.',
       ),
-      yesLabel: copy(ne: 'पूर्ववत् गर्नुहोस्', en: 'Undo'),
+      yesLabel: copy(ne: 'फिर्ता लिनुहोस्', en: 'Undo'),
       yesKey: const Key('branch-history-undo-yes'),
     );
     if (!sure || !_current) return;
@@ -925,7 +925,7 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
                             minimumSize: const Size(48, 48),
                           ),
                           onPressed: _busy ? null : () => _undoChange(change),
-                          child: Text(copy(ne: 'पूर्ववत्', en: 'Undo')),
+                          child: Text(copy(ne: 'फिर्ता लिनुहोस्', en: 'Undo')),
                         ),
                       ),
                     ],
@@ -1056,7 +1056,7 @@ class _RenameDialogState extends State<_RenameDialog> {
                 key: const Key('branch-rename-save'),
                 style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
                 onPressed: _save,
-                child: Text(copy(ne: 'सुरक्षित गर्नुहोस्', en: 'Save')),
+                child: Text(copy(ne: 'राख्नुहोस्', en: 'Save')),
               ),
             ],
           ),

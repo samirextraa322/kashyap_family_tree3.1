@@ -142,7 +142,7 @@ void main() {
       await tester.tap(find.text('edit'));
       await tester.pumpAndSettle();
       final save = find.widgetWithText(
-          FilledButton, ne ? 'सुरक्षित गर्नुहोस्' : 'Save');
+          FilledButton, ne ? 'राख्नुहोस्' : 'Save');
       await tester.ensureVisible(save);
       await tester.tap(save);
       await tester.pumpAndSettle();
@@ -172,7 +172,7 @@ void main() {
       await tester.tap(find.text('edit'));
       await tester.pumpAndSettle();
       final save = find.widgetWithText(
-          FilledButton, ne ? 'सुरक्षित गर्नुहोस्' : 'Save');
+          FilledButton, ne ? 'राख्नुहोस्' : 'Save');
       await tester.ensureVisible(save);
       await tester.pumpAndSettle();
       await tester.tap(save);

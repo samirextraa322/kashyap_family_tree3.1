@@ -1327,7 +1327,7 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
                                 }),
                           child: Text(
                               mayChoose
-                                  ? copy(ne: 'हो, उहाँ नै हो', en: 'Yes, that is them')
+                                  ? copy(ne: 'हो, उहाँ नै हुनुहुन्छ', en: 'Yes, that is them')
                                   : copy(
                                       ne: 'हो, थप्नु पर्दैन',
                                       en: 'Yes, leave this one out'),

@@ -282,7 +282,7 @@ export class DuplicateService {
     const fieldsToCompare = [
       { key: 'primaryNameNepali', labelNe: 'नेपाली नाम', labelEn: 'Nepali Name' },
       { key: 'primaryNameEnglish', labelNe: 'अंग्रेजी नाम', labelEn: 'English Name' },
-      { key: 'gender', labelNe: 'लिंग', labelEn: 'Gender' },
+      { key: 'gender', labelNe: 'लिङ्ग', labelEn: 'Gender' },
       { key: 'livingStatus', labelNe: 'स्थिति', labelEn: 'Living Status' },
       { key: 'generation', labelNe: 'पुस्ता', labelEn: 'Generation' },
       { key: 'birthYearBs', labelNe: 'जन्म वर्ष (वि.सं.)', labelEn: 'Birth Year (BS)' },

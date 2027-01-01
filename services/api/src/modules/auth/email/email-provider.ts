@@ -1,17 +1,17 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { Resend } from 'resend';
 
-const OTP_SUBJECT = 'वंशज — Verification code';
+const OTP_SUBJECT = 'वंशज — पुष्टि कोड';
 const SENDER_NAME = 'Bansaj';
 const SEND_TIMEOUT_MS = 10000;
 
 function otpText(code: string): string {
   return 'तपाईंको प्रमाणीकरण कोड / Your verification code: ' + code +
-    '\n५ मिनेटमा म्याद सकिन्छ। / Expires in five minutes. Never share this code.';
+    '\n५ मिनेटमा म्याद सकिन्छ। यो कोड कसैलाई नदिनुहोस्। / Expires in five minutes. Never share this code.';
 }
 
-const DELETION_SUBJECT = 'वंशज — Account deleted';
-const DELETION_TEXT = 'तपाईंको खाता हटाइयो। वंशवृक्षको तथ्याङ्क परिवारको अभिलेखका रूपमा सुरक्षित रहन्छ।' +
+const DELETION_SUBJECT = 'वंशज — खाता हटाइयो';
+const DELETION_TEXT = 'तपाईंको खाता हटाइयो। परिवारको वंशवृक्षमा भएका विवरण रहन्छन्। यो तपाईंले गर्नुभएको होइन भने परिवारका व्यवस्थापकलाई भन्नुहोस्।' +
   '\nYour Bansaj account has been deleted. The family tree record is kept. If this was not you, contact the family administrators.';
 
 export abstract class EmailProvider {

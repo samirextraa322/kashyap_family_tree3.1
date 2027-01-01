@@ -314,7 +314,7 @@ class _KinshipPathSheetState extends State<KinshipPathSheet> {
                 ),
                 action: TextButton(
                   onPressed: _load,
-                  child: Text(copy(ne: 'फेरि प्रयास', en: 'Retry')),
+                  child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry')),
                 ),
               ),
             ] else ...[

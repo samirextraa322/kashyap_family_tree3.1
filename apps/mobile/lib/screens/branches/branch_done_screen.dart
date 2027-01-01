@@ -79,7 +79,7 @@ class _BranchDoneScreenState extends State<BranchDoneScreen> {
         ne: '$name बनाउने काम फिर्ता लिँदा सबै सदस्य पुरानै ठाउँमा फर्कनुहुन्छ।',
         en: 'Undoing $name returns everyone to their previous place.',
       ),
-      yesLabel: copy(ne: 'पूर्ववत् गर्नुहोस्', en: 'Undo'),
+      yesLabel: copy(ne: 'फिर्ता लिनुहोस्', en: 'Undo'),
       yesKey: const Key('branch-done-undo-yes'),
     );
     if (!sure || !_current) return;
@@ -448,7 +448,7 @@ class _UndoCard extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
       ),
       onPressed: busy ? null : onUndo,
-      child: Text(copy(ne: 'पूर्ववत्', en: 'Undo')),
+      child: Text(copy(ne: 'फिर्ता लिनुहोस्', en: 'Undo')),
     );
 
     final textBlock = Column(

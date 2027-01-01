@@ -145,7 +145,7 @@ class StartChoiceScreen extends StatelessWidget {
                       en: 'My family invited me',
                     ),
                     body: copy(
-                      ne: 'मसँग आफन्तले पठाएको लिंक, कोड वा QR कोड छ।',
+                      ne: 'मसँग आफन्तले पठाएको लिङ्क, कोड वा QR कोड छ।',
                       en: 'I have a link, a family code, or a QR code from a relative.',
                     ),
                     onTap: onInvited,

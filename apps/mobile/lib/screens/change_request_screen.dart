@@ -712,7 +712,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                 FilledButton(
                   key: const ValueKey('passing-send-for-review'),
                   onPressed: () => Navigator.pop(dialog, true),
-                  child: Text(copy(ne: 'समीक्षाका लागि पठाउनुहोस्', en: 'Send for review'), textAlign: TextAlign.center)),
+                  child: Text(copy(ne: 'जाँच्न पठाउनुहोस्', en: 'Send for review'), textAlign: TextAlign.center)),
                 TextButton(onPressed: () => Navigator.pop(dialog, false),
                   child: Text(copy(ne: 'रद्द गर्नुहोस्', en: 'Cancel'))),
               ]),
@@ -1649,7 +1649,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                         child: _submitting
                             ? Text(copy(ne: 'पठाउँदैछ…', en: 'Sending…'))
                             : Text(copy(
-                                ne: 'समीक्षाका लागि पठाउनुहोस्',
+                                ne: 'जाँच्न पठाउनुहोस्',
                                 en: 'Send for review')),
                       ),
                     ],
