@@ -75,6 +75,7 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
   String _category = 'DISCUSSION';
   final _photos = <CommunityPickedPhoto>[];
   String? _photoError;
+  int _photoSelection = 0;
   final _removedPhotos = <String>[];
   List<Map> get _existingPhotos => widget.post == null
       ? []
@@ -167,6 +168,9 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
     if (!mounted) return;
     setState(() {
       _targetFamilyId = familyId;
+      _photoSelection++;
+      _photos.clear();
+      _photoError = null;
       _title.clear();
       _content.clear();
       _broughtBack = false;
@@ -293,13 +297,19 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
   }
 
   Future<void> _pickPhoto() async {
+    final selection = _photoSelection;
+    final session = widget.api.pushSessionGeneration;
     final tooBig = context.launchText(
       ne: 'यो फोटो पठाउन मिलेन। ५ MB सम्मको अर्को फोटो छान्नुहोस्।',
       en: 'That photo cannot be sent. Choose one up to 5 MB.',
     );
     try {
       final choice = await CommunityPickedPhoto.pickMany(6 - _photoCount);
-      if (!mounted) return;
+      if (!mounted ||
+          selection != _photoSelection ||
+          session != widget.api.pushSessionGeneration) {
+        return;
+      }
       setState(() {
         _photos.addAll(choice.photos);
         _photoError = choice.message(context);

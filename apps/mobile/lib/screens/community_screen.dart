@@ -750,7 +750,7 @@ class _CommunityScreenState extends State<CommunityScreen>
             method: 'DELETE',
             data: {
               'version': outgoing.version,
-              'assetId': outgoing.removePhotos.first,
+              if (!outgoing.legacyMedia) 'assetId': outgoing.removePhotos.first,
               if (outgoing.data['reason'] != null)
                 'reason': outgoing.data['reason']
             });
@@ -1034,6 +1034,7 @@ class _CommunityScreenState extends State<CommunityScreen>
       final outgoing =
           _Outgoing(result, photos, widget.apiService.captureFamily())
             ..edit = true
+            ..legacyMedia = post['photos'] is! List
             ..postId = '${post['id']}'
             ..version = response['version'] as int?
             ..noticeKey = communitySubmitNoticeKey(response)
@@ -1093,7 +1094,7 @@ class _CommunityScreenState extends State<CommunityScreen>
           method: 'DELETE',
           data: {
             'version': post['version'],
-            'assetId': selected['assetId'],
+            if (post['photos'] is List) 'assetId': selected['assetId'],
             ...result
           },
         );
@@ -1797,6 +1798,7 @@ class _Outgoing {
 
   /// Photos for a post that was there before.
   bool edit = false;
+  bool legacyMedia = false;
   int get remaining => delivery.photos.length - delivery.next;
   CommunityPickedPhoto? get photo =>
       remaining > 0 ? delivery.photos[delivery.next] : null;

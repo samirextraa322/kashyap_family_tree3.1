@@ -143,8 +143,27 @@ class CommunityPhotoDelivery {
                   if (reason != null) 'reason': reason,
                 });
         changed?.call();
-        final result = await api.communityMedia('/posts/$postId/media', owner,
-            method: 'POST', data: body);
+        final dynamic result;
+        try {
+          result = await api.communityMedia('/posts/$postId/media', owner,
+              method: 'POST', data: body);
+        } on ApiRequestException catch (error) {
+          if (error.statusCode == 409) {
+            // Surely not stored: the server looks for this upload id before it
+            // compares versions. Trying again starts from the post as it is now.
+            _bodies.remove(index);
+            try {
+              final now = await api.requestJson('/community/posts/$postId',
+                  boundAccountId: owner);
+              if (now is Map && now['version'] is int) {
+                version = now['version'] as int;
+              }
+            } catch (_) {
+              // The refusal itself is what the writer is told.
+            }
+          }
+          rethrow;
+        }
         if (result is! Map || result['assetId'] is! String) {
           throw const FormatException('Photo upload answer unavailable');
         }
@@ -171,6 +190,11 @@ class CommunityChosenPhotos extends StatelessWidget {
       {super.key, required this.photos, required this.remove});
   final List<CommunityPickedPhoto> photos;
   final ValueChanged<int> remove;
+
+  /// The long side; twice the square, so a wide photo still fills it sharply.
+  static int previewPixels(BuildContext context) =>
+      (176 * MediaQuery.devicePixelRatioOf(context)).ceil();
+
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
         scrollDirection: Axis.horizontal,
@@ -185,7 +209,13 @@ class CommunityChosenPhotos extends StatelessWidget {
                       Positioned.fill(
                           child: ClipRRect(
                               borderRadius: BorderRadius.circular(12),
-                              child: Image.memory(photos[i].bytes,
+                              child: Image(
+                                  // Small in memory, and in its own shape.
+                                  image: ResizeImage(
+                                      MemoryImage(photos[i].bytes),
+                                      width: previewPixels(context),
+                                      height: previewPixels(context),
+                                      policy: ResizeImagePolicy.fit),
                                   fit: BoxFit.cover,
                                   errorBuilder: (_, __, ___) => ColoredBox(
                                       color: context.colors.stone)))),

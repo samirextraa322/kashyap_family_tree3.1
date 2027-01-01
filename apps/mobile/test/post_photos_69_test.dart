@@ -75,7 +75,7 @@ class _Server {
   int? failAt, waitAt;
   final bool loseAnswer, legacy;
   final pending = Completer<http.Response>();
-  bool failed = false;
+  bool failed = false, conflictWhenOld = false;
   int version = 1, posts = 0;
   bool exists = false;
   final photos = <Map<String, dynamic>>[];
@@ -125,7 +125,9 @@ class _Server {
       final body = Map<String, dynamic>.from(jsonDecode(request.body) as Map);
       deletions.add(body);
       expect(body['version'], version);
-      photos.removeWhere((p) => p['assetId'] == body['assetId']);
+      if (legacy && body.containsKey('assetId')) return jsonResponse({}, 400);
+      photos.removeWhere((p) => p['assetId'] ==
+          (body['assetId'] ?? photos.first['assetId']));
       version++;
       return jsonResponse({'version': version});
     }
@@ -137,6 +139,9 @@ class _Server {
       if (replays.containsKey(id)) {
         return jsonResponse(
             {'assetId': replays[id], 'alreadyUploaded': true}, 201);
+      }
+      if (conflictWhenOld && body['version'] != version) {
+        return jsonResponse({}, 409);
       }
       expect(body['version'], version);
       if (photos.length == waitAt) return pending.future;
@@ -287,6 +292,77 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final pending in [false, true]) {
+    testWidgets(
+        'PHOTOS-69 family switch drops ${pending ? 'pending' : 'selected'} photos',
+        (tester) async {
+      final server = _Server();
+      await server.api.familyPlaces.capability(true);
+      await server.api.familyPlaces.acceptDirectory({
+        'families': [
+          {'familyId': 'family-a', 'personId': 'person-a',
+            'nameEnglish': 'Fictional A', 'isActive': true},
+          {'familyId': 'family-b', 'personId': 'person-b',
+            'nameEnglish': 'Fictional B', 'isActive': false},
+        ]
+      });
+      final read = Completer<Map<String, String>>();
+      final started = Completer<void>();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(_channel, (call) async {
+        if (call.method == 'pickPhotos') return ['a'];
+        if (call.method == 'readPhoto') {
+          started.complete();
+          return pending ? read.future :
+              {'mimeType': 'image/png', 'dataBase64': _png};
+        }
+        return null;
+      });
+      addTearDown(() => TestDefaultBinaryMessengerBinding.instance
+          .defaultBinaryMessenger.setMockMethodCallHandler(_channel, null));
+      await pumpSmall(tester, CommunityPostEditor(api: server.api),
+          language: 'en', dark: false, height: 1400);
+      await tester.pumpAndSettle();
+      await _tap(tester, find.byKey(const ValueKey('new-post-add-photo')));
+      expect(started.isCompleted, isTrue);
+      if (!pending) {
+        expect(find.byKey(const ValueKey('new-post-preview')), findsOneWidget);
+      }
+      await _tap(tester, find.byKey(const ValueKey('family-target-family-b')));
+      if (pending) {
+        read.complete({'mimeType': 'image/png', 'dataBase64': _png});
+        await tester.pumpAndSettle();
+      }
+      expect(find.byKey(const ValueKey('new-post-preview')), findsNothing);
+      expect(find.byType(CommunityChosenPhotos), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('PHOTOS-69 six previews bound decoded image memory', (tester) async {
+    final phone = _Phone()..chosen = ['a', 'b', 'c', 'd', 'e', 'f'];
+    phone.install();
+    final photos = (await tester.runAsync(
+            () => CommunityPickedPhoto.pickMany(6)))!
+        .photos;
+    await pumpSmall(tester,
+        Scaffold(body: CommunityChosenPhotos(photos: photos, remove: (_) {})),
+        language: 'en', dark: false);
+    await tester.pumpAndSettle();
+    final context = tester.element(find.byType(CommunityChosenPhotos));
+    final pixels = CommunityChosenPhotos.previewPixels(context);
+    final images = tester.widgetList<Image>(find.byType(Image));
+    expect(images, hasLength(6));
+    for (final image in images) {
+      expect(image.image, isA<ResizeImage>());
+      final resized = image.image as ResizeImage;
+      expect(resized.width, pixels);
+      expect(resized.height, pixels);
+      // Both sides are limits, not a shape: a wide photo is not squashed.
+      expect(resized.policy, ResizeImagePolicy.fit);
+    }
+  });
+
   testWidgets(
       'PHOTOS-69 swipe loads current and next only; reader moves; viewer starts at tapped page and zoom holds page',
       (tester) async {
@@ -376,6 +452,56 @@ void main() {
     expect(server.deletions.single['version'], 2);
     expect(server.uploads.single['version'], 3);
     expect(server.photos.map((p) => p['assetId']), ['old-a', 'asset-1']);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('PHOTOS-69 a post changed meanwhile is refused once, then trying again works',
+      () async {
+    final phone = _Phone()..chosen = ['a'];
+    phone.install();
+    final server = _Server()..exists = true;
+    server.conflictWhenOld = true;
+    final delivery = CommunityPhotoDelivery(
+        (await CommunityPickedPhoto.pickMany(6)).photos)
+      ..version = 1;
+    server.version = 4;
+    Future<void> send() => delivery.send(
+        api: server.api, postId: 'post', owner: 'fictional-author');
+    await expectLater(send(), throwsException);
+    expect(server.photos, isEmpty);
+    await send();
+    expect(server.uploads.map((u) => u['version']), [1, 4]);
+    expect(server.photos, hasLength(1));
+  });
+
+  testWidgets('PHOTOS-69 menu removes legacy media on an old server',
+      (tester) async {
+    final server = _Server(legacy: true)..exists = true;
+    server.photos.add({'assetId': 'old-a'});
+    await pumpSmall(tester, CommunityScreen(apiService: server.api),
+        language: 'en', dark: false, height: 1400);
+    await tester.pumpAndSettle();
+    await _tap(tester, find.byKey(const ValueKey('post-menu-post')));
+    await _tap(tester, find.text('Remove photo'));
+    await _tap(tester, find.text('Remove'));
+    expect(server.deletions.single.containsKey('assetId'), isFalse);
+    expect(server.photos, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('PHOTOS-69 editing removes legacy media on an old server',
+      (tester) async {
+    final server = _Server(legacy: true)..exists = true;
+    server.photos.add({'assetId': 'old-a'});
+    await pumpSmall(tester, CommunityScreen(apiService: server.api),
+        language: 'en', dark: false, height: 1400);
+    await tester.pumpAndSettle();
+    await _tap(tester, find.byKey(const ValueKey('post-menu-post')));
+    await _tap(tester, find.text('Edit'));
+    await _tap(tester, find.text('Remove photo 1'));
+    await _tap(tester, find.text('Save changes'));
+    expect(server.deletions.single.containsKey('assetId'), isFalse);
+    expect(server.photos, isEmpty);
     expect(tester.takeException(), isNull);
   });
 

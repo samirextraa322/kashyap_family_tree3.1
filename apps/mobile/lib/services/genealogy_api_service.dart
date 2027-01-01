@@ -1923,7 +1923,7 @@ class GenealogyApiService {
 
   Future<dynamic> communityMedia(String path,String owner,{String method='GET',Map<String,dynamic>? data}) async {
     final response=await _send(method,Uri.parse('$baseUrl/community$path'),body:data==null?null:json.encode(data),boundAccountId:owner);
-    if(response.statusCode<200||response.statusCode>=300){throw Exception('Community image request failed (${response.statusCode})');}
+    if(response.statusCode<200||response.statusCode>=300){throw ApiRequestException(response.statusCode, 'Community image request failed (${response.statusCode})');}
     return method=='GET'?response:json.decode(response.body);
   }
 

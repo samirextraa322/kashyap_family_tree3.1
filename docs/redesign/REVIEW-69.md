@@ -1,0 +1,20 @@
+# PHOTOS-69 review
+
+Reviewed `55eea896..5987280a`, on `agent/CULTURE-70`; repairs are in the commit that adds this page.
+
+| Fault | How to reach it | Repaired or not |
+| --- | --- | --- |
+| Selected photos cross destination families | Choose photos for family A, switch the composer to B, then send. Words clear but photos previously stayed. A pending picker could also append A's photos after switching to B. | Repaired: clear selected photos on destination change and ignore obsolete picker answers, including answers after an account session change. |
+| Six tiny previews decode six full camera images | Select six large camera photos. The horizontal strip mounts all six full-resolution decodes; e.g. six 4000×3000 RGBA images alone need about 288 MB, in addition to base64 and compressed bytes. | Repaired for the strip: decoded no larger than twice its size on the screen, in the photo's own shape. Base64 and compressed bytes are still retained; this is not a measured total-memory bound. |
+| New app cannot remove an old server's image | Open a post with only `media`, remove the photo in the edit screen or post menu. The previous server rejects the newly added `assetId` request field. | Repaired: retain legacy DELETE body for posts without a `photos` list; targeted removal stays enabled for new-server posts. |
+| Refused upload can remain stuck on an obsolete version | Phone A begins an upload; phone B changes the post first. A was refused on every retry, because its kept upload still named the old version. | Repaired by the manager: on that refusal (409) only, the kept upload is dropped and the post's newest version read, so Try again works. The server looks for an upload id before it compares versions, so a lost answer still repeats unchanged and nothing is stored twice. |
+| New app offers multiple uploads to a single-image server | Choose two photos against the previous server. First succeeds; second conflicts with its single-image restriction. | Not repaired: display/removal compatibility is preserved, but this change has no server capability negotiation for multi-photo writes. |
+| Legacy revision metadata includes unchecked assets | Upload a photo, then change its quarantine status to pending/infected and fetch revisions as author/moderator. New `photos` excludes it, but existing revision `media` still lists it. | Not repaired: predates this diff; download still checks quarantine. |
+
+Static checks: post upload/removal use `visiblePost` with the post row lock; upload checks permissions/version/count again after scanning, and replay precedes the version check. Current `photos` filters removed, non-clean and inactive assets. History is author/moderator-only and intentionally preserves previously removed photos. Migration 178 down ranks current attachments and soft-removes all but the oldest before restoring uniqueness; rollback necessarily removes extra photos from the current view. Neither migration 178 nor server permissions were changed.
+
+Regression tests added in `apps/mobile/test/post_photos_69_test.dart`: selected/pending family switch, six bounded preview decodes, legacy menu removal and legacy edit removal. Before the fixes, their assertions respectively encounter a retained preview, `MemoryImage` instead of bounded `ResizeImage`, and DELETE bodies containing unsupported `assetId`. GPT did not run them; see the manager's line below. Existing callers of the changed preview widget are the post composer and image editor; both belong in manager validation, together with community screen tests.
+
+Validation: `git diff --check` passed. No Flutter, database, typecheck, device or architecture tests run. Not looked at: native picker implementation, actual cheap-phone peak memory, actual screen-reader/gesture behavior, adversarial runtime family/account switching, or modules outside the requested scope. Swipe/zoom/semantics and home warming were read statically only. No commit, push, merge, flag or schema changes.
+
+Manager, 1 Jan 2027: app analyze clean and `post_photos_69_test.dart` 19/19 on the laptop. Not tried on a real phone.
