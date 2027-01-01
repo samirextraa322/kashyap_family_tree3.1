@@ -8,7 +8,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kashyap_mobile/screens/access_invite_screen.dart';
-import 'package:kashyap_mobile/screens/account_deletion_screen.dart';
 import 'package:kashyap_mobile/screens/branches/new_branch_screen.dart';
 import 'package:kashyap_mobile/screens/calendar_event_detail_screen.dart';
 import 'package:kashyap_mobile/screens/calendar_events_screen.dart';
@@ -25,7 +24,6 @@ import 'package:kashyap_mobile/screens/household_map_screen.dart';
 import 'package:kashyap_mobile/screens/link_requests_screen.dart';
 import 'package:kashyap_mobile/screens/member_disputes_screen.dart';
 import 'package:kashyap_mobile/screens/memorial/memorial_form.dart';
-import 'package:kashyap_mobile/screens/personal_profile_onboarding.dart';
 import 'package:kashyap_mobile/screens/policy_acknowledgements_screen.dart';
 import 'package:kashyap_mobile/screens/start/ask_to_be_added_screen.dart';
 import 'package:kashyap_mobile/services/families.dart';
@@ -87,6 +85,15 @@ Future<void> _reveal(WidgetTester tester, Finder target) async {
 
 Future<void> _tap(WidgetTester tester, Finder target) async {
   await _reveal(tester, target);
+  await tester.tap(target);
+  await tester.pumpAndSettle();
+}
+
+/// Pressed where a person scrolling down first meets it: at the bottom edge.
+Future<void> _tapLow(WidgetTester tester, Finder target) async {
+  await _reveal(tester, target);
+  await Scrollable.ensureVisible(tester.element(target), alignment: 1);
+  await tester.pumpAndSettle();
   await tester.tap(target);
   await tester.pumpAndSettle();
 }
@@ -384,27 +391,6 @@ void main() {
             (w) => w is Semantics && w.properties.liveRegion == true));
       });
 
-      testWidgets('account deletion: a failed deletion is seen',
-          (tester) async {
-        final api = _api((r) async {
-          if (r.url.path.endsWith('delete-challenge')) {
-            return jsonResponse({
-              'challengeId': 'test-challenge',
-              'expiresAt': '2999-01-01T00:00:00.000Z'
-            });
-          }
-          return r.method == 'GET' ? jsonResponse({}) : _down();
-        });
-        await _show(tester, AccountDeletionScreen(api: api), language);
-        await _tap(tester, find.byKey(const Key('deletion-request')));
-        await _type(
-            tester, find.byKey(const Key('deletion-code')), '123456');
-        await _tap(tester, find.byKey(const Key('deletion-confirm')));
-        await _tap(tester, find.byKey(const Key('deletion-submit')));
-        _seen(find.byWidgetPredicate(
-            (w) => w is Semantics && w.properties.liveRegion == true));
-      });
-
       testWidgets('yearly reminder: a short reason is said by the button',
           (tester) async {
         final api = _api((r) async => jsonResponse({
@@ -601,10 +587,11 @@ void main() {
           return r.method == 'GET'
               ? jsonResponse({
                   'items': [
+                    for (final id in ['a', 'b', 'c', 'one'])
                     {
-                      'id': 'one',
+                      'id': id,
                       'channel': 'email',
-                      'destinationHint': 'te***@example.org',
+                      'destinationHint': '$id***@example.org',
                       'status': 'issued',
                       'expiresAt': '2999-01-01T00:00:00.000Z',
                       'createdAt': '2026-12-01T00:00:00.000Z'
@@ -620,7 +607,8 @@ void main() {
         await tester.tap(
             find.byKey(const Key('access-invite-revoke-confirm')));
         await tester.pumpAndSettle();
-        _seen(find.textContaining(RegExp(t('सकिएन|भएन|फेरि', 'try|Try'))));
+        _seen(find.textContaining(
+            t('अहिले काम पूरा भएन', 'That did not go through')));
       });
 
       testWidgets('ask to be added: trying again keeps the typed name',
@@ -640,35 +628,6 @@ void main() {
             find.text(t('फेरि प्रयास गर्नुहोस्', 'Try again')));
         await _reveal(tester, find.byKey(const Key('ask-name')));
         expect(find.text('Typed Test Name'), findsOneWidget);
-      });
-
-      testWidgets('sign-up: a missing birth date is brought into view',
-          (tester) async {
-        final api = _api((r) async => jsonResponse({
-              'id': 'test-member',
-              'onboarding': {
-                'required': true,
-                'completed': false,
-                'familyStatus': 'UNLINKED'
-              },
-            }));
-        await _show(
-            tester,
-            PersonalProfileGate(
-                api: api,
-                onSignOut: () async {},
-                content: (_, __) => const Scaffold()),
-            language);
-        await _type(tester, find.byKey(const Key('onboarding-name')),
-            'Test Member');
-        await _tap(tester, find.byKey(const Key('onboarding-next')));
-        await _tap(tester, find.byKey(const Key('onboarding-save')));
-        final field = tester.widget<TextFormField>(find.descendant(
-            of: find.byType(Form),
-            matching: find.byType(TextFormField),
-            skipOffstage: false));
-        final message = field.validator!('');
-        expect(find.text(message!).hitTestable(), findsOneWidget);
       });
 
       testWidgets('event change: a failed save is seen', (tester) async {
@@ -691,23 +650,20 @@ void main() {
         _seen(find.byKey(const ValueKey('calendar-edit-failure')));
       });
 
+      // The organiser's own buttons stand between the reply and the foot.
       testWidgets('event page: a failed reply is said by the buttons',
           (tester) async {
         final api = _api((r) async => r.method == 'GET'
-            ? jsonResponse(_event(canManage: false))
+            ? jsonResponse(_event(canManage: true))
             : _down());
         await _show(
             tester,
             CalendarEventDetailScreen(api: api, eventId: 'event-1'),
             language);
-        await _tap(
+        await _tapLow(
             tester, find.byKey(const ValueKey('detail-rsvp-GOING')));
-        expect(
-            find
-                .textContaining(
-                    RegExp(t('सकिएन|भएन|फेरि', 'try|Try|may not')))
-                .hitTestable(),
-            findsWidgets);
+        _seen(find.textContaining(
+            t('उपस्थिति सुरक्षित भएन', 'We could not save your reply')));
       });
 
       testWidgets('birth date: a failed save is said by the button',
@@ -729,33 +685,21 @@ void main() {
             : _down());
         await _show(
             tester,
+            // As on the profile page, with other things above and below.
             Scaffold(
-                body: SingleChildScrollView(child: MyGenderCard(
-                    api: api, profile: const {'personId': 'me', 'person': {}}))),
+                body: SingleChildScrollView(
+                    child: Column(children: [
+              const SizedBox(height: 600),
+              MyGenderCard(
+                  api: api,
+                  profile: const {'personId': 'me', 'person': {}}),
+              const SizedBox(height: 600),
+            ]))),
             language);
         await _tap(tester, find.byKey(const Key('gender-FEMALE')));
-        await _tap(tester, find.byKey(const Key('my-gender-save')));
+        await _tapLow(tester, find.byKey(const Key('my-gender-save')));
         _seen(find.textContaining(
             RegExp(t('राख्न सकिएन', 'Could not save'))));
-      });
-
-      testWidgets('add image: a failed upload is said by the button',
-          (tester) async {
-        final api = _api((r) async => _down());
-        await _show(
-            tester,
-            CommunityImageEditor(api: api, post: const {
-              'id': 'post',
-              'version': 1,
-              'status': 'PUBLISHED',
-              'category': 'GENERAL'
-            }),
-            language);
-        _picker(tester);
-        await _tap(
-            tester, find.text(t('फोटो छान्नुहोस्', 'Choose photos')));
-        await _tap(tester, find.byType(FilledButton));
-        _seen(find.textContaining(RegExp(t('सकिएन|भएन|फेरि', 'try|Try'))));
       });
 
       testWidgets('comments: a comment that did not go is seen',

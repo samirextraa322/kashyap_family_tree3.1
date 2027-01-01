@@ -140,21 +140,6 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
             ],
           ),
         );
-    Widget errorBox() => Container(
-            margin: const EdgeInsets.only(bottom: 12),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: context.colors.softPeach,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Semantics(
-              liveRegion: true,
-              child: Text(
-                labels[_errorKey]!,
-                style: theme.textTheme.bodyMedium?.copyWith(color: context.colors.accent),
-              ),
-            ),
-          );
     return Scaffold(
       appBar: AppBar(
         title: Text(labels['title']!),
@@ -181,8 +166,22 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
         ),
         const SizedBox(height: 20),
         ],
-        // A failed deletion is said by the delete button, far below.
-        if (_errorKey != null && (_challenge == null || _goes != null || _awaitingDeadline)) errorBox(),
+        if (_errorKey != null)
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: context.colors.softPeach,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                labels[_errorKey]!,
+                style: theme.textTheme.bodyMedium?.copyWith(color: context.colors.accent),
+              ),
+            ),
+          ),
         if (_busy) const Padding(padding: EdgeInsets.only(bottom: 12), child: BusyLine()),
         if (_completed) ...[
           Semantics(liveRegion: true, child: Text(labels['done']!, style: theme.textTheme.bodyLarge)),
@@ -218,7 +217,6 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
             CheckboxListTile(key: const Key('deletion-confirm'), contentPadding: EdgeInsets.zero, value: _confirmed, title: Text(labels['confirm']!),
               onChanged: _busy ? null : (value) { if (_current && !_busy) setState(() => _confirmed = value == true); }),
             const SizedBox(height: 8),
-            if (_errorKey != null) errorBox(),
             ElevatedButton(key: const Key('deletion-submit'), onPressed: _busy || !_confirmed || (_confirmCode == null && _code.text.length != 6) ? null : _delete,
               child: Text(labels['delete']!)),
           ],

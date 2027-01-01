@@ -1287,6 +1287,7 @@ class _CommunityImageEditorState extends State<CommunityImageEditor> {
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
         children: [
           if (_reviewed) const CommunityReviewNote(),
+          if (_error != null) Text(_error!),
           if (_photos.isNotEmpty)
             CommunityChosenPhotos(
                 photos: _photos,
@@ -1322,7 +1323,6 @@ class _CommunityImageEditorState extends State<CommunityImageEditor> {
               ),
             ),
           ),
-          if (_error != null) Text(_error!),
           FilledButton(
             onPressed: _busy ||
                     (_delivery == null &&
