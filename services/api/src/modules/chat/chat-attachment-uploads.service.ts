@@ -10,7 +10,7 @@ import { getMediaHmacSecret } from '../../common/utils/media-hmac.config';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
 import { AuthenticatedUser } from '../auth';
 import { ChatService } from './chat.service';
-import { AccountRateLimiterService } from '../../redis/redis.module';
+import { AccountRateLimiterService, AccountRateLimitException } from '../../redis/redis.module';
 import { MalwareScannerService, ScanResultStatus } from './chat-attachments.service';
 import { CHAT_ATTACHMENT_MAX_BYTES, CHAT_ATTACHMENT_MIME_TYPES, CHAT_AUDIO_MAX_BYTES, CHAT_AUDIO_MIME_TYPE, CHAT_VOICE_MAX_SECONDS, matchesMagicBytes } from './chat-attachment-rules';
 
@@ -139,8 +139,11 @@ export class ChatAttachmentUploadsService {
     const content = textField(body.content, 'Message', 4000), clientMessageId = uuid(body.clientMessageId, 'client message'), intentId = uuid(body.intentId, 'upload');
     const replyToMessageId = body.replyToMessageId === undefined || body.replyToMessageId === null ? null : uuid(body.replyToMessageId, 'reply message');
     const questionId = body.questionId === undefined || body.questionId === null ? null : uuid(body.questionId, 'question');
-    const priorBefore = (await this.db.query<{ id: string }>('SELECT id FROM chat_messages WHERE conversation_id=$1 AND sender_id=$2 AND client_message_id=$3', [conversationId, user.id, clientMessageId])).rows[0];
-    if (!priorBefore) await this.chat.consumeMessageLimit(user.id);
+    let limitError: AccountRateLimitException | undefined;
+    try { await this.chat.consumeMessageLimit(user.id); } catch (error: unknown) {
+      if (!(error instanceof AccountRateLimitException)) throw error;
+      limitError = error;
+    }
     let linked = false;
     const result = await this.db.transaction(async client => {
       await this.chat.assertCanPost(conversationId, user, client);
@@ -160,6 +163,7 @@ export class ChatAttachmentUploadsService {
       }
       if (intent.state !== 'UPLOADED' || !intent.asset_id || intent.bucket !== 'private-chat' || intent.quarantine_status !== 'CLEAN' || intent.retention_status !== 'ACTIVE'
         || intent.created_at.getTime() + ATTACH_WINDOW_HOURS * 3600_000 < Date.now()) throw new ConflictException('Attachment is not ready to send');
+      if (limitError) throw limitError;
       const message = await this.chat.send(conversationId, user, { content, clientMessageId, ...(replyToMessageId ? { replyToMessageId } : {}), ...(questionId ? { questionId } : {}) }, client, intent.mime_type === CHAT_AUDIO_MIME_TYPE);
       await client.query('INSERT INTO chat_message_attachments(message_id,asset_id) VALUES($1,$2)', [message.id, intent.asset_id]);
       await client.query("UPDATE chat_attachment_uploads SET state='ATTACHED' WHERE id=$1", [intentId]);

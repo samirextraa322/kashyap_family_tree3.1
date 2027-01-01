@@ -890,6 +890,7 @@ export class FamilyCodeJoinService {
     actor: AuthenticatedUser,
     rawRequestId: string,
     body: unknown,
+    quotaError?: Error,
   ): Promise<FamilyCodeJoinChatMessageDto> {
     const requestId = uuid(rawRequestId, 'requestId').toLowerCase();
     allowedFields(body, ['text', 'clientMessageId', 'withUserId']);
@@ -903,7 +904,7 @@ export class FamilyCodeJoinService {
     return this.db.transaction(async (tx) => {
       const req = await this.requireActiveWaitingRequest(tx, actor.id, requestId);
       const otherId = await this.resolveAdminCounterpart(tx, req, actor.id, withUserId);
-      return this.writeChatMessage(tx, req, actor.id, otherId, text, clientMessageId, 'REGISTERED_USER');
+      return this.writeChatMessage(tx, req, actor.id, otherId, text, clientMessageId, 'REGISTERED_USER', quotaError);
     });
   }
 
@@ -1389,6 +1390,7 @@ export class FamilyCodeJoinService {
     actor: AuthenticatedUser,
     rawRequestId: string,
     body: unknown,
+    quotaError?: Error,
   ): Promise<FamilyCodeJoinChatMessageDto> {
     const requestId = uuid(rawRequestId, 'requestId').toLowerCase();
     allowedFields(body, ['text', 'clientMessageId']);
@@ -1403,7 +1405,7 @@ export class FamilyCodeJoinService {
       if (req.status !== 'WAITING') {
         throw new ConflictException({ errorCode: 'REQUEST_ALREADY_DECIDED', message: 'This request is no longer waiting' });
       }
-      return this.writeChatMessage(tx, req, actor.id, req.account_id, text, clientMessageId, 'ADMIN');
+      return this.writeChatMessage(tx, req, actor.id, req.account_id, text, clientMessageId, 'ADMIN', quotaError);
     });
   }
 
@@ -1630,6 +1632,7 @@ export class FamilyCodeJoinService {
     text: string,
     clientMessageId: string | null,
     actorRole: string,
+    quotaError?: Error,
   ): Promise<FamilyCodeJoinChatMessageDto> {
     const block = await this.blockState(tx, senderId, recipientId);
     if (block.blocked) {
@@ -1657,6 +1660,15 @@ export class FamilyCodeJoinService {
           [convId, participantId],
         );
       }
+    }
+
+    if (quotaError) {
+      const prior = clientMessageId ? (await tx.query<{ id: string; sender_id: string; message_text: string; created_at: Date }>(
+        'SELECT id,sender_id,message_text,created_at FROM chat_messages WHERE conversation_id=$1 AND sender_id=$2 AND client_message_id=$3',
+        [convId, senderId, clientMessageId],
+      )).rows[0] : undefined;
+      if (!prior) throw quotaError;
+      return { id: prior.id, senderId: prior.sender_id, isMine: true, text: prior.message_text, createdAt: new Date(prior.created_at).toISOString() };
     }
 
     const msg = (await tx.query<{ id: string; sender_id: string; message_text: string; created_at: Date }>(

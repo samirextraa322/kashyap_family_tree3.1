@@ -38,7 +38,7 @@ import {
 } from './chat-everyday';
 import { DerivedEventMemberRow, EventGroupResponse, formatEventGroupTitle, selectEligibleEventMemberIds } from './chat-event-group';
 import { ChatEvents, ChatSignalKind } from './chat-events';
-import { AccountRateLimiterService } from '../../redis/redis.module';
+import { AccountRateLimiterService, AccountRateLimitException } from '../../redis/redis.module';
 import { AnalyticsEventName, LivingStatus, Role } from '@kashyap/contracts';
 import { AnalyticsService } from '../analytics';
 
@@ -714,10 +714,13 @@ export class ChatService {
   const questionId=body.questionId===undefined||body.questionId===null?null:uuid(body.questionId,'question');
   const content=eventId===null?textField(body.content,'Message',4000):body.content===undefined?'':textField(body.content,'Message',4000,0);
   const retry=uuid(body.clientMessageId,'client message');
+  let limitError: AccountRateLimitException | undefined;
+  if(!transactionClient){try{await this.consumeMessageLimit(user.id);}catch(error:unknown){if(!(error instanceof AccountRateLimitException))throw error;limitError=error;}}
   const work=async (client:PoolClient)=>{
    await this.assertCanPost(id,user,client);
    const existing=(await client.query('SELECT id,message_text,event_id,reply_to_message_id,question_id FROM chat_messages WHERE conversation_id=$1 AND sender_id=$2 AND client_message_id=$3',[id,user.id,retry])).rows[0];
    if(existing){if(existing.message_text!==content||(existing.event_id??null)!==eventId||(existing.reply_to_message_id??null)!==replyToMessageId||(existing.question_id??null)!==questionId)throw new ConflictException('A message retry must keep the original content');return {id:existing.id,alreadySent:true,...senderFields(await memberNames(this.db,[user.id],user.id,client),user.id)};}
+   if(limitError)throw limitError;
    if(questionId!==null){
     const q=(await client.query('SELECT id FROM cultural_weekly_questions WHERE id=$1',[questionId])).rows[0];
     if(!q)throw new NotFoundException('Question not found');
@@ -742,8 +745,6 @@ export class ChatService {
    return {...row,alreadySent:false,...senderFields(await memberNames(this.db,[user.id],user.id,client),user.id)};
   };
   if(transactionClient)return work(transactionClient);
-  const existingBefore=(await this.db.query('SELECT id FROM chat_messages WHERE conversation_id=$1 AND sender_id=$2 AND client_message_id=$3',[id,user.id,retry])).rows[0];
-  if(!existingBefore)await this.consumeMessageLimit(user.id);
   const result=await this.db.transaction(work);
   if(!result.alreadySent){
    await this.events?.publish(id,'message','sequence' in result?result.sequence:undefined);

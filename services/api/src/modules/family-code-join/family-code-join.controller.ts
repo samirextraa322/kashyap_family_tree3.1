@@ -12,7 +12,7 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
-import { AccountRateLimiterService } from '../../redis/redis.module';
+import { AccountRateLimiterService, AccountRateLimitException } from '../../redis/redis.module';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
@@ -163,8 +163,12 @@ export class FamilyCodeJoinController {
     @Param('id') id: string,
     @Body() body: unknown,
   ) {
-    await this.rateLimiter?.consume('chatMessages', user.id);
-    return this.service.sendChat(user, id, body);
+    let quotaError: AccountRateLimitException | undefined;
+    try { await this.rateLimiter?.consume('chatMessages', user.id); } catch (error: unknown) {
+      if (!(error instanceof AccountRateLimitException)) throw error;
+      quotaError = error;
+    }
+    return this.service.sendChat(user, id, body, quotaError);
   }
 
   @Post('requests/:id/chat/block')
@@ -245,8 +249,12 @@ export class FamilyCodeJoinController {
     @Param('id') id: string,
     @Body() body: unknown,
   ) {
-    await this.rateLimiter?.consume('chatMessages', user.id);
-    return this.service.adminSendChat(user, id, body);
+    let quotaError: AccountRateLimitException | undefined;
+    try { await this.rateLimiter?.consume('chatMessages', user.id); } catch (error: unknown) {
+      if (!(error instanceof AccountRateLimitException)) throw error;
+      quotaError = error;
+    }
+    return this.service.adminSendChat(user, id, body, quotaError);
   }
 
   @Post('admin/requests/:id/chat/block')

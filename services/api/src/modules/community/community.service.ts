@@ -21,7 +21,7 @@ import { allowedFields, textField, uuid } from '../../common/validation/request-
 import { canSeeReactionCount, communityReactionConfig, storedReactionType } from '../../platform/config/community-reactions';
 import { branchAccess, canModerate, globalAdmin, member } from '../auth/membership.policy';
 import { CommunityAnswersService } from './community-answers.service';
-import { AccountRateLimiterService } from '../../redis/redis.module';
+import { AccountRateLimiterService, AccountRateLimitException } from '../../redis/redis.module';
 import { hiddenForReporterSql, connectedPostSql, inAudienceSql, NO_REASON_GIVEN, postAudience, REPORTS_THAT_HIDE, type NoRelativesReason } from './community-audience';
 
 const POST_CATEGORIES = ['ANNOUNCEMENT', 'DISCUSSION', 'RITUAL', 'ACHIEVEMENT', 'MISSING_PERSON', 'PROPERTY_ROOM', 'ASSISTANCE', 'COMMUNITY_PROGRAM', 'MEMORY'];
@@ -343,10 +343,11 @@ export class CommunityService {
       return { ...this.dto(existing, user, names), alreadyCreated: true };
     };
     try {
-      const existingBefore = clientPostId
-        ? (await this.db.query(`SELECT id FROM community_posts WHERE author_user_id=$1 AND client_post_id=$2 AND deleted_at IS NULL${selectedContentFamilySql('family_id')}`, [user.id, clientPostId])).rows[0]
-        : null;
-      if (!existingBefore) await this.rateLimiter?.consume('posts', user.id);
+      let limitError: AccountRateLimitException | undefined;
+      try { await this.rateLimiter?.consume('posts', user.id); } catch (error: unknown) {
+        if (!(error instanceof AccountRateLimitException)) throw error;
+        limitError = error;
+      }
       return await this.db.transaction(async client => {
         await lockContentActor(client);
         const replayed = await replayExisting(client);
@@ -354,6 +355,7 @@ export class CommunityService {
         if (audience === 'RELATIVES') await this.assertRelatives(user, client);
         const family = await familyForWrite(client, user.id, { familyId, branchId });
         if (body.category === 'ANNOUNCEMENT' && !canModerate(user, branchId, family)) throw new ForbiddenException('Announcements require moderator authority');
+        if (limitError) throw limitError;
         const row = (await client.query(`INSERT INTO community_posts (author_user_id, branch_id, title, content, category, status, client_post_id, audience, family_id, full_members_only${contentSourceColumnsSql()})
           VALUES ($1,$2,$3,$4,$5,'PENDING',$6,$7,$8,$9${contentSourceValueSql('$1')}) RETURNING *`, [user.id, branchId, title, content, body.category, clientPostId, audience, family, fullMembersOnly])).rows[0];
         await this.saveRevision(row, user.id, 'Initial submission', client);
@@ -565,10 +567,11 @@ export class CommunityService {
       return { id: existing.id, postId: id, authorUserId: user.id, ...authorFields(names, user.id), content: existing.content, alreadyCreated: true };
     };
     try {
-      const existingBefore = clientCommentId
-        ? (await this.db.query('SELECT id FROM community_comments WHERE post_id=$1 AND author_user_id=$2 AND client_comment_id=$3 AND deleted_at IS NULL', [id, user.id, clientCommentId])).rows[0]
-        : null;
-      if (!existingBefore) await this.rateLimiter?.consume('comments', user.id);
+      let limitError: AccountRateLimitException | undefined;
+      try { await this.rateLimiter?.consume('comments', user.id); } catch (error: unknown) {
+        if (!(error instanceof AccountRateLimitException)) throw error;
+        limitError = error;
+      }
       return await this.db.transaction(async client => {
         const post = await this.visiblePost(id, user, client);
         const replayed = await replayComment(client);
@@ -577,6 +580,7 @@ export class CommunityService {
         const seesAll = globalAdmin(user) || canModerate(user,post.branch_id,post.family_id);
         if (parent && !(await client.query(`SELECT id FROM community_comments WHERE id=$1 AND post_id=$2 AND deleted_at IS NULL
           AND ($4 OR ${notBlockedSql('$3', 'author_user_id')})`, [parent, id, user.id, seesAll])).rows.length) throw new BadRequestException('Reply must belong to this post');
+        if (limitError) throw limitError;
         const row = (await client.query(`INSERT INTO community_comments(post_id,author_user_id,parent_comment_id,content,client_comment_id${contentSourceColumnsSql()}) VALUES($1,$2,$3,$4,$5${contentSourceValueSql('$2')}) RETURNING id`, [id, user.id, parent, content, clientCommentId])).rows[0];
         await this.audit.recordAuditIntent({ action: 'COMMUNITY_COMMENT_CREATED', entityType: 'community_comment', entityId: row.id, actorId: user.id, newValue: { postId: id } }, client);
         await this.answers?.answered(post, user.id, 'COMMENT', client);

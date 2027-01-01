@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Header, HttpCode, Optional, Param, Post, Query, UseGuards } from '@nestjs/common';
-import { AccountRateLimiterService } from '../../redis/redis.module';
+import { AccountRateLimiterService, AccountRateLimitException } from '../../redis/redis.module';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { assertFamilyDistantJoinEnabled } from '../../platform/config/family-distant-join';
@@ -131,8 +131,12 @@ export class DistantJoinController {
   @Throttle({ default: { limit: 30, ttl: 60000 } })
   @Header('Cache-Control', 'private, no-store')
   async sendUnplacedMyChat(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
-    await this.rateLimiter?.consume('chatMessages', user.id);
-    return this.service.sendUnplacedChat(user, body);
+    let quotaError: AccountRateLimitException | undefined;
+    try { await this.rateLimiter?.consume('chatMessages', user.id); } catch (error: unknown) {
+      if (!(error instanceof AccountRateLimitException)) throw error;
+      quotaError = error;
+    }
+    return this.service.sendUnplacedChat(user, body, undefined, quotaError);
   }
 
   @Post('unplaced/me/chat/block')
@@ -196,8 +200,12 @@ export class DistantJoinController {
   @Throttle({ default: { limit: 30, ttl: 60000 } })
   @Header('Cache-Control', 'private, no-store')
   async adminSendChat(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: unknown) {
-    await this.rateLimiter?.consume('chatMessages', user.id);
-    return this.service.sendUnplacedChat(user, body, id);
+    let quotaError: AccountRateLimitException | undefined;
+    try { await this.rateLimiter?.consume('chatMessages', user.id); } catch (error: unknown) {
+      if (!(error instanceof AccountRateLimitException)) throw error;
+      quotaError = error;
+    }
+    return this.service.sendUnplacedChat(user, body, id, quotaError);
   }
 
   @Post('unplaced/:id/chat/block')

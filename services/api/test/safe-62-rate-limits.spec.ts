@@ -1,4 +1,4 @@
-import { Logger } from '@nestjs/common';
+import { ForbiddenException, Logger } from '@nestjs/common';
 import { HttpAdapterHost } from '@nestjs/core';
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -17,6 +17,7 @@ import {
 } from '../src/platform/config/app-config';
 import { AnalyticsExceptionFilter } from '../src/modules/analytics/analytics-exception.filter';
 import { ChatService } from '../src/modules/chat/chat.service';
+import { ChatAttachmentUploadsService } from '../src/modules/chat/chat-attachment-uploads.service';
 import { CommunityService } from '../src/modules/community/community.service';
 
 const makeConfig = (prefix = 'env-a', overrides: Partial<typeof DEFAULT_ACCOUNT_RATE_LIMITS> = {}) => ({
@@ -102,7 +103,7 @@ describe('SAFE-62 calm per-account rate limits', () => {
     expect(cfg.redisKeyPrefix).toBe('staging-1');
     expect(cfg.rateLimits.chatMessages.limit).toBe(90);
     expect(cfg.rateLimits.chatSockets.limit).toBe(12);
-    expect(cfg.rateLimits.uploads).toEqual({ limit: 120, windowSeconds: 3600 });
+    expect(cfg.rateLimits.uploads).toEqual({ limit: 600, windowSeconds: 3600 });
 
     expect(() => loadAppConfig({ REDIS_KEY_PREFIX: 'bad prefix *' })).toThrow(ConfigValidationError);
     expect(() => loadAppConfig({ RL_POSTS_LIMIT: '0' })).toThrow(ConfigValidationError);
@@ -249,7 +250,7 @@ describe('SAFE-62 calm per-account rate limits', () => {
     });
   });
 
-  it('does not count a retried chat message with the same clientMessageId a second time', async () => {
+  it('SAFE-62 counts before replay reads and allows a stored own retry at quota', async () => {
     const fake = createFakeRedis();
     const limiter = new AccountRateLimiterService(fake.redis, makeConfig('env-a', { chatMessages: { limit: 1, windowSeconds: 60 } }));
     const accountId = '77777777-7777-4777-8777-777777777777';
@@ -290,6 +291,7 @@ describe('SAFE-62 calm per-account rate limits', () => {
 
     const first = await chat.send(convId, user, { content: 'Namaste', clientMessageId });
     expect(first.alreadySent).toBe(false);
+    expect(db.query.mock.calls.filter(call => call.length < 3)).toHaveLength(0);
 
     // Retry with the same clientMessageId succeeds even though the limit of 1 is already used.
     const retry = await chat.send(convId, user, { content: 'Namaste', clientMessageId });
@@ -299,6 +301,95 @@ describe('SAFE-62 calm per-account rate limits', () => {
     await expect(
       chat.send(convId, user, { content: 'Second', clientMessageId: 'aaaaaaaa-1111-4111-8111-111111111111' }),
     ).rejects.toMatchObject({ status: 429, errorCode: 'RATE_LIMIT_CHAT_MESSAGES' });
+  });
+
+  it.each([['posts', 100], ['uploads', 200], ['invitesAndJoins', 200], ['chatSignals', 600]] as const)(
+    'SAFE-62 wedding week permits %s activity (%i requests)', async (bucket, count) => {
+      const fake = createFakeRedis();
+      const limiter = new AccountRateLimiterService(fake.redis, makeConfig());
+      for (let i = 0; i < count; i++) await limiter.consume(bucket, 'fictional-family-editor');
+    },
+  );
+
+  it('SAFE-62 reconnect leases leave room for an unreliable phone', async () => {
+    const fake = createFakeRedis();
+    const limiter = new AccountRateLimiterService(fake.redis, makeConfig());
+    const leases = [];
+    for (let i = 0; i < 20; i++) leases.push(await limiter.acquireSocket('fictional-reconnecting-phone'));
+    expect(leases.every(lease => lease.allowed)).toBe(true);
+    await Promise.all(leases.map(lease => lease.release()));
+  });
+
+  it('SAFE-62 slow Redis has a short deadline and a cooldown before another probe', async () => {
+    jest.useFakeTimers();
+    try {
+      const evalFn = jest.fn(() => new Promise<unknown>(() => undefined));
+      const limiter = new AccountRateLimiterService({ isReady: () => true, eval: evalFn } as never, makeConfig());
+      const first = limiter.consume('posts', 'fictional-first');
+      await jest.advanceTimersByTimeAsync(200);
+      expect(jest.getTimerCount()).toBe(0);
+      await first;
+      await limiter.consume('posts', 'fictional-second');
+      expect(evalFn).toHaveBeenCalledTimes(1);
+      await jest.advanceTimersByTimeAsync(5000);
+      evalFn.mockImplementation(async () => [1, 1000]);
+      await limiter.consume('posts', 'fictional-third');
+      expect(evalFn).toHaveBeenCalledTimes(2);
+    } finally { jest.useRealTimers(); }
+  });
+
+  it('SAFE-62 bounds local socket accounts while Redis is absent', async () => {
+    const limiter = new AccountRateLimiterService({ isReady: () => false } as never, makeConfig());
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const leases = [];
+    for (let i = 0; i < 10002; i++) leases.push(await limiter.acquireSocket(`fictional-${i}`));
+    expect(leases.every(lease => lease.allowed)).toBe(true);
+    expect((limiter as unknown as { localSockets: Map<string, Set<string>> }).localSockets.size).toBeLessThanOrEqual(10000);
+    await Promise.all(leases.map(lease => lease.release()));
+  });
+
+  it('SAFE-62 retains existing local limits when the counter map fills', async () => {
+    const limiter = new AccountRateLimiterService({ isReady: () => false } as never, makeConfig('env-a', { posts: { limit: 1, windowSeconds: 60 } }));
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    await limiter.consume('posts', 'fictional-first');
+    for (let i = 0; i < 9999; i++) await limiter.consume('posts', `fictional-${i}`);
+    await expect(limiter.consume('posts', 'fictional-first')).rejects.toBeInstanceOf(AccountRateLimitException);
+  });
+
+  it('SAFE-62 attachment counts first and checks authorization before reporting quota', async () => {
+    const query = jest.fn().mockResolvedValue({ rows: [] });
+    const consumeMessageLimit = jest.fn().mockRejectedValue(new AccountRateLimitException('chatMessages', 1));
+    const assertCanPost = jest.fn().mockRejectedValue(new ForbiddenException());
+    const db = { query, transaction: async (work: (client: unknown) => Promise<unknown>) => work({ query }) };
+    const service = new ChatAttachmentUploadsService(db as never, { consumeMessageLimit, assertCanPost } as never, {} as never, {} as never);
+    await expect(service.attach('88888888-8888-4888-8888-888888888888', { id: 'fictional' } as never, {
+      content: 'Hello', clientMessageId: '99999999-9999-4999-8999-999999999999', intentId: 'aaaaaaaa-1111-4111-8111-111111111111',
+    })).rejects.toBeInstanceOf(ForbiddenException);
+    expect(consumeMessageLimit).toHaveBeenCalledTimes(1);
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it('SAFE-62 reload recovery accepts only known navigation races and still requires login', () => {
+    const source = readFileSync(join(__dirname, '../../../e2e/login-flow.spec.ts'), 'utf8');
+    const fragment = source.slice(source.indexOf("await page.reload({ waitUntil: 'commit' })"), source.indexOf("test('5. Missing"));
+    const pattern = fragment.match(/!\/(.+)\/\.test\(error.message\)/)?.[1];
+    expect(pattern).toBeDefined();
+    const recoverable = new RegExp(pattern!);
+    expect(recoverable.test('page.reload: Not attached to an active page')).toBe(true);
+    expect(recoverable.test('page.reload: Target page, context or browser has been closed')).toBe(false);
+    expect(fragment.match(/toHaveURL\(url => url.pathname === '\/login'\)/g)).toHaveLength(2);
+  });
+
+  it('SAFE-62 comment replay uses the existing transaction without an extra read', async () => {
+    const query = jest.fn(async () => ({ rows: [] }));
+    const db = { query, transaction: async (work: (client: unknown) => Promise<unknown>) => work({ query: jest.fn(async (sql: string) => ({ rows: sql.includes('FROM community_comments') ? [{ id: 'comment-1', content: 'Hello' }] : [] })) }) };
+    const community = new CommunityService(db as never, {} as never, undefined, undefined, undefined, undefined, undefined,
+      { consume: jest.fn().mockRejectedValue(new AccountRateLimitException('comments', 1)) } as never);
+    jest.spyOn(community, 'visiblePost').mockResolvedValue({ status: 'PUBLISHED' } as never);
+    await expect(community.addComment('11111111-1111-4111-8111-111111111111', { id: 'fictional' } as never, {
+      content: 'Hello', clientCommentId: '22222222-2222-4222-8222-222222222222',
+    })).resolves.toMatchObject({ id: 'comment-1', alreadyCreated: true });
+    expect(query.mock.calls.filter(call => call.length < 3)).toHaveLength(0);
   });
 
   it('sets Retry-After >= 1 header for AccountRateLimitException through AnalyticsExceptionFilter', () => {
@@ -362,7 +453,7 @@ describe('SAFE-62 calm per-account rate limits', () => {
     }
   });
 
-  it('checks community retry idempotency before consuming the posts bucket', async () => {
+  it('SAFE-62 checks post replay in the existing transaction after counting', async () => {
     const fake = createFakeRedis();
     const limiter = new AccountRateLimiterService(fake.redis, makeConfig('env-a', { posts: { limit: 1, windowSeconds: 60 } }));
     const user = { id: 'bbbbbbbb-1111-4111-8111-111111111111', roles: ['VERIFIED_MEMBER'], roleAssignments: [], branchIds: [], personId: null } as never;
@@ -387,5 +478,6 @@ describe('SAFE-62 calm per-account rate limits', () => {
       clientPostId: 'cccccccc-1111-4111-8111-111111111111',
     });
     expect(replayed).toMatchObject({ id: 'post-1', alreadyCreated: true });
+    expect(db.query.mock.calls.filter(call => call.length < 3)).toHaveLength(0);
   });
 });

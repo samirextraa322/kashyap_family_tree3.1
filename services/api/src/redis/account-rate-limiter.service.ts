@@ -102,7 +102,8 @@ export interface SocketLease {
   release: () => Promise<void>;
 }
 
-const REDIS_TIMEOUT_MS = 1000;
+const REDIS_TIMEOUT_MS = 150;
+const REDIS_RETRY_MS = 5000;
 const FALLBACK_WARN_INTERVAL_MS = 60_000;
 const SOCKET_LEASE_TTL_MS = 90_000;
 const MAX_LOCAL_COUNTERS = 10_000;
@@ -156,6 +157,7 @@ export class AccountRateLimiterService {
   private readonly localCounters = new Map<string, LocalEntry>();
   private readonly localSockets = new Map<string, Set<string>>();
   private lastFallbackWarnAt = -Infinity;
+  private redisRetryAt = 0;
 
   constructor(
     private readonly redis: RedisService,
@@ -244,6 +246,10 @@ export class AccountRateLimiterService {
     this.warnFallback();
     let set = this.localSockets.get(key);
     if (!set) {
+      if (this.localSockets.size >= MAX_LOCAL_COUNTERS) {
+        // Keep fallback memory bounded; availability takes priority for newcomers.
+        return { allowed: true, retryAfterSeconds: 0, refresh: async () => undefined, release: async () => undefined };
+      }
       set = new Set<string>();
       this.localSockets.set(key, set);
     }
@@ -294,7 +300,7 @@ export class AccountRateLimiterService {
 
   private incrementLocal(key: string, windowMs: number): { count: number; retryAfterSeconds: number } {
     const now = Date.now();
-    if (this.localCounters.size >= MAX_LOCAL_COUNTERS) {
+    if (!this.localCounters.has(key) && this.localCounters.size >= MAX_LOCAL_COUNTERS) {
       for (const [k, entry] of this.localCounters) {
         if (entry.expiresAt <= now) this.localCounters.delete(k);
       }
@@ -314,10 +320,11 @@ export class AccountRateLimiterService {
   }
 
   private async tryEval(script: string, numKeys: number, ...args: (string | number)[]): Promise<unknown> {
-    if (!this.redis?.isReady()) return undefined;
+    if (!this.redis?.isReady() || Date.now() < this.redisRetryAt) return undefined;
     try {
       return await this.withTimeout(this.redis.eval(script, numKeys, ...args));
     } catch {
+      this.redisRetryAt = Date.now() + REDIS_RETRY_MS;
       return undefined;
     }
   }

@@ -113,14 +113,14 @@ export interface AccountRateLimitsConfig {
 }
 
 export const DEFAULT_ACCOUNT_RATE_LIMITS: Readonly<AccountRateLimitsConfig> = Object.freeze({
-  uploads: { limit: 120, windowSeconds: 3600 },
-  posts: { limit: 30, windowSeconds: 3600 },
+  uploads: { limit: 600, windowSeconds: 3600 },
+  posts: { limit: 120, windowSeconds: 3600 },
   comments: { limit: 120, windowSeconds: 3600 },
   chatMessages: { limit: 60, windowSeconds: 60 },
-  chatSignals: { limit: 180, windowSeconds: 60 },
+  chatSignals: { limit: 3600, windowSeconds: 60 },
   chatGroups: { limit: 20, windowSeconds: 3600 },
-  invitesAndJoins: { limit: 40, windowSeconds: 3600 },
-  chatSockets: { limit: 10 },
+  invitesAndJoins: { limit: 400, windowSeconds: 3600 },
+  chatSockets: { limit: 50 },
 });
 
 /** Resolves the Redis namespace prefix so environments sharing one Redis do not collide. */

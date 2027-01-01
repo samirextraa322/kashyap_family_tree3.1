@@ -1439,6 +1439,7 @@ export class DistantJoinService {
     actor: AuthenticatedUser,
     body: unknown,
     rawUnplacedId?: string,
+    quotaError?: Error,
   ): Promise<UnplacedChatMessageDto> {
     allowedFields(body, rawUnplacedId ? ['text', 'clientMessageId'] : ['text', 'clientMessageId', 'withUserId']);
     const input = body as { text?: unknown; clientMessageId?: unknown; withUserId?: unknown };
@@ -1456,6 +1457,14 @@ export class DistantJoinService {
         forWrite: true,
         createIfMissing: true,
       });
+      if (quotaError) {
+        const prior = clientMessageId ? (await tx.query<{ id: string; sender_id: string; message_text: string; created_at: Date }>(
+          'SELECT id,sender_id,message_text,created_at FROM chat_messages WHERE conversation_id=$1 AND sender_id=$2 AND client_message_id=$3',
+          [resolved.conversationId, actor.id, clientMessageId],
+        )).rows[0] : undefined;
+        if (!prior) throw quotaError;
+        return { id: prior.id, senderId: prior.sender_id, isMine: true, text: prior.message_text, createdAt: iso(prior.created_at) };
+      }
       const inserted = (await tx.query<{ id: string; sender_id: string; message_text: string; created_at: Date }>(
         `INSERT INTO chat_messages (conversation_id, sender_id, message_text, client_message_id)
          VALUES ($1, $2, $3, COALESCE($4::uuid, uuid_generate_v4()))
