@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'family_group_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
@@ -43,25 +44,29 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
   List<dynamic> _items=[];
   String? _cursor,_error;
   bool _loading=true,_busy=false;
+  bool _loadInFlight=false;
 
   @override
   void initState(){super.initState();_load();}
   Future<void> _load({bool older=false}) async {
+    if (_loadInFlight) return;
     if(older && _cursor==null)return;
+    _loadInFlight=true;
     setState((){_loading=true;_error=null;});
     try {
       final page=await widget.apiService.requestJson('/notifications${older?'?cursor=${Uri.encodeQueryComponent(_cursor!)}':''}') as Map<String,dynamic>;
       if(mounted){setState((){_items=older?[..._items,...(page['items'] as List)]:page['items'] as List;
         _cursor=page['nextCursor'] as String?;});}
     } catch(_){if(mounted)setState(()=>_error='load');}
-    finally{if(mounted)setState(()=>_loading=false);}
+    finally{_loadInFlight=false;if(mounted)setState(()=>_loading=false);}
   }
 
   Future<void> _open(Map notice) async {
+    if (_busy) return;
     setState((){_busy=true;_error=null;});
     try {
       // The page opens at once; marking it read must not hold it up or stop it.
-      final read=widget.apiService.requestJson('/notifications/${notice['id']}/read',method:'POST').then<void>((_){},onError:(Object _){});
+      unawaited(_readNotice(notice));
       final target=notice['destination'];
       final remembered=notice['category']=='REMEMBRANCE'?notice['personId']:null;
       // Taken back or answered: the line says so, and there is no page to open.
@@ -110,11 +115,23 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
         // select an authorized person before opening a governed workflow.
         await Navigator.push(context,MaterialPageRoute(builder:(_)=>PersonSearchScreen(apiService:widget.apiService)));
       }
-      await read;
-      if(!mounted)return;
-      await _load();
     } catch(_){if(mounted)setState(()=>_error='open');}
     finally{if(mounted)setState(()=>_busy=false);}
+  }
+
+  Future<void> _readNotice(Map notice) async {
+    try {
+      final result = await widget.apiService.requestJson(
+          '/notifications/${notice['id']}/read', method: 'POST');
+      if (!mounted) return;
+      setState(() {
+        _items = _items.map((item) => item['id'] == notice['id']
+            ? {...(item as Map), 'readAt': result is Map ? result['readAt'] ?? true : true}
+            : item).toList();
+      });
+    } catch (_) {
+      // Read receipts fail quietly; the notice simply stays unread.
+    }
   }
 
   /// The chat the line is about; the list of chats when it cannot be found.

@@ -153,6 +153,8 @@ class _HomeDashboardState extends State<HomeDashboard>
   Family? _activeFamily;
   List<ReviewItem> _reviewItems = const [];
   int _codeJoinCount = 0;
+  String? _reviewFailedFamily;
+  int _reviewRequest = 0;
   String? _reviewFamilyId;
   bool _alertsOn = false;
   bool _alertsBusy = false;
@@ -327,6 +329,7 @@ class _HomeDashboardState extends State<HomeDashboard>
         _reviewItems = const [];
         _codeJoinCount = 0;
         _reviewFamilyId = null;
+        _reviewFailedFamily = null;
         _alertsOn = false;
         _alertsBusy = false;
         _hasParent = null;
@@ -658,11 +661,13 @@ class _HomeDashboardState extends State<HomeDashboard>
         });
       } else if (_reviewItems.isNotEmpty ||
           _codeJoinCount > 0 ||
-          _reviewFamilyId != null) {
+          _reviewFamilyId != null ||
+          _reviewFailedFamily != null) {
         setState(() {
           _reviewItems = const [];
           _codeJoinCount = 0;
           _reviewFamilyId = null;
+          _reviewFailedFamily = null;
         });
       }
     } catch (_) {
@@ -672,18 +677,30 @@ class _HomeDashboardState extends State<HomeDashboard>
 
   Future<void> _loadReviewCount(String familyId) async {
     if (!_current || widget.api.authToken == null) return;
+    final request = ++_reviewRequest;
     try {
-      final joins = loadWaitingCodeJoins(widget.api, familyId);
+      final joins = () async {
+        if (!(await widget.api.capabilities()).familyCodeJoin) { return 0; }
+        final requests = await loadAdminFamilyCodeJoinRequests(widget.api, familyId);
+        return requests.where((item) => item.status.isWaiting).length;
+      }();
+      unawaited(joins.then<void>((_) {}, onError: (Object _) {}));
       final items = await loadReviewQueue(widget.api, familyId);
-      final waiting = (await joins).length;
-      if (!_current) return;
+      final waiting = await joins;
+      if (!_current || request != _reviewRequest ||
+          _activeFamily?.id != familyId || !_isFamilyAdmin(_activeFamily)) {
+        return;
+      }
       setState(() {
+        _reviewFailedFamily = null;
         _reviewItems = items;
         _codeJoinCount = waiting;
         _reviewFamilyId = familyId;
       });
     } catch (_) {
-      // Home keeps working quietly when review count cannot be read.
+      if (_current && request == _reviewRequest && _activeFamily?.id == familyId && _isFamilyAdmin(_activeFamily)) {
+        setState(() => _reviewFailedFamily = familyId);
+      }
     }
   }
 
@@ -1365,6 +1382,13 @@ class _HomeDashboardState extends State<HomeDashboard>
             codeJoins: _codeJoinCount,
             onTap: _openToReview,
           ),
+        ));
+      }
+      if (_isFamilyAdmin(_activeFamily) && _reviewFailedFamily == _activeFamily?.id) {
+        topBlocks.add(TextButton(
+          key: const ValueKey('review-count-unavailable'),
+          onPressed: _openToReview,
+          child: Text(context.launchText(ne: 'अनुरोधहरू जाँच गर्न सकिएन', en: 'Could not check requests')),
         ));
       }
       // Non-event waiting items (link requests, join replies, additions, proxies).
