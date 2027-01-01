@@ -16,7 +16,7 @@ import 'package:shared_preferences_platform_interface/shared_preferences_async_p
 
 import 'chat_outbox_test.dart' show MemoryChatOutboxStore;
 import 'native_session_test.dart' show MemorySessionStore, jsonResponse;
-import 'support/pictures.dart' show loadFonts, pumpSmall;
+import 'support/pictures.dart' show loadFonts, picture, pumpSmall;
 
 class _Story {
   _Story({this.member = true, this.outcome = 'SENT', this.fail = false}) {
@@ -152,8 +152,10 @@ void main() {
       await _tap(tester, _key('home-search-button'));
       final typed = ne ? 'नवीन' : 'Navin';
       await _type(tester, _key('family-search-query'), typed);
+      await picture(tester, '1-nobody-$language-${dark ? 'dark' : 'light'}');
       expect(tester.takeException(), isNull);
       await _tap(tester, _key('family-search-add'));
+      await picture(tester, '2-whose-$language-${dark ? 'dark' : 'light'}');
       await _type(tester, _key('person-finder'), 'Hari');
       await _tap(tester, _key('person-finder-hari'));
       // The usual sheet, then the usual form with the name already in it.
@@ -186,6 +188,7 @@ void main() {
           PersonDetailScreen(personId: 'hari', apiService: story.api),
           width: width);
       await _tap(tester, _key('person-menu'));
+      await picture(tester, '3-menu-$language-${dark ? 'dark' : 'light'}');
       await _tap(tester,
           find.text(ne ? 'यो र अर्को एउटै व्यक्ति हुन सक्छ…' : 'May be the same person as…'));
       await _type(tester, _key('person-finder'), 'Hari');
@@ -204,12 +207,15 @@ void main() {
       await toConfirm(tester, story);
       expect(story.reports, isEmpty);
       expect(find.byKey(const ValueKey('same-person-hari')), findsOneWidget);
+      await picture(tester, '4-both-$language-${dark ? 'dark' : 'light'}');
       expect(find.text(ne ? 'हरि परीक्षण' : 'Hari Test'), findsWidgets);
       expect(tester.takeException(), isNull);
       await tester.scrollUntilVisible(_key('same-person-note'), 200,
           scrollable: find.byType(Scrollable).first);
       await tester.enterText(_key('same-person-note'), '  Same house  ');
+      await picture(tester, '5-note-$language-${dark ? 'dark' : 'light'}');
       await _tap(tester, _key('same-person-send'));
+      await picture(tester, '6-receipt-$language-${dark ? 'dark' : 'light'}');
       expect(story.reports, [
         {'personAId': 'hari', 'personBId': 'copy', 'note': 'Same house'}
       ]);
