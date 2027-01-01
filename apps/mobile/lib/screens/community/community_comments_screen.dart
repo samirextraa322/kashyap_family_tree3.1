@@ -81,7 +81,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
 
   Future<void> _restore() async {
     final kept = await _draft.read();
-    if (!mounted || !_draft.family.isCurrent || kept == null || _text.text.isNotEmpty) return;
+    if (!mounted || !_draft.family.isCurrent || kept == null || _text.text.isNotEmpty || _replyTargetId != null || _replyTo != null) return;
     setState(() {
       _text.text = '${kept['content'] ?? ''}';
       _replyTargetId = kept['parentCommentId'] as String?;

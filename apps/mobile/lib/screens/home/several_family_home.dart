@@ -694,7 +694,7 @@ class _SeveralFamilyHomeState extends State<SeveralFamilyHome>
     }
     patch({'isLiked': !wasLiked, 'likesCount': nextCount});
     try {
-      await widget.api.withFamily(
+      final response = await widget.api.withFamily(
         familyId,
         () => widget.api.requestJson(
           '/community/posts/${Uri.encodeComponent(postId)}/like',
@@ -703,6 +703,16 @@ class _SeveralFamilyHomeState extends State<SeveralFamilyHome>
           boundAccountId: widget.api.chatAccountId,
         ),
       );
+      if (_current(epoch) && response is Map) {
+        final serverLiked = response['isLiked'];
+        final serverCount = response['likesCount'];
+        if (serverLiked is bool || serverCount is num) {
+          patch({
+            if (serverLiked is bool) 'isLiked': serverLiked,
+            if (serverCount is num) 'likesCount': serverCount.toInt(),
+          });
+        }
+      }
     } catch (_) {
       if (_current(epoch)) {
         patch({'isLiked': wasLiked, 'likesCount': count});

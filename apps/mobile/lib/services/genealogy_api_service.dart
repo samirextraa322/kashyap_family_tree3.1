@@ -1259,7 +1259,8 @@ class GenealogyApiService {
     _capabilitiesGeneration = generation;
     _capabilitiesAccountId = account;
     _capabilitiesFamilyId = family;
-    final request = () async {
+    late final Future<Capabilities> request;
+    request = () async {
       final response = await _send('GET', Uri.parse('$baseUrl/capabilities'));
       _responseChecks[response]?.call();
       if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -1292,9 +1293,8 @@ class GenealogyApiService {
       }
       return parsed;
     }().catchError((Object _) {
-      if (_capabilitiesGeneration == generation &&
-          _capabilitiesAccountId == account &&
-          (_capabilitiesFamilyId == null || _capabilitiesFamilyId == family)) {
+      if (identical(_capabilities, request) &&
+          _capabilitiesGeneration == generation) {
         _capabilities = null;
         _capabilitiesValue = null;
         _capabilitiesEtag = null;
