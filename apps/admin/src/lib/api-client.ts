@@ -363,7 +363,7 @@ export class ApiClient {
       body: JSON.stringify(dto),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Failed to update person');
+    if (!res.ok) throw new ApiError(res.status, data.errorCode, data.message || data.messageNepali || 'Failed to update person');
     return data;
   }
 
@@ -375,7 +375,7 @@ export class ApiClient {
       body: JSON.stringify(dto),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Failed to archive person');
+    if (!res.ok) throw new ApiError(res.status, data.errorCode, data.message || data.messageNepali || 'Failed to archive person');
   }
 
   static async addParentLink(
@@ -391,7 +391,7 @@ export class ApiClient {
       body: JSON.stringify({ parentId, parentType }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Failed to add parent link');
+    if (!res.ok) throw new ApiError(res.status, data.errorCode, data.message || data.messageNepali || 'Failed to add parent link');
   }
 
   static async removeParentLink(childId: string, parentId: string, token: string): Promise<void> {
@@ -401,7 +401,7 @@ export class ApiClient {
       credentials: 'include',
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Failed to remove parent link');
+    if (!res.ok) throw new ApiError(res.status, data.errorCode, data.message || data.messageNepali || 'Failed to remove parent link');
   }
 
   static async addSpouseLink(
@@ -418,7 +418,7 @@ export class ApiClient {
       body: JSON.stringify({ spouseId, status, marriageDateBs }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Failed to add spouse link');
+    if (!res.ok) throw new ApiError(res.status, data.errorCode, data.message || data.messageNepali || 'Failed to add spouse link');
   }
 
   static async removeSpouseLink(personId: string, spouseId: string, token: string): Promise<void> {
@@ -428,7 +428,7 @@ export class ApiClient {
       credentials: 'include',
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Failed to remove spouse link');
+    if (!res.ok) throw new ApiError(res.status, data.errorCode, data.message || data.messageNepali || 'Failed to remove spouse link');
   }
 
   // --- Duplicate Detection & Merge ---

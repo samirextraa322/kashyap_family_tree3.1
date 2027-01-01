@@ -34,13 +34,14 @@ import {
 } from '../../../components/ui';
 import { PersonInvitationPanel } from '../../../components/person-invitation-panel';
 import { useAsk } from '../../../components/confirm';
+import { LinkCorrectionDialog } from '../../../components/LinkCorrectionDialog';
 import { RelativeDialog, type RelativeKind } from '../../../components/RelativeDialog';
 import {
   PersonDetailDto,
   Gender,
   LivingStatus,
 } from '@kashyap/contracts';
-import { plainError } from '../../../lib/plain-error';
+import { isRefusal, plainError } from '../../../lib/plain-error';
 
 
 const genderWord = (gender: Gender | undefined, male: string, female: string, neutral: string) =>
@@ -95,9 +96,12 @@ export default function PersonProfilePage() {
   });
   /** The names as the form first showed them; unchanged names are not sent back. */
   const loadedNames = useRef('');
+  const [editUncertain, setEditUncertain] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
 
+  const [correction, setCorrection] = useState<{kind: 'parent' | 'spouse'; otherId: string} | null>(null);
+  const [archiveUncertain, setArchiveUncertain] = useState(false);
   const [addingRelative, setAddingRelative] = useState<RelativeKind | null>(null);
   const [archiveError, setArchiveError] = useState<string | null>(null);
   const ask = useAsk();
@@ -165,7 +169,7 @@ export default function PersonProfilePage() {
 
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!token || !person) return;
+    if (!token || !person || savingEdit || editUncertain) return;
     if (editForm.justificationReason.trim().length < 10) {
       setEditError('Say why you are making this change (at least 10 characters).');
       return;
@@ -224,21 +228,34 @@ export default function PersonProfilePage() {
       setShowEditModal(false);
       void fetchPerson();
     } catch (err: unknown) {
-      setEditError(plainError(err, 'Failed to update person'));
+      if (isRefusal(err)) setEditError(plainError(err, 'The change was refused'));
+      else { setEditUncertain(true); setEditError('The reply did not arrive. Check the record before trying again. Your words are kept here.'); }
     } finally {
       setSavingEdit(false);
     }
   };
 
+  /** After a save nobody could confirm, the page shows the record as it now is. */
+  const closeEdit = () => {
+    if (savingEdit) return;
+    setShowEditModal(false);
+    if (!editUncertain) return;
+    setEditUncertain(false);
+    setEditError(null);
+    void fetchPerson();
+  };
+
   const handleArchive = async () => {
     if (!token || !person || !archiveReason.trim()) return;
+    if (archiveUncertain || archiving) return;
     setArchiving(true);
     setArchiveError(null);
     try {
       await ApiClient.archivePerson(person.id, { reason: archiveReason.trim() }, token);
       navigateInFamily('/people', router.push);
     } catch (err: unknown) {
-      setArchiveError(plainError(err, 'Archive failed'));
+      if (isRefusal(err)) setArchiveError(plainError(err, 'Archive refused'));
+      else { setArchiveUncertain(true); setArchiveError('The reply did not arrive. Check the record before trying again.'); }
       setArchiving(false);
     }
   };
@@ -267,22 +284,7 @@ export default function PersonProfilePage() {
 
   const handleRemoveLink = async (kind: 'parent' | 'spouse', otherId: string) => {
     if (!token || !person) return;
-    const who = person.primaryNameEnglish || person.primaryNameNepali;
-    const sure = await ask({
-      title: `Remove this ${kind} link from ${who}?`,
-      message: 'Both people stay in the records. Only the link between them is removed.',
-      confirmLabel: 'Remove link',
-      danger: true,
-    });
-    if (sure === null) return;
-    setActionError(null);
-    try {
-      if (kind === 'parent') await ApiClient.removeParentLink(id, otherId, token);
-      else await ApiClient.removeSpouseLink(id, otherId, token);
-      void fetchPerson();
-    } catch (err: unknown) {
-      setActionError(plainError(err, `Could not remove the ${kind}`));
-    }
+    setCorrection({ kind, otherId });
   };
 
   if (loading) {
@@ -427,13 +429,13 @@ export default function PersonProfilePage() {
                 <div>
                   <dt className="text-xs font-medium text-slate-500">Date of birth (BS)</dt>
                   <dd className="mt-1 font-medium text-slate-900">
-                    {person.birthDateBs || 'Not recorded'}
+                    {person.birthDateBs ? `${person.birthDateBs} BS · ${person.birthDateAd ? `${person.birthDateAd.slice(0, 10)} AD` : 'AD unavailable'}` : 'Not recorded'}
                   </dd>
                 </div>
                 <div>
                   <dt className="text-xs font-medium text-slate-500">Date of death (BS)</dt>
                   <dd className="mt-1 font-medium text-slate-900">
-                    {person.deathDateBs || 'Not recorded'}
+                    {person.deathDateBs ? `${person.deathDateBs} BS · ${person.deathDateAd ? `${person.deathDateAd.slice(0, 10)} AD` : 'AD unavailable'}` : 'Not recorded'}
                   </dd>
                 </div>
                 <div>
@@ -536,7 +538,7 @@ export default function PersonProfilePage() {
                         onClick={() => void handleRemoveLink('parent', p.personId)}
                         className="inline-flex min-h-[44px] shrink-0 items-center rounded px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-50 sm:min-h-0"
                       >
-                        Remove
+                        Correct link
                       </button>
                     </div>
                   ))}
@@ -574,7 +576,7 @@ export default function PersonProfilePage() {
                           {s.person?.primaryNameNepali || 'Linked spouse'}
                         </Link>
                         <p className="text-xs text-slate-600">
-                          Marriage date: {s.marriageDateBs || 'Unknown'} · {formatEnumLabel(s.status)}
+                          Marriage date: {s.marriageDateBs ? `${s.marriageDateBs} BS · AD unavailable` : 'Not recorded'} · {formatEnumLabel(s.status)}
                         </p>
                       </div>
                       <button
@@ -582,7 +584,7 @@ export default function PersonProfilePage() {
                         onClick={() => void handleRemoveLink('spouse', s.spousePersonId)}
                         className="inline-flex min-h-[44px] shrink-0 items-center rounded px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-50 sm:min-h-0"
                       >
-                        Remove
+                        Correct link
                       </button>
                     </div>
                   ))}
@@ -711,6 +713,8 @@ export default function PersonProfilePage() {
         </Card>
       )}
 
+      {correction && token && <LinkCorrectionDialog key={`${id}:${correction.otherId}`} person={person} token={token} {...correction} onClose={() => { setCorrection(null); void fetchPerson(); }} />}
+      {!canArchive && <p className="text-sm text-slate-600">An entry made by mistake can be archived only by a central administrator or super administrator. Ask one of them to review {person.primaryNameEnglish || person.primaryNameNepali}.</p>}
       {/* Destructive actions grouped at the bottom */}
       {canArchive && (
         <Card className="border-red-200 bg-red-50/40">
@@ -738,7 +742,7 @@ export default function PersonProfilePage() {
       {/* Edit Person Side Panel */}
       <Dialog
         open={showEditModal}
-        onClose={() => setShowEditModal(false)}
+        onClose={closeEdit}
         title="Edit person details"
         description="Updates are saved as a new version and require a documented reason."
         variant="drawer"
@@ -751,6 +755,19 @@ export default function PersonProfilePage() {
           </Alert>
         )}
 
+        {editUncertain && <Button disabled={savingEdit} onClick={async () => {
+          setSavingEdit(true);
+          try {
+            const current = await ApiClient.getPerson(id, token || undefined);
+            if (current.version === person.version) {
+              setEditUncertain(false);
+              setEditError('Checked: the record has not changed. You may try saving again.');
+            } else {
+              setEditError('Checked: the record has changed. Your save may have arrived, or another administrator may have changed it. Close this form and reload the person to review the saved details before editing again. Your words remain here until you close.');
+            }
+          } catch { setEditError('We could not check the record. Check again before saving again. Your words are kept here.'); }
+          finally { setSavingEdit(false); }
+        }}>Check saved details</Button>}
         <form onSubmit={handleSaveEdit} className="space-y-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="First name in Nepali" htmlFor="edit-first-ne" required>
@@ -852,10 +869,10 @@ export default function PersonProfilePage() {
           </div>
 
           <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
-            <Button variant="outline" onClick={() => setShowEditModal(false)}>
+            <Button variant="outline" onClick={closeEdit}>
               Cancel
             </Button>
-            <Button variant="primary" type="submit" disabled={savingEdit}>
+            <Button variant="primary" type="submit" disabled={savingEdit || editUncertain}>
               {savingEdit ? 'Saving...' : 'Save changes'}
             </Button>
           </div>
@@ -879,9 +896,9 @@ export default function PersonProfilePage() {
       {canArchive && (
         <Dialog
           open={showArchiveModal}
-          onClose={() => setShowArchiveModal(false)}
-          title="Archive record"
-          description="Archived records are removed from active search and directory views. A reason is required."
+          onClose={() => { if (!archiving) setShowArchiveModal(false); }}
+          title={`Archive ${person.primaryNameEnglish || person.primaryNameNepali}?`}
+          description="The person no longer appears in the tree, search or lists. Their family links, posts and account stay. This portal cannot bring an archived person back. Nobody gets a message."
           variant="dialog"
           size="sm"
           isDirty={Boolean(archiveReason.trim())}
@@ -894,13 +911,22 @@ export default function PersonProfilePage() {
                 size="sm"
                 variant="danger"
                 onClick={() => void handleArchive()}
-                disabled={archiving || !archiveReason.trim()}
+                disabled={archiving || archiveUncertain || !archiveReason.trim()}
               >
                 {archiving ? 'Archiving...' : 'Archive'}
               </Button>
             </>
           }
         >
+          {archiveUncertain && <Button disabled={archiving} onClick={async () => {
+            setArchiving(true);
+            try {
+              const current = await ApiClient.getPerson(id, token || undefined);
+              if (current.isArchived) { setArchiveError('Checked: this person is archived.'); }
+              else { setArchiveUncertain(false); setArchiveError('Checked: this person is not archived. You may try again.'); }
+            } catch { setArchiveError('We could not read this record. It may be archived or unavailable to you. Ask a central administrator to check before trying again.'); }
+            finally { setArchiving(false); }
+          }}>Check record</Button>}
           {archiveError && (
             <Alert variant="error" className="mb-3">
               {archiveError}
