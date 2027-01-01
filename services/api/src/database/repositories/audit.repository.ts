@@ -65,15 +65,23 @@ export class AuditRepository {
       // The transaction owns the lock through COMMIT/ROLLBACK. Independent
       // processes, direct writes and outbox drains use the same lock and client.
       await tx.query("SELECT pg_advisory_xact_lock(hashtext('kashyap_audit_chain'))");
-      const latest = await this.getLatestRecord(tx);
-      const ip = ipAddress ? (await tx.query('SELECT host($1::inet) AS ip', [ipAddress])).rows[0].ip : null;
+      // Keep the chain read after the advisory lock. Normalize the IP in that
+      // same statement, including when the chain is empty (the LEFT JOIN).
+      const head = (await tx.query<{ current_record_hash: string | null; ip: string | null }>(`
+        SELECT latest.current_record_hash, host($1::inet) AS ip
+        FROM (SELECT 1) anchor LEFT JOIN LATERAL (
+          SELECT current_record_hash FROM audit_logs
+          ORDER BY chain_position DESC NULLS LAST, created_at DESC, id DESC LIMIT 1
+        ) latest ON TRUE`, [ipAddress || null])).rows[0];
+      const latest = head?.current_record_hash;
+      const ip = head?.ip ?? null;
       const record = {
         id: crypto.randomUUID(), action, entity_type: entityType, entity_id: entityId,
         actor_id: actorId?.toLowerCase() || null, actor_role: actorRole || null,
         ip_address: ip, user_agent: userAgent || null,
         old_value: JSON.parse(JSON.stringify(oldValue ?? null)),
         new_value: JSON.parse(JSON.stringify(newValue ?? null)),
-        prev_record_hash: latest?.current_record_hash || GENESIS,
+        prev_record_hash: latest || GENESIS,
         created_at: new Date().toISOString(), hash_version: 2,
       };
       const hash = auditRecordHash(record);

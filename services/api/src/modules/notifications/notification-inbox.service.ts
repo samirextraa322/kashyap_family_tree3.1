@@ -10,7 +10,7 @@ import { branchHidden } from '../../database/repositories/branch-wall';
 import { broadcastEligibility } from './broadcast-eligibility';
 import { calendarNoticeEligibility, syncLateClaimerCalendarInbox } from '../calendar/calendar-eligibility';
 import { BIRTHDAY_ACTION, BIRTHDAY_MESSAGE, birthdayNoticePersonId, birthdayNoticeStillValid, eventManageability, validateViewerTimeZone,
-  REMEMBRANCE_MESSAGE, isRemembranceAction, remembranceNoticeStillValid, eventNoticeDetail } from '../calendar';
+  REMEMBRANCE_MESSAGE, isRemembranceAction, remembranceNoticeStillValid, eventNoticeDetails } from '../calendar';
 import { FamilyCirclesService } from '../genealogy';
 import { memberNames, type MemberName } from '../../common/names/member-names';
 import { relativeJoinedTexts } from './relative-joined-notices';
@@ -377,23 +377,23 @@ export class NotificationInboxService {
       .map(r => r.rsvp_actor_id as string);
     const actorIds = pageRows.filter(r => ['CALENDAR_EVENT_CREATED','CALENDAR_EVENT_UPDATED','CALENDAR_EVENT_PHOTOS_ADDED'].includes(r.action) && r.event_actor_id)
       .map(r => r.event_actor_id as string);
-    const eventNames = rsvpActorIds.length + actorIds.length ? await memberNames(this.db, [...rsvpActorIds, ...actorIds], userId) : new Map<string, MemberName>();
-    // What changed, or why it was cancelled, read now for this recipient; the lock screen keeps its plain line.
-    const eventDetails = new Map<string, {ne:string;en:string}>();
-    for (const r of pageRows) {
-      if (r.calendar_event_id && (r.action==='CALENDAR_EVENT_UPDATED' || r.action==='CALENDAR_EVENT_CANCELLED')) {
-        const detail = await eventNoticeDetail(this.db, r.calendar_event_id, userId, r.action);
-        if (detail) eventDetails.set(r.id, detail);
-      }
-    }
     const senderIds = pageRows.filter(r => r.chat?.type==='DIRECT').map(r => r.chat_sender_id as string);
-    const senderNames = senderIds.length ? await memberNames(this.db, senderIds, userId) : new Map<string, MemberName>();
-    const requests = await requestNotices(this.db,
-      pageRows.filter(r => /^(CHANGE_REQUEST|CLAIM)_/.test(r.action) || r.action==='FAMILY_ADD_OBJECTED').map(r => r.id as string), userId,
-      async (personIds) => new Map([...await this.remembranceNames(userId, personIds)].map(([id, n]) => [id, {ne:n.subjectNe,en:n.subjectEn}])));
+    // All names have the same recipient/privacy rule. One bounded batch serves both uses.
+    // Detail lanes are independent; DatabaseService still admits at most two connections.
+    const [eventNames, eventDetails, requests, joined, asking] = await Promise.all([
+      memberNames(this.db, [...rsvpActorIds, ...actorIds, ...senderIds], userId),
+      eventNoticeDetails(this.db, pageRows
+        .filter(r => r.calendar_event_id && (r.action==='CALENDAR_EVENT_UPDATED' || r.action==='CALENDAR_EVENT_CANCELLED'))
+        .map(r => ({id:r.id as string,eventId:r.calendar_event_id as string,action:r.action as string})), userId),
+      requestNotices(this.db,
+        pageRows.filter(r => /^(CHANGE_REQUEST|CLAIM)_/.test(r.action) || r.action==='FAMILY_ADD_OBJECTED').map(r => r.id as string), userId,
+        async (personIds) => new Map([...await this.remembranceNames(userId, personIds)].map(([id, n]) => [id, {ne:n.subjectNe,en:n.subjectEn}]))),
+      relativeJoinedTexts(this.db, pageRows.filter(r => r.action==='RELATIVE_JOINED').map(r => r.id as string), userId, this.circles),
+      askingNotices(this.db, pageRows.filter(r => ASKING_ACTIONS.includes(r.action)).map(r => r.id as string), userId, this.familyAdd),
+    ]);
+    const senderNames = eventNames;
+    // Request rendering discovers extra Person ids, so this read must follow it.
     const remembered = await this.remembranceNames(userId, [...pageRows.flatMap(r => r.remembrance_person_id ?? []), ...[...requests.values()].flatMap(r => r.personId ?? [])]);
-    const joined = await relativeJoinedTexts(this.db, pageRows.filter(r => r.action==='RELATIVE_JOINED').map(r => r.id as string), userId, this.circles);
-    const asking = await askingNotices(this.db, pageRows.filter(r => ASKING_ACTIONS.includes(r.action)).map(r => r.id as string), userId, this.familyAdd);
     const items = pageRows.map(r=>{
       // The group's title, or in a private chat the sender's name when it may be shown.
       const sender = r.chat?.type==='DIRECT' ? senderNames.get(r.chat_sender_id as string) : undefined;

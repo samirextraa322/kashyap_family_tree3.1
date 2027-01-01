@@ -7,7 +7,7 @@
   "off /chat/conversations": 3,
   "off /capabilities": 2,
   "off /fictional-missing": 0,
-  "off POST /auth/email/password/login": 18,
+  "off POST /auth/email/password/login": 17,
   "on /calendar/events": 11,
   "on /families/mine": 6,
   "on /community/posts": 8,
@@ -16,5 +16,5 @@
   "on /chat/conversations": 3,
   "on /capabilities": 3,
   "on /fictional-missing": 0,
-  "on POST /auth/email/password/login": 18
+  "on POST /auth/email/password/login": 17
 }

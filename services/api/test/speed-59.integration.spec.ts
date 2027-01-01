@@ -138,6 +138,34 @@ describe('SPEED-59 HTTP statements and parity', () => {
    }
   } finally {await pool.end();}
  });
+ it('SPEED-60 empty notifications preserve exact bytes with at most seven warm statements and two connections',async()=>{
+  for (const enabled of [false,true]) {
+   f.app.get<AppConfig>(APP_CONFIG).severalFamilies.enabled=enabled;
+   f.app.get<AppConfig>(APP_CONFIG).severalFamilies.backfillsReady=true;
+   const get=()=>request(f.app.getHttpServer()).get('/notifications').set('Authorization',`Bearer ${token}`).expect(200);
+   await get();
+   const pool=Reflect.get(f.db,'pool') as Pool;
+   let active=0,maximum=0,count=0;
+   const originals=new Map<PoolClient,PoolClient['query']>();
+   const acquire=(client:PoolClient)=>{
+    active++;maximum=Math.max(maximum,active);
+    const query=client.query;originals.set(client,query);
+    client.query=((...args:unknown[])=>{count++;return Reflect.apply(query,client,args);}) as PoolClient['query'];
+   };
+   const release=(_error:Error|undefined,client:PoolClient)=>{
+    active--;const query=originals.get(client);if(query)client.query=query;originals.delete(client);
+   };
+   pool.on('acquire',acquire);pool.on('release',release);
+   try {
+    const response=await get();
+    expect(response.text).toBe('{"items":[],"unreadCount":0,"nextCursor":null}');
+    // One sign-in, direct eligibility, post answers, optional private EXISTS,
+    // catch-up, page, count. This is an upper budget, not a measured count.
+    expect(count).toBeLessThanOrEqual(7);
+    expect(maximum).toBeLessThanOrEqual(2);expect(active).toBe(0);
+   } finally {pool.removeListener('acquire',acquire);pool.removeListener('release',release);}
+  }
+ });
  it('SPEED-59 profile preserves its original role order even for backdated assignments',async()=>{
   f.app.get<AppConfig>(APP_CONFIG).severalFamilies.enabled=false;
   await f.db.query("INSERT INTO user_roles(user_id,role,branch_id,created_at) VALUES($1,'COMMUNITY_MODERATOR',$2,'1990-01-01Z')",[account,f.branchId]);

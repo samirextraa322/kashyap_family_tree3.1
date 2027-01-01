@@ -44,6 +44,15 @@ export async function eventChanges(
     [event.id, event.version, viewerId])).rows as Array<{
       version: number; starts_at: string | null; location: string | null; scope: string | null; invited: boolean;
     }>;
+  return changesFromRows(rows, event, viewerId, onlyVersion);
+}
+
+interface RevisionRow {
+  version: number; starts_at: string | null; location: string | null; scope: string | null; invited: boolean;
+}
+function changesFromRows(
+  rows: RevisionRow[], event: {host_user_id: string}, viewerId: string, onlyVersion?: number,
+): EventChanges {
   const instant = (value: string | null) => (value ? new Date(value).toISOString() : null);
   const changes: EventChanges = {};
   for (let i = 1; i < rows.length; i++) {
@@ -115,4 +124,38 @@ export async function eventNoticeDetail(
     return reason ? { ne: `यो कार्यक्रम रद्द भयो। कारण: ${reason}`, en: `This event was cancelled. Reason: ${reason}` } : null;
   }
   return changeSentences(await eventChanges(db, event, viewerId, event.version));
+}
+
+/** The inbox already checked access. Batch its bounded page, preserving the
+ * revision-history rule used by eventNoticeDetail (including earlier invitations).
+ * This is request-local work, never a retained event or authority snapshot. */
+export async function eventNoticeDetails(
+  db: SqlQueryExecutor, notices: ReadonlyArray<{id:string;eventId:string;action:string}>, viewerId:string,
+): Promise<Map<string, {ne:string;en:string}>> {
+  const found = new Map<string, {ne:string;en:string}>();
+  if (!notices.length) return found;
+  const events = (await db.query<{
+    id:string; version:number; host_user_id:string; reason:string|null; revisions:RevisionRow[];
+  }>(`SELECT e.id,e.version,e.host_user_id,e.provenance->>'cancellationReason' AS reason,
+      COALESCE((SELECT json_agg(revision ORDER BY revision.version) FROM (
+        SELECT r.version,r.snapshot->>'starts_at' AS starts_at,r.snapshot->>'location' AS location,
+          r.snapshot->>'audience_scope' AS scope,
+          COALESCE(r.snapshot->'invitedUserIds' ? $2::text,FALSE) AS invited
+        FROM calendar_event_revisions r WHERE r.event_id=e.id AND r.version<=e.version
+          AND e.id=ANY($3::uuid[])
+      ) revision),'[]'::json) AS revisions
+    FROM calendar_events e WHERE e.id=ANY($1::uuid[])`,
+    [[...new Set(notices.map(n=>n.eventId))],viewerId,
+      [...new Set(notices.filter(n=>n.action==='CALENDAR_EVENT_UPDATED').map(n=>n.eventId))]])).rows;
+  const byId = new Map(events.map(e=>[e.id,e]));
+  for (const notice of notices) {
+    const event = byId.get(notice.eventId);
+    if (!event) continue;
+    const reason = event.reason?.trim();
+    const detail = notice.action==='CALENDAR_EVENT_CANCELLED'
+      ? reason ? {ne:`यो कार्यक्रम रद्द भयो। कारण: ${reason}`,en:`This event was cancelled. Reason: ${reason}`} : null
+      : changeSentences(changesFromRows(event.revisions,event,viewerId,event.version));
+    if (detail) found.set(notice.id,detail);
+  }
+  return found;
 }

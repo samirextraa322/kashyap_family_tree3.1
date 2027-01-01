@@ -9,6 +9,7 @@ import { UserRepository } from '../src/database/repositories/user.repository';
 import { SessionRepository } from '../src/database/repositories/session.repository';
 import { NotificationInboxService } from '../src/modules/notifications/notification-inbox.service';
 import { CalendarService } from '../src/modules/calendar/calendar.service';
+import { eventNoticeDetail, eventNoticeDetails } from '../src/modules/calendar';
 import {
   CalendarEventDetailDto,
   CalendarEventRosterDto,
@@ -157,6 +158,12 @@ describe('Event page: names, changes, reasons and refused replies', () => {
     const seen = await page(hari, event.id);
     expect(seen.changes).toEqual({ startsAt: { old: event.startsAt, new: moved }, location: { old: 'Fictional hall', new: 'Fictional garden' } });
     const told = await notice(hari, event.id, 'CALENDAR_EVENT_UPDATED');
+    // SPEED-60: exercise PostgreSQL's JSON revision projection, not a mock.
+    for (const viewer of [hari,sita,host]) {
+      const batched=await eventNoticeDetails(db,[{id:'fictional-notice',eventId:event.id,action:'CALENDAR_EVENT_UPDATED'}],viewer.id);
+      const legacy=await eventNoticeDetail(db,event.id,viewer.id,'CALENDAR_EVENT_UPDATED');
+      expect(JSON.stringify(batched.get('fictional-notice') ?? null)).toBe(JSON.stringify(legacy));
+    }
     expect(told.messageEn).toBe('Fictional Host changed this event. Time: 10:00 AM is now 10:00 PM. Place: Fictional hall is now Fictional garden');
     expect(told.messageNe).toMatch(/^काल्पनिक आयोजकले यो कार्यक्रम बदल्नुभयो। /);
     // A name kept to oneself is not said.
