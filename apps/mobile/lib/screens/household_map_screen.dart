@@ -6,6 +6,7 @@ import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
+import '../widgets/throw_away_question.dart';
 import '../widgets/pull_to_refresh.dart';
 import '../widgets/look/quiet_loading.dart';
 
@@ -188,11 +189,16 @@ class _HouseholdEditorState extends State<_HouseholdEditor>{
   final _fields={for(final key in ['title','district','municipality','latitude','longitude'])key:TextEditingController()};
   String _visibility='PRIVATE';bool _consent=false,_protected=false,_busy=false;String? _error;
   @override
-  void initState(){super.initState();final r=widget.record;if(r!=null){for(final k in ['title','district','municipality']){_fields[k]!.text=r[k].toString();}_fields['latitude']!.text=r['approx_latitude']?.toString()??'';_fields['longitude']!.text=r['approx_longitude']?.toString()??'';_visibility=r['visibility'] as String;_consent=r['map_consent']==true;_protected=r['protected_location']==true;}}
+  void initState(){super.initState();final r=widget.record;if(r!=null){for(final k in ['title','district','municipality']){_fields[k]!.text=r[k].toString();}_fields['latitude']!.text=r['approx_latitude']?.toString()??'';_fields['longitude']!.text=r['approx_longitude']?.toString()??'';_visibility=r['visibility'] as String;_consent=r['map_consent']==true;_protected=r['protected_location']==true;}_opened;}
   @override
   void dispose(){for(final c in _fields.values){c.dispose();}super.dispose();}
+  late final String _opened=_now();
+  String _now()=>[for(final c in _fields.values)c.text,_visibility,'$_consent','$_protected'].join('\n');
   Future<void> _save()async{
-    if(!_form.currentState!.validate()){return;}setState(()=>_busy=true);
+    // A box that needs attention is brought into view; it may be far up.
+    final invalid=_form.currentState!.validateGranularly();
+    if(invalid.isNotEmpty){await Scrollable.ensureVisible(invalid.first.context,alignment:.1);return;}
+    setState((){_busy=true;_error=null;});
     try{await widget.api.requestJson('/map/mine',method:'PUT',data:{for(final k in ['title','district','municipality'])k:_fields[k]!.text.trim(),'latitude':double.tryParse(_fields['latitude']!.text),'longitude':double.tryParse(_fields['longitude']!.text),'visibility':_visibility,'mapConsent':_consent,'protectedLocation':_protected,'version':widget.record?['version']??0});if(mounted){Navigator.pop(context);}}
     catch(e){if(mounted){setState(()=>_error=friendlyError(e, nepali: context.usesNepali));}}
     finally{if(mounted){setState(()=>_busy=false);}}
@@ -200,8 +206,7 @@ class _HouseholdEditorState extends State<_HouseholdEditor>{
   @override
   Widget build(BuildContext context){
     final copy = context.launchText;
-    return Scaffold(appBar:AppBar(title:Text(copy(ne:'आफ्नो स्थान',en:'Your household locality'))),body:Form(key:_form,child:ListView(padding:const EdgeInsets.all(16),children:[
-    if(_error!=null)Text(_error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+    return AskBeforeThrowingAway(typed:()=>_now()!=_opened,child:Scaffold(appBar:AppBar(title:Text(copy(ne:'आफ्नो स्थान',en:'Your household locality'))),body:Form(key:_form,child:SingleChildScrollView(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     Text(copy(ne:'जोडिएको वयस्क प्रोफाइल र स्वतन्त्र समीक्षा आवश्यक छ। सुरक्षित गर्नुअघि अक्षांश र देशान्तर ०.१° मा गोल गरिन्छ।',en:'A linked adult profile and independent review are required. Coordinates are rounded to 0.1° before saving.')),
     ...['title','district','municipality'].map((k)=>TextFormField(controller:_fields[k],decoration:InputDecoration(labelText:k=='title'?copy(ne:'घरपरिवार शीर्षक',en:'Household title'):k=='district'?copy(ne:'जिल्ला',en:'District'):copy(ne:'नगरपालिका / गाउँपालिका',en:'Municipality')),maxLength:k=='title'?150:100,validator:(v)=>v==null||v.trim().isEmpty?copy(ne:'आवश्यक छ',en:'Required'):null)),
     ...['latitude','longitude'].map((k)=>TextFormField(controller:_fields[k],keyboardType:const TextInputType.numberWithOptions(decimal:true,signed:true),decoration:InputDecoration(labelText:k=='latitude'?copy(ne:'स्थान अक्षांश',en:'Locality latitude'):copy(ne:'स्थान देशान्तर',en:'Locality longitude')),validator:(v){if(!_consent){return null;}final n=double.tryParse(v??'');return n==null||!n.isFinite||n.abs()>(k=='latitude'?90:180)?copy(ne:'मान्य मान प्रविष्ट गर्नुहोस्',en:'Enter a valid coordinate'):null;})),
@@ -214,7 +219,8 @@ class _HouseholdEditorState extends State<_HouseholdEditor>{
     }))).toList(),onChanged:(v)=>setState(()=>_visibility=v!)),
     CheckboxListTile(value:_consent,onChanged:(v)=>setState(()=>_consent=v!),title:Text(copy(ne:'म छानिएको समूहलाई आफ्नो अनुमानित स्थान देखाउन सहमत छु।',en:'I consent to showing my generalized locality to the selected audience.'))),
     CheckboxListTile(value:_protected,onChanged:(v)=>setState(()=>_protected=v!),title:Text(copy(ne:'यो स्थान सुरक्षित र लुकाएर राख्नुहोस्।',en:'Keep this location protected and hidden.'))),
+    if(_error!=null)Text(_error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
     FilledButton(onPressed:_busy?null:_save,child:Text(copy(ne:'स्थान सुरक्षित गर्नुहोस्',en:'Save household locality'))),
-  ])));
+  ])))));
   }
 }

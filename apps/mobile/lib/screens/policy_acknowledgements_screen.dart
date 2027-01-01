@@ -19,6 +19,8 @@ class _PolicyAcknowledgementsScreenState extends State<PolicyAcknowledgementsScr
  List<dynamic> _documents=[];
  final Set<String> _checked={};
  String? _errorKey;
+ /// The document whose confirmation did not go through.
+ Object? _failedId;
  bool _busy=false,_expired=false;
  int _epoch=0;
  late final int _generation;
@@ -33,20 +35,31 @@ class _PolicyAcknowledgementsScreenState extends State<PolicyAcknowledgementsScr
  void dispose(){_api.sessionChanges.removeListener(_changed);_epoch++;super.dispose();}
  Future<void> _load()async{
   if(!_current){return;}
-  final epoch=++_epoch;setState((){_busy=true;_errorKey=null;_documents=[];_checked.clear();});
+  final epoch=++_epoch;setState((){_busy=true;_errorKey=null;_documents=[];});
   try{final result=await widget.api.requestJson('/me/policies') as Map;
    if(_current&&epoch==_epoch){setState(()=>_documents=result['documents'] as List);}
   }catch(_){if(_current&&epoch==_epoch){setState(()=>_errorKey='unavailable');}}
   finally{if(_current&&epoch==_epoch){setState(()=>_busy=false);}}
  }
+ /// A tick stands only for the very words it was put on.
+ String _tick(dynamic d)=>'${d['id']} ${d['contentHash']}';
  Future<void> _accept(Map d)async{
-  if(!_current||_busy||!_checked.contains(d['id'])||d['acceptedAt']!=null){return;}
+  if(!_current||_busy||!_checked.contains(_tick(d))||d['acceptedAt']!=null){return;}
   final epoch=++_epoch;setState((){_busy=true;_errorKey=null;});
   try{await widget.api.requestJson('/me/policies/acknowledgements',method:'POST',data:{'documentId':d['id'],'contentHash':d['contentHash'],'accepted':true});
    if(_current&&epoch==_epoch){await _load();}
-  }catch(_){if(_current&&epoch==_epoch){setState(()=>_errorKey='unconfirmed');}}
+  }catch(_){if(_current&&epoch==_epoch){setState((){_errorKey='unconfirmed';_failedId=d['id'];});}}
   finally{if(_current&&epoch==_epoch){setState(()=>_busy=false);}}
  }
+ Widget _errorBox(BuildContext context,Map<String,String> labels)=>Container(
+    margin: const EdgeInsets.only(bottom: 12),
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+    decoration: BoxDecoration(
+      color: context.colors.softPeach,
+      borderRadius: BorderRadius.circular(16),
+    ),
+    child: Semantics(liveRegion:true,child:Text(labels[_errorKey]!, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: context.colors.accent))),
+  );
  @override
  Widget build(BuildContext context){
   final usesNepali = context.usesNepali;
@@ -55,15 +68,7 @@ class _PolicyAcknowledgementsScreenState extends State<PolicyAcknowledgementsScr
     title:Text(labels['title']!),
   ),body:PullToRefresh(onRefresh: () async { if (_current && !_busy) await _load(); }, label: labels['reload']!, child: ListView(
  physics: const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.all(20),children:[
-  if(_errorKey!=null)Container(
-    margin: const EdgeInsets.only(bottom: 12),
-    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-    decoration: BoxDecoration(
-      color: context.colors.softPeach,
-      borderRadius: BorderRadius.circular(16),
-    ),
-    child: Semantics(liveRegion:true,child:Text(labels[_errorKey]!, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: context.colors.accent))),
-  ),
+  if(_errorKey!=null&&(_errorKey!='unconfirmed'||!_documents.any((d)=>d['id']==_failedId&&d['acceptedAt']==null)))_errorBox(context,labels),
   if(_busy)const BusyLine(),
   if(_current&&!_busy&&_errorKey==null&&_documents.isEmpty)
     HeritageEmpty(icon: Icons.policy_outlined, message: labels['noApprovedPolicy']!),
@@ -73,9 +78,10 @@ class _PolicyAcknowledgementsScreenState extends State<PolicyAcknowledgementsScr
    Text(((usesNepali ? d['bodyNe'] : d['bodyEn']) ?? d['bodyEn'] ?? d['bodyNe']) as String),
    const SizedBox(height:8),
    if(d['acceptedAt']!=null)Text("${labels['acknowledged']}: ${friendlyDateTime(d['acceptedAt'], nepali: usesNepali)}", style: Theme.of(context).textTheme.bodySmall) else ...[
-    CheckboxListTile(contentPadding:EdgeInsets.zero,value:_checked.contains(d['id']),onChanged:!_current||_busy?null:(value){if(!_current||_busy){return;}setState((){if(value==true){_checked.add(d['id'] as String);}else{_checked.remove(d['id']);}});},title:Text(labels['select']!)),
+    CheckboxListTile(contentPadding:EdgeInsets.zero,value:_checked.contains(_tick(d)),onChanged:!_current||_busy?null:(value){if(!_current||_busy){return;}setState((){if(value==true){_checked.add(_tick(d));}else{_checked.remove(_tick(d));}});},title:Text(labels['select']!)),
     const SizedBox(height:8),
-    FilledButton(onPressed:!_current||_busy||!_checked.contains(d['id'])?null:()=>_accept(d as Map),child:Text(labels['confirm']!)),
+    if(_errorKey=='unconfirmed'&&_failedId==d['id'])_errorBox(context,labels),
+    FilledButton(onPressed:!_current||_busy||!_checked.contains(_tick(d))?null:()=>_accept(d as Map),child:Text(labels['confirm']!)),
    ],
   ]))),
  ]),));

@@ -15,6 +15,7 @@ import '../../widgets/family_date_picker.dart';
 import '../../widgets/look/app_icon.dart';
 import '../../widgets/look/look_parts.dart';
 import 'memorial_data.dart';
+import '../../widgets/throw_away_question.dart';
 
 /// Multi-step form to propose a memorial for an existing person via
 /// `POST /change-requests` with `type: 'MEMORIAL'`.
@@ -480,7 +481,22 @@ class _MemorialFormState extends State<MemorialForm> {
     }
 
     final disableMotion = MediaQuery.disableAnimationsOf(context);
-    return Scaffold(
+    // The phone's back goes back a step, and asks before the words are lost.
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (popped, _) async {
+        if (popped || _submitting) return;
+        if (_step > 0) {
+          _goBack();
+          return;
+        }
+        final typed = _tithiSource != null ||
+            [_birthDate, _deathDate, _tithiText, _tithiNote, _biography, _reason]
+                .any((c) => c.text.trim().isNotEmpty);
+        if (typed && !await askToThrowAway(context)) return;
+        if (context.mounted) Navigator.pop(context, false);
+      },
+      child: Scaffold(
       backgroundColor: context.colors.background,
       appBar: AppBar(
         leading: IconButton(
@@ -536,7 +552,7 @@ class _MemorialFormState extends State<MemorialForm> {
           ),
         ),
       ),
-    );
+    ));
   }
 
   Widget _buildCurrentStep(BuildContext context) {

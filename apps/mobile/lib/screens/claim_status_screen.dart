@@ -8,6 +8,7 @@ import '../widgets/localized_counter.dart';
 import '../services/genealogy_api_service.dart';
 import '../widgets/look/quiet_loading.dart';
 import '../widgets/look/look_parts.dart';
+import '../widgets/throw_away_question.dart';
 
 IconData claimStatusIcon(String status) => switch (status) {
       'APPROVED' => Icons.verified_outlined,
@@ -62,6 +63,9 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
   bool _claimant = false, _needsReload = false;
   int? _version;
   String? _status, _correction, _feedback, _errorKey;
+  /// The words the server last gave, and the request they were typed against.
+  String _serverText = '';
+  int? _typedVersion;
   bool get _current =>
       mounted &&
       !_expired &&
@@ -182,7 +186,10 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
     if (!_current || _loading || _saving || _uploading) return;
     setState(() {
       _loading = true;
-      _clear(preserveDraft: _needsReload);
+      // Words, photos and ticks wait for the answer before anything is dropped.
+      _status = _correction = _feedback = _errorKey = null;
+      _version = null;
+      _claimant = false;
     });
     try {
       final result = await _api
@@ -226,12 +233,19 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
             _status == 'CORRECTION_REQUESTED' ? notes as String? : null;
         _claimant = claimant;
         _version = version is int && version > 0 ? version : null;
-        _description.text = claimant && _status == 'CORRECTION_REQUESTED'
-            ? result['relationshipDescription'] as String
-            : '';
+        final correcting = claimant && _status == 'CORRECTION_REQUESTED';
+        final server =
+            correcting ? result['relationshipDescription'] as String : '';
+        if (!correcting || _description.text == _serverText) {
+          _description.text = server;
+        }
+        _serverText = server;
+        if (!correcting || _typedVersion != _version) {
+          _evidence.clear();
+          _notice = _truth = false;
+        }
+        _typedVersion = _version;
         _needsReload = false;
-        _evidence.clear();
-        _notice = false;
       });
     } catch (_) {
       if (_current) setState(() => _errorKey = 'statusUnavailable');
@@ -324,6 +338,7 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
           _truth = _claimant = false;
           if (_errorKey == null) {
             _description.clear();
+            _serverText = '';
             _evidence.clear();
           }
         });
@@ -353,7 +368,31 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
             en: 'That may not have worked. Refresh to check.',
           )
         : (_errorKey == null ? null : labels[_errorKey]);
-    return Scaffold(
+    Widget errorBox() => Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: context.colors.softPeach,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        errorMessage!,
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodySmall
+                            ?.copyWith(color: context.colors.accent),
+                      ),
+                    ),
+                  );
+    return AskBeforeThrowingAway(
+      typed: () =>
+          _current &&
+          ((_description.text.isNotEmpty && _description.text != _serverText) ||
+              _evidence.isNotEmpty),
+      child: Scaffold(
         appBar: AppBar(
           title: Text(labels['statusTitle']!),
         ),
@@ -365,26 +404,7 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
                     padding: EdgeInsets.only(bottom: 12),
                     child: LoadingRows(count: 2),
                   ),
-                if (errorMessage != null)
-                  Container(
-                    margin: const EdgeInsets.only(bottom: 12),
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: context.colors.softPeach,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        errorMessage,
-                        style: Theme.of(context)
-                            .textTheme
-                            .bodySmall
-                            ?.copyWith(color: context.colors.accent),
-                      ),
-                    ),
-                  ),
+                if (_errorKey == 'statusUnavailable') errorBox(),
                 if (_needsReload) ...[
                   Text(labels['reloadBeforeCorrection']!),
                   const SizedBox(height: 12),
@@ -504,6 +524,7 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
                                 }
                               : null),
                       const SizedBox(height: 12),
+                      if (_errorKey == 'uploadFailed') errorBox(),
                       OutlinedButton(
                           key: const ValueKey(
                               'claim-correction-evidence-upload'),
@@ -529,6 +550,7 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
                                       }
                                     : null)),
                       const SizedBox(height: 16),
+                      if (_errorKey == 'required') errorBox(),
                       FilledButton(
                           onPressed: _canCorrect ? _resubmit : null,
                           child: Text(labels['resubmit']!)),
@@ -543,6 +565,9 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
                       child: Text(copy(ne: 'अनुरोध फिर्ता लिनुहोस्', en: 'Take back request'))),
                 ],
                 const SizedBox(height: 8),
+                if (_errorKey == 'resubmitUnconfirmed' ||
+                    _errorKey == 'withdrawUnconfirmed')
+                  errorBox(),
                 if (_status == 'APPROVED' &&
                     _claimant &&
                     Navigator.of(context).canPop())
@@ -561,6 +586,7 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
                         label: Text(labels['statusRefresh']!)),
                   ),
               ]),
-      );
+      ),
+    );
   }
 }

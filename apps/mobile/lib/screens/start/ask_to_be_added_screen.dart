@@ -106,7 +106,8 @@ class _AskToBeAddedScreenState extends State<AskToBeAddedScreen> {
       final birth = personal['birthDate'];
       setState(() {
         _profile = Map<String, dynamic>.from(personal);
-        _name.text = '${personal['fullName'] ?? ''}';
+        // A name typed while the profile was not there yet stays.
+        if (_name.text.isEmpty) _name.text = '${personal['fullName'] ?? ''}';
         _gender ??= personal['gender'] as String?;
         if (birth is Map) {
           _birth = '${birth['value'] ?? ''}';

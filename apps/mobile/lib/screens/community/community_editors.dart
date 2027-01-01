@@ -22,6 +22,7 @@ import '../../widgets/content_report_dialog.dart'
 import '../../widgets/look/look_parts.dart';
 import '../../widgets/look/quiet_loading.dart';
 import '../../widgets/look/app_icon.dart';
+import '../../widgets/throw_away_question.dart';
 
 const communityReelChannel = MethodChannel('kashyap/chat_attachments');
 
@@ -1286,7 +1287,6 @@ class _CommunityImageEditorState extends State<CommunityImageEditor> {
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
         children: [
           if (_reviewed) const CommunityReviewNote(),
-          if (_error != null) Text(_error!),
           if (_photos.isNotEmpty)
             CommunityChosenPhotos(
                 photos: _photos,
@@ -1322,6 +1322,7 @@ class _CommunityImageEditorState extends State<CommunityImageEditor> {
               ),
             ),
           ),
+          if (_error != null) Text(_error!),
           FilledButton(
             onPressed: _busy ||
                     (_delivery == null &&
@@ -1798,7 +1799,9 @@ class _CommunityReelEditorState extends State<CommunityReelEditor> {
   @override
   Widget build(BuildContext context) {
     final copy = context.launchText;
-    return Scaffold(
+    return AskBeforeThrowingAway(
+      typed: () => _video != null || _caption.text.trim().isNotEmpty,
+      child: Scaffold(
       appBar: AppBar(
         title: Text(copy(ne: 'नयाँ भिडियो', en: 'New reel')),
       ),
@@ -1881,6 +1884,6 @@ class _CommunityReelEditorState extends State<CommunityReelEditor> {
             ),
         ],
       ),
-    );
+    ));
   }
 }

@@ -13,6 +13,7 @@ import '../widgets/localized_counter.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/person_finder.dart';
 import '../widgets/pull_to_refresh.dart';
+import '../widgets/throw_away_question.dart';
 import '../widgets/look/look_parts.dart';
 
 String _name(PersonSummary p, {required bool nepali}) {
@@ -184,15 +185,30 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
   List<PersonSummary> _people=[];
   bool _busy=false,_nobody=false;
   String? _error;
+  /// Which button the error belongs above; null shows it at the top.
+  String? _errorAt;
+  /// The name and description the server last gave.
+  String? _savedTitle,_savedDescription;
   String get _path=>'/chat/conversations/${widget.conversationId}';
   @override
   void initState(){super.initState();_reload();}
   @override
   void dispose(){_title.dispose();_description.dispose();_query.dispose();super.dispose();}
   Future<void> _reload()async{
-    try{final info=await widget.api.requestJson(_path) as Map<String,dynamic>;if(mounted){setState((){_info=info;_title.text=info['title'];_description.text=info['description']??'';});}}
-    catch(e){if(mounted){setState((){_info=null;_error=friendlyError(e, nepali: context.usesNepali);});}}
+    try{final info=await widget.api.requestJson(_path) as Map<String,dynamic>;if(mounted){setState((){_info=info;
+      _savedTitle=_take(_title,info['title'],_savedTitle);
+      _savedDescription=_take(_description,info['description']??'',_savedDescription);});}}
+    catch(e){if(mounted){setState((){
+      // A lost connection is no reason to take the form away.
+      if(const {401,403,404}.contains(failureStatus(e))){_info=null;}
+      _errorAt=null;_error=friendlyError(e, nepali: context.usesNepali);});}}
   }
+  /// A box the member has changed keeps their words.
+  String _take(TextEditingController box,String server,String? before){
+    if(box.text!=server&&(before==null||box.text==before||box.text.trim()==server)){box.text=server;}
+    return server;
+  }
+  bool get _unsaved=>_info?['canManage']==true&&(_title.text!=_savedTitle||_description.text!=_savedDescription);
   Future<void> _change(String path,String method,Map<String,dynamic> data,{String? confirm})async{
     if(_busy||_info==null){return;}
     if(confirm!=null){
@@ -200,7 +216,8 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
       final accepted=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(confirm),actions:[
       TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(labels['close']!)),
       FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(labels['confirm']!))]));if(accepted!=true||!mounted){return;}}
-    setState((){_busy=true;_error=null;});
+    setState((){_busy=true;_error=null;
+      _errorAt=path==''?'save':path=='/members'?'add':'member:${data['userId']??path.split('/').last}';});
     try{await widget.api.requestJson('$_path$path',method:method,data:{...data,'version':_info!['version']});}
     catch(e){if(mounted){setState(()=>_error=friendlyError(e, nepali: context.usesNepali));}}
     // The next name starts from an empty box.
@@ -208,7 +225,7 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
     await _reload();if(mounted){setState(()=>_busy=false);}
   }
   Future<void> _search()async{
-    setState((){_busy=true;_error=null;_nobody=false;});
+    setState((){_busy=true;_error=null;_errorAt='add';_nobody=false;});
     try{final people=await widget.api.searchPersons(query:_query.text);if(mounted){setState((){_people=people;_nobody=people.isEmpty;});}}
     catch(e){if(mounted){setState(()=>_error=friendlyError(e, nepali: context.usesNepali));}}
     finally{if(mounted){setState(()=>_busy=false);}}
@@ -241,22 +258,7 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
     ];
   }
 
-  @override
-  Widget build(BuildContext context){
-    final usesNepali = context.usesNepali;
-    final copy = context.launchText;
-    final labels = chatGroupLabels(nepali: usesNepali);
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(labels['info']!),
-      ),
-      body: PullToRefresh(
-        onRefresh: () async { if (!_busy) await _reload(); },
-        label: context.launchText(ne: 'समूह पुनः लोड गर्नुहोस्', en: 'Refresh group'),
-        child: ListView(physics: const AlwaysScrollableScrollPhysics(), 
-        padding: pageInsets(context, const EdgeInsets.fromLTRB(20, 12, 20, 32)),
-        children: [
-          if (_error != null)
+  Widget _errorBox(BuildContext context) =>
             Container(
               margin: const EdgeInsets.only(bottom: 12),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -284,7 +286,31 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
                   ),
                 ],
               ),
-            ),
+            );
+
+  @override
+  Widget build(BuildContext context){
+    final usesNepali = context.usesNepali;
+    final copy = context.launchText;
+    final labels = chatGroupLabels(nepali: usesNepali);
+    return AskBeforeThrowingAway(
+      typed: () => _unsaved,
+      child: Scaffold(
+      appBar: AppBar(
+        title: Text(labels['info']!),
+      ),
+      body: PullToRefresh(
+        onRefresh: () async {
+          if (_busy) return;
+          setState(() => _error = null);
+          await _reload();
+        },
+        label: context.launchText(ne: 'समूह पुनः लोड गर्नुहोस्', en: 'Refresh group'),
+        child: ListView(physics: const AlwaysScrollableScrollPhysics(), 
+        padding: pageInsets(context, const EdgeInsets.fromLTRB(20, 12, 20, 32)),
+        children: [
+          if (_error != null && (_info == null || _errorAt == null))
+            _errorBox(context),
           if (_info != null) ...[
             Text(
               [
@@ -323,6 +349,7 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
                 decoration: InputDecoration(labelText: labels['description']),
               ),
               const SizedBox(height: 12),
+              if (_error != null && _errorAt == 'save') _errorBox(context),
               FilledButton(
                 onPressed: _busy
                     ? null
@@ -357,6 +384,11 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
                       ne: 'यो नामको कोही भेटिएन। अर्को हिज्जेले खोज्नुहोस्।',
                       en: 'No one found with this name. Try another spelling.')),
                 ),
+              if (_error != null && _errorAt == 'add')
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: _errorBox(context),
+                ),
               for (final p in _people)
                 Align(
                   alignment: Alignment.centerLeft,
@@ -373,6 +405,8 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
             ],
             const SizedBox(height: 16),
             for (final m in _info!['members'] as List) ...[
+              if (_error != null && _errorAt == 'member:${m['userId']}')
+                _errorBox(context),
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Column(
@@ -422,6 +456,7 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
           ],
         ],
       )),
+      ),
     );
   }
 }

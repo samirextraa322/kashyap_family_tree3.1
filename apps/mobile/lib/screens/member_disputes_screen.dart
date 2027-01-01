@@ -6,6 +6,7 @@ import '../localization/launch_copy.dart';
 import '../theme/app_theme.dart';
 import '../widgets/localized_counter.dart';
 import '../widgets/look/look_parts.dart';
+import '../widgets/throw_away_question.dart';
 import '../widgets/look/quiet_loading.dart';
 
 const _disputeLabelsNe = <String, String>{
@@ -165,7 +166,12 @@ class _MemberDisputesScreenState extends State<MemberDisputesScreen> {
       'clan_record': copy(ne: 'पारिवारिक अभिलेख', en: 'Family record'),
     };
     const gap = SizedBox(height: 16);
-    return Scaffold(appBar:AppBar(
+    // A photo that did not go is said beside the photo button.
+    final uploadFailed = _errorKey == 'uploadFailed' && widget.personId != null && !_api.hasPendingDispute;
+    Widget errorBox(String errorMessage) => Container(margin:const EdgeInsets.only(bottom:12),padding:const EdgeInsets.symmetric(horizontal:14,vertical:10),decoration:BoxDecoration(color:context.colors.softPeach,borderRadius:BorderRadius.circular(16)),child:Semantics(liveRegion:true,child:Text(errorMessage,style:Theme.of(context).textTheme.bodySmall?.copyWith(color:context.colors.accent))));
+    return AskBeforeThrowingAway(
+      typed:()=>_current&&!_api.hasPendingDispute&&(_reason.text.trim().isNotEmpty||_evidence.isNotEmpty),
+      child:Scaffold(appBar:AppBar(
       title:Text(labels['title']!),
       actions: [
         IconButton(
@@ -177,7 +183,7 @@ class _MemberDisputesScreenState extends State<MemberDisputesScreen> {
     ),
     body:!_current?Center(child:Text(cLabels['session']!)):SingleChildScrollView(controller:_scroll,padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       if(_loading||_saving||_uploading)const Padding(padding:EdgeInsets.only(bottom:12),child:BusyLine()),
-      if(errorMessage!=null)Container(margin:const EdgeInsets.only(bottom:12),padding:const EdgeInsets.symmetric(horizontal:14,vertical:10),decoration:BoxDecoration(color:context.colors.softPeach,borderRadius:BorderRadius.circular(16)),child:Semantics(liveRegion:true,child:Text(errorMessage,style:Theme.of(context).textTheme.bodySmall?.copyWith(color:context.colors.accent)))),
+      if(errorMessage!=null&&!uploadFailed)errorBox(errorMessage),
       if(noticeMessage!=null)Container(margin:const EdgeInsets.only(bottom:12),padding:const EdgeInsets.symmetric(horizontal:14,vertical:10),decoration:BoxDecoration(color:context.colors.green.withValues(alpha:0.1),borderRadius:BorderRadius.circular(16)),child:Semantics(liveRegion:true,child:Text(noticeMessage,style:Theme.of(context).textTheme.bodySmall?.copyWith(color:context.colors.green)))),
       if(_api.hasPendingDispute)...[
         FilledButton(onPressed:_saving||_loading||_uploading?null:_submit,child:Text(labels['retry']!)),
@@ -203,6 +209,7 @@ class _MemberDisputesScreenState extends State<MemberDisputesScreen> {
           for(final type in evidenceTypes.entries)DropdownMenuItem(value:type.key,child:Text(type.value)),
         ],onChanged:_editable?(value){if(_editable&&value!=null)setState(()=>_type=value);}:null),
         const SizedBox(height:12),
+        if(uploadFailed&&errorMessage!=null)errorBox(errorMessage),
         OutlinedButton(onPressed:_editable&&_notice&&_evidence.length<5?_upload:null,child:Text(cLabels['upload']!)),
         for(final item in _evidence)ListTile(contentPadding:EdgeInsets.zero,title:Text('${evidenceTypes[item['documentType']]}'),trailing:IconButton(tooltip:cLabels['remove'],onPressed:_editable?(){if(_editable)setState(()=>_evidence.remove(item));}:null,icon:const Icon(Icons.remove_circle_outline))),
         const SizedBox(height: 8),
@@ -218,6 +225,6 @@ class _MemberDisputesScreenState extends State<MemberDisputesScreen> {
         if(item['resolutionNotes']!=null)...[const SizedBox(height:4),Text(item['resolutionNotes'] as String,style:Theme.of(context).textTheme.bodySmall)],
       ]))),
       if(_cursor!=null)...[const SizedBox(height:12),OutlinedButton(onPressed:_loading||_saving||_uploading?null:()=>_load(_cursor),child:Text(labels['older']!))],
-    ])));
+    ]))));
   }
 }
