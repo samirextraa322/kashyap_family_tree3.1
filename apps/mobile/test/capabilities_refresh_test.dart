@@ -179,6 +179,28 @@ void main() {
     expect(sentInm[3], isNull);
   });
 
+  test('R14 initial capabilities reply cannot reach a caller after family change', () async {
+    final held = Completer<http.Response>();
+    final arrived = Completer<void>();
+    var calls = 0;
+    final api = f.makeApi((request) async {
+      calls++;
+      if (calls == 1) {
+        arrived.complete();
+        return held.future;
+      }
+      return _capsResponse({'severalFamilies': true, 'familyCodes': false});
+    });
+    await f.enable(api);
+    final forA = api.capabilities();
+    await arrived.future;
+    await api.familyPlaces.choose(f.b);
+    held.complete(_capsResponse({'severalFamilies': true, 'familyCodes': true}));
+    expect(await forA, Capabilities.none);
+    expect((await api.capabilities()).familyCodes, isFalse);
+    expect(calls, 2);
+  });
+
   test('offline error during refresh keeps the previous answer', () async {
     var clock = DateTime.utc(2027, 1, 1, 10, 0, 0);
     var offline = false;
