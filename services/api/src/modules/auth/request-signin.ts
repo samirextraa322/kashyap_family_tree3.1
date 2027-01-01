@@ -1,4 +1,4 @@
-import { rememberRequestPrivateBranches } from '../../database/request-query-budget';
+import { beginSigninReadSnapshot, rememberRequestPrivateBranches, requestSigninReusable, requestReadRevision } from '../../database/request-query-budget';
 import { Place, FamilyScopeRequest, personalChatSelectors, signinPlacesSql } from './family-context';
 import type { DatabaseService } from '../../database/database.service';
 import type { UserAccountRecord, UserRoleRecord } from '../../database/repositories/user.repository';
@@ -18,9 +18,9 @@ export interface RequestSignin {
 }
 
 // Weak keys make this strictly request-local, without changing the actor's wire shape.
-const signins = new WeakMap<object, RequestSignin>();
-export const rememberSignin = (actor: object, signin: RequestSignin): void => { signins.set(actor, signin); };
-export const requestSignin = (actor: object): RequestSignin | undefined => signins.get(actor);
+const signins = new WeakMap<object, { signin: RequestSignin; revision: number }>();
+export const rememberSignin = (actor: object, signin: RequestSignin): void => { signins.set(actor, { signin, revision: requestReadRevision() }); };
+export const requestSignin = (actor: object): RequestSignin | undefined => requestSigninReusable() && signins.get(actor)?.revision === requestReadRevision() ? signins.get(actor)?.signin : undefined;
 
 export async function readSignin(db: DatabaseService, accountId: string, sessionId: string, request?: FamilyScopeRequest): Promise<RequestSignin> {
   const selectors = request ? personalChatSelectors(request) : [null, null];
@@ -51,6 +51,8 @@ export async function readSignin(db: DatabaseService, accountId: string, session
     'min_age_attested_at','adult_privacy_prompt_ack_at','created_by_qr_at']);
   dates(row.session, ['expires_at','authenticated_at','revoked_at','created_at','owner_revoked_at','mfa_verified_at']);
   for (const role of row.roleRecords) dates(role, ['created_at']);
+  // The only write in this statement initializes photos; the authority fields are live reads.
+  beginSigninReadSnapshot();
   rememberRequestPrivateBranches(row.anyPrivate);
   return row;
 }

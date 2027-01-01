@@ -1,7 +1,7 @@
 import { Injectable, OnModuleInit, OnModuleDestroy, Logger } from '@nestjs/common';
 import { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
 import type { IMemoryDb } from 'pg-mem';
-import { requestQueryTimeout, reserveRequestConnection } from './request-query-budget';
+import { invalidateRequestReads, isPureRequestRead, requestQueryTimeout, reserveRequestConnection } from './request-query-budget';
 import { databasePoolMax, databaseSsl } from './pool-config';
 
 // Preserve useful failure classes without echoing server messages, SQL, values or stacks.
@@ -83,7 +83,6 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       password: dbPassword,
       database: dbName,
       max: databasePoolMax(),
-      statement_timeout: 15000,
       ssl,
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 5000,
@@ -177,7 +176,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     if(!this.pool||this.isMemoryDb)throw new Error('Real PostgreSQL required for media write journal');
     // pg-pool deliberately makes password non-enumerable; spreading options loses it.
     if(!this.journalPool) {
-      this.journalPool=new Pool({...this.pool.options,password:this.pool.options.password,max:2,connectionTimeoutMillis:5000,query_timeout:10000,statement_timeout:0});
+      this.journalPool=new Pool({...this.pool.options,password:this.pool.options.password,max:2,connectionTimeoutMillis:5000,query_timeout:10000});
       this.observePoolErrors(this.journalPool, 'JOURNAL');
     }
     return this.journalPool.query(text,params);
@@ -193,8 +192,8 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     catch (error) { relinquish(); throw error; }
     const deadline = requestQueryTimeout() ?? 0;
     try {
-      if (!this.isMemoryDb && (this.deadlines.get(client) ?? 15000) !== deadline) {
-        await client.query(`SET statement_timeout = ${deadline}`);
+      if (!this.isMemoryDb && (this.deadlines.get(client) ?? 0) !== deadline) {
+        await client.query(deadline ? `SET statement_timeout = ${deadline}` : 'RESET statement_timeout');
       }
       this.deadlines.set(client, deadline);
     } catch (error) { client.release(true); relinquish(); throw error; }
@@ -205,8 +204,6 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
         if (property === 'release') return (error?: Error | boolean): void => {
           if (released) return;
           released = true;
-          // Long jobs may issue their own SET/RESET; re-establish the next checkout's mode.
-          if (!deadline) deadlines.set(target, NaN);
           target.release(error);
           relinquish();
         };
@@ -214,9 +211,11 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
           const sql = typeof args[0] === 'string' ? args[0] : (args[0] as {text?: string} | undefined)?.text;
           if (sql && /^\s*(?:SET|RESET)\b[\s\S]*\bstatement_timeout\b/i.test(sql)) {
             deadlines.set(target, NaN);
-            // RESET in an unbounded job keeps that job's former server default.
-            if (!deadline && /^\s*RESET\s+statement_timeout\s*;?\s*$/i.test(sql)) args[0] = 'SET statement_timeout = 0';
           }
+          // WITH remains conservative: SQL keywords alone cannot prove function purity.
+          // initialize_family_photo writes even when reached through a SELECT subquery.
+          if (sql && !isPureRequestRead() && !/^\s*(?:BEGIN|COMMIT|ROLLBACK)\s*;?\s*$/i.test(sql) && (!/^\s*(SELECT|SHOW)\b/i.test(sql)
+            || /\b(?:initialize_family_photo|set_config|nextval|setval|pg_notify)\s*\(/i.test(sql))) invalidateRequestReads();
           return Reflect.apply(target.query, target, args);
         };
         const value: unknown = Reflect.get(target, property);

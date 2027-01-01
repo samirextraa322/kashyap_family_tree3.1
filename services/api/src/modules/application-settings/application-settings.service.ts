@@ -11,7 +11,6 @@ import {settingCatalog,settingDefinition,settingValue,integerSettingValue,number
 
 @Injectable()
 export class ApplicationSettingsService {
- private bsRead?: {expires: number; value: Promise<boolean>};
  constructor(private readonly db:DatabaseService,private readonly audit:AuditOutboxRepository){}
  private async authorize(userId:string,tx:any) { await requireCurrentSuperAdmin(tx, userId); }
  private dto(row:any):ApplicationSettingDto {
@@ -37,7 +36,7 @@ export class ApplicationSettingsService {
   await this.audit.recordAuditIntent({action:'APPLICATION_SETTING_CHANGED',entityType:'APPLICATION_SETTING',entityId:row.id,actorId:userId,
    oldValue:{key,value:row.value,version:row.version},newValue:{key,value,version:updated.version,reason}},tx);
   return this.dto(updated);
- });this.bsRead=undefined;return result;}
+ });return result;}
  async history(userId:string,key:string,query:any):Promise<ApplicationSettingHistoryDto>{return this.db.transaction(async tx=>{
   await this.authorize(userId,tx);settingDefinition(key);allowedFields(query,['before']);
   const before=query.before;
@@ -79,17 +78,14 @@ export class ApplicationSettingsService {
   if(line!==settingCatalog[FAMILY_LINE_GENERATIONS_KEY].noLimitValue&&line<next(RELATIVES_GENERATIONS_KEY))
    throw new BadRequestException('The family line cannot reach fewer generations than relatives');
  }
- /** E2-2 / D-04: transactional checks stay fresh; read-only switch snapshots last at most five seconds (AC-BS-SWITCH-1). */
+ /** E2-2 / D-04: transactional checks stay fresh; all reads see other servers’ changes on the next request (AC-BS-SWITCH-1). */
  async bsConversionApproved(tx?:PoolClient):Promise<boolean>{
   const read=async()=>{
    const row=(await this.db.query('SELECT value FROM application_settings WHERE setting_key=$1',[BS_CONVERSION_APPROVED_KEY],tx)).rows[0];
    if(!row)throw new Error('Missing BS conversion gate setting');
    return booleanSettingValue(BS_CONVERSION_APPROVED_KEY,row.value);
   };
-  if(tx)return read();
-  if(this.bsRead && this.bsRead.expires>Date.now())return this.bsRead.value;
-  const entry={expires:Date.now()+5000,value:read()};this.bsRead=entry;
-  try{return await entry.value;}catch(error){if(this.bsRead===entry)this.bsRead=undefined;throw error;}
+  return read();
  }
  /** E3-3/4: branch scope for mutual-consent linking (default ["*"], meaning all branches). */
  async mutualConsentBranches(tx?:PoolClient):Promise<'ALL'|ReadonlySet<string>>{

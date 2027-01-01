@@ -1,3 +1,4 @@
+import { pureRequestRead } from '../../database/request-query-budget';
 import { connectedEventSql, connectedPostSql } from '../../database/repositories/connected-content';
 import { familySqlScopeEnabled } from '../../common/family/request-place';
 import { createHmac, randomBytes } from 'crypto';
@@ -183,7 +184,7 @@ async function branchHiddenIds(db: DatabaseService, accountId: string | null, id
   const found = hidden.persons.length
     ? (await db.query<{ id: string }>(BRANCH_HIDDEN_SQL, [ids, hidden.persons, hidden.accounts])).rows.map((r) => r.id) : [];
   if (writing && await anyPrivateBranch(db)) {
-    const guarded = (await db.query<{ person_id: string }>(guardedAncestorsSql('$1::uuid'), [accountId])).rows.map((r) => r.person_id);
+    const guarded = (await pureRequestRead(() => db.query<{ person_id: string }>(guardedAncestorsSql('$1::uuid'), [accountId]))).rows.map((r) => r.person_id);
     found.push(...ids.filter((id) => guarded.includes(id)));
   }
   return found;
@@ -200,7 +201,7 @@ async function otherFamilyIds(db: DatabaseService, accountId: string | null, ids
   // With one family there is nothing to hide between families.
   const others = await db.query<{ others: boolean }>(`SELECT EXISTS(SELECT 1 FROM families WHERE id <> '${FIRST_FAMILY_ID}') AS others`);
   if (!others.rows[0]?.others) return [];
-  return (await db.query<{ id: string }>(hiddenSql(readingContent), [ids, accountId])).rows.map((r) => r.id);
+  return (await pureRequestRead(() => db.query<{ id: string }>(hiddenSql(readingContent), [ids, accountId]))).rows.map((r) => r.id);
 }
 
 /**

@@ -3,7 +3,9 @@ import { randomBytes } from 'crypto';
 import { hashPassword } from '../src/modules/auth/email/password.crypto';
 import { privacyApp } from './support/privacy-app';
 import { APP_CONFIG, AppConfig } from '../src/platform/config/app-config';
-import type { Pool, PoolClient } from 'pg';
+import { Pool, type PoolClient } from 'pg';
+import { DatabaseService } from '../src/database/database.service';
+import type { Request, Response } from 'express';
 import { placeVersionSql } from '../src/common/family/place-summary';
 import { requestQueryBudget } from '../src/database/request-query-budget';
 import { writeFileSync, readFileSync } from 'fs';
@@ -41,7 +43,12 @@ describe('SPEED-59 HTTP statements and parity', () => {
   let count=0, active=0, maximum=0;
   const pool=Reflect.get(f.db,'pool') as Pool;
   // Warm the bounded connections; connection mode transitions are counted separately below.
-  await request(f.app.getHttpServer()).get('/profile/me').set('Authorization',`Bearer ${token}`).expect(200);
+  await new Promise<void>((resolve,reject)=>requestQueryBudget({path:'/profile/me',method:'GET'} as Request,{} as Response,()=>{
+   (async()=>{
+    const clients=await Promise.all([f.db.getClient(),f.db.getClient()]);
+    clients.forEach(client=>client.release());
+   })().then(resolve,reject);
+  }));
   const originals=new Map<PoolClient,PoolClient['query']>();
   const acquire=(client:PoolClient)=>{
    active++;maximum=Math.max(maximum,active);
@@ -74,7 +81,7 @@ describe('SPEED-59 HTTP statements and parity', () => {
       count=0;
       const warm=await request(f.app.getHttpServer()).get(path).set('Authorization',`Bearer ${token}`).expect(200);
       await new Promise(resolve=>setTimeout(resolve,20));
-      expect(warm.text).toBe(response.text);expect(count).toBe(enabled?2:1);
+      expect(warm.text).toBe(response.text);expect(count).toBe(enabled?3:2);
      }
      bodies[key]=body.replace(/("placeVersion":")[a-f0-9]{32}("|-)/g,'$1<live-place-version>$2');
     }
@@ -107,6 +114,29 @@ describe('SPEED-59 HTTP statements and parity', () => {
   }
   expect(maximum).toBeLessThanOrEqual(2);
   console.info('SPEED-59',JSON.stringify(report));
+ });
+ it('SPEED-59 a new physical connection costs exactly one deadline SET; later requests cost none',async()=>{
+  const main=Reflect.get(f.db,'pool') as Pool;
+  const pool=new Pool({...main.options,password:main.options.password,max:1});
+  const db=new DatabaseService();Object.assign(db,{pool});
+  let count=0;
+  const originals=new Map<PoolClient,PoolClient['query']>();
+  pool.on('acquire',client=>{
+   const query=client.query;originals.set(client,query);
+   client.query=((...args:unknown[])=>{count++;return Reflect.apply(query,client,args);}) as PoolClient['query'];
+  });
+  pool.on('release',(_error,client)=>{
+   const query=originals.get(client);if(query)client.query=query;originals.delete(client);
+  });
+  try {
+   for(const expected of [2,1,1]) {
+    count=0;
+    await new Promise<void>((resolve,reject)=>requestQueryBudget({path:'/profile/me',method:'GET'} as Request,{} as Response,()=>{
+     db.query('SELECT 1').then(()=>resolve(),reject);
+    }));
+    expect(count).toBe(expected);
+   }
+  } finally {await pool.end();}
  });
  it('SPEED-59 profile preserves its original role order even for backdated assignments',async()=>{
   f.app.get<AppConfig>(APP_CONFIG).severalFamilies.enabled=false;

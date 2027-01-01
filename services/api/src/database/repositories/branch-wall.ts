@@ -1,4 +1,4 @@
-import { requestPrivateBranches, requestRead } from '../request-query-budget';
+import { pureRequestRead, requestPrivateBranches, requestRead } from '../request-query-budget';
 import { accountPersonSql, selectedFamilySql, requestPlace } from '../../common/family/request-place';
 import { Role } from '@kashyap/contracts';
 import { accountsOfPersonsSql, blockedBetweenSql, connectedPeople } from './family-door';
@@ -164,13 +164,13 @@ export async function branchHidden(db: Queryable, accountId: string | null | und
 
 async function readBranchHidden(db: Queryable, accountId: string | null | undefined, anyPrivate?: boolean): Promise<BranchHidden> {
   if (!(anyPrivate ?? (await anyPrivateBranch(db)))) return NOTHING;
-  const found = (await db.query(
+  const found = (await pureRequestRead(() => db.query(
     `WITH gone AS MATERIALIZED (${hiddenPersonsSql('$1::uuid')})
      SELECT person_id AS id, FALSE AS account FROM gone
      UNION SELECT account_id, TRUE FROM family_memberships WHERE person_id IN (SELECT person_id FROM gone)
      UNION SELECT u.id, TRUE FROM user_accounts u WHERE ${accountPersonSql('u')} IN (SELECT person_id FROM gone)`,
     [accountId || null],
-  )) as { rows: Array<{ id: string; account: boolean }> };
+  ))) as { rows: Array<{ id: string; account: boolean }> };
   if (!found.rows.length) return NOTHING;
   // The connected households of two families stay open through the wall too (family-door.ts).
   const open = new Set((await connectedPeople(db, accountId)).keys());

@@ -14,6 +14,6 @@ describe('R13-SPEED startup JIT diagnostic', () => {
   expect(query).toHaveBeenCalledWith('SHOW jit');expect(warn).toHaveBeenCalledTimes(jit==='on'?1:0);
   if(jit==='on')expect(warn).toHaveBeenCalledWith('DATABASE_JIT_ON: apply migration 172 and recycle database pool connections');
   await db.query('SELECT 1');await db.query('SELECT 1');
-  expect(query).toHaveBeenCalledTimes(1);expect(release).toHaveBeenCalledTimes(1);await db.onModuleDestroy();
+  expect(query.mock.calls).toEqual([['SHOW jit'],['SELECT 1',undefined],['SELECT 1',undefined]]);expect(release).toHaveBeenCalledTimes(3);await db.onModuleDestroy();
  });
 });

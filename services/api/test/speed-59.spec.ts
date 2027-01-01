@@ -1,5 +1,6 @@
+import { EventEmitter } from 'events';
 import type { Request, Response } from 'express';
-import { requestQueryBudget, reserveRequestConnection, rememberRequestPrivateBranches, requestPrivateBranches } from '../src/database/request-query-budget';
+import { beginSigninReadSnapshot, requestQueryBudget, reserveRequestConnection, rememberRequestPrivateBranches, requestPrivateBranches, requestRead, invalidateRequestReads } from '../src/database/request-query-budget';
 import { ApplicationSettingsService } from '../src/modules/application-settings';
 import { readSignin, rememberSignin, requestSignin } from '../src/modules/auth/request-signin';
 import { enforceHalfApprovedWall } from '../src/modules/auth/half-approved-wall';
@@ -20,6 +21,53 @@ describe('SPEED-59 request budgets and fresh reads',()=>{
    granted=false;const fourth=reserveRequestConnection().then(release=>{granted=true;return release;});
    release1();await Promise.resolve();expect(granted).toBe(false);
    release2();(await fourth)();release3();
+  });
+ });
+ it('SPEED-59 nested acquisitions time out without losing a place',async()=>{
+  jest.useFakeTimers();
+  try { await inRequest(async()=>{
+   const one=await reserveRequestConnection(),two=await reserveRequestConnection();
+   const pending=expect(reserveRequestConnection()).rejects.toThrow('DATABASE_REQUEST_CONNECTION_TIMEOUT');
+   await jest.advanceTimersByTimeAsync(5000);await pending;
+   one();const three=await reserveRequestConnection();three();two();
+  }); } finally {jest.useRealTimers();}
+ });
+ it.each(['finish','close'])('SPEED-59 waiter after %s gets its turn and returns its place',async event=>{
+  const res=new EventEmitter();
+  await new Promise<void>((resolve,reject)=>requestQueryBudget({path:'/profile/me',method:'GET'} as Request,res as unknown as Response,()=>{
+   (async()=>{
+    const read=jest.fn().mockResolvedValue(false);await requestRead('wall',read);rememberRequestPrivateBranches(false);
+    const one=await reserveRequestConnection(),two=await reserveRequestConnection();
+    let granted=false;const pending=reserveRequestConnection().then(release=>{granted=true;return release;});
+    res.emit(event);expect(requestPrivateBranches()).toBeUndefined();await requestRead('wall',read);expect(read).toHaveBeenCalledTimes(2);
+    expect(granted).toBe(false);one();const three=await pending;three();three();two();
+    const four=await reserveRequestConnection(),five=await reserveRequestConnection();
+    let sixthGranted=false;const sixth=reserveRequestConnection().then(release=>{sixthGranted=true;return release;});
+    await Promise.resolve();expect(sixthGranted).toBe(false);four();(await sixth)();five();
+   })().then(resolve,reject);
+  }));
+ });
+ it('SPEED-59 GET writes discard remembered privacy answers',async()=>{
+  await inRequest(async()=>{
+   const read=jest.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+   rememberRequestPrivateBranches(false);expect(await requestRead('wall',read)).toBe(false);
+   const actor={id:'fictional'};rememberSignin(actor,{user:null,session:null,roleRecords:[],factor:null,anyPrivate:false,restricted:false,member:false,waiting:false});
+   expect(requestSignin(actor)).toBeDefined();
+   invalidateRequestReads();expect(requestSignin(actor)).toBeUndefined();expect(requestPrivateBranches()).toBeUndefined();
+   expect(await requestRead('wall',read)).toBe(true);expect(read).toHaveBeenCalledTimes(2);
+  });
+ });
+ it('SPEED-59 fresh sign-in after photo initialization permits reuse without reviving older authority',async()=>{
+  await inRequest(async()=>{
+   const actor={id:'fictional'};
+   rememberSignin(actor,{user:null,session:null,roleRecords:[],factor:null,anyPrivate:false,restricted:false,member:false,waiting:false});
+   const read=jest.fn().mockResolvedValue({rows:[{user:null,session:null,roleRecords:[],factor:null,anyPrivate:false,restricted:false,member:false,waiting:false}]});
+   const db=Object.assign(Reflect.construct(Object,[]),{query:()=>{invalidateRequestReads();return read();}}) as unknown as Parameters<typeof readSignin>[0];
+   const fresh=await readSignin(db,'fictional','session');
+   expect(requestSignin(actor)).toBeUndefined();expect(requestPrivateBranches()).toBe(false);
+   rememberSignin(actor,fresh);expect(requestSignin(actor)).toBe(fresh);
+   invalidateRequestReads();expect(requestSignin(actor)).toBeUndefined();
+   beginSigninReadSnapshot();expect(requestSignin(actor)).toBeUndefined();
   });
  });
  it('SPEED-59 private branch presence is reused only within one read-only request',async()=>{
@@ -58,20 +106,14 @@ describe('SPEED-59 request budgets and fresh reads',()=>{
   expect(query).not.toHaveBeenCalled();
  });
 });
-describe('SPEED-59 switch cache',()=>{
- it('SPEED-59 shares concurrent switch reads, expires in five seconds, bypasses cache in transactions',async()=>{
-  const clock=jest.spyOn(Date,'now').mockReturnValue(1000);
+describe('SPEED-59 fresh switch reads',()=>{
+ it('AC-BS-SWITCH-1 another server switch update is visible on the next read',async()=>{
   const query=jest.fn().mockResolvedValue({rows:[{value:false}]});
-  const service=Reflect.construct(ApplicationSettingsService,[{query},{}]) as ApplicationSettingsService;
-  try {
-   expect(await Promise.all([service.bsConversionApproved(),service.bsConversionApproved()])).toEqual([false,false]);
-   expect(query).toHaveBeenCalledTimes(1);
-   query.mockResolvedValue({rows:[{value:true}]});
-   expect(await service.bsConversionApproved()).toBe(false);
-   clock.mockReturnValue(6000);expect(await service.bsConversionApproved()).toBe(true);expect(query).toHaveBeenCalledTimes(2);
-   const tx=Reflect.construct(Object,[]) as NonNullable<Parameters<ApplicationSettingsService['bsConversionApproved']>[0]>;
-   await service.bsConversionApproved(tx);expect(query).toHaveBeenCalledTimes(3);
-  } finally {clock.mockRestore();}
+  const first=Reflect.construct(ApplicationSettingsService,[{query},{}]) as ApplicationSettingsService;
+  const second=Reflect.construct(ApplicationSettingsService,[{query},{}]) as ApplicationSettingsService;
+  expect(await first.bsConversionApproved()).toBe(false);expect(await second.bsConversionApproved()).toBe(false);
+  query.mockResolvedValue({rows:[{value:true}]});
+  expect(await first.bsConversionApproved()).toBe(true);expect(await second.bsConversionApproved()).toBe(true);
  });
  it('SPEED-59 failed switch reads are retried immediately',async()=>{
   const query=jest.fn().mockRejectedValueOnce(new Error('Fictional outage')).mockResolvedValue({rows:[{value:false}]});
