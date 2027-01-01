@@ -12,6 +12,7 @@ import '../services/chat_outbox.dart';
 import '../services/elder_answers.dart';
 import '../services/voice_audio.dart';
 import '../services/voice_controller.dart';
+import '../widgets/draft_keeper.dart';
 import '../widgets/my_birth_date.dart';
 import '../widgets/elder_stories.dart';
 import '../widgets/voice_message.dart';
@@ -887,6 +888,30 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
   static const _files=MethodChannel('kashyap/chat_attachments');
   Map<String,String>? _attachment;
   Map<dynamic,dynamic>? _replyTo;
+  late final DraftKeeper _draft = DraftKeeper(
+    widget.api, 'chat:${widget.conversation['id']}',
+    () => _text.text.trim().isEmpty ? null : {
+      'content': _text.text,
+      if (_replyTo != null) 'replyTo': {
+        for (final key in ['id', 'senderUserId', 'senderName', 'senderNameNe', 'kind', 'content'])
+          if (_replyTo![key] != null) key: _replyTo![key],
+      },
+      if (_pendingQuestionId != null) 'questionId': _pendingQuestionId,
+    },
+  );
+
+  Future<void> _restoreDraft() async {
+    final kept = await _draft.read();
+    if (!mounted || !_draft.family.isCurrent || kept == null ||
+        _text.text.isNotEmpty || _replyTo != null || _pendingQuestionId != null) {
+      return;
+    }
+    setState(() {
+      _text.text = kept['content'] as String? ?? '';
+      _replyTo = kept['replyTo'] is Map ? kept['replyTo'] as Map : null;
+      _pendingQuestionId = kept['questionId'] as String?;
+    });
+  }
   late bool _isMuted=widget.conversation['isMuted']==true;
   /// Only one's own block: the other person's is never told.
   late bool _blockedByMe=widget.conversation['blockedByMe']==true;
@@ -915,6 +940,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     _interrupted=>context.launchText(ne:'जडान टुट्यो। पुनः जोडिँदैछ…',en:'Connection interrupted. Reconnecting…'),
     _=>error,
   };
+  String? _closedText;
   bool _live=false,_sending=false,_typing=false,_active=true;
   int _attempt=0,_epoch=0,_lastTyping=0;
   String get _path=>'/chat/conversations/${widget.conversation['id']}';
@@ -962,6 +988,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     if(m['isDeleted']==true)return;
     HapticFeedback.lightImpact();
     setState(()=>_replyTo=m);
+    _draft.changed();
   }
   void _highlightMessage(String id){
     _highlightTimer?.cancel();
@@ -1051,6 +1078,11 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
       _text.text=draft;
       _text.selection=TextSelection.collapsed(offset:draft.length);
     }
+    _text.addListener(_draft.changed);
+    if (_text.text.isNotEmpty) {
+      _draft.changed();
+    }
+    unawaited(_restoreDraft());
     unawaited(_loadSeenPrompts());
     WidgetsBinding.instance.addObserver(this);
     _outboxSubscription=widget.api.chatOutbox.changes.listen((_)=>unawaited(_loadPending()));
@@ -1396,7 +1428,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
 
   Future<void> _stop() async {_epoch++;_reconnect?.cancel();await _subscription?.cancel();await _connection?.close();_connection=null;}
   @override
-  void dispose(){_highlightTimer?.cancel();_scrollController.dispose();_callPoll?.cancel();_active=false;_voice.removeListener(_voiceChanged);_voice.dispose();unawaited(_outboxSubscription?.cancel());WidgetsBinding.instance.removeObserver(this);unawaited(_stop());_composerFocus.dispose();_text.dispose();super.dispose();}
+  void dispose(){_closedText=_text.text;_draft.dispose();_highlightTimer?.cancel();_scrollController.dispose();_callPoll?.cancel();_active=false;_voice.removeListener(_voiceChanged);_voice.dispose();unawaited(_outboxSubscription?.cancel());WidgetsBinding.instance.removeObserver(this);unawaited(_stop());_composerFocus.dispose();_text.dispose();super.dispose();}
   @override
   void didChangeAppLifecycleState(AppLifecycleState state){
     _active=state==AppLifecycleState.resumed;
@@ -1488,17 +1520,43 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     catch(e){if(mounted){setState(()=>_error=_storageError);}}
   }
   Future<void> _send() async {
-    final content=_text.text.trim();if(content.isEmpty&&_attachment==null){return;}
+    try {
+      await _draft.family.run(_sendInFamily);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = _storageError);
+      }
+    }
+  }
+
+  Future<void> _sendInFamily() async {
+    final content=_text.text.trim();if(_sending||(content.isEmpty&&_attachment==null)){return;}
     HapticFeedback.lightImpact();
     final attachmentFallback = context.launchText(ne: 'संलग्न फाइल', en: 'Attachment');
+    final sentText = _text.text;
+    final draftStore = _draft.family.unsentWords;
     final replyToId=_replyTo?['id'] as String?;
     final questionId=_pendingQuestionId;
     setState(()=>_sending=true);
     try{
       if(widget.api.chatAccountId!=widget.userId){throw StateError('Message session changed');}
       await widget.api.chatOutbox.enqueue(widget.conversation['id'] as String,content.isEmpty?attachmentFallback:content,attachment:_attachment,replyToMessageId:replyToId,questionId:questionId);
+      if (!_draft.family.available) return;
       markNotificationWorthyAct(widget.api);
-      if(mounted){_text.clear();setState((){_error=null;_attachment=null;_replyTo=null;_pendingQuestionId=null;});_scrollToBottom();}
+      final current = mounted ? _text.text : (_closedText ?? sentText);
+      final remaining = current.startsWith(sentText)
+          ? current.substring(sentText.length) : current;
+      _draft.cancel();
+      if (mounted) {
+        setState(() { _error=null; _attachment=null; _replyTo=null; _pendingQuestionId=null; });
+        _text.value = TextEditingValue(text: remaining,
+            selection: TextSelection.collapsed(offset: remaining.length));
+        _scrollToBottom();
+      }
+      unawaited(draftStore
+          .write('chat:${widget.conversation['id']}',
+              remaining.trim().isEmpty ? null : {'content': remaining})
+          .then<void>((_) {}, onError: (Object _) {}));
       unawaited(_pump());
     }catch(e){if(mounted){setState(()=>_error=_storageError);}}
     finally{if(mounted){setState(()=>_sending=false);}}
@@ -2718,27 +2776,41 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
           if (_pendingQuestionId != null)
             Container(
               key: const Key('composer-linked-question'),
+              width: double.infinity,
               margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
               decoration: BoxDecoration(
                 color: context.colors.marigoldSoft,
                 borderRadius: BorderRadius.circular(16),
               ),
-              child: Row(
+              child: Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                alignment: WrapAlignment.spaceBetween,
+                spacing: 8,
                 children: [
-                  AppIcon(AppGlyph.chat, size: 16, color: context.colors.marigoldInk),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      copy(ne: 'पारिवारिक प्रश्न', en: 'Family question'),
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: context.colors.marigoldInk,
-                        fontWeight: FontWeight.w600,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      AppIcon(AppGlyph.chat,
+                          size: 16, color: context.colors.marigoldInk),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          copy(ne: 'पारिवारिक प्रश्न', en: 'Family question'),
+                          style:
+                              Theme.of(context).textTheme.bodySmall?.copyWith(
+                                    color: context.colors.marigoldInk,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                        ),
                       ),
-                    ),
+                    ],
                   ),
                   TextButton(
-                    onPressed: () => setState(() => _pendingQuestionId = null),
+                    onPressed: () {
+                      setState(() => _pendingQuestionId = null);
+                      _draft.changed();
+                    },
                     child: Text(copy(ne: 'हटाउनुहोस्', en: 'Remove')),
                   ),
                 ],
@@ -2799,7 +2871,10 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                 kind: chatMessageKind(_replyTo!),
                 content: _replyTo!['content']?.toString(),
               ),
-              onCancel: () => setState(() => _replyTo = null),
+              onCancel: () {
+                setState(() => _replyTo = null);
+                _draft.changed();
+              },
             ),
           _buildComposer(context),
         ],

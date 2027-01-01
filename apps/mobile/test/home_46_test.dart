@@ -1,8 +1,10 @@
 import 'dart:convert';
+import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:kashyap_mobile/screens/family_group_screen.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kashyap_mobile/screens/community_screen.dart';
@@ -73,6 +75,9 @@ class _FakeBackend {
   bool withInvite = true;
   bool withCulture = true;
   int reviewCalls = 0;
+  Completer<http.Response>? reviewGate;
+  bool failReviews = false;
+  bool testCodeJoins = false;
 
   GenealogyApiService api() {
     final svc = _NoSocketApi(
@@ -86,6 +91,13 @@ class _FakeBackend {
 
   Future<http.Response> _handle(http.Request req) async {
     final path = req.url.path;
+    if (path == '/capabilities' && testCodeJoins) {
+      return jsonResponse({'familyCodeJoin': true});
+    }
+    if (path == '/family-code-join/admin/families/fam-1/requests' && testCodeJoins) {
+      if (reviewGate != null) { return reviewGate!.future; }
+      return jsonResponse({'items': []});
+    }
     if (path == '/profile/me') {
       return jsonResponse({
         'id': 'u-me',
@@ -227,6 +239,8 @@ class _FakeBackend {
     }
     if (path == '/claims/to-decide') {
       reviewCalls++;
+      if (reviewGate != null && !testCodeJoins) { return reviewGate!.future; }
+      if (failReviews) { return jsonResponse({}, 503); }
       return jsonResponse(withClaims
           ? [
               {
@@ -531,6 +545,68 @@ void main() {
       expect(a?.id, b?.id);
     });
   });
+
+  for (final language in ['en', 'ne']) {
+    for (final brightness in Brightness.values) {
+      for (final codeJoins in [false, true]) {
+        testWidgets('WEEK-60-05 review failure is an admin link only after failure '
+            '$language ${brightness.name} codeJoins=$codeJoins', (tester) async {
+          tester.view.devicePixelRatio = 1;
+          tester.view.physicalSize = const Size(320, 640);
+          addTearDown(tester.view.reset);
+          final gate = Completer<http.Response>();
+          final backend = _FakeBackend()
+            ..testCodeJoins = codeJoins
+            ..role = 'OWNER'
+            ..reviewsRequests = true
+            ..reviewGate = gate;
+          final api = backend.api();
+          addTearDown(api.dispose);
+          await api.lastSeen.put('/claims/to-decide?familyId=fam-1', []);
+          await tester.pumpWidget(MaterialApp(
+            locale: Locale(language),
+            supportedLocales: const [Locale('en'), Locale('ne')],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            theme: AppTheme.forLanguage(brightness, nepali: language == 'ne'),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(2)), child: child!),
+            home: PersonSearchScreen(apiService: api, now: () => _now),
+          ));
+          await tester.pumpAndSettle();
+          final unavailable = find.byKey(const ValueKey('review-count-unavailable'));
+          // A sleeping server is still pending, rather than a failed check.
+          expect(unavailable, findsNothing);
+          gate.complete(jsonResponse({}, 503));
+          await tester.pumpAndSettle();
+          expect(unavailable, findsOneWidget);
+          expect(find.text(language == 'ne' ? 'अनुरोधहरू जाँच गर्न सकिएन' : 'Could not check requests'), findsOneWidget);
+          expect(find.text('0 to review'), findsNothing);
+          backend.reviewGate = null;
+          await tester.ensureVisible(unavailable);
+          await tester.tap(unavailable);
+          await tester.pumpAndSettle();
+          expect(find.byType(FamilyGroupScreen), findsOneWidget);
+          Navigator.of(tester.element(find.byType(FamilyGroupScreen))).pop();
+          await tester.pumpAndSettle();
+          expect(unavailable, findsNothing);
+
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pumpAndSettle();
+          final memberBackend = _FakeBackend()..role = 'MEMBER'..reviewsRequests = false..failReviews = true;
+          final memberApi = memberBackend.api();
+          addTearDown(memberApi.dispose);
+          await tester.pumpWidget(_wrap(PersonSearchScreen(apiService: memberApi, now: () => _now),
+              lang: language, dark: brightness == Brightness.dark, textScale: 2));
+          await tester.pumpAndSettle();
+          expect(unavailable, findsNothing);
+          expect(memberBackend.reviewCalls, 0);
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pumpAndSettle();
+        });
+      }
+    }
+  }
 
   group('Approved Home layout (HOME-46)', () {
     testWidgets(

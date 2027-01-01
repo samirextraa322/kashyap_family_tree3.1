@@ -1,7 +1,12 @@
 import 'dart:convert';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:kashyap_mobile/theme/app_theme.dart';
+import 'package:kashyap_mobile/widgets/pull_to_refresh.dart';
 import 'package:http/testing.dart';
+import 'package:http/http.dart' as http;
 import 'package:kashyap_mobile/screens/follow_manager_screen.dart';
 import 'package:kashyap_mobile/screens/notification_inbox_screen.dart';
 import 'package:kashyap_mobile/screens/person_search_screen.dart';
@@ -12,6 +17,84 @@ import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'native_session_test.dart' show jsonResponse;
 
 void main() {
+  for (final language in ['en', 'ne']) {
+    for (final brightness in Brightness.values) {
+      for (final success in [false, true]) {
+        testWidgets('WEEK-60-06 return releases rows before read finishes without reloading '
+            '$language ${brightness.name} success=$success', (tester) async {
+          tester.view.devicePixelRatio = 1;
+          tester.view.physicalSize = const Size(320, 640);
+          addTearDown(tester.view.reset);
+          final read = Completer<http.Response>();
+          var loads = 0;
+          Completer<http.Response>? listGate;
+          final api = GenealogyApiService(client: MockClient((request) async {
+            if (request.url.path == '/notifications') {
+              loads++;
+              final heldList = listGate;
+              if (heldList != null) { return heldList.future; }
+              return jsonResponse({'items': [
+                {'id': 'fictional-notice', 'message': 'Fictional notification', 'destination': '/change-requests', 'readAt': null},
+                for (var i = 0; i < 20; i++)
+                  {'id': 'fictional-$i', 'message': 'Fictional row $i', 'settled': true, 'readAt': null},
+              ], 'nextCursor': null});
+            }
+            if (request.url.path == '/notifications/fictional-notice/read') {
+              return read.future;
+            }
+            if (request.url.path == '/change-requests') { return jsonResponse([]); }
+            return jsonResponse({});
+          }))..setAuthToken('fictional-notification-session');
+          addTearDown(api.dispose);
+          await tester.pumpWidget(MaterialApp(
+            locale: Locale(language),
+            supportedLocales: const [Locale('en'), Locale('ne')],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            theme: AppTheme.forLanguage(brightness, nepali: language == 'ne'),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(2)), child: child!),
+            home: NotificationInboxScreen(apiService: api),
+          ));
+          await tester.pumpAndSettle();
+          final row = find.byKey(const ValueKey('notice-fictional-notice'));
+          final y = tester.getTopLeft(row).dy;
+          await tester.tap(row);
+          await tester.pumpAndSettle();
+          expect(find.byType(MyChangeRequestsScreen), findsOneWidget);
+          Navigator.of(tester.element(find.byType(MyChangeRequestsScreen))).pop();
+          await tester.pumpAndSettle();
+          // v59 still holds _busy while waiting for this unrelated receipt.
+          expect(tester.widget<InkWell>(row).onTap, isNotNull);
+          expect(loads, 1);
+          expect(tester.getTopLeft(row).dy, y);
+          read.complete(jsonResponse(success ? {'readAt': '2026-12-27T00:00:00Z'} : {}, success ? 200 : 503));
+          await tester.pumpAndSettle();
+          expect(loads, 1);
+          expect(tester.getTopLeft(row).dy, y);
+          expect(find.byKey(const ValueKey('unread-dot-fictional-notice')), success ? findsNothing : findsOneWidget);
+          if (!success) {
+            expect(find.text(language == 'ne' ? 'परिवर्तन सुरक्षित भएन। फेरि प्रयास गर्नुहोस्।'
+                : 'The change was not saved. Please try again.'), findsNothing);
+            expect(find.byType(SnackBar), findsNothing);
+            expect(tester.widget<InkWell>(row).onTap, isNotNull);
+          }
+          final refreshGate = Completer<http.Response>();
+          listGate = refreshGate;
+          final refresh = tester.widget<PullToRefresh>(find.byType(PullToRefresh)).onRefresh;
+          final firstRefresh = refresh();
+          final secondRefresh = refresh();
+          await tester.pump();
+          expect(loads, 2);
+          refreshGate.complete(jsonResponse({'items': [], 'nextCursor': null}));
+          await Future.wait([firstRefresh, secondRefresh]);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pumpAndSettle();
+        });
+      }
+    }
+  }
   for(final denied in [false,true]) {
     testWidgets('Mocked calendar notice opens exact event with fresh authorization (denied=$denied)', (tester) async {
       const eventId='45d25f51-3d35-49f9-8c77-41e903753e9c';

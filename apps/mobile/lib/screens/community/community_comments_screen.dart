@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -17,6 +19,7 @@ import 'community_photo.dart' show communityUploadId;
 import '../../widgets/look/quiet_loading.dart';
 import '../../widgets/heritage.dart';
 import '../../widgets/look/look_parts.dart';
+import '../../widgets/pull_to_refresh.dart';
 
 /// One post, as the server shows it to this person now.
 Future<Map> loadCommunityPost(GenealogyApiService api, String postId) async =>
@@ -57,6 +60,12 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
   List<dynamic> _comments = [];
   String? _error;
   Map? _replyTo;
+  String? _replyTargetId;
+  String? _closedText;
+  bool _commentsLoaded = false;
+
+  bool get _replyUnavailable => _replyTargetId != null &&
+      (!_commentsLoaded || !_comments.any((c) => c['id'] == _replyTargetId));
   String? _pendingCommentId;
   String? _pendingCommentFingerprint;
   String? _before;
@@ -68,12 +77,18 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
   late final DraftKeeper _draft = DraftKeeper(
       widget.api,
       'comment:${widget.post['id']}',
-      () => _text.text.trim().isEmpty ? null : {'content': _text.text});
+      () => _text.text.trim().isEmpty ? null : {'content': _text.text, if (_replyTargetId != null) 'parentCommentId': _replyTargetId});
 
   Future<void> _restore() async {
     final kept = await _draft.read();
-    if (!mounted || kept == null || _text.text.isNotEmpty) return;
-    setState(() => _text.text = '${kept['content'] ?? ''}');
+    if (!mounted || !_draft.family.isCurrent || kept == null || _text.text.isNotEmpty) return;
+    setState(() {
+      _text.text = '${kept['content'] ?? ''}';
+      _replyTargetId = kept['parentCommentId'] as String?;
+      if (_replyTargetId != null) {
+        _replyTo = _comments.whereType<Map>().where((c) => c['id'] == _replyTargetId).firstOrNull;
+      }
+    });
   }
 
   @override
@@ -86,6 +101,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
 
   @override
   void dispose() {
+    _closedText = _text.text;
     _draft.dispose();
     _text.dispose();
     super.dispose();
@@ -109,6 +125,10 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                   ),
                 ]
               : items;
+          _commentsLoaded = true;
+          if (_replyTargetId != null) {
+            _replyTo = _comments.whereType<Map>().where((c) => c['id'] == _replyTargetId).firstOrNull;
+          }
           _before = page['nextBefore'] as String?;
           _loadedOlder = older ? true : false;
           _error = null;
@@ -136,8 +156,10 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
   Future<void> _sendInFamily() async {
     HapticFeedback.lightImpact();
     final content = _text.text.trim();
-    if (content.isEmpty) return;
-    final parentId = _replyTo?['id'];
+    if (content.isEmpty || _busy || _replyUnavailable) return;
+    final sentText = _text.text;
+    final draftStore = _draft.family.unsentWords;
+    final parentId = _replyTargetId;
     final fingerprint = '$parentId|$content';
     if (_pendingCommentFingerprint != fingerprint) {
       _pendingCommentFingerprint = fingerprint;
@@ -155,12 +177,23 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
         },
       );
       // Sent, even if the page has been left meanwhile.
-      _draft.drop();
+      if (!_draft.family.available) return;
+      final current = mounted ? _text.text : (_closedText ?? sentText);
+      final remaining = current.startsWith(sentText)
+          ? current.substring(sentText.length) : current;
+      _draft.cancel();
+      if (mounted) {
+        _pendingCommentId = null;
+        _pendingCommentFingerprint = null;
+        setState(() { _replyTo = null; _replyTargetId = null; });
+        _text.value = TextEditingValue(text: remaining,
+            selection: TextSelection.collapsed(offset: remaining.length));
+      }
+      unawaited(draftStore
+          .write('comment:${widget.post['id']}',
+              remaining.trim().isEmpty ? null : {'content': remaining})
+          .then<void>((_) {}, onError: (Object _) {}));
       if (!mounted) return;
-      _text.clear();
-      _pendingCommentId = null;
-      _pendingCommentFingerprint = null;
-      setState(() => _replyTo = null);
       await _load();
     } catch (e) {
       if (mounted) {
@@ -223,7 +256,6 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
         data: {'reason': reason},
       );
       if (!mounted) return;
-      setState(() => _replyTo = null);
       await _load();
     } catch (e) {
       if (mounted) {
@@ -266,60 +298,98 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
         children: [
           if (_loading) const BusyLine(),
           Expanded(
-            child: ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-              children: [
-                if (_error != null)
-                  Container(
-                    margin: const EdgeInsets.only(bottom: 12),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: context.colors.softPeach,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Text(
-                      _error!,
-                      style: Theme.of(context)
-                          .textTheme
-                          .bodySmall
-                          ?.copyWith(color: context.colors.accent),
-                    ),
-                  ),
-                _postAbove(context),
-                if (_comments.isEmpty && !_loading && _error == null)
-                  HeritageEmpty(
-                    message: copy(
-                      ne: 'अहिलेसम्म टिप्पणी छैन। पहिलो टिप्पणी लेख्नुहोस्।',
-                      en: 'No comments yet. Write the first one.',
-                    ),
-                  ),
-                for (final comment in _comments)
-                  _buildCommentRow(context, comment as Map),
-                if (_before != null)
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: TextButton(
-                      onPressed:
-                          _busy || _loading ? null : () => _load(older: true),
-                      child: Text(
-                        copy(ne: 'पुराना टिप्पणी', en: 'Older comments'),
+            child: PullToRefresh(
+              onRefresh: () => _load(),
+              label: copy(
+                ne: 'टिप्पणी फेरि लोड गर्नुहोस्',
+                en: 'Refresh comments',
+              ),
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                children: [
+                  if (_error != null)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: context.colors.softPeach,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _error!,
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodySmall
+                                ?.copyWith(color: context.colors.accent),
+                          ),
+                          TextButton(
+                            key: const ValueKey('refresh-comments'),
+                            style: TextButton.styleFrom(
+                              padding: EdgeInsets.zero,
+                              minimumSize: const Size(48, 48),
+                            ),
+                            onPressed: _busy || _loading ? null : () => _load(),
+                            child: Text(copy(
+                              ne: 'टिप्पणी फेरि लोड गर्नुहोस्',
+                              en: 'Refresh comments',
+                            )),
+                          ),
+                        ],
                       ),
                     ),
-                  ),
-                if (_loadedOlder)
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: TextButton(
-                      onPressed: _busy || _loading ? null : () => _load(),
-                      child: Text(
-                        copy(ne: 'नयाँ टिप्पणी', en: 'Latest comments'),
+                  _postAbove(context),
+                  if (_comments.isEmpty && !_loading && _error == null)
+                    HeritageEmpty(
+                      message: copy(
+                        ne: 'अहिलेसम्म टिप्पणी छैन। पहिलो टिप्पणी लेख्नुहोस्।',
+                        en: 'No comments yet. Write the first one.',
                       ),
                     ),
-                  ),
-              ],
+                  for (final comment in _comments)
+                    _buildCommentRow(context, comment as Map),
+                  if (_before != null)
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: TextButton(
+                        onPressed:
+                            _busy || _loading ? null : () => _load(older: true),
+                        child: Text(
+                          copy(ne: 'पुराना टिप्पणी', en: 'Older comments'),
+                        ),
+                      ),
+                    ),
+                  if (_loadedOlder)
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: TextButton(
+                        onPressed: _busy || _loading ? null : () => _load(),
+                        child: Text(
+                          copy(ne: 'नयाँ टिप्पणी', en: 'Latest comments'),
+                        ),
+                      ),
+                    ),
+                  if (_error == null)
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: TextButton(
+                        key: const ValueKey('refresh-comments'),
+                        onPressed: _busy || _loading ? null : () => _load(),
+                        child: Text(copy(
+                          ne: 'टिप्पणी फेरि लोड गर्नुहोस्',
+                          en: 'Refresh comments',
+                        )),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
           DecoratedBox(
@@ -334,6 +404,14 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (_replyTargetId != null && _replyUnavailable)
+                      Wrap(children: [
+                        Text(copy(ne: 'जवाफ दिन खोजेको टिप्पणी उपलब्ध छैन।', en: 'The comment you were replying to is unavailable.')),
+                        TextButton(onPressed: _busy ? null : () {
+                          setState(() { _replyTargetId = null; _replyTo = null; });
+                          _draft.changed();
+                        }, child: Text(copy(ne: 'नयाँ टिप्पणी बनाउनुहोस्', en: 'Make this a new comment'))),
+                      ]),
                     if (_replyTo != null)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 6),
@@ -350,7 +428,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                             TextButton(
                               onPressed: _busy || _loading
                                   ? null
-                                  : () => setState(() => _replyTo = null),
+                                  : () { setState(() { _replyTo = null; _replyTargetId = null; }); _draft.changed(); },
                               child: Text(
                                 copy(ne: 'जवाफ रद्द', en: 'Cancel reply'),
                               ),
@@ -387,7 +465,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                           onPressed:
                               _busy || _loading || _text.text.trim().isEmpty
                                   ? null
-                                  : _send,
+                                  : _replyUnavailable ? null : _send,
                           style: IconButton.styleFrom(
                             backgroundColor: AppTheme.sindoor,
                             disabledBackgroundColor: context.colors.field,
@@ -542,7 +620,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                       ),
                       onPressed: _busy || _loading
                           ? null
-                          : () => setState(() => _replyTo = comment),
+                          : () { setState(() { _replyTo = comment; _replyTargetId = comment['id'] as String?; }); _draft.changed(); },
                       child: Text(copy(ne: 'जवाफ', en: 'Reply')),
                     ),
                     if (comment['authorUserId'] == null ||
