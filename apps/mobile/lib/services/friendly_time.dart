@@ -202,6 +202,21 @@ String friendlyDateTime(Object? value, {required bool nepali}) {
   return friendlyWall(parsed.add(phoneOffsetAt(parsed)), nepali: nepali);
 }
 
+/// Both calendars describe the same day on this phone, without guessing coverage.
+String accountDeadline(DateTime instant, {required bool nepali}) {
+  final wall = instant.isUtc ? instant.add(phoneOffsetAt(instant)) : instant;
+  final bs = BsDay.fromAd(wall);
+  final date = bs == null
+      ? (nepali ? 'वि.सं. उपलब्ध छैन' : 'BS unavailable')
+      : localDigits(
+          '${bs.day} ${bsMonthNameIn(bs.month, nepali: nepali)} ${bs.year}',
+          nepali: nepali);
+  final bsLabel = nepali ? 'वि.सं.' : 'BS';
+  final adLabel = nepali ? 'ई.सं.' : 'AD';
+  final shownBs = bs == null ? date : '$date $bsLabel';
+  return '$shownBs · ${friendlyDate(wall, nepali: nepali)} $adLabel, ${friendlyClock(wall, nepali: nepali)}';
+}
+
 /// "5 minutes ago", "Yesterday", then the date, all judged in Nepal time.
 String friendlyRelative(Object? value, {required bool nepali, DateTime? now}) {
   final parsed = value is String ? DateTime.tryParse(value) : null;

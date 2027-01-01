@@ -1638,8 +1638,9 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     final submittedMsg = copy(ne: 'उजुरी पठाइयो', en: 'Report submitted');
     var reason='';
     final submitted=await showDialog<String>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>AlertDialog(
+      scrollable:true,
       title:Text(copy(ne:'उजुरी',en:'Report message')),
-      content:Column(mainAxisSize:MainAxisSize.min,children:[Text(copy(ne:'यो सन्देश र कारण समीक्षकलाई पठाइनेछ।',en:'This message and reason will be shared with a moderator.')),TextField(maxLength:1000,decoration:InputDecoration(labelText:copy(ne:'उजुरीको कारण',en:'Report reason')),onChanged:(value)=>update(()=>reason=value))]),
+      content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[Text(copy(ne:'यो सन्देश र कारण समीक्षकलाई पठाइनेछ।',en:'This message and reason will be shared with a moderator.')),Text(copy(ne:'उजुरीको कारण',en:'Report reason')),TextField(minLines:2,maxLines:5,maxLength:1000,decoration:InputDecoration(hintText:copy(ne:'के भयो?',en:'What happened?')),onChanged:(value)=>update(()=>reason=value))]),
       actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:Text(copy(ne:'रद्द',en:'Cancel'))),FilledButton(onPressed:reason.trim().isEmpty?null:()=>Navigator.pop(ctx,reason.trim()),child:Text(copy(ne:'पठाउनुहोस्',en:'Submit report')))])));
     if(submitted==null||!mounted){return;}
     try{await widget.api.requestJson('$_path/messages/$messageId/report',method:'POST',data:{'reason':submitted});if(mounted){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(submittedMsg)));}}

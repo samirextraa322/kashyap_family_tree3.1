@@ -145,7 +145,7 @@ void main() {
       NepaliCalendarScreen(
         api: api,
         header: const SizedBox.shrink(),
-        now: () => DateTime.utc(2027, 1, 1, 6),
+        // The made-up event is on the real today, so the page's day is too.
       ),
       language: 'en',
       dark: false,
@@ -242,7 +242,15 @@ void main() {
     );
     await tester.pumpAndSettle();
     final titleRect = tester.getRect(find.text('Krishna Adhikari'));
-    final timeRect = tester.getRect(find.text('Yesterday'));
+    // Just after midnight the newer chats say "Yesterday" too: take the one
+    // nearest to this name.
+    final timeRect = tester
+        .widgetList(find.text('Yesterday'))
+        .map((text) => tester.getRect(find.byWidget(text)))
+        .reduce((a, b) => (a.top - titleRect.top).abs() <
+                (b.top - titleRect.top).abs()
+            ? a
+            : b);
     expect((timeRect.top - titleRect.top).abs(), lessThanOrEqualTo(6));
   });
 

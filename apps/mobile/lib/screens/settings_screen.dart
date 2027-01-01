@@ -61,8 +61,10 @@ class SettingsScreen extends StatelessWidget {
         content: Text([
           noWayBack
               ? copy(
-                  ne: 'तपाईंको खातामा इमेल छैन। साइन आउट गरेपछि यो खातामा फर्कन सकिँदैन। पहिले इमेल जोड्नुहोस्।',
-                  en: 'Your account has no email. If you log out you cannot get back into it. Add an email first.')
+                  ne:
+                      'तपाईंको खातामा इमेल छैन। साइन आउट गरेपछि यो खातामा फर्कन सकिँदैन। पहिले इमेल जोड्नुहोस्।',
+                  en:
+                      'Your account has no email. If you log out you cannot get back into it. Add an email first.')
               : copy(
                   ne: 'फेरि प्रयोग गर्न साइन इन गर्नुपर्नेछ।',
                   en: 'You will need to sign in again to use the app.'),
@@ -96,8 +98,8 @@ class SettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final copy = context.launchText;
-    void open(Widget page) => Navigator.push(
-        context, MaterialPageRoute<void>(builder: (_) => page));
+    void open(Widget page) =>
+        Navigator.push(context, MaterialPageRoute<void>(builder: (_) => page));
     Widget choice(String title, Widget child) => Semantics(
           container: true,
           explicitChildNodes: true,
@@ -126,6 +128,18 @@ class SettingsScreen extends StatelessWidget {
         padding: pageInsets(context, const EdgeInsets.fromLTRB(20, 8, 20, 28)),
         children: [
           RowsCard(title: copy(ne: 'एप', en: 'App'), children: [
+            LinkRow(
+              key: const ValueKey('settings-help'),
+              icon: Icons.help_outline,
+              title: copy(ne: 'मद्दत', en: 'Help'),
+              onTap: () => open(HelpScreen(
+                api: api,
+                onLanguageSelected: onLanguageSelected,
+                onEnablePush: onEnablePush,
+                onDisablePush: onDisablePush,
+                onSignOut: onSignOut,
+              )),
+            ),
             if (select != null)
               choice(copy(ne: 'भाषा', en: 'Language'),
                   LanguageChoice(onSelected: select, keyPrefix: 'settings')),
@@ -145,18 +159,6 @@ class SettingsScreen extends StatelessWidget {
               glyph: AppGlyph.follow,
               title: copy(ne: 'अनुसरण', en: 'Following'),
               onTap: () => open(FollowManagerScreen(apiService: api)),
-            ),
-            LinkRow(
-              key: const ValueKey('settings-help'),
-              icon: Icons.help_outline,
-              title: copy(ne: 'मद्दत', en: 'Help'),
-              onTap: () => open(HelpScreen(
-                api: api,
-                onLanguageSelected: onLanguageSelected,
-                onEnablePush: onEnablePush,
-                onDisablePush: onDisablePush,
-                onSignOut: onSignOut,
-              )),
             ),
           ]),
           RowsCard(title: copy(ne: 'गोपनीयता', en: 'Privacy'), children: [
@@ -209,7 +211,8 @@ class SettingsScreen extends StatelessWidget {
             key: const Key('settings-delete-account'),
             style: TextButton.styleFrom(minimumSize: const Size.fromHeight(48)),
             onPressed: () => open(AccountDeletionScreen(api: api)),
-            child: Text(copy(ne: 'मेरो खाता हटाउनुहोस्', en: 'Delete my account')),
+            child:
+                Text(copy(ne: 'मेरो खाता हटाउनुहोस्', en: 'Delete my account')),
           ),
         ],
       ),
@@ -248,8 +251,7 @@ class _EmailRowState extends State<_EmailRow> {
     if (mounted) setState(() => _own = own);
   }
 
-  String _day(DateTime at) =>
-      friendlyDateTime(at.toIso8601String(), nepali: context.usesNepali);
+  String _day(DateTime at) => accountDeadline(at, nepali: context.usesNepali);
 
   Future<void> _link() async {
     // The first email decides who can get into this account from now on.
@@ -374,8 +376,8 @@ class _ExtraCheckRowState extends State<_ExtraCheckRow> {
   Future<void> _ask() async {
     void use(Object? status) {
       if (!mounted || status is! Map) return;
-      setState(() => _offered =
-          status['eligible'] == true || status['enrolled'] == true);
+      setState(() =>
+          _offered = status['eligible'] == true || status['enrolled'] == true);
     }
 
     try {

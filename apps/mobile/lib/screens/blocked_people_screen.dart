@@ -15,6 +15,7 @@ Future<bool> confirmBlockMember(BuildContext context, {String? name}) async {
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (dialog) => AlertDialog(
+      scrollable: true,
       title: Text(who.isEmpty
           ? copy(ne: 'यो व्यक्तिलाई रोक्ने?', en: 'Block this person?')
           : copy(ne: '$who लाई रोक्ने?', en: 'Block $who?')),
@@ -94,11 +95,12 @@ class _BlockedPeopleScreenState extends State<BlockedPeopleScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
+        scrollable: true,
         title: Text(copy(ne: 'रोक हटाउने?', en: 'Unblock this person?')),
         content: Text(
           copy(
-            ne: 'फेरि सन्देश पठाउन र पोस्ट र टिप्पणी देख्न सक्नुहुनेछ।',
-            en: 'You can write to each other and see each other’s posts and comments again.',
+            ne: 'एकअर्कालाई सन्देश पठाउन र पोस्ट र टिप्पणी देख्न सक्नुहुनेछ, उहाँले पनि तपाईंलाई रोक्नुभएको छैन भने।',
+            en: 'You can write to each other and see each other’s posts and comments again, unless they have blocked you too.',
           ),
         ),
         actions: [

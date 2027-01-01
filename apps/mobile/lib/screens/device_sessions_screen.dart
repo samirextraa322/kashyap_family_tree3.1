@@ -34,19 +34,19 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
   void dispose(){_epoch++;_items=[];super.dispose();}
   Future<void> _load([String? cursor]) async {
     final epoch=++_epoch;
-    setState((){_items=[];_next=null;_errorKey=null;_busy=true;});
+    setState((){if(cursor==null){_items=[];_next=null;}_errorKey=null;_busy=true;});
     try {
       if(_owner==null||_owner!=widget.apiService.chatAccountId){throw const FormatException('Account changed');}
       final data=await widget.apiService.requestJson('/auth/sessions${cursor==null?'':'?cursor=${Uri.encodeComponent(cursor)}'}',boundAccountId:_owner);
       if(data is! Map||data['items'] is! List){throw const FormatException('Invalid devices');}
       final items=List<Map<String,dynamic>>.from((data['items'] as List).map((item)=>Map<String,dynamic>.from(item as Map)));
-      if(_current(epoch)){setState((){_items=[...items.where((i)=>i['isCurrent']==true),...items.where((i)=>i['isCurrent']!=true)];_next=data['nextCursor'] as String?;});}
-    } catch(_){if(mounted&&epoch==_epoch){setState((){_items=[];_errorKey='unavailable';});}}
+      if(_current(epoch)){setState((){_items=[if(cursor!=null)..._items,...items.where((i)=>i['isCurrent']==true),...items.where((i)=>i['isCurrent']!=true)];_next=data['nextCursor'] as String?;});}
+    } catch(_){if(mounted&&epoch==_epoch){setState((){if(cursor==null)_items=[];_errorKey='unavailable';});}}
     finally{if(mounted&&epoch==_epoch){setState((){_busy=false;if(_owner!=widget.apiService.chatAccountId){_items=[];_next=null;}});}}
   }
   Future<void> _revoke(String id) async {
     final copy = context.launchText;
-    final confirmed=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(
+    final confirmed=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(scrollable:true,
       title:Text(copy(ne:'साइन आउट गर्ने?',en:'Sign out device?')),
       content:Text(copy(ne:'यो अर्को उपकरणलाई फेरि साइन इन गर्नुपर्नेछ।',en:'The selected other device will need to sign in again.')),
       actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:Text(copy(ne:'रद्द',en:'Cancel'))),
@@ -64,8 +64,9 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
     if(_busy || _owner==null || _owner!=widget.apiService.chatAccountId) return;
     final copy = context.launchText;
     final generation=widget.apiService.pushSessionGeneration;
-    final yes=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(title:Text(copy(ne:'सबै उपकरणबाट साइन आउट?',en:'Sign out everywhere?')),
-      actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:Text(copy(ne:'रद्द',en:'Cancel'))),TextButton(onPressed:()=>Navigator.pop(context,true),child:Text(copy(ne:'सबै उपकरण पुष्टि',en:'Confirm all devices')))]));
+    final yes=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(scrollable:true,title:Text(copy(ne:'सबै उपकरणबाट साइन आउट?',en:'Sign out everywhere?')),
+      content:Text(copy(ne:'यो फोन पनि साइन आउट हुन्छ। फेरि साइन इन गर्नुपर्नेछ। यो फोनका नपठाइएका सन्देश र मस्यौदा हट्छन्।',en:'This phone signs out too. You must sign in again. Unsent messages and drafts on this phone are removed.')),
+      actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:Text(copy(ne:'रद्द',en:'Cancel'))),TextButton(onPressed:()=>Navigator.pop(context,true),child:Text(copy(ne:'सबै फोनबाट साइन आउट',en:'Sign out everywhere')))]));
     if(!mounted || yes!=true || _busy || widget.apiService.pushSessionGeneration!=generation) return;
     setState(()=>_busy=true);
     try { await widget.apiService.logoutAll(); if(mounted) Navigator.of(context).popUntil((route)=>route.isFirst); }

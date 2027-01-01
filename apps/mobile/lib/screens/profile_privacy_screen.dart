@@ -167,10 +167,11 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
 
   /// The choice being saved or just answered, and what it was before.
   String? _choiceField;
-  bool _choiceSaving = false, _choiceFailed = false;
+  // Failed: no certain answer came. Refused: the server said no, nothing changed.
+  bool _choiceSaving = false, _choiceFailed = false, _choiceRefused = false;
   _Kept? _undo;
 
-  bool get _choosable => _editable && !_choiceSaving;
+  bool get _choosable => _editable && !_choiceSaving && !_choiceFailed;
   bool get _detailsChanged =>
       _loaded &&
       _controllers.entries
@@ -193,7 +194,7 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
     _unknownScopes.clear();
     _scopes.clear();
     _choiceField = _undo = null;
-    _choiceSaving = _choiceFailed = false;
+    _choiceSaving = _choiceFailed = _choiceRefused = false;
     _avatarAsset = _nameNepali = _nameEnglish = null;
     _profile = null;
     _notice = null;
@@ -306,19 +307,22 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
       _inLine = inLine ?? _inLine;
       _choiceField = field;
       _choiceSaving = true;
-      _choiceFailed = false;
+      _choiceFailed = _choiceRefused = false;
       _undo = null;
     });
-    var failed = false;
+    var failed = false, refused = false;
     try {
       await _api.updateProfileDetails(privacy: changed);
-    } catch (_) {
+    } catch (error) {
       failed = true;
+      final status = failureStatus(error) ?? 0;
+      refused = status >= 400 && status < 500 && status != 408;
     }
     if (!_current) return;
     setState(() {
       _choiceSaving = false;
-      _choiceFailed = failed;
+      _choiceFailed = failed && !refused;
+      _choiceRefused = refused;
       if (failed) {
         _scopes
           ..clear()
@@ -329,6 +333,36 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
         if (knownBefore && !undoing) _undo = before;
       }
     });
+  }
+
+  Future<void> _checkChoice() async {
+    if (!_current || _choiceSaving) return;
+    setState(() => _choiceSaving = true);
+    try {
+      final profile = await _api.getMyProfile();
+      if (!_current) return;
+      final privacy = profile['privacy'];
+      if (privacy is! Map) throw const FormatException('Privacy unavailable');
+      final checked = <String, _Visibility>{};
+      for (final key in _scopes.keys) {
+        final raw = privacy[key];
+        for (final scope in _Visibility.values) {
+          if (raw == scope.code) checked[key] = scope;
+        }
+      }
+      setState(() {
+        _scopes
+          ..removeWhere((key, _) => !checked.containsKey(key))
+          ..addAll(checked);
+        _inLine = privacy['showInFamilyLine'] as bool?;
+        _choiceFailed = false;
+        _choiceField = null;
+      });
+    } catch (_) {
+      // A failed read cannot confirm who sees the detail.
+    } finally {
+      if (_current) setState(() => _choiceSaving = false);
+    }
   }
 
   void _undoChoice() {
@@ -448,6 +482,10 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
         ? copy(ne: 'राख्दै…', en: 'Saving…')
         : _choiceFailed
             ? copy(
+                ne: 'राखिएको पुष्टि भएन। कसले देख्छ जाँच्नुहोस्।',
+                en: 'Save not confirmed. Check who can see it.')
+            : _choiceRefused
+            ? copy(
                 ne: 'राख्न सकिएन। पहिलेकै छनोट देखाइएको छ। फेरि प्रयास गर्नुहोस्।',
                 en: 'Could not save. Your earlier choice is shown. Please try again.')
             : copy(ne: 'राखियो।', en: 'Saved.');
@@ -461,13 +499,19 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
             text,
             key: const Key('privacy-choice-result'),
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: _choiceFailed
+                  color: _choiceFailed || _choiceRefused
                       ? context.colors.accent
                       : context.colors.green,
                   fontWeight: FontWeight.w600,
                 ),
           ),
         ),
+        if (_choiceFailed)
+          TextButton(
+            key: const Key('privacy-check'),
+            onPressed: _choiceSaving ? null : _checkChoice,
+            child: Text(copy(ne: 'फेरि जाँच्नुहोस्', en: 'Check again')),
+          ),
         if (_undo != null)
           TextButton(
             key: const Key('privacy-choice-undo'),
@@ -494,7 +538,11 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
               en: 'This setting could not be read. You can still save your details.',
             );
     } else {
-      helper = _meaning(context, key, _shownAs(key, value));
+      helper = _choiceFailed
+          ? copy(
+              ne: 'कसले देख्छ भन्ने पुष्टि भएको छैन।',
+              en: 'Who can see it is unconfirmed.')
+          : _meaning(context, key, _shownAs(key, value));
     }
     final shown = value == null ? null : _shownAs(key, value);
     return Padding(
@@ -570,10 +618,14 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
       ),
       child: Scaffold(
         appBar: AppBar(
-          title: Text(widget.editDetails
-              ? copy(ne: 'प्रोफाइल सम्पादन', en: 'Edit profile')
-              : copy(
-                  ne: 'मेरो विवरण कसले देख्छ', en: 'Who can see my details')),
+          // Whole at any text size, in the words Settings and Help use.
+          title: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(widget.editDetails
+                ? copy(ne: 'प्रोफाइल सम्पादन', en: 'Edit profile')
+                : copy(
+                    ne: 'मेरो विवरण कसले देख्छ', en: 'Who can see my details')),
+          ),
         ),
         body: _buildBody(context),
       ),

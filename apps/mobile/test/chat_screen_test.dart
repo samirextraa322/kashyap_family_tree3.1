@@ -136,7 +136,7 @@ void main(){
   connection.events.add({'type':'snapshot','conversationId':conversation,'typingUserIds':[],'messages':[{'id':'reported','senderUserId':'other','sequence':1,'content':'Selected message','isDeleted':false,'readByUserIds':[],'deliveredToUserIds':[]}]});await tester.pumpAndSettle();
   await tester.longPress(find.text('Selected message'));await tester.pumpAndSettle();
   await tester.tap(find.text('Report message'));await tester.pumpAndSettle();
-  await tester.enterText(find.widgetWithText(TextField,'Report reason'),'Fictional spam');await tester.pump();
+  await tester.enterText(find.descendant(of:find.byType(AlertDialog),matching:find.byType(TextField)),'Fictional spam');await tester.pump();
   await tester.tap(find.text('Submit report'));await tester.pumpAndSettle();
   expect(requests.single.url.path,'/chat/conversations/$conversation/messages/reported/report');
   expect(jsonDecode(requests.single.body),{'reason':'Fictional spam'});

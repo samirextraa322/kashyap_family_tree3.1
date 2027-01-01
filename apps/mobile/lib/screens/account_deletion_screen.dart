@@ -28,6 +28,7 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
   /// No email and no phone number: asking cannot sign this phone out for good.
   bool _staysIn = false;
   DateTime? _goes;
+  bool _awaitingDeadline = false;
   bool _busy = false, _confirmed = false, _expired = false, _completed = false, _kept = false;
   bool get _current => mounted && !_expired && identical(widget.api, _api) &&
     _api.authToken != null && _api.pushSessionGeneration == _generation;
@@ -51,7 +52,7 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
     setState(() { _busy = true; _errorKey = null; });
     try {
       await _api.keepAccount();
-      if (_current) setState(() { _goes = null; _challenge = null; _confirmed = false; _kept = true; });
+      if (_current) setState(() { _goes = null; _awaitingDeadline = false; _challenge = null; _confirmed = false; _kept = true; });
     } catch (_) { if (_current) setState(() => _errorKey = 'unconfirmed'); }
     finally { if (_current) setState(() => _busy = false); }
   }
@@ -105,7 +106,7 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
             _challenge = null;
             _confirmed = false;
             _kept = false;
-            _goes = DateTime.now().toUtc().add(const Duration(days: 30));
+            _awaitingDeadline = true;
           });
         }
         await _loadOwn();
@@ -146,7 +147,7 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
         padding: pageInsets(context, const EdgeInsets.fromLTRB(20, 12, 20, 32)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         // Already asked: the way to keep the account comes first and alone.
-        if (_goes == null) ...[
+        if (_goes == null && !_awaitingDeadline) ...[
         Text(_staysIn ? context.launchText(
             ne: 'तपाईंको खाता ३० दिन पर्खन्छ, त्यसपछि हट्छ। यो खातामा इमेल नभएकाले यो फोन त्यतिन्जेल साइन इन नै रहन्छ, र यहीँबाट मन बदल्न सकिन्छ। अरू कसैले तपाईंको फोनबाट यसो नगरोस् भनेर परिवारलाई पनि खबर जान्छ।',
             en: 'Your account waits 30 days and is then deleted. It has no email, so this phone stays signed in until then, and you can change your mind here. Your family is told too, so that nobody else can do this with your phone.')
@@ -185,10 +186,10 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
           Semantics(liveRegion: true, child: Text(labels['done']!, style: theme.textTheme.bodyLarge)),
           const SizedBox(height: 12),
           TextButton(onPressed: () => Navigator.of(context).popUntil((route) => route.isFirst), child: Text(labels['return']!)),
-        ] else if (_current && _goes != null) ...[
-          Semantics(liveRegion: true, child: Text(context.launchText(
-              ne: 'खाता ${friendlyDateTime(_goes!.toIso8601String(), nepali: true)} मा हट्छ। त्यसअघि यहीँबाट राख्न सकिन्छ।',
-              en: 'Your account will be deleted on ${friendlyDateTime(_goes!.toIso8601String(), nepali: false)}. Until then you can keep it here.'),
+        ] else if (_current && (_goes != null || _awaitingDeadline)) ...[
+          Semantics(liveRegion: true, child: Text(_goes == null ? context.launchText(ne: 'खाता हटाउन अनुरोध भयो। मिति उपलब्ध छैन। यहीँबाट खाता राख्न सकिन्छ।', en: 'Deletion requested. Date unavailable. You can keep your account here.') : context.launchText(
+              ne: 'खाता ${accountDeadline(_goes!, nepali: true)} मा हट्छ। त्यसअघि यहीँबाट राख्न सकिन्छ।',
+              en: 'Your account will be deleted on ${accountDeadline(_goes!, nepali: false)}. Until then you can keep it here.'),
             key: const Key('deletion-waiting'), style: theme.textTheme.bodyLarge)),
           const SizedBox(height: 12),
           ElevatedButton(key: const Key('deletion-keep'), onPressed: _busy ? null : _keep,

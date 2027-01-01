@@ -645,7 +645,7 @@ void main() {
     testWidgets('a choice that could not be saved says so and shows the old one',
         (tester) async {
       final api = await open(tester);
-      api.finishSave = () async => throw Exception('offline');
+      api.finishSave = () async => throw const ApiRequestException(422, 'refused');
       await tap(tester, find.byKey(const ValueKey('family-visibility-line')));
       expect(shown(tester), FamilyVisibility.relatives);
       expect(tester.widget<Text>(find.byKey(result)).data,
@@ -655,6 +655,18 @@ void main() {
       await tap(tester, find.text('Only me').last);
       expect(find.byKey(result), findsOneWidget);
       expect(find.textContaining('no birthday reminder is sent'), findsNothing);
+    });
+
+    testWidgets('a lost reply does not claim the choice was not saved',
+        (tester) async {
+      final api = await open(tester);
+      api.finishSave = () async => throw Exception('offline');
+      await tap(tester, find.byKey(const ValueKey('family-visibility-line')));
+      expect(shown(tester), FamilyVisibility.relatives);
+      expect(tester.widget<Text>(find.byKey(result)).data,
+          startsWith('Save not confirmed.'));
+      expect(find.byKey(undo), findsNothing);
+      expect(find.byKey(const Key('privacy-check')), findsOneWidget);
     });
 
     testWidgets('typed details are kept while a choice is saved, and Back asks',
