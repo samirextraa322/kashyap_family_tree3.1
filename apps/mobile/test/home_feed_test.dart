@@ -23,6 +23,7 @@ import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'package:kashyap_mobile/services/last_seen.dart';
 import 'package:kashyap_mobile/theme/app_theme.dart';
 
+import 'server_wait_test.dart' show hostPage;
 import 'chat_outbox_test.dart' show MemoryChatOutboxStore;
 import 'native_session_test.dart' show MemorySessionStore, jsonResponse;
 
@@ -174,6 +175,7 @@ Widget _wrap(
 class _FakeBackend {
   bool linked = true;
   bool offline = false;
+  bool sleeping = false;
   bool hasParents = false;
   String? avatarAssetId;
   List<Map<String, dynamic>> familyChildren = [];
@@ -224,6 +226,7 @@ class _FakeBackend {
     }
 
     if (offline) throw http.ClientException('offline');
+    if (sleeping) return hostPage(503);
 
     switch (request.url.path) {
       case '/profile/me':
@@ -849,6 +852,35 @@ void main() {
       expect(find.text('Turn on alerts'), findsNothing);
       expect(find.text('A temple on the hill'), findsOneWidget);
       expect(find.text('Ask at home tonight'), findsOneWidget);
+    });
+
+    testWidgets('WAKE-62 Home shows saved news while gateway reads replay', (tester) async {
+      final backend = _FakeBackend()
+        ..postsPage1 = [_post('p-cached', title: 'Saved family news')];
+      final store = MemoryLastSeenStore();
+      final online = backend.api(lastSeenStore: store);
+      await online.getMyProfile();
+      await online.requestJson('/community/posts?limit=2');
+      online.dispose();
+      backend.sleeping = true;
+      final api = backend.api(lastSeenStore: store);
+      addTearDown(api.dispose);
+      await tester.pumpWidget(_wrap(HomeDashboard(
+        api: api, useSliverList: true, now: () => _now, directory: const [],
+        onPerson: (_) {}, onTree: (_) {}, onCalendar: () {},
+        onNotices: () {}, onCulture: () {}, onProfile: () {},
+      )));
+      await tester.pumpAndSettle();
+      final scroll = find.descendant(of: find.byType(CustomScrollView).first,
+          matching: find.byType(Scrollable)).first;
+      await tester.scrollUntilVisible(find.text('Saved family news'), 300, scrollable: scroll);
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(seconds: 3));
+      }
+      expect(find.text('Saved family news'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      api.dispose();
+      await tester.pump();
     });
 
     testWidgets('shows cached feed with stale notice when offline', (tester) async {

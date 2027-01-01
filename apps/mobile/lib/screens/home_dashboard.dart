@@ -231,6 +231,7 @@ class _HomeDashboardState extends State<HomeDashboard>
   }
 
   Future<void> _startHome() async {
+    if (_severalHome != true) unawaited(_showSavedProfile());
     var several = false;
     try { several = await _preloader.severalHome(); } catch (_) { /* Legacy fallback. */ }
     if (!_current) return;
@@ -526,6 +527,12 @@ class _HomeDashboardState extends State<HomeDashboard>
       _profile = profile;
       _profileAt = saved.at;
       if (family != null) _takeFamily(family);
+      _feed.startWithSaved(linked: linked, myPersonId: linked ? id : null);
+      final dates = peekSavedFamilyDates(widget.api, now: widget.now?.call());
+      if (dates != null) {
+        _dates = dates.result;
+        _datesAt = dates.at;
+      }
     });
     widget.onMyPersonId?.call(linked ? id : null);
   }

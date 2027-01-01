@@ -24,6 +24,7 @@ import 'json_decode.dart';
 import 'sign_in_draft.dart';
 import 'qr_join.dart';
 import 'temp_sweep.dart';
+import 'server_wait.dart';
 
 class ApiRequestException implements Exception {
   const ApiRequestException(this.statusCode, this.message,
@@ -289,14 +290,11 @@ class GenealogyApiService {
   }
 
   final DateTime Function() _now;
+  final serverWait = ServerWait();
   DateTime? _lastAnswer;
-
-  /// Every request has a firm time limit so a missing or stuck connection
-  /// never leaves a spinning screen behind. A sleeping server gets up to 80 s
-  /// to wake (e.g. cold sign-in); warm requests time out at 20 s.
   Duration get _patience {
     final last = _lastAnswer;
-    return last == null || DateTime.now().difference(last) > const Duration(minutes: 10)
+    return last == null || _now().difference(last) > const Duration(minutes: 10)
         ? const Duration(seconds: 80)
         : const Duration(seconds: 20);
   }
@@ -676,11 +674,17 @@ class GenealogyApiService {
       });
       if (generation != _sessionGeneration) { throw StateError('Session changed during refresh'); }
     }
-    final response = await _client.post(Uri.parse('$baseUrl/auth/native/refresh'),
-      headers: {'Content-Type': 'application/json'},
-      body: json.encode({'refreshToken': _refreshToken, 'nextRefreshToken': _nextRefreshToken}),
-    ).timeout(_patience);
-    _lastAnswer = DateTime.now();
+    final response = await serverWait.run(() async {
+      if (generation != _sessionGeneration) { throw StateError('Session changed during refresh'); }
+      final request = http.Request('POST', Uri.parse('$baseUrl/auth/native/refresh'))
+        ..headers['Content-Type'] = 'application/json'
+        ..body = json.encode({'refreshToken': _refreshToken, 'nextRefreshToken': _nextRefreshToken});
+      final result = await _client.send(request);
+      if (!const {502, 503, 504}.contains(result.statusCode)) _lastAnswer = _now();
+      return serverWait.run(() => http.Response.fromStream(result),
+          timeout: const Duration(seconds: 20));
+    }, replay: true, timeout: _patience);
+    if (!const {502, 503, 504}.contains(response.statusCode)) _lastAnswer = _now();
     if (generation != _sessionGeneration) { throw StateError('Session changed during refresh'); }
     if (response.statusCode == 401 || response.statusCode == 403) {
       var why = 'ENDED';
@@ -753,17 +757,22 @@ class GenealogyApiService {
       if (body != null) { request.body = body; }
       if (bytes != null) { request.bodyBytes = bytes; }
       // A five-minute recording needs longer than a text message on a slow link.
-      final result = await _client.send(request).timeout(bytes == null ? _patience : const Duration(seconds: 90));
-      _lastAnswer = DateTime.now();
-      return http.Response.fromStream(result).timeout(const Duration(seconds: 20));
+      final result = await _client.send(request);
+      if (!const {502, 503, 504}.contains(result.statusCode)) _lastAnswer = _now();
+      return serverWait.run(() => http.Response.fromStream(result),
+          timeout: const Duration(seconds: 20));
     }
     final tokenUsed = _authToken;
-    var response = await send();
+    // Only reads are replayed here. Chat's durable outbox owns its write retries.
+    Future<http.Response> waitForSend() => serverWait.run(send,
+        replay: method == 'GET' || method == 'HEAD',
+        timeout: bytes == null ? _patience : const Duration(seconds: 90));
+    var response = await waitForSend();
     checkSession();
     checkFamily();
     if(boundAccountId!=null&&chatAccountId!=boundAccountId){throw StateError('Message session changed');}
     if (authenticated && response.statusCode == 401 && _refreshToken != null) {
-      if (_authToken != tokenUsed || await _refreshSession()) { response = await send(); }
+      if (_authToken != tokenUsed || await _refreshSession()) { response = await waitForSend(); }
     }
     checkSession();
     checkFamily();
@@ -989,6 +998,7 @@ class GenealogyApiService {
     data.rsvps.dispose();
     }
     familyPlaces.dispose();
+    serverWait.dispose();
     _client.close();
   }
 

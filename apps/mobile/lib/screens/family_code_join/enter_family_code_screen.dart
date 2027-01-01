@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -49,8 +48,6 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
   late final int _session;
   FamilyCodePreview? _preview;
   bool _busy = false;
-  bool _slow = false;
-  Timer? _slowTimer;
   String? _checkedCode;
   String? _error;
 
@@ -79,7 +76,6 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
   @override
   void dispose() {
     widget.api.sessionChanges.removeListener(_sessionChanged);
-    _slowTimer?.cancel();
     _input.removeListener(_onChanged);
     _input.dispose();
     _focus.dispose();
@@ -143,7 +139,6 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
     if (_busy) return;
     setState(() {
       _busy = true;
-      _slow = false;
     });
     String? text;
     try {
@@ -167,14 +162,9 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
     if (!_current || _busy) return;
     setState(() {
       _busy = true;
-      _slow = false;
       _error = null;
       _wrongCode = false;
       _checkedCode = normalized;
-    });
-    _slowTimer?.cancel();
-    _slowTimer = Timer(const Duration(seconds: 6), () {
-      if (_current && _busy) setState(() => _slow = true);
     });
     try {
       final preview = await previewFamilyCode(widget.api, normalized);
@@ -195,7 +185,6 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
         _error = familyCodeJoinErrorText(error, nepali: context.usesNepali);
       });
     } finally {
-      _slowTimer?.cancel();
       if (_current && _normalized != normalized) {
         setState(() => _busy = false);
         if (_normalized.length == familyCodeLength) _checkCode(_normalized);
@@ -447,9 +436,7 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
                         Semantics(
                           liveRegion: true,
                           child: Text(
-                            _slow
-                                ? copy(ne: 'सर्भर खुल्दै हुन सक्छ। एक मिनेटसम्म लाग्न सक्छ।', en: 'The server may be waking up. This can take up to a minute.')
-                                : copy(ne: 'कोड जाँच्दै…', en: 'Checking code…'),
+                            copy(ne: 'कोड जाँच्दै…', en: 'Checking code…'),
                             textAlign: TextAlign.center,
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
