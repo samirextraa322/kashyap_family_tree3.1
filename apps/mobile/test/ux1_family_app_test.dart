@@ -588,7 +588,7 @@ void main() {
   });
 
   group('UX-1 Search & Home greeting localization', () {
-    testWidgets('search shows displayName on top and secondaryName below in English and Nepali', (tester) async {
+    testWidgets('search shows a name once, in the chosen language (PEOPLE-65)', (tester) async {
       final api = GenealogyApiService(
         sessionStore: MemorySessionStore(),
         chatOutboxStore: MemoryChatOutboxStore(),
@@ -623,7 +623,7 @@ void main() {
       await tester.enterText(find.byKey(const Key('family-search-query')), 'Hari');
       await tester.pumpAndSettle();
       expect(find.text('Hari Prasad'), findsOneWidget);
-      expect(find.text('हरि प्रसाद'), findsOneWidget);
+      expect(find.text('हरि प्रसाद'), findsNothing);
       expect(find.text('Kaski · Generation 4'), findsOneWidget);
 
       // Nepali
@@ -637,7 +637,7 @@ void main() {
       await tester.enterText(find.byKey(const Key('family-search-query')), 'हरि');
       await tester.pumpAndSettle();
       expect(find.text('हरि प्रसाद'), findsOneWidget);
-      expect(find.text('Hari Prasad'), findsOneWidget);
+      expect(find.text('Hari Prasad'), findsNothing);
       expect(find.text('Kaski · पुस्ता ४'), findsOneWidget);
     });
 

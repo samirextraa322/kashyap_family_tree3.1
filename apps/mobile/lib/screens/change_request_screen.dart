@@ -429,11 +429,12 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
             'livingStatus': _childLivingStatus,
           };
         } else {
-          if (_nepaliName.text.trim().isEmpty || _childGender == null) {
+          if (_nepaliName.text.trim().isEmpty || _childGender == null ||
+              !{'LIVING', 'DECEASED', 'UNKNOWN'}.contains(_childLivingStatus)) {
             throw FormatException(
               copy(
-                ne: 'सन्तानको नाम लेखेर लिङ्ग छान्नुहोस्।',
-                en: 'Write the child’s name and choose a gender.',
+                ne: 'सन्तानको नाम लेखेर लिङ्ग र जीवित छन् कि छैनन् छान्नुहोस्।',
+                en: 'Write the child’s name, then choose gender and whether they are living.',
               ),
             );
           }
@@ -442,7 +443,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
             if (_englishName.text.trim().isNotEmpty)
               'primaryNameEnglish': _englishName.text.trim(),
             'gender': _childGender,
-            'livingStatus': 'LIVING',
+            'livingStatus': _childLivingStatus,
           };
         }
       } else if ((_changeType == 'ADD_SPOUSE' || _addingParent) &&
@@ -1040,8 +1041,8 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                       ne: 'यस्तै नामको व्यक्ति वंशवृक्षमा पहिल्यै हुनुहुन्छ। त्यसैले यो व्यवस्थापकले जाँच्नेछन्।',
                       en: 'A similar person is already in the tree, so an admin will check this first.')
                   : copy(
-                      ne: 'त्यतिन्जेल तपाईंको वंशवृक्षमा थोप्ले घेराभित्र देखिन्छ। अरूले देख्दैनन्।',
-                      en: 'Until then they show in your tree in a dotted ring. Nobody else sees them.'),
+                      ne: 'त्यतिन्जेल तपाईंको वंशवृक्षमा थोप्ले घेराभित्र देखिन्छ। पुष्टि गर्ने नातेदार र व्यवस्थापकले मात्र अनुरोध देख्छन्।',
+                      en: 'Until then they show in your tree in a dotted ring. Only relatives who can confirm, and admins, see the request.'),
           textAlign: TextAlign.center,
           style: theme.bodyLarge,
         ),
@@ -1162,11 +1163,11 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                   en: 'A similar person is already in the tree, so an admin will check this first.')
               : _sentRoute == 'RELATIVE'
                   ? copy(
-                      ne: 'नजिकका नातेदार वा व्यवस्थापकले यसलाई पुष्टि गर्नेछन्।',
-                      en: 'A close relative or an admin will confirm it.')
+                      ne: 'नजिकका नातेदार वा व्यवस्थापकको निर्णय बाँकी छ। स्वीकृत भएमा मात्र वंशवृक्ष बदलिन्छ।',
+                      en: 'Waiting for a close relative or admin to decide. The tree changes only if approved.')
                   : copy(
-                      ne: 'परिवारका समीक्षकले हेरेपछि यो वंशवृक्षमा देखिनेछ।',
-                      en: 'It will show in the tree after a family reviewer checks it.'),
+                      ne: 'व्यवस्थापकले जाँच्न बाँकी छ। स्वीकृत भएमा मात्र वंशवृक्ष बदलिन्छ।',
+                      en: 'Waiting for an admin to check. The tree changes only if approved.'),
           textAlign: TextAlign.center,
           style: theme.bodyLarge,
         ),
@@ -1208,24 +1209,34 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
 
   Widget _field(String? key, TextEditingController controller, String label,
           {Widget? suffix, TextInputType? keyboard, String? hint,
-          List<TextInputFormatter>? formatters, bool bs = true}) =>
+          List<TextInputFormatter>? formatters, bool bs = true, int maxLines = 1}) =>
       Padding(
         padding: const EdgeInsets.only(bottom: 14),
-        child: TextField(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+          ExcludeSemantics(child: Text(label)),
+          const SizedBox(height: 6),
+          Semantics(
+          label: label,
+          child: TextField(
           key: key == null ? null : ValueKey(key),
           controller: controller,
+          minLines: 1,
+          maxLines: maxLines,
           enabled: !_submitting,
           keyboardType: keyboard,
           inputFormatters: formatters,
           textCapitalization: TextCapitalization.words,
           decoration: InputDecoration(
-              labelText: label,
+              // The visible label above can wrap without ellipsis.
               hintText: hint,
               helper: formatters == null
                   ? null
                   : TypedDateWords(controller, bs: bs),
               suffixIcon: suffix),
-        ),
+        )),
+        ]),
       );
 
   @override
@@ -1377,10 +1388,9 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                               ? (value) => setState(() => _childGender = value)
                               : null,
                         ),
-                        if (_addingSibling)
-                          _livingStatusChoice(
+                        _livingStatusChoice(
                             context,
-                            keyPrefix: 'sibling',
+                            keyPrefix: _addingSibling ? 'sibling' : 'child',
                             value: _childLivingStatus,
                             enabled: enabled,
                             onChanged: (value) =>
@@ -1431,22 +1441,11 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                           children: _evidenceFields(context),
                         ),
                       const SizedBox(height: 8),
-                      TextField(
-                        key: const ValueKey('new-proposal-reason'),
-                        controller: _reasonController,
-                        enabled: enabled,
-                        minLines: 1,
-                        maxLines: 4,
-                        decoration: InputDecoration(
-                          labelText: _changeType == 'RECORD_DEATH'
-                              ? copy(
-                                  ne: 'यो कसरी थाहा भयो?',
-                                  en: 'How do you know this?')
-                              : copy(
-                                  ne: 'समीक्षकलाई टिप्पणी (ऐच्छिक)',
-                                  en: 'Note for the reviewer (optional)'),
-                        ),
-                      ),
+                      _field('new-proposal-reason', _reasonController,
+                        _changeType == 'RECORD_DEATH'
+                          ? copy(ne: 'यो कसरी थाहा भयो?', en: 'How do you know this?')
+                          : copy(ne: 'समीक्षकलाई टिप्पणी (ऐच्छिक)', en: 'Note for the reviewer (optional)'),
+                        maxLines: 4),
                       if (message != null) ...[
                         const SizedBox(height: 14),
                         Semantics(
@@ -1467,18 +1466,18 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                       if (_changeType == 'EDIT_PERSON' && !_oneThing)
                         _changeSummary(context),
                       const SizedBox(height: 20),
+                      Text(copy(
+                        ne: 'यो अनुरोध पुष्टि गर्ने नातेदार वा व्यवस्थापकले हेर्न सक्छन्। स्वीकृत भएमा मात्र परिवारको वंशवृक्ष बदलिन्छ।',
+                        en: 'Relatives who can confirm, or admins, can see this request. The family tree changes only if approved.'),
+                        key: const ValueKey('proposal-review-explained')),
+                      const SizedBox(height: 8),
                       FilledButton(
                         key: const ValueKey('new-proposal-submit'),
                         onPressed: _submitting || _uploadingEvidence
                             ? null
                             : _submitChangeRequest,
                         child: _submitting
-                            ? const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(
-                                    color: Colors.white, strokeWidth: 2),
-                              )
+                            ? Text(copy(ne: 'पठाउँदैछ…', en: 'Sending…'))
                             : Text(copy(
                                 ne: 'समीक्षाका लागि पठाउनुहोस्',
                                 en: 'Send for review')),

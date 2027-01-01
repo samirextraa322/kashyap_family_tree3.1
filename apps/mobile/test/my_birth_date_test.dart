@@ -144,6 +144,11 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(female);
       await tester.pumpAndSettle();
+      final living = find.text(ne ? 'जीवित' : 'Living');
+      await tester.ensureVisible(living);
+      await tester.pumpAndSettle();
+      await tester.tap(living);
+      await tester.pumpAndSettle();
       final submit = find.byKey(const ValueKey('new-proposal-submit'));
       await tester.ensureVisible(submit);
       await tester.pumpAndSettle();

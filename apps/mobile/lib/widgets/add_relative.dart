@@ -48,7 +48,7 @@ Future<void> showAddRelative(
           isMe: isMe,
           usesApp: waitsForId == null ? usesApp : false,
           showSibling: type == null && waitsForId == null,
-          closeFamily: type == null && waitsForId == null && usesApp == null),
+          closeFamily: isMe && type == null && waitsForId == null && usesApp == null),
     );
     if (picked == null || !context.mounted) return;
     final (relative, onApp) = picked;
@@ -403,7 +403,9 @@ class _AddRelativeSheetState extends State<_AddRelativeSheet> {
               padding: const EdgeInsets.all(8),
               child: Text(
                   _type == null
-                      ? copy(ne: 'उहाँ को हुनुहुन्छ?', en: 'Who are they?')
+                      ? widget.isMe
+                          ? copy(ne: 'आफ्नो नातेदार थप्नुहोस्', en: 'Add your relative')
+                          : copy(ne: '${widget.personName}को नातेदार थप्नुहोस्', en: 'Add a relative of ${widget.personName}')
                       : copy(
                           ne: '${widget.isMe ? 'तपाईं' : widget.personName}को $relationNepali · उहाँ एप चलाउनुहुन्छ?',
                           en: "Does ${widget.isMe ? 'your' : "${widget.personName}'s"} $relationEnglish use the app?"),

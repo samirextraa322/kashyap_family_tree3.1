@@ -443,7 +443,7 @@ void main() {
     });
   });
 
-  testWidgets('plain ADD_CHILD form stays unchanged and does not ask living status',
+  testWidgets('a child is asked about once, like a sibling: living or not (PEOPLE-65)',
       (tester) async {
     Map<String, dynamic>? sent;
     final api = _makeApi(tester, (request) async {
@@ -458,10 +458,11 @@ void main() {
     )));
     expect(find.text('For Ram Test'), findsOneWidget);
     expect(find.byKey(const ValueKey('sibling-living-status')), findsNothing);
-    expect(find.text('Are they living?'), findsNothing);
+    expect(find.text('Are they living?'), findsOneWidget);
     await tester.enterText(
         find.byKey(const ValueKey('child-nepali-name')), 'नानी परीक्षण');
     await _tapVisible(tester, find.text('Female'));
+    await _tapVisible(tester, find.text('Living'));
     await _tapVisible(tester, find.byKey(const ValueKey('new-proposal-submit')));
     expect(sent!['proposedChanges'], {
       'primaryNameNepali': 'नानी परीक्षण',

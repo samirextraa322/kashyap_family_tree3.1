@@ -17,6 +17,7 @@ import '../widgets/stale_notice.dart';
 import '../widgets/look/arch_frame.dart';
 import '../widgets/look/look_parts.dart';
 import 'access_invite_screen.dart';
+import 'change_request_screen.dart';
 import 'chat_screen.dart';
 import 'kinship_path_sheet.dart';
 import 'link_requests_screen.dart';
@@ -512,6 +513,19 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
         _heading(context, copy(ne: 'सन्तान', en: 'Children')),
         ..._children(context, p),
       ],
+      if (_api.authToken != null && !p.fromConnectedFamily && !_isSelf(p))
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(
+            key: const Key('person-fix-details'),
+            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+            onPressed: () => Navigator.push(context, MaterialPageRoute<void>(
+              builder: (_) => ChangeRequestScreen(personId: p.id,
+                  personName: displayName, apiService: _api))),
+            icon: const Icon(Icons.edit_outlined),
+            label: Text(copy(ne: 'विवरण सच्याउन अनुरोध गर्नुहोस्', en: 'Ask to fix details')),
+          ),
+        ),
       if (_api.authToken != null && !p.fromConnectedFamily)
         Align(
           alignment: AlignmentDirectional.centerStart,
@@ -520,7 +534,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
             child: TextButton.icon(
               key: const Key('person-add-relative'),
               onPressed: () => showAddRelative(context,
-                  api: _api, personId: p.id, personName: displayName),
+                  api: _api, personId: p.id, personName: displayName, isMe: _isSelf(p)),
               icon: const AppIcon(AppGlyph.plus),
               label: Text(copy(ne: 'नातेदार थप्नुहोस्', en: 'Add relative')),
             ),

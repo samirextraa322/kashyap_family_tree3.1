@@ -159,7 +159,21 @@ class _Journey {
 }
 
 // Same person-like scrolling and pumping as EVENT-64.
+/// Long pages build their rows late: scroll until it is there, like a person.
+Future<void> _reach(WidgetTester tester, Finder target) async {
+  for (var i = 0; i < 25 && target.evaluate().isEmpty; i++) {
+    final list = find.byType(Scrollable);
+    if (list.evaluate().isEmpty) return;
+    await tester.drag(list.first, const Offset(0, -180), warnIfMissed: false);
+    await tester.pumpAndSettle();
+  }
+}
+
 Future<void> _tap(WidgetTester tester, Finder target) async {
+  // A field that still has the cursor scrolls the page back to itself.
+  FocusManager.instance.primaryFocus?.unfocus();
+  await tester.pumpAndSettle();
+  await _reach(tester, target);
   for (var i = 0; i < 25 && target.evaluate().isEmpty; i++) {
     await tester.drag(find.byType(Scrollable).last, const Offset(0, -220), warnIfMissed: false);
     await tester.pumpAndSettle();
@@ -210,6 +224,8 @@ void main() {
       tester.testTextInput.hide();
       await _tap(tester, find.descendant(of: find.byKey(const ValueKey('child-gender')),
           matching: find.widgetWithText(ChoiceChip, ne ? 'पुरुष' : 'Male')));
+      await _tap(tester, find.descendant(of: find.byKey(const ValueKey('child-living-status')),
+          matching: find.widgetWithText(ChoiceChip, ne ? 'जीवित' : 'Living')));
     }
     Future<void> correction(WidgetTester tester, _Journey story) => show(tester,
         // This is the real destination of tree-suggest-<id>.
@@ -296,8 +312,10 @@ void main() {
     testWidgets('PEOPLE-65 12 correct spelling and receipt ${look.name}', (tester) async {
       final story = _Journey();
       await correction(tester, story);
+      await _reach(tester, find.byKey(const ValueKey('edit-english-name')));
       await tester.enterText(find.byKey(const ValueKey('edit-english-name')), 'Hari Prasad Test');
       tester.testTextInput.hide();
+      await _reach(tester, find.byKey(const ValueKey('edit-summary')));
       await Scrollable.ensureVisible(tester.element(find.byKey(const ValueKey('edit-summary'))), alignment: 0.5);
       await tester.pumpAndSettle();
       await snap(tester, '12-name-correction');

@@ -238,7 +238,8 @@ class _MyFamilyScreenState extends State<MyFamilyScreen> {
             await showAddRelative(context,
                 api: widget.api,
                 personId: personId,
-                personName: me.displayName(nepali));
+                personName: me.displayName(nepali),
+                isMe: true);
             if (mounted) await _loadFamily();
           },
           icon: const AppIcon(AppGlyph.plus),

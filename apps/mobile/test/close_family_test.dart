@@ -444,7 +444,7 @@ void main() {
         home: Builder(
             builder: (context) => TextButton(
                 onPressed: () => showAddRelative(context,
-                    api: api, personId: 'me', personName: 'Sarita'),
+                    api: api, personId: 'me', personName: 'Sarita', isMe: true),
                 child: const Text('add')))));
     await press(tester, find.text('add'));
     await press(tester, find.byKey(const ValueKey('add-close-family')));

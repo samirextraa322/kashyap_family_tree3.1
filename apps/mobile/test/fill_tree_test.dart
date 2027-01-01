@@ -429,7 +429,7 @@ void main() {
     final s = server(tester);
     await show(tester, LinkRequestCreateScreen(api: s.api, ownPersonId: 'me'));
     await tapVisible(tester, find.byKey(const Key('link-add-other')));
-    expect(find.text('Who are they?'), findsOneWidget);
+    expect(find.text('Add your relative'), findsOneWidget);
     await tapVisible(tester, key('add-spouse'));
     expect(tester.widget<ChangeRequestScreen>(find.byType(ChangeRequestScreen)).initialType, 'ADD_SPOUSE');
   });
@@ -514,6 +514,7 @@ void main() {
           'add-form');
       await tester.enterText(key('child-nepali-name'), 'नानी परीक्षण');
       await tapVisible(tester, find.text(look.language == 'ne' ? 'महिला' : 'Female'));
+      await tapVisible(tester, find.text(look.language == 'ne' ? 'जीवित' : 'Living'));
       await tapVisible(tester, key('new-proposal-submit'));
       await picture(tester, 'added-${look.name}');
       await tester.scrollUntilVisible(key('proposal-done'), 200, scrollable: find.byType(Scrollable).first);

@@ -79,6 +79,7 @@ class _FamilyStepState extends State<FamilyStep> {
             api: widget.api,
             personId: personId,
             personName: '',
+            isMe: true,
             type: 'ADD_SPOUSE');
         return;
       }

@@ -670,6 +670,7 @@ Future<void> openAddSpouseFromConnect(
     api: api,
     personId: id,
     personName: name,
+    isMe: true,
     type: 'ADD_SPOUSE',
   );
 }

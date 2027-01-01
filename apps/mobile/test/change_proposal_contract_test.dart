@@ -120,6 +120,9 @@ void main() {
         await tester.ensureVisible(female);
         await tester.tap(female);
         await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Living'));
+        await tester.tap(find.text('Living'));
+        await tester.pumpAndSettle();
       } else {
         await tester.enterText(
             find.byKey(const ValueKey('death-date-bs')), '2083-07-20');

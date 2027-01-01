@@ -898,6 +898,17 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
   void _openWaiting() => Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => WaitingScreen(api: widget.apiService)));
 
+  /// Large text needs the whole width for a name.
+  bool get _roomy => MediaQuery.textScalerOf(context).scale(1) >= 1.4;
+
+  Widget _photo(PersonSummary person) => PersonAvatar(
+      api: widget.apiService,
+      personId: person.id,
+      photoVersion: person.photoVersion,
+      name: person.displayName(context.usesNepali),
+      deceased: person.livingStatus == LivingStatus.deceased,
+      decorative: true);
+
   Widget _tabBody() {
     final usesNepali = context.usesNepali;
     final copy = context.launchText;
@@ -1007,6 +1018,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
               padding: const EdgeInsets.only(bottom: 8),
               child: _askToBeAddedButton()),
         ..._results.map((person) => SoftCard(
+              key: ValueKey('people-result-${person.id}'),
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -1027,16 +1039,20 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                               : _openPerson(person);
                         }
                       },
-                      leading: PersonAvatar(
-                          api: widget.apiService,
-                          personId: person.id,
-                          photoVersion: person.photoVersion,
-                          name: person.displayName(usesNepali),
-                          deceased:
-                              person.livingStatus == LivingStatus.deceased,
-                          decorative: true),
-                      title: Text(person.displayName(usesNepali),
-                          style: Theme.of(context).textTheme.titleMedium),
+                      // With large text the photo stands above the name, which
+                      // then has the whole width.
+                      leading: _roomy ? null : _photo(person),
+                      title: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (_roomy) ...[
+                            _photo(person),
+                            const SizedBox(height: 8),
+                          ],
+                          Text(person.displayName(usesNepali),
+                              style: Theme.of(context).textTheme.titleMedium),
+                        ],
+                      ),
                       subtitle: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -1062,11 +1078,6 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                                     fontWeight: FontWeight.w500,
                                   ),
                             ),
-                          if (person.secondaryName(usesNepali)
-                              case final other?)
-                            Text(other,
-                                style:
-                                    Theme.of(context).textTheme.bodySmall),
                           if ([
                                 if (person.branchDisplayName(usesNepali)
                                     case final branch?)
@@ -1085,18 +1096,31 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                                     Theme.of(context).textTheme.bodySmall),
                         ],
                       ),
-                      // The name opens the person, this opens the tree with
-                      // them in the middle.
                       trailing: discovery || person.askOnly
                           ? const AppIcon(AppGlyph.next, size: 18)
-                          : IconButton(
-                              key: ValueKey('search-tree-${person.id}'),
-                              tooltip: copy(
-                                  ne: 'वंशवृक्षमा हेर्नुहोस्',
-                                  en: 'Show in the tree'),
-                              icon: const AppIcon(AppGlyph.tree, size: 22),
-                              onPressed: () => _openTree(person.id)),
+                          : _roomy
+                              ? null
+                              // The name opens the person, this opens the tree
+                              // with them in the middle.
+                              : IconButton(
+                                  key: ValueKey('search-tree-${person.id}'),
+                                  tooltip: copy(
+                                      ne: 'वंशवृक्षमा हेर्नुहोस्',
+                                      en: 'Show in the tree'),
+                                  icon: const AppIcon(AppGlyph.tree, size: 22),
+                                  onPressed: () => _openTree(person.id)),
                     ),
+                    if (_roomy && !discovery && !person.askOnly)
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: TextButton.icon(
+                          key: ValueKey('search-tree-${person.id}'),
+                          style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                          onPressed: () => _openTree(person.id),
+                          icon: const AppIcon(AppGlyph.tree, size: 22),
+                          label: Text(copy(ne: 'वंशवृक्षमा हेर्नुहोस्', en: 'Show in the tree')),
+                        ),
+                      ),
                     if (discovery &&
                         !person.fromConnectedFamily &&
                         person.livingStatus == LivingStatus.living &&

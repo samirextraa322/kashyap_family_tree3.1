@@ -75,6 +75,7 @@ void main() {
     await tester.enterText(
         find.byKey(const ValueKey('child-nepali-name')), 'बच्चा');
     await tapVisible(tester, find.text('Female'));
+    await tapVisible(tester, find.text('Living'));
     await tapVisible(tester, find.byKey(const ValueKey('new-proposal-submit')));
     expect(find.text('Waiting for a relative'), findsOneWidget);
   });
@@ -183,7 +184,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Tap anyone for profile and tree options.'), findsNothing);
     await tapVisible(tester, find.byKey(const ValueKey('tree-add')));
-    expect(find.text('Who are they?'), findsOneWidget);
+    expect(find.textContaining('relative'), findsWidgets);
+    expect(find.byKey(const ValueKey('add-child')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

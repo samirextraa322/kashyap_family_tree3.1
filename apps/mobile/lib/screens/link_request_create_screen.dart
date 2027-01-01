@@ -405,6 +405,7 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
                               api: widget.api,
                               personId: widget.ownPersonId!,
                               personName: '',
+                              isMe: true,
                               type: 'ADD_SPOUSE')),
                 if (_moreRelations) ...[
                   choice(
@@ -575,6 +576,7 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
                             api: widget.api,
                             personId: own,
                             personName: '',
+                            isMe: true,
                             usesApp: false),
                     child: Text(copy(
                         ne: 'विवरण लेखेर थप्नुहोस्', en: 'Write their details'))),
