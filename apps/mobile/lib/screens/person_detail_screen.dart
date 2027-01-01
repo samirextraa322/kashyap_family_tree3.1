@@ -5,6 +5,8 @@ import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
 import '../models/person.dart';
 import '../services/genealogy_api_service.dart';
+import '../services/bs_calendar.dart';
+import '../services/friendly_time.dart';
 import '../theme/app_theme.dart';
 import '../widgets/my_birth_date.dart';
 import '../widgets/add_relative.dart';
@@ -441,6 +443,19 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
               key: const Key('person-menu'),
               tooltip: copy(ne: 'थप', en: 'More'),
               itemBuilder: (_) => [
+                if (!_isSelf(p) && p.livingStatus != LivingStatus.deceased)
+                  PopupMenuItem<void>(
+                    key: const Key('person-record-passing'),
+                    height: 48,
+                    onTap: () {
+                      if (!_current) return;
+                      Navigator.push(context, MaterialPageRoute<void>(
+                        builder: (_) => ChangeRequestScreen(personId: p.id,
+                            personName: displayName, apiService: _api,
+                            initialType: 'RECORD_DEATH')));
+                    },
+                    child: Text(copy(ne: 'मृत्यु विवरण', en: 'Record a passing')),
+                  ),
                 PopupMenuItem<void>(
                   key: const Key('person-same-as'),
                   onTap: () => _sayDuplicate(p),
@@ -833,12 +848,20 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
           name: spouse.person?.displayName(context.usesNepali),
           unknown: copy(ne: 'अज्ञात जीवनसाथी', en: 'Unknown spouse'),
           subtitle: spouse.marriageDateBs != null
-              ? '${copy(ne: 'विवाह', en: 'Married')}: ${context.bsText(spouse.marriageDateBs!)}'
+              ? '${copy(ne: 'विवाह', en: 'Married')}: ${_marriageDate(context, spouse.marriageDateBs!)}'
               : copy(ne: 'जीवनसाथी', en: 'Spouse'),
           deceased: spouse.person?.livingStatus == LivingStatus.deceased,
           photoVersion: spouse.person?.photoVersion,
         ),
     ];
+  }
+
+  /// The recorded BS day with its AD day; the BS day alone outside the table.
+  String _marriageDate(BuildContext context, String recorded) {
+    final ad = BsDay.parse(recorded)?.ad;
+    return ad == null
+        ? context.bsText(recorded)
+        : bothDates(ad, nepali: context.usesNepali);
   }
 
   List<Widget> _children(BuildContext context, PersonDetail p) {

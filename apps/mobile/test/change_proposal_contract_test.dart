@@ -136,6 +136,11 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(save);
       await tester.pumpAndSettle();
+      if (type == 'RECORD_DEATH') {
+        expect(body, isNull, reason: 'a passing is confirmed first');
+        await tester.tap(find.byKey(const ValueKey('passing-send-for-review')));
+        await tester.pumpAndSettle();
+      }
       expect(body!['type'], type);
       expect(body!['targetPersonId'], 'person');
       expect(
@@ -211,6 +216,9 @@ void main() {
         .clearSnackBars();
     await tester.pumpAndSettle();
     await send();
+    expect(sent, isEmpty);
+    await tester.tap(find.byKey(const ValueKey('passing-send-for-review')));
+    await tester.pumpAndSettle();
     expect(sent.single['proposedChanges'], {'deathYearBs': 2070});
     expect(find.text('Sent'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('proposal-add-another')));

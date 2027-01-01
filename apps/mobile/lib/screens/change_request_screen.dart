@@ -202,6 +202,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
       _editBirth,
       _birthPlaceController,
       _occupationController,
+      _addressController,
     ]) {
       c.addListener(() {
         if (c.text.isNotEmpty && _changeType == 'EDIT_PERSON') _loadPerson();
@@ -253,6 +254,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         for (final c in [
           _birthPlaceController,
           _occupationController,
+          _addressController,
           _reasonController,
           _nepaliName,
           _englishName,
@@ -391,6 +393,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
 
   final _birthPlaceController = TextEditingController();
   final _occupationController = TextEditingController();
+  final _addressController = TextEditingController();
   final _reasonController = TextEditingController();
   bool _submitting = false;
   String? _message;
@@ -436,6 +439,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
     _spouseSelection.query.dispose();
     _birthPlaceController.dispose();
     _occupationController.dispose();
+    _addressController.dispose();
     _reasonController.dispose();
     super.dispose();
   }
@@ -661,6 +665,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         }
         if (_birthPlaceController.text.trim().isEmpty &&
             _occupationController.text.trim().isEmpty &&
+            _addressController.text.trim().isEmpty &&
             nepali.isEmpty &&
             english.isEmpty &&
             birth.isEmpty &&
@@ -680,10 +685,42 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
             'birthPlace': _birthPlaceController.text.trim(),
           if (_occupationController.text.trim().isNotEmpty)
             'occupation': _occupationController.text.trim(),
+          if (_addressController.text.trim().isNotEmpty)
+            'currentAddress': _addressController.text.trim(),
         };
       }
 
       if (_newAddition) proposedChanges.addAll(_additionBirthFacts());
+
+      if (_changeType == 'RECORD_DEATH') {
+        final name = widget.personName;
+        final date = proposedChanges['deathDateBs'] as String?;
+        final year = proposedChanges['deathYearBs'] as int?;
+        final when = birthDateWords(context, bs: date, yearBs: year) ??
+            copy(ne: 'मिति थाहा छैन।', en: 'Date not known.');
+        final yes = await showDialog<bool>(
+          context: context,
+          builder: (dialog) => AlertDialog(
+            scrollable: true,
+            title: Text(copy(ne: 'मृत्यु विवरण', en: 'Record a passing'),
+                textScaler: MediaQuery.textScalerOf(dialog).clamp(maxScaleFactor: 1.3)),
+            content: Text(copy(
+                ne: '$name\n$when\n\nव्यवस्थापकले स्वीकृत गरेपछि मात्र वंशवृक्षमा राखिन्छ। त्यसअघि ‘मेरा अनुरोधहरू’ बाट फिर्ता लिन सक्नुहुन्छ।',
+                en: '$name\n$when\n\nThe family tree changes only after an admin approves. Until then you can withdraw this in My requests.')),
+            actions: [
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                FilledButton(
+                  key: const ValueKey('passing-send-for-review'),
+                  onPressed: () => Navigator.pop(dialog, true),
+                  child: Text(copy(ne: 'समीक्षाका लागि पठाउनुहोस्', en: 'Send for review'), textAlign: TextAlign.center)),
+                TextButton(onPressed: () => Navigator.pop(dialog, false),
+                  child: Text(copy(ne: 'रद्द गर्नुहोस्', en: 'Cancel'))),
+              ]),
+            ],
+          ),
+        );
+        if (yes != true || !_current) return;
+      }
 
       final effectiveReason = reason.isEmpty
           ? copy(ne: 'टिप्पणी दिइएको छैन।', en: 'No note was given.')
@@ -1059,6 +1096,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
           _editBirth,
           _birthPlaceController,
           _occupationController,
+          _addressController,
           _reasonController,
         ]) {
           controller.clear();
@@ -1335,7 +1373,8 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
 
   Widget _field(String? key, TextEditingController controller, String label,
           {Widget? suffix, TextInputType? keyboard, String? hint,
-          List<TextInputFormatter>? formatters, bool bs = true, int maxLines = 1}) =>
+          List<TextInputFormatter>? formatters, bool bs = true, int maxLines = 1,
+          int? maxLength}) =>
       Padding(
         padding: const EdgeInsets.only(bottom: 14),
         child: Column(
@@ -1350,6 +1389,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
           controller: controller,
           minLines: 1,
           maxLines: maxLines,
+          maxLength: maxLength,
           enabled: !_submitting,
           keyboardType: keyboard,
           inputFormatters: formatters,
@@ -1480,6 +1520,9 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                             copy(ne: 'जन्मस्थान', en: 'Birthplace')),
                         _field(null, _occupationController,
                             copy(ne: 'पेशा', en: 'Occupation')),
+                        _field('edit-current-address', _addressController,
+                            copy(ne: 'हालको ठेगाना', en: 'Current address'),
+                            maxLines: 3, maxLength: 255),
                         ..._personFields(context, enabled),
                       ],
                       if (_changeType == 'ADD_CHILD') ...[
@@ -1742,6 +1785,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         _editBirth,
         _birthPlaceController,
         _occupationController,
+        _addressController,
       ]),
       builder: (context, _) {
         final genders = _genders(context);
@@ -1763,6 +1807,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
           ),
           (copy(ne: 'जन्मस्थान', en: 'Birthplace'), person?.birthPlace, _birthPlaceController.text.trim()),
           (copy(ne: 'पेशा', en: 'Occupation'), person?.occupation, _occupationController.text.trim()),
+          (copy(ne: 'हालको ठेगाना', en: 'Current address'), person?.currentAddress, _addressController.text.trim()),
         ];
         final changed = rows.where((row) => row.$3.isNotEmpty).toList();
         if (changed.isEmpty) return const SizedBox.shrink();

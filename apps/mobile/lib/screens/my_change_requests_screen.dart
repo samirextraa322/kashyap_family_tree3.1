@@ -6,6 +6,7 @@ import '../localization/birth_date_words.dart';
 import '../localization/launch_copy.dart';
 import '../localization/record_labels.dart';
 import '../models/person.dart';
+import '../services/friendly_error.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../services/waiting_additions.dart';
@@ -94,6 +95,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
   String? _id, _errorKey, _told, _toldId;
   bool _busy = false, _expired = false;
   int _epoch = 0;
+  bool _resubmitUnconfirmed = false;
 
   String? _errorMessage(BuildContext context) {
     final copy = context.launchText;
@@ -103,6 +105,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
           ne: 'अनुरोध उपलब्ध छैन वा अनुमति छैन।',
           en: 'Request unavailable or access denied.',
         ),
+      'nameRequired' => copy(ne: 'सही नाम लेख्नुहोस्।', en: 'Write the right name.'),
       'reasonRequired' => copy(ne: 'कारण आवश्यक छ', en: 'Reason is required'),
       'parentRequired' => copy(
           ne: 'आमाबुबाको नाम र लिङ्ग आवश्यक छ',
@@ -128,9 +131,17 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
           ne: 'फिर्ता भएको पुष्टि भएन। पुनः लोड गरेर हेर्नुहोस्।',
           en: 'That may not have been withdrawn. Refresh to check.',
         ),
+      'resubmitRefused' => copy(
+          ne: 'पठाउन सकिएन। विवरण जाँचेर फेरि पठाउनुहोस्।',
+          en: 'It was not sent. Check the details and send again.',
+        ),
+      'notRefreshed' => copy(
+          ne: 'ताजा गर्न सकिएन। तपाईंले लेखेको यहीँ छ।',
+          en: 'Could not refresh. What you wrote is still here.',
+        ),
       'resubmitFailed' => copy(
-          ne: 'पुनः पेश भएको पुष्टि भएन। स्थिति पुनः लोड गर्नुहोस्।',
-          en: 'That may not have been sent. Refresh to check.',
+          ne: 'पठाइएको पुष्टि भएन। फेरि जाँच्नुहोस्।',
+          en: 'That may not have been sent. Check again.',
         ),
       _ => null,
     };
@@ -156,6 +167,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
     _waiting = WaitingAdditions.none;
     _names.clear();
     _selected = null;
+    _resubmitUnconfirmed = false;
     _birth.clear();
     _occupation.clear();
     _reason.clear();
@@ -306,6 +318,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
     final row = _selected;
     if (!_current ||
         _busy ||
+        _resubmitUnconfirmed ||
         row == null ||
         !_correctableTypes.contains(row['type']) ||
         !_supportedParentShape(row) ||
@@ -350,6 +363,17 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
       if (date.isNotEmpty) proposed['deathDateBs'] = date;
       if (year.isNotEmpty) proposed['deathYearBs'] = int.parse(year);
     } else {
+      for (final entry in {
+        'primaryNameNepali': _childNepali,
+        'primaryNameEnglish': _childEnglish,
+      }.entries) {
+        if (!proposed.containsKey(entry.key)) continue;
+        if (entry.value.text.trim().isEmpty) {
+          setState(() => _errorKey = 'nameRequired');
+          return;
+        }
+        proposed[entry.key] = entry.value.text.trim();
+      }
       // Preserve unrelated original proposal fields.
       if (proposed.containsKey('birthPlace') || _birth.text.trim().isNotEmpty) {
         proposed['birthPlace'] = _birth.text.trim();
@@ -368,20 +392,84 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
           boundAccountId: _owner,
           data: {'proposedChanges': proposed, 'reason': _reason.text.trim()});
       confirmed = true;
-    } catch (_) {
+    } catch (error) {
       if (_current) {
-        setState(() => _errorKey = 'resubmitFailed');
+        // A clear no means nothing was sent: the words stay and can be put right.
+        final refused = const {400, 422, 429}.contains(failureStatus(error));
+        setState(() {
+          _errorKey = refused ? 'resubmitRefused' : 'resubmitFailed';
+          _resubmitUnconfirmed = !refused;
+        });
       }
     } finally {
       if (_current) {
         setState(() {
-          _selected = null;
+          if (confirmed) _selected = null;
           _busy = false;
         });
         if (confirmed) await _load();
       }
     }
   }
+
+  /// Words written in the open request that are not sent yet.
+  bool get _hasUnsentWords {
+    final row = _selected;
+    if (row == null) return false;
+    final sent = row['proposedChanges'] as Map;
+    return {
+      _birth: sent['birthPlace'],
+      _occupation: sent['occupation'],
+      _childNepali: sent['primaryNameNepali'],
+      _childEnglish: sent['primaryNameEnglish'],
+      _deathDate: sent['deathDateBs'],
+      _deathYear: sent['deathYearBs'],
+      _reason: row['reason'],
+    }.entries.any((e) => e.key.text != (e.value?.toString() ?? ''));
+  }
+
+  /// Asks for the request again and keeps the member's unsent words.
+  Future<void> _checkResubmit() async {
+    final row = _selected;
+    if (!_current || _busy || row == null) return;
+    setState(() => _busy = true);
+    try {
+      final result = await widget.api.requestJson(
+          '/change-requests/${Uri.encodeComponent(_id!)}',
+          boundAccountId: _owner);
+      if (!_current) return;
+      if (result is! Map || result['id'] != _id ||
+          result['requesterUserId'] != _owner ||
+          result['proposedChanges'] is! Map || result['status'] is! String) {
+        throw const FormatException();
+      }
+      setState(() {
+        _selected = Map<String, dynamic>.from(result);
+        _resubmitUnconfirmed = false;
+        _errorKey = null;
+      });
+    } catch (_) {
+      if (_current) {
+        setState(() =>
+            _errorKey = _resubmitUnconfirmed ? 'resubmitFailed' : 'notRefreshed');
+      }
+    } finally {
+      if (_current) setState(() => _busy = false);
+    }
+  }
+
+  Widget _editField(String key, TextEditingController controller, String label,
+      {int maxLines = 2}) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text(label),
+      const SizedBox(height: 6),
+      Semantics(label: label, textField: true,
+        child: TextField(key: ValueKey(key), controller: controller,
+          enabled: !_busy, minLines: 1, maxLines: maxLines,
+          decoration: const InputDecoration())),
+    ]),
+  );
 
   /// Taken back or replaced: nothing more happens with these.
   static const _closed = {'WITHDRAWN', 'SUPERSEDED', 'CANCELLED'};
@@ -844,6 +932,29 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                       _load();
                     }));
 
+  Widget _messageBox(BuildContext context, String errorMessage) =>
+            Container(
+              margin: const EdgeInsets.only(top: 8, bottom: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: context.colors.softPeach,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [Text(
+                errorMessage,
+                style: Theme.of(context)
+                    .textTheme
+                    .bodySmall
+                    ?.copyWith(color: context.colors.accent),
+              ),
+              if (_resubmitUnconfirmed)
+                TextButton(
+                  key: const ValueKey('proposal-check-resubmit'),
+                  onPressed: _busy ? null : _checkResubmit,
+                  child: Text(context.launchText(ne: 'फेरि जाँच्नुहोस्', en: 'Check again'))),
+              ]),
+            );
+
   @override
   Widget build(BuildContext context) {
     final copy = context.launchText;
@@ -853,6 +964,8 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
         _correctableTypes.contains(row['type']) &&
         _supportedParentShape(row) &&
         {'CORRECTION_REQUESTED', 'CONFLICT_DETECTED'}.contains(row['status']);
+    // What went wrong with sending is said where the send button is.
+    final besideSend = editable && _errorKey != 'notRefreshed';
     return Scaffold(
         appBar: AppBar(
             title: Text(copy(ne: 'थप र सच्याउने अनुरोध', en: 'Additions and changes')),
@@ -870,28 +983,19 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
             ]),
         body: PullToRefresh(
             onRefresh: () async {
-              if (!_busy) await _load();
+              if (!_busy) {
+                if (_resubmitUnconfirmed || _hasUnsentWords) {
+                  await _checkResubmit();
+                } else {
+                  await _load();
+                }
+              }
             },
             child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: pageInsets(context, const EdgeInsets.all(20)), children: [
           if (_busy) const BusyLine(),
-          if (errorMessage != null)
-            Container(
-              margin: const EdgeInsets.only(top: 8, bottom: 12),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: context.colors.softPeach,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Text(
-                errorMessage,
-                style: Theme.of(context)
-                    .textTheme
-                    .bodySmall
-                    ?.copyWith(color: context.colors.accent),
-              ),
-            ),
+          if (errorMessage != null && !besideSend) _messageBox(context, errorMessage),
           if (!_busy && !_expired && _id == null && _items.isEmpty)
             HeritageEmpty(
               icon: Icons.edit_note,
@@ -947,6 +1051,15 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
             if (_closedBecause(context, row) case final why?)
               Padding(
                   padding: const EdgeInsets.only(top: 14), child: Text(why)),
+            if (editable)
+              Padding(
+                padding: const EdgeInsets.only(top: 12, bottom: 12),
+                child: Text(
+                  _names[row['targetPersonId']]?.displayName(context.usesNepali) ??
+                      copy(ne: 'व्यक्तिको नाम उपलब्ध छैन', en: 'Person name unavailable'),
+                  key: const ValueKey('proposal-edit-person'),
+                  style: Theme.of(context).textTheme.titleMedium),
+              ),
             if (!editable) ..._facts(context, row),
             if (row['correctionNotes'] is String)
               Text(row['correctionNotes'] as String),
@@ -1041,31 +1154,26 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                     decoration: InputDecoration(
                         labelText: copy(ne: 'वर्ष मात्र थाहा भए (वि.सं.)', en: 'Only the year, if that is all you know (BS)'))),
               ] else ...[
-                TextField(
-                    key: const ValueKey('proposal-birth'),
-                    controller: _birth,
-                    enabled: !_busy,
-                    decoration: InputDecoration(
-                        labelText: copy(ne: 'जन्मस्थान', en: 'Birth place'))),
-                TextField(
-                    key: const ValueKey('proposal-occupation'),
-                    controller: _occupation,
-                    enabled: !_busy,
-                    decoration:
-                        InputDecoration(labelText: copy(ne: 'पेशा', en: 'Occupation'))),
+                if ((row['proposedChanges'] as Map).containsKey('primaryNameNepali'))
+                  _editField('proposal-edit-nepali', _childNepali,
+                      copy(ne: 'नेपालीमा सही नाम', en: 'Correct name in Nepali')),
+                if ((row['proposedChanges'] as Map).containsKey('primaryNameEnglish'))
+                  _editField('proposal-edit-english', _childEnglish,
+                      copy(ne: 'अंग्रेजीमा सही नाम', en: 'Correct name in English')),
+                _editField('proposal-birth', _birth,
+                    copy(ne: 'जन्मस्थान', en: 'Birth place')),
+                _editField('proposal-occupation', _occupation,
+                    copy(ne: 'पेशा', en: 'Occupation')),
               ],
               const SizedBox(height: 12),
-              TextField(
-                  key: const ValueKey('proposal-reason'),
-                  controller: _reason,
-                  enabled: !_busy,
-                  maxLines: 3,
-                  decoration:
-                      InputDecoration(labelText: copy(ne: 'कारण', en: 'Reason'))),
+              _editField('proposal-reason', _reason,
+                  copy(ne: 'कारण', en: 'Reason'), maxLines: 3),
+              if (errorMessage != null && besideSend)
+                _messageBox(context, errorMessage),
               const SizedBox(height: 16),
               FilledButton(
                   key: const ValueKey('proposal-resubmit'),
-                  onPressed: _busy ? null : _resubmit,
+                  onPressed: _busy || _resubmitUnconfirmed ? null : _resubmit,
                   child: Text(copy(ne: 'फेरि पठाउनुहोस्', en: 'Send again'))),
             ] else if (_hasNote(row))
               Text(row['reason'].toString()),
@@ -1090,7 +1198,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
               const SizedBox(height: 8),
               TextButton(
                   key: const ValueKey('proposal-withdraw'),
-                  onPressed: _busy ? null : _withdraw,
+                  onPressed: _busy || _resubmitUnconfirmed ? null : _withdraw,
                   child: Text(copy(ne: 'अनुरोध फिर्ता लिनुहोस्', en: 'Withdraw request'))),
             ],
           ],

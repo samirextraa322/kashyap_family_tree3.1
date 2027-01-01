@@ -328,8 +328,8 @@ class _ReviewSectionState extends State<ReviewSection>
     final person = item.personName(nepali) ?? _someone(context);
     final body = !item.isClaim
         ? copy(
-            ne: 'वंशवृक्षमा यो बदलाव तुरुन्तै हुन्छ।',
-            en: 'The family tree changes as soon as you say yes.')
+            ne: '$personको यो बदलाव स्वीकृत गर्नेबित्तिकै वंशवृक्षमा हुन्छ।',
+            en: 'This change to $person is made in the family tree as soon as you approve it.')
         : item.status == 'PENDING_TIER2' || item.alone
             ? copy(
                 ne: '$askerको खाता वंशवृक्षको $personसँग जोडिन्छ, र उहाँले परिवारका कुरा देख्नुहुन्छ। चिन्नुहुन्छ भने मात्र ‘हो’ भन्नुहोस्।',
@@ -341,7 +341,10 @@ class _ReviewSectionState extends State<ReviewSection>
         context: context,
         builder: (dialog) => AlertDialog(
               scrollable: true,
-              title: Text(dialog.launchText(ne: '‘हो’ भन्ने?', en: 'Say yes?')),
+              title: Text(item.isClaim
+                  ? dialog.launchText(ne: '‘हो’ भन्ने?', en: 'Say yes?')
+                  : dialog.launchText(ne: 'बदलाव स्वीकृत गर्ने?', en: 'Approve change?'),
+                  textScaler: MediaQuery.textScalerOf(dialog).clamp(maxScaleFactor: 1.3)),
               content: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
@@ -357,7 +360,9 @@ class _ReviewSectionState extends State<ReviewSection>
                       key: const Key('review-confirm-yes'),
                       onPressed: () => Navigator.pop(dialog, true),
                       child: Text(
-                          dialog.launchText(ne: 'हो', en: 'Yes'),
+                          item.isClaim
+                              ? dialog.launchText(ne: 'हो', en: 'Yes')
+                              : dialog.launchText(ne: 'बदलाव स्वीकृत गर्नुहोस्', en: 'Approve change'),
                           textAlign: TextAlign.center)),
                   const SizedBox(height: 4),
                   TextButton(
