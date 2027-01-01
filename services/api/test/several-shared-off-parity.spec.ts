@@ -115,14 +115,32 @@ describe('R13 shared services: switch-off parity with 868ba6ed', () => {
       './relative-joined-notices': { relativeJoinedTexts: async () => new Map() },
       './asking-notices': { ASKING_ACTIONS: [], askingNotices: async () => new Map() },
     };
-    await compare(async (before, query) => {
+    const queries = [jest.fn(), jest.fn()];
+    const responses: unknown[] = [];
+    for (const [index, before] of [true, false].entries()) {
+      const query = queries[index];
       query.mockImplementation(async (sql: string) => ({ rows: sql.startsWith('SELECT count(') ? [{ count: 2 }] : [
-        { id: 'fictional-inbox', category: 'WORKFLOW', action: 'CLAIM_APPROVED', message: 'Fictional update', destination: '/claims', created_at: '2027-01-01T00:00:00Z', read_at: null },
+        { id: 'fictional-inbox', category: 'WORKFLOW', action: 'CLAIM_APPROVED', message: 'Fictional update', destination: '/claims', created_at: '2027-01-01T00:00:00Z', read_at: null,
+          ...(before ? {} : { unread_count: 2 }) },
+        { id: 'fictional-older', category: 'WORKFLOW', action: 'CLAIM_APPROVED', message: 'Older update', destination: '/claims', created_at: '2026-12-31T00:00:00Z', read_at: null,
+          ...(before ? {} : { unread_count: 2 }) },
       ] }));
       const obj = service(load(inboxFile, before, overrides), 'NotificationInboxService', {
-        db: { query }, behind: async () => ['fictional-hidden'], remembranceNames: async () => new Map(),
+        db: { query, queryPrepared: () => { throw new Error('Inbox must use ordinary parameterised queries'); } },
+        behind: async () => ['fictional-hidden'], remembranceNames: async () => new Map(),
       });
-      return (obj.list as (...args: unknown[]) => Promise<unknown>)('fictional-reader', '1', cursor);
-    });
+      responses.push(await runFamilyRequest(() =>
+        (obj.list as (...args: unknown[]) => Promise<unknown>)('fictional-reader', '1', cursor)));
+    }
+    expect(responses[1]).toEqual(responses[0]);
+    expect(responses[1]).toMatchObject({ unreadCount: 2, nextCursor: '2027-01-01T00:00:00.000Z|fictional-inbox' });
+    expect(queries[0]).toHaveBeenCalledTimes(2);
+    expect(queries[1]).toHaveBeenCalledTimes(1);
+    const pageParams = ['fictional-reader', cursor ? '2027-01-01T00:00:00.000Z' : null,
+      cursor ? '11111111-1111-4111-8111-111111111111' : null, 2,
+      ['fictional-direct'], [], ['fictional-hidden']];
+    expect(queries[0].mock.calls[0][1]).toEqual(pageParams);
+    expect(queries[0].mock.calls[1][1]).toEqual(['fictional-reader', ...pageParams.slice(4)]);
+    expect(queries[1].mock.calls[0][1]).toEqual(pageParams);
   });
 });

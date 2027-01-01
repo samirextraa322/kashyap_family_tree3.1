@@ -20,14 +20,17 @@ export function remembrancePerson(alias = 'p'): string {
 const NPT_TODAY = `(clock_timestamp() AT TIME ZONE 'Asia/Kathmandu')::date`;
 
 /** Alias arguments are internal SQL identifiers, never request values. */
-export function remembranceNoticeStillValid(outboxId: string, userId: string, today: string = NPT_TODAY): string {
+export function remembranceNoticeStillValid(outboxId: string, userId: string, today: string = NPT_TODAY, activeFamilyCheck?: (family: string) => string): string {
   if (!shraddhaRemindersEnabled()) return 'FALSE';
+  const familyCheck = familySqlScopeEnabled()
+    ? `AND ${activeFamilyCheck ? activeFamilyCheck('sp.family_id') : `EXISTS(SELECT 1 FROM family_memberships live_place WHERE live_place.account_id=${userId} AND live_place.family_id=sp.family_id AND live_place.status='ACTIVE')`}`
+    : '';
   return `EXISTS(SELECT 1 FROM shraddha_notice_recipients sr
     JOIN persons sp ON sp.id=sr.person_id
     JOIN shraddha_people ss ON ss.person_id=sp.id AND ss.remember
     LEFT JOIN shraddha_days sd ON sd.id=sr.day_id
     WHERE sr.outbox_id=${outboxId} AND sr.user_id=${userId} AND ${remembrancePerson('sp')}
-      ${familySqlScopeEnabled() ? `AND EXISTS(SELECT 1 FROM family_memberships live_place WHERE live_place.account_id=${userId} AND live_place.family_id=sp.family_id AND live_place.status='ACTIVE')` : ''}
+      ${familyCheck}
       AND CASE
         WHEN sr.kind='ASK' THEN NOT EXISTS(SELECT 1 FROM shraddha_days n WHERE n.person_id=sp.id AND n.date_ad>=${today})
         WHEN sr.kind='CHANGED' THEN sd.date_ad>=${today}

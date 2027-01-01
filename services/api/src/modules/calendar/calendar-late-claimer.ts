@@ -72,11 +72,17 @@ export async function syncLateClaimerCalendarInboxWithVisibility(
   executor: SqlQueryExecutor,
   userId: string,
   visibilityClause: string,
+  actorFamiliesSql?: string,
 ): Promise<void> {
   if (!UUID_PATTERN.test(userId)) return;
+  const actorExtras = actorFamiliesSql
+    ? `,
+       ARRAY(${actorFamiliesSql}) AS families,
+       EXISTS(SELECT 1 FROM family_branches WHERE status='ACTIVE' AND is_private) AS has_private_branch`
+    : '';
   await executor.query(
-    `WITH actor AS (
-       SELECT u.id, ${accountPersonSql('u')} AS person_id
+    `WITH actor AS MATERIALIZED (
+       SELECT u.id, ${accountPersonSql('u')} AS person_id${actorExtras}
        FROM user_accounts u
        JOIN persons p ON p.id = ${accountPersonSql('u')}
        LEFT JOIN notification_preferences np ON np.user_id = u.id

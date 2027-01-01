@@ -43,9 +43,8 @@ describe('NIGHT-61 regression checks', () => {
     jest.spyOn(asking, 'askingNotices').mockImplementation(() => track(new Map()));
 
     const query = jest.fn(async (sql: string) => ({
-      rows: sql.includes('count(DISTINCT')
-        ? [{ count: 0 }]
-        : [
+      rows: sql.includes('unread_count')
+        ? [
             {
               id: 'event-1',
               category: 'EVENT',
@@ -53,13 +52,17 @@ describe('NIGHT-61 regression checks', () => {
               calendar_event_id: actor,
               event_actor_id: actor,
               message: 'Fictional event',
+              unread_count: 0,
             },
-          ],
+          ]
+        : sql.includes('count(DISTINCT')
+        ? [{ count: 0 }]
+        : [],
     }));
 
     const result = await new NotificationInboxService({ query } as unknown as DatabaseService).list(actor);
     expect(result.items).toHaveLength(1);
-    expect(query).toHaveBeenCalledTimes(2);
+    expect(query).toHaveBeenCalledTimes(1);
     expect(peak).toBeLessThanOrEqual(2);
   });
 

@@ -6,6 +6,9 @@ import { BadRequestException, Injectable, NotFoundException, Optional, Inject, f
 import { AnalyticsEventName } from '@kashyap/contracts';
 import { AnalyticsService, classifyPushKind, lagBucket } from '../analytics';
 import { DatabaseService } from '../../database/database.service';
+import { pureRequestRead } from '../../database/request-query-budget';
+import { accountFamiliesSql } from '../../database/repositories/families';
+import { liveFamilyCodeWaitingSql } from '../../database/repositories/family-code-waiting';
 import { branchHidden } from '../../database/repositories/branch-wall';
 import { broadcastEligibility } from './broadcast-eligibility';
 import { calendarNoticeEligibility, syncLateClaimerCalendarInbox } from '../calendar/calendar-eligibility';
@@ -320,58 +323,156 @@ export class NotificationInboxService {
     // The calendar notices are caught up before anything is listed or counted.
     const [directIds, answers, hidden] = await Promise.all([eligibleDirectConversationIds(this.db,userId), postAnswers(this.db,this.circles,userId,'LINE'), this.behind(userId), syncLateClaimerCalendarInbox(this.db, userId)]);
     const answered = [...answers.keys()];
-    const [rows, count] = await Promise.all([this.db.query(`SELECT n.id,n.outbox_id,${familySqlScopeEnabled() ? `n.family_id,(SELECT COALESCE(f.name_english,f.name_nepali) FROM families f WHERE f.id=n.family_id) AS family_name,` : ''}n.category,n.action,n.message,n.destination,n.created_at,n.read_at,
-      CASE WHEN n.category='BROADCAST' AND n.action='NOTIFICATION_BROADCAST_CREATED' THEN (
-        SELECT b.id FROM audit_outbox o JOIN notification_broadcasts b ON b.id::text=o.entity_id
-        JOIN notification_broadcast_recipients r ON r.broadcast_id=b.id AND r.user_id=n.recipient_user_id
-        WHERE o.id=n.outbox_id AND o.action='NOTIFICATION_BROADCAST_CREATED' AND o.entity_type='NOTIFICATION_BROADCAST'
-          AND ${broadcastEligibility()}
-      ) END AS broadcast_id,
-      CASE WHEN n.category='BIRTHDAY' THEN ${birthdayNoticePersonId('n.outbox_id', 'n.recipient_user_id')} END AS birthday_person_id,
-      CASE WHEN n.category='REMEMBRANCE' THEN (SELECT sr.person_id FROM shraddha_notice_recipients sr
-        WHERE sr.outbox_id=n.outbox_id AND sr.user_id=n.recipient_user_id) END AS remembrance_person_id,
-      ev.calendar_event_id,
-      ev.rsvp_actor_id,
-      ev.rsvp_response,
-      ev.event_actor_id,
-      CASE WHEN n.category='EVENT' THEN ev.calendar_event_title
-      WHEN n.action='COMMUNITY_POST_MODERATED' THEN (
-        SELECT p.title FROM audit_outbox o JOIN community_posts p ON p.id::text=o.entity_id
-        JOIN user_accounts u ON u.id=n.recipient_user_id
-        WHERE o.id=n.outbox_id AND ${communityNoticeEligibility()}
-      ) END AS subject,
-      n.chat_conversation_id,n.chat_sender_id,n.chat_unread,
-      (SELECT json_build_object('type',c.conversation_type,'title',c.title) FROM chat_conversations c
-        WHERE c.id=n.chat_conversation_id) AS chat
-      FROM (
-        -- A chat is one line: its newest notice, with the number still unread.
-        SELECT n.*,m.conversation_id AS chat_conversation_id,m.sender_id AS chat_sender_id,
+    const inFamily = (family: string) => `${family}=ANY(actor.families)`;
+    const activeFamily = (family: string) => `${family}=ANY(actor.active_families)`;
+    const familyScope = familySqlScopeEnabled();
+    const listSql = `WITH actor AS MATERIALIZED (
+        SELECT u.id,
+          ARRAY(${accountFamiliesSql('$1::uuid')}) AS families,
+          ${familyScope
+            ? `ARRAY(SELECT fm.family_id FROM family_memberships fm WHERE fm.account_id=u.id AND fm.status='ACTIVE') AS active_families,
+               ARRAY(SELECT fm.family_id FROM family_memberships fm WHERE fm.account_id=u.id AND fm.status='ACTIVE'
+                     UNION SELECT waiting.family_id FROM (${liveFamilyCodeWaitingSql()}) live_wait
+                       JOIN family_code_join_requests waiting ON waiting.id=live_wait.id) AS notice_families,`
+            : `NULL::uuid[] AS active_families,
+               NULL::uuid[] AS notice_families,`}
+          EXISTS(SELECT 1 FROM user_roles role WHERE role.user_id=u.id AND role.role NOT IN ('GUEST','REGISTERED_USER')) AS has_member_role,
+          EXISTS(SELECT 1 FROM family_branches WHERE status='ACTIVE' AND is_private) AS has_private_branch
+        FROM user_accounts u
+        WHERE u.id=$1 AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
+      ),
+      visible AS MATERIALIZED (
+        SELECT n.id,n.outbox_id,${familyScope ? 'n.family_id,' : ''}n.category,n.action,n.message,n.destination,n.created_at,n.read_at,
+          bcast.broadcast_id,
+          bday.birthday_person_id,
+          ev.calendar_event_id,
+          ev.calendar_event_title,
+          ev.rsvp_actor_id,
+          ev.rsvp_response,
+          ev.event_actor_id,
+          modpost.subject AS mod_subject,
+          m.conversation_id AS chat_conversation_id,
+          m.sender_id AS chat_sender_id,
+          COALESCE(m.conversation_id,n.id) AS line_key,
           (count(*) FILTER (WHERE n.read_at IS NULL) OVER (PARTITION BY COALESCE(m.conversation_id,n.id)))::int AS chat_unread,
           row_number() OVER (PARTITION BY COALESCE(m.conversation_id,n.id) ORDER BY n.created_at DESC,n.id DESC) AS line
-        FROM notification_inbox n LEFT JOIN chat_messages m ON n.category='CHAT' AND m.id=n.chat_message_id
-        WHERE n.recipient_user_id=$1 AND ${this.visible('$5','$6','$7')}
-      ) n JOIN user_accounts u ON u.id=n.recipient_user_id
-      LEFT JOIN LATERAL (
-        SELECT e.id AS calendar_event_id,
-               e.title AS calendar_event_title,
-               CASE WHEN n.action='CALENDAR_EVENT_RSVP_CHANGED' AND ${eventManageability('e', 'u')} THEN o.actor_id END AS rsvp_actor_id,
-               CASE WHEN n.action='CALENDAR_EVENT_RSVP_CHANGED' AND ${eventManageability('e', 'u')} THEN o.new_value->>'response' END AS rsvp_response,
-               o.actor_id AS event_actor_id
-        FROM calendar_notification_recipients nr JOIN audit_outbox o ON o.id=nr.outbox_id
-        JOIN calendar_events e ON e.id=nr.event_id JOIN user_accounts u ON u.id=nr.user_id
-        WHERE n.category='EVENT' AND nr.outbox_id=n.outbox_id AND nr.user_id=n.recipient_user_id
-          AND ${calendarNoticeEligibility()}
-        LIMIT 1
-      ) ev ON TRUE
-      WHERE n.recipient_user_id=$1 AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
-      AND n.line=1 AND ($2::timestamptz IS NULL OR (n.created_at,n.id)<($2::timestamptz,$3::uuid))
-      ORDER BY n.created_at DESC,n.id DESC LIMIT $4`,[userId,before?.[0]??null,before?.[1]??null,number+1,directIds,answered,hidden]),
-    this.db.query(`SELECT count(DISTINCT COALESCE(m.conversation_id,n.id))::int AS count FROM notification_inbox n
-      LEFT JOIN chat_messages m ON n.category='CHAT' AND m.id=n.chat_message_id
-      JOIN user_accounts u ON u.id=n.recipient_user_id WHERE n.recipient_user_id=$1
-      AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
-      AND n.read_at IS NULL AND ${this.visible('$2','$3','$4')}`,[userId,directIds,answered,hidden])]);
-    const pageRows = rows.rows.slice(0,number);
+        FROM actor
+        JOIN notification_inbox n ON n.recipient_user_id=$1
+        LEFT JOIN chat_messages m ON m.id = CASE WHEN n.category='CHAT' THEN n.chat_message_id END
+        LEFT JOIN LATERAL (
+          SELECT e.id AS calendar_event_id,
+                 e.title AS calendar_event_title,
+                 CASE WHEN n.action='CALENDAR_EVENT_RSVP_CHANGED' AND ${eventManageability('e', 'u', 'TRUE')} THEN o.actor_id END AS rsvp_actor_id,
+                 CASE WHEN n.action='CALENDAR_EVENT_RSVP_CHANGED' AND ${eventManageability('e', 'u', 'TRUE')} THEN o.new_value->>'response' END AS rsvp_response,
+                 o.actor_id AS event_actor_id
+          FROM calendar_notification_recipients nr JOIN audit_outbox o ON o.id=nr.outbox_id
+          JOIN calendar_events e ON e.id=nr.event_id JOIN user_accounts u ON u.id=nr.user_id
+          WHERE n.category='EVENT' AND nr.outbox_id=n.outbox_id AND nr.user_id=n.recipient_user_id
+            AND ${calendarNoticeEligibility('nr', 'o', 'e', 'u', {
+              inFamily,
+              hasPrivateBranch: 'actor.has_private_branch',
+              actorActive: 'TRUE',
+            })}
+          LIMIT 1
+        ) ev ON TRUE
+        LEFT JOIN LATERAL (
+          SELECT TRUE AS ok,
+            CASE WHEN o.action='NOTIFICATION_BROADCAST_CREATED' AND o.entity_type='NOTIFICATION_BROADCAST' THEN b.id END AS broadcast_id
+          FROM audit_outbox o JOIN notification_broadcasts b ON o.entity_id=b.id::text
+          JOIN notification_broadcast_recipients r ON r.broadcast_id=b.id AND r.user_id=n.recipient_user_id
+          JOIN user_accounts u ON u.id=r.user_id
+          WHERE n.category='BROADCAST' AND o.id=n.outbox_id
+            AND ${broadcastEligibility('b', 'u', {
+              inFamily,
+              actorActive: 'TRUE',
+              hasMemberRole: 'actor.has_member_role',
+            })}
+          LIMIT 1
+        ) bcast ON TRUE
+        LEFT JOIN LATERAL (
+          SELECT bo.person_id AS birthday_person_id
+          FROM birthday_notification_recipients bnr JOIN birthday_occurrences bo ON bo.id=bnr.occurrence_id
+          JOIN persons bp ON bp.id=bo.person_id
+          WHERE n.category='BIRTHDAY' AND bnr.outbox_id=n.outbox_id AND bnr.user_id=n.recipient_user_id
+            ${familyScope ? 'AND bp.family_id=ANY(actor.active_families)' : ''}
+            AND bp.living_status='LIVING' AND bp.is_archived=FALSE AND bp.privacy_redacted_at IS NULL
+            AND bp.death_date_ad IS NULL AND bp.death_date_bs IS NULL AND bp.death_year_bs IS NULL
+            AND NOT EXISTS(SELECT 1 FROM chat_blocks bb JOIN user_accounts ba ON ${familyScope ? '(ba.person_id=bp.id OR EXISTS(SELECT 1 FROM family_memberships birthday_place WHERE birthday_place.account_id=ba.id AND birthday_place.person_id=bp.id))' : 'ba.person_id=bp.id'}
+              WHERE (bb.blocker_id=n.recipient_user_id AND bb.blocked_id=ba.id) OR (bb.blocker_id=ba.id AND bb.blocked_id=n.recipient_user_id))
+          LIMIT 1
+        ) bday ON TRUE
+        LEFT JOIN LATERAL (
+          SELECT TRUE AS ok, p.title AS subject
+          FROM audit_outbox o JOIN community_posts p ON p.id::text=o.entity_id
+          JOIN user_accounts u ON u.id=n.recipient_user_id
+          WHERE n.action='COMMUNITY_POST_MODERATED' AND o.id=n.outbox_id
+            AND ${communityNoticeEligibility({
+              inFamily,
+              actorActive: 'TRUE',
+            })}
+          LIMIT 1
+        ) modpost ON TRUE
+        WHERE (n.category NOT IN ('WORKFLOW','BROADCAST') OR ${familyScope ? 'n.family_id=ANY(actor.notice_families)' : 'TRUE'})
+          ${selectedFamilySql() ? `AND (n.family_id IS NULL OR n.family_id=${selectedFamilySql()})` : ''}
+          AND (cardinality($7::uuid[])=0 OR n.action IN (${Object.keys(FAMILY_NOTICES).map((action) => `'${action}'`).join(',')})
+            OR NOT EXISTS(SELECT 1 FROM audit_outbox w WHERE w.id=n.outbox_id AND (w.actor_id=ANY(($7::uuid[])::text[])
+              OR EXISTS(SELECT 1 FROM calendar_events we WHERE we.id::text=w.entity_id AND we.host_user_id=ANY($7::uuid[]))
+              OR EXISTS(SELECT 1 FROM community_posts wp WHERE wp.id::text=w.entity_id AND wp.author_user_id=ANY($7::uuid[])))))
+          AND (n.action <> '${POST_ANSWERED_ACTION}' OR n.outbox_id=ANY($6::uuid[]))
+          AND (n.action <> 'COMMUNITY_POST_MODERATED' OR modpost.ok IS TRUE)
+          AND (n.category <> 'REMEMBRANCE' OR ${remembranceNoticeStillValid('n.outbox_id', 'n.recipient_user_id', undefined, activeFamily)})
+          AND (n.category <> 'BIRTHDAY' OR bday.birthday_person_id IS NOT NULL)
+          AND (n.category <> 'EVENT' OR ev.calendar_event_id IS NOT NULL)
+          AND (n.category <> 'BROADCAST' OR bcast.ok IS TRUE)
+          AND (n.category <> 'CHAT' OR (
+            m.id IS NOT NULL AND m.deleted_at IS NULL AND EXISTS (
+              SELECT 1 FROM chat_participants p
+              JOIN chat_conversations c ON c.id=m.conversation_id
+              WHERE p.conversation_id=m.conversation_id
+                AND p.user_id=n.recipient_user_id AND p.left_at IS NULL
+                ${chatFamilySql('c','n.recipient_user_id').replace(/EXISTS \(SELECT 1 FROM family_memberships chat_place\s+WHERE chat_place\.account_id=n\.recipient_user_id AND chat_place\.family_id=c\.family_id AND chat_place\.status='ACTIVE'\)/, 'c.family_id=ANY(actor.active_families)')} AND m.sequence>p.history_from_sequence
+                AND (c.conversation_type<>'DIRECT' OR c.id=ANY($5::uuid[]))
+                AND EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id=n.recipient_user_id
+                  AND r.role NOT IN ('GUEST','REGISTERED_USER')
+                  AND (c.branch_id IS NULL OR r.branch_id=c.branch_id OR r.role IN ('SUPER_ADMIN','CENTRAL_ADMIN')))
+                AND NOT EXISTS (SELECT 1 FROM chat_blocks b WHERE
+                  (b.blocker_id=n.recipient_user_id AND b.blocked_id=m.sender_id)
+                  OR (b.blocker_id=m.sender_id AND b.blocked_id=n.recipient_user_id))
+            )
+          ))
+      ),
+      page AS (
+        SELECT v.id,v.outbox_id,${familyScope ? `v.family_id,(SELECT COALESCE(f.name_english,f.name_nepali) FROM families f WHERE f.id=v.family_id) AS family_name,` : ''}
+          v.category,v.action,v.message,v.destination,v.created_at,v.read_at,
+          v.broadcast_id,
+          v.birthday_person_id,
+          CASE WHEN v.category='REMEMBRANCE' THEN (SELECT sr.person_id FROM shraddha_notice_recipients sr
+            WHERE sr.outbox_id=v.outbox_id AND sr.user_id=$1) END AS remembrance_person_id,
+          v.calendar_event_id,
+          v.rsvp_actor_id,
+          v.rsvp_response,
+          v.event_actor_id,
+          CASE WHEN v.category='EVENT' THEN v.calendar_event_title
+               WHEN v.action='COMMUNITY_POST_MODERATED' THEN v.mod_subject END AS subject,
+          v.chat_conversation_id,v.chat_sender_id,v.chat_unread,
+          (SELECT json_build_object('type',c.conversation_type,'title',c.title) FROM chat_conversations c
+            WHERE c.id=v.chat_conversation_id) AS chat
+        FROM visible v
+        WHERE v.line=1 AND ($2::timestamptz IS NULL OR (v.created_at,v.id)<($2::timestamptz,$3::uuid))
+        ORDER BY v.created_at DESC,v.id DESC LIMIT $4
+      ),
+      unread AS (
+        SELECT count(DISTINCT line_key)::int AS count FROM visible WHERE read_at IS NULL
+      )
+      SELECT u.count AS unread_count, p.*
+      FROM unread u
+      LEFT JOIN page p ON TRUE
+      ORDER BY p.created_at DESC NULLS LAST, p.id DESC NULLS LAST`;
+    const listParams = [userId, before?.[0] ?? null, before?.[1] ?? null, number + 1, directIds, answered, hidden];
+    const combined = await pureRequestRead(() => this.db.query(listSql, listParams));
+    const allPageRows = combined.rows.filter(r => r.id !== null && r.id !== undefined);
+    const unreadCount = Number(combined.rows[0]?.unread_count ?? 0);
+    const pageRows = allPageRows.slice(0, number);
     const rsvpActorIds = pageRows
       .filter(r => r.category==='EVENT' && r.action==='CALENDAR_EVENT_RSVP_CHANGED' && r.rsvp_actor_id && r.rsvp_response)
       .map(r => r.rsvp_actor_id as string);
@@ -455,9 +556,9 @@ export class NotificationInboxService {
         ...(about?.subject ? {subject:about.subject,subjectNe:about.subjectNe,subjectEn:about.subjectEn} : {}),
         ...(remembered.get(r.remembrance_person_id) ?? {})};
     });
-    const last = rows.rows[number-1];
-    return {items,unreadCount:count.rows[0].count,
-      nextCursor:rows.rows.length>number ? `${new Date(last.created_at).toISOString()}|${last.id}` : null};
+    const last = allPageRows[number-1];
+    return {items,unreadCount,
+      nextCursor:allPageRows.length>number ? `${new Date(last.created_at).toISOString()}|${last.id}` : null};
   }
 
   private async behind(userId: string): Promise<string[]> {

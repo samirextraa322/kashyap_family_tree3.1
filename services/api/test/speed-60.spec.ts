@@ -22,10 +22,10 @@ describe('SPEED-60 sequential round trips', () => {
     const pending = new Promise<void>(resolve => { finish = resolve; });
     jest.spyOn(requests, 'requestNotices').mockImplementation(async () => { await pending; return new Map(); });
     const relative = jest.spyOn(joined, 'relativeJoinedTexts').mockResolvedValue(new Map());
-    const query = jest.fn(async (sql: string) => ({ rows: sql.includes('count(DISTINCT') ? [{count:0}] : [
-      {id:'event',category:'EVENT',action:'CALENDAR_EVENT_CREATED',event_actor_id:'event-actor',message:'Fictional event'},
-      {id:'chat',category:'CHAT',action:'CHAT_MESSAGE_CREATED',chat:{type:'DIRECT'},chat_sender_id:'chat-actor',message:'Fictional message'},
-    ] }));
+    const query = jest.fn(async (sql: string) => ({ rows: sql.includes('unread_count') ? [
+      {id:'event',category:'EVENT',action:'CALENDAR_EVENT_CREATED',event_actor_id:'event-actor',message:'Fictional event',unread_count:0},
+      {id:'chat',category:'CHAT',action:'CHAT_MESSAGE_CREATED',chat:{type:'DIRECT'},chat_sender_id:'chat-actor',message:'Fictional message',unread_count:0},
+    ] : sql.includes('count(DISTINCT') ? [{count:0}] : [] }));
     const result = new NotificationInboxService({query} as unknown as DatabaseService).list(actor);
     try {
       for (let i=0;i<20;i++) await Promise.resolve();
@@ -40,14 +40,14 @@ describe('SPEED-60 sequential round trips', () => {
     jest.spyOn(wall, 'branchHidden').mockResolvedValue({accounts:[],persons:[]});
     jest.spyOn(calendar, 'syncLateClaimerCalendarInbox').mockResolvedValue();
     jest.spyOn(names, 'memberNames').mockResolvedValue(new Map());
-    const page = Array.from({length:50},(_,i)=>({id:String(i),calendar_event_id:actor,category:'EVENT',action:'CALENDAR_EVENT_UPDATED',message:'Fictional update'}));
+    const page = Array.from({length:50},(_,i)=>({id:String(i),calendar_event_id:actor,category:'EVENT',action:'CALENDAR_EVENT_UPDATED',message:'Fictional update',unread_count:0}));
     const event = {id:actor,version:1,host_user_id:actor,reason:null,revisions:[]};
     const query = jest.fn(async (sql:string) => ({rows:
-      sql.includes('count(DISTINCT') ? [{count:0}] : sql.includes('SELECT n.id,n.outbox_id') ? page :
+      sql.includes('unread_count') ? page : sql.includes('count(DISTINCT') ? [{count:0}] : sql.includes('SELECT n.id,n.outbox_id') ? page :
       sql.includes('FROM calendar_event_revisions WHERE') ? [] : [event]}));
     const body = await new NotificationInboxService({query} as unknown as DatabaseService).list(actor,'50');
     expect(body.items).toHaveLength(50);
-    expect(query).toHaveBeenCalledTimes(3); // Page, unread count, one revision batch.
+    expect(query).toHaveBeenCalledTimes(2); // Combined page+unread count, one revision batch.
   });
   it.each([null, '127.0.0.1'])('normalizes IP %s with the chain head after locking, including an empty chain', async ip => {
     const query = jest.fn(async (sql: string, params?: unknown[]) => {
