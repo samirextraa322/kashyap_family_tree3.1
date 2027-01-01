@@ -442,7 +442,7 @@ void main() {
       ]
     });
     await _show(tester, CulturalContentScreen(apiService: api));
-    expect(find.text('25 Dec 2026'), findsOneWidget);
+    expect(find.text('10 Poush 2083 BS · 25 Dec 2026 AD'), findsOneWidget);
   });
 
   for (final name in const [

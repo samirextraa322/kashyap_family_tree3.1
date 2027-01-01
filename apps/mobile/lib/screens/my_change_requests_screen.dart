@@ -512,7 +512,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
       (copy(ne: 'पेशा', en: 'Occupation'), value('occupation')),
       (
         copy(ne: 'पठाएको', en: 'Sent'),
-        friendlyDateTime(row['createdAt'], nepali: context.usesNepali)
+        bothDatesTime(row['createdAt'], nepali: context.usesNepali)
       ),
     ];
     return [
@@ -760,7 +760,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
           child: Text(
               '${copy(ne: 'नजिकको परिवार', en: 'Close family')} · '
-              '${friendlyDateTime(items.first['createdAt'], nepali: context.usesNepali)}',
+              '${bothDatesTime(items.first['createdAt'], nepali: context.usesNepali)}',
               style: theme.titleMedium),
         ),
         for (final item in items)
@@ -809,7 +809,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                         Text([
                           if (_names[item['targetPersonId']] case final person?)
                             person.displayName(context.usesNepali),
-                          friendlyDateTime(item['createdAt'],
+                          bothDatesTime(item['createdAt'],
                               nepali: context.usesNepali),
                         ].join(' · ')),
                         if (_hasNote(item))

@@ -2,8 +2,10 @@
 import 'package:flutter/material.dart';
 
 import '../../localization/launch_copy.dart';
+import '../../services/calendar_time.dart';
 import '../../services/event_rsvp_outbox.dart';
 import '../../services/family_dates.dart';
+import '../../services/friendly_time.dart';
 import '../../services/review_queue.dart';
 import '../../widgets/article_sources.dart';
 import '../../widgets/article_photo.dart';
@@ -836,6 +838,16 @@ class HomeCultureArticleSheet extends StatelessWidget {
               article.title(nepali: usesNepali),
               style: theme.textTheme.headlineSmall,
             ),
+            if (article.publishedAt != null && !article.prepared) ...[
+              const SizedBox(height: 4),
+              Text(
+                bothDates(nepalWallClock(article.publishedAt!),
+                    nepali: usesNepali),
+                key: const ValueKey('culture-story-date'),
+                style: theme.textTheme.bodySmall
+                    ?.copyWith(color: context.colors.muted),
+              ),
+            ],
             const SizedBox(height: 12),
             SelectableText(
               article.content(nepali: usesNepali),

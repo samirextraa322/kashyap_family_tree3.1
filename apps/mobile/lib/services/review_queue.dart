@@ -222,13 +222,9 @@ Future<void> undoAloneDecision(GenealogyApiService api, String id) =>
     api.requestJson('/claims/alone-decisions/${Uri.encodeComponent(id)}/undo',
         method: 'POST', data: const {}, boundAccountId: api.chatAccountId);
 
-/// The day, as a BS date where the calendar covers it.
-String reviewDay(DateTime wall, {required bool nepali}) {
-  final bs = BsDay.fromAd(DateTime.utc(wall.year, wall.month, wall.day));
-  return bs == null
-      ? friendlyDate(wall, nepali: nepali)
-      : _bs(bs, nepali);
-}
+/// The day in both calendars.
+String reviewDay(DateTime wall, {required bool nepali}) =>
+    bothDates(wall, nepali: nepali);
 
 String _bs(BsDay bs, bool nepali) => localDigits(
     '${bs.day} ${bsMonthNameIn(bs.month, nepali: nepali)} ${bs.year}',

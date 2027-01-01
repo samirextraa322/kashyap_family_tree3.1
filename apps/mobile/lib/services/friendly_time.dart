@@ -202,19 +202,34 @@ String friendlyDateTime(Object? value, {required bool nepali}) {
   return friendlyWall(parsed.add(phoneOffsetAt(parsed)), nepali: nepali);
 }
 
+/// "11 Poush 2083 BS · 26 Dec 2026 AD", the day of [wall]. Outside the BS table
+/// it is [noBs], when given, and the AD day: a BS date is never guessed.
+String bothDates(DateTime wall, {required bool nepali, String? noBs}) {
+  final bs = BsDay.fromAd(wall);
+  final shownBs = bs == null
+      ? noBs
+      : '${localDigits('${bs.day} ${bsMonthNameIn(bs.month, nepali: nepali)} ${bs.year}', nepali: nepali)} '
+          '${nepali ? 'वि.सं.' : 'BS'}';
+  final ad =
+      '${friendlyDate(wall, nepali: nepali)} ${nepali ? 'ई.सं.' : 'AD'}';
+  return shownBs == null ? ad : '$shownBs · $ad';
+}
+
+/// [friendlyDateTime] with both calendars, on the same phone clock.
+String bothDatesTime(Object? value, {required bool nepali}) {
+  final parsed = value is String ? DateTime.tryParse(value) : null;
+  if (parsed == null) return _unavailable(nepali);
+  return parsed.isUtc
+      ? accountDeadline(parsed, nepali: nepali)
+      : bothDates(parsed, nepali: nepali);
+}
+
 /// Both calendars describe the same day on this phone, without guessing coverage.
 String accountDeadline(DateTime instant, {required bool nepali}) {
   final wall = instant.isUtc ? instant.add(phoneOffsetAt(instant)) : instant;
-  final bs = BsDay.fromAd(wall);
-  final date = bs == null
-      ? (nepali ? 'वि.सं. उपलब्ध छैन' : 'BS unavailable')
-      : localDigits(
-          '${bs.day} ${bsMonthNameIn(bs.month, nepali: nepali)} ${bs.year}',
-          nepali: nepali);
-  final bsLabel = nepali ? 'वि.सं.' : 'BS';
-  final adLabel = nepali ? 'ई.सं.' : 'AD';
-  final shownBs = bs == null ? date : '$date $bsLabel';
-  return '$shownBs · ${friendlyDate(wall, nepali: nepali)} $adLabel, ${friendlyClock(wall, nepali: nepali)}';
+  final date = bothDates(wall,
+      nepali: nepali, noBs: nepali ? 'वि.सं. उपलब्ध छैन' : 'BS unavailable');
+  return '$date, ${friendlyClock(wall, nepali: nepali)}';
 }
 
 /// "5 minutes ago", "Yesterday", then the date, all judged in Nepal time.

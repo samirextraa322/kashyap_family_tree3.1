@@ -254,8 +254,8 @@ void main() {
     expect(find.text('Before: 5 Baisakh 2040'), findsOneWidget);
     expect(find.text('New: 5 Baisakh 2041'), findsOneWidget);
     expect(find.text('Before: Empty'), findsOneWidget);
-    expect(find.text('Sent: 11 Poush 2083'), findsOneWidget);
-    expect(find.text('Sent: 10 Poush 2083'), findsOneWidget);
+    expect(find.text('Sent: 11 Poush 2083 BS · 26 Dec 2026 AD'), findsOneWidget);
+    expect(find.text('Sent: 10 Poush 2083 BS · 25 Dec 2026 AD'), findsOneWidget);
   });
 
   testWidgets('a first yes on a claim is sent once and read as half done',

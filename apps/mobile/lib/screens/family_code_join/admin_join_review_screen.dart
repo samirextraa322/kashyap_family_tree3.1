@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../localization/launch_copy.dart';
+import '../../services/calendar_time.dart';
 import '../../services/family_code_join.dart';
 import '../../services/friendly_time.dart';
 import '../../services/genealogy_api_service.dart';
@@ -417,7 +418,10 @@ class _AdminJoinReviewScreenState extends State<AdminJoinReviewScreen> {
 
     final first = req.requesterFirstName(nepali: nepali);
     final full = req.requesterDisplayName(nepali: nepali);
-    final when = friendlyRelative(req.createdAt, nepali: nepali);
+    final sentAt = DateTime.tryParse(req.createdAt);
+    final when = sentAt != null && sentAt.isUtc
+        ? bothDates(nepalWallClock(sentAt), nepali: nepali)
+        : friendlyRelative(req.createdAt, nepali: nepali);
     final inviter = req.issuerFirstName?.trim();
     final subtitleParts = [
       if (inviter != null && inviter.isNotEmpty)

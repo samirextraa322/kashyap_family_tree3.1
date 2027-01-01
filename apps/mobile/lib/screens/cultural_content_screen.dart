@@ -184,7 +184,7 @@ class _CulturalContentScreenState extends State<CulturalContentScreen> {
                   title: article.title(nepali: context.usesNepali),
                   subtitle: article.publishedAt == null || article.prepared
                       ? null
-                      : friendlyDate(nepalWallClock(article.publishedAt!),
+                      : bothDates(nepalWallClock(article.publishedAt!),
                           nepali: context.usesNepali),
                   onTap: () => _read(article),
                 ),
