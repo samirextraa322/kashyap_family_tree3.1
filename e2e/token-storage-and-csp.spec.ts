@@ -149,7 +149,7 @@ test('portal pages send strict security headers and fresh nonce CSP without unsa
 
   expect(headers1['x-content-type-options']).toBe('nosniff');
   expect(headers1['x-frame-options']).toBe('DENY');
-  expect(headers1['referrer-policy']).toBe('strict-origin-when-cross-origin');
+  expect(headers1['referrer-policy']).toBe('no-referrer');
   expect(headers1['permissions-policy']).toContain('camera=()');
   expect(headers1['permissions-policy']).toContain('microphone=()');
   expect(headers1['permissions-policy']).toContain('geolocation=()');
