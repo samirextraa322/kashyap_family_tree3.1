@@ -8,6 +8,7 @@ import '../config/app_layout.dart';
 import '../models/person.dart';
 import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
+import 'start/waiting_screen.dart';
 import '../services/last_seen.dart';
 import '../services/away_time.dart';
 import '../services/close_family.dart';
@@ -778,6 +779,12 @@ class _HomeDashboardState extends State<HomeDashboard>
     }
   }
 
+  Future<void> _openInvitationRequest() async {
+    await Navigator.push(context,
+        MaterialPageRoute<void>(builder: (_) => WaitingScreen(api: widget.api)));
+    if (_current) await _refreshDashboard();
+  }
+
   Future<void> _stopWaiting() async {
     try {
       await widget.api.withdrawJoin();
@@ -1342,6 +1349,7 @@ class _HomeDashboardState extends State<HomeDashboard>
             waitingFor: _join?.status == 'WAITING'
                 ? _join!.inviter(usesNepali)
                 : null,
+            onViewInvitation: _openInvitationRequest,
             onStopWaiting: _stopWaiting,
             onDeclinedSeen: _join?.status == 'DECLINED' &&
                     _feed.promptDue('join:declined')
@@ -1358,6 +1366,7 @@ class _HomeDashboardState extends State<HomeDashboard>
                 onProfile: widget.onProfile,
                 onSignOut: widget.onSignOut,
                 onFind: widget.onFindFamily,
+                invitationAwaited: _join?.status == 'WAITING',
                 stamp: _checkingFamily,
                 now: widget.now),
           )));

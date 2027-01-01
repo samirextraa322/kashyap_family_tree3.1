@@ -1016,6 +1016,7 @@ class HomeUnlinkedSection extends StatelessWidget {
     this.elderQuestion,
     this.onViewSentRequest,
     this.waitingFor,
+    this.onViewInvitation,
     this.onStopWaiting,
     this.onDeclinedSeen,
     this.onExpiredSeen,
@@ -1027,6 +1028,7 @@ class HomeUnlinkedSection extends StatelessWidget {
 
   /// The relative who was asked whether an opened invitation is right.
   final String? waitingFor;
+  final VoidCallback? onViewInvitation;
   final VoidCallback? onStopWaiting;
 
   /// Set when that relative said no and the member has not closed the note.
@@ -1103,11 +1105,11 @@ class HomeUnlinkedSection extends StatelessWidget {
           );
     final buttonLabel = sent
         ? copy(ne: 'अनुरोध हेर्नुहोस्', en: 'View request')
-        : pending
+        : invited || pending
         ? copy(ne: 'मेरो अनुरोध हेर्नुहोस्', en: 'Check my request')
         : copy(ne: 'परिवार खोज्नुहोस्', en: 'Find my family');
     final buttonAction = invited
-        ? null
+        ? onViewInvitation
         : sent
         ? onViewSentRequest
         : pending

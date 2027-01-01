@@ -28,7 +28,8 @@ class NewcomerHome extends StatefulWidget {
       this.onSignOut,
       this.onFind,
       this.stamp,
-      this.now});
+      this.now,
+      this.invitationAwaited = false});
 
   final GenealogyApiService api;
   final VoidCallback onCalendar, onProfile;
@@ -40,6 +41,10 @@ class NewcomerHome extends StatefulWidget {
   /// Changes when Home was refreshed, so this asks again too.
   final Object? stamp;
   final DateTime Function()? now;
+
+  /// A relative was asked about an invitation: Home has one card for that, and
+  /// the other ways in are a step further.
+  final bool invitationAwaited;
 
   @override
   State<NewcomerHome> createState() => _NewcomerHomeState();
@@ -117,16 +122,20 @@ class _NewcomerHomeState extends State<NewcomerHome> {
     }
   }
 
-  /// The question about an invitation, on a page of its own.
-  Future<void> _openInvited() => _open(Builder(
+  /// The question about an invitation, on a page of its own. With [every], the
+  /// other ways in that Home shows itself are on it too.
+  Future<void> _openInvited({bool every = false}) => _open(Builder(
       builder: (page) => Scaffold(
           appBar: AppBar(),
           body: SafeArea(
               child: SingleChildScrollView(
                   padding: const EdgeInsets.all(24),
-                  child: InvitedQuestion(
+                  child: Column(children: [
+                  InvitedQuestion(
                       api: widget.api,
                       centred: true,
+                      alreadyInvited: every,
+                      showLater: !every,
                       onFind: widget.onFind == null
                           ? null
                           : () {
@@ -141,7 +150,40 @@ class _NewcomerHomeState extends State<NewcomerHome> {
                         Navigator.pop(page);
                         _codeAccepted();
                       },
-                      onLater: () => Navigator.pop(page)))))));
+                      onLater: () => Navigator.pop(page)),
+                  if (every) ...[
+                    const SizedBox(height: 16),
+                    if (_qr) _scanRow(),
+                    if (_canStart) _startRow(),
+                  ],
+                  ]))))));
+
+  Widget _scanRow() => RowsCard(children: [
+        LinkRow(
+            key: const Key('newcomer-scan-qr'),
+            icon: Icons.qr_code_scanner_outlined,
+            title: context.launchText(
+                ne: 'परिवारको कोड स्क्यान गर्नुहोस्',
+                en: 'Scan a family member’s code'),
+            subtitle: context.launchText(
+                ne: 'आफन्त छेउमै हुनुहुन्छ भने',
+                en: 'When your relative is beside you'),
+            // Home is told by the API service once the place is given.
+            onTap: () =>
+                _open(QrScanScreen(api: widget.api, onJoined: () {}))),
+      ]);
+
+  Widget _startRow() => RowsCard(children: [
+        LinkRow(
+            key: const Key('newcomer-start-family'),
+            icon: Icons.account_tree_outlined,
+            title: context.launchText(
+                ne: 'मेरो परिवार सुरु गर्नुहोस्', en: 'Start my family'),
+            subtitle: context.launchText(
+                ne: 'अझै कसैले सुरु नगरेको भए आफैँबाट सुरु गर्नुहोस्',
+                en: 'If nobody has started yours, begin with yourself'),
+            onTap: _startFamily),
+      ]);
 
   @override
   void didUpdateWidget(covariant NewcomerHome old) {
@@ -179,7 +221,11 @@ class _NewcomerHomeState extends State<NewcomerHome> {
     final now = widget.now?.call();
     final bs = BsDay.today(now);
     final items = _items;
-    final first = items?.firstOrNull;
+    final awaited = widget.invitationAwaited;
+    // The invitation already has its card above.
+    final first = items
+        ?.where((item) => !awaited || item.kind != 'INVITE')
+        .firstOrNull;
     final later = _later;
     // The question until it is put off, then the same ways as two quiet rows.
     final ask = later == false
@@ -217,21 +263,7 @@ class _NewcomerHomeState extends State<NewcomerHome> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SizedBox(height: 16),
-          if (_qr)
-            RowsCard(children: [
-              LinkRow(
-                  key: const Key('newcomer-scan-qr'),
-                  icon: Icons.qr_code_scanner_outlined,
-                  title: copy(
-                      ne: 'परिवारको कोड स्क्यान गर्नुहोस्',
-                      en: 'Scan a family member’s code'),
-                  subtitle: copy(
-                      ne: 'आफन्त छेउमै हुनुहुन्छ भने',
-                      en: 'When your relative is beside you'),
-                  // Home is told by the API service once the place is given.
-                  onTap: () => _open(
-                      QrScanScreen(api: widget.api, onJoined: () {}))),
-            ]),
+          if (_qr && !awaited) _scanRow(),
           if (_movedAt case final moved?)
             SoftCard(
                 key: const Key('newcomer-moved'),
@@ -265,7 +297,7 @@ class _NewcomerHomeState extends State<NewcomerHome> {
                   },
                   onTap: () => _open(WaitingScreen(api: widget.api))),
             ])
-          else
+          else if (!awaited)
             // Its room is kept while the server answers, so nothing below
             // moves under a finger.
             Visibility(
@@ -278,23 +310,25 @@ class _NewcomerHomeState extends State<NewcomerHome> {
           // Not for somebody who came by an invitation, or is waiting for an
           // answer: they are never led away from it.
           if (_canStart &&
+              !awaited &&
               widget.api.joinInvitation.token == null &&
               items != null &&
               items.every((item) =>
                   item.state == 'REFUSED' || item.state == 'EXPIRED'))
-            RowsCard(children: [
-              LinkRow(
-                  key: const Key('newcomer-start-family'),
-                  icon: Icons.account_tree_outlined,
-                  title: copy(
-                      ne: 'मेरो परिवार सुरु गर्नुहोस्',
-                      en: 'Start my family'),
-                  subtitle: copy(
-                      ne: 'अझै कसैले सुरु नगरेको भए आफैँबाट सुरु गर्नुहोस्',
-                      en: 'If nobody has started yours, begin with yourself'),
-                  onTap: _startFamily),
-            ]),
-          if (first == null && later != true)
+            _startRow(),
+          if (awaited)
+            TextButton(
+                key: const Key('newcomer-other-ways'),
+                style: TextButton.styleFrom(
+                    foregroundColor: context.colors.muted,
+                    minimumSize: const Size.fromHeight(48)),
+                onPressed: () => _openInvited(every: true),
+                child: Text(
+                    copy(
+                        ne: 'जवाफ आएन? जोडिने अरू तरिका',
+                        en: 'No answer? Other ways to join'),
+                    textAlign: TextAlign.center)),
+          if (first == null && later != true && !awaited)
             Visibility(
                 visible: items != null && later == false,
                 maintainSize: true,

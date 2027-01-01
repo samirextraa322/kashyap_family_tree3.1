@@ -419,10 +419,13 @@ void main() {
     await w.snap('code-found');
     await w.key('fcjoin-see-tree');
     await w.snap('find-myself');
-    await tester.drag(find.byKey(const Key('fcjoin-tree-viewer')),
-        const Offset(0, -260), warnIfMissed: false);
-    await w.settle();
-    await w.snap('find-myself-panned');
+    // Her own name is shown without dragging when the tree marks it.
+    if (!w.has('fcjoin-suggested')) {
+      await tester.drag(find.byKey(const Key('fcjoin-tree-viewer')),
+          const Offset(0, -260), warnIfMissed: false);
+      await w.settle();
+      await w.snap('find-myself-panned');
+    }
     await w.tap(find.byKey(const Key('fcjoin-node-sita')), 'her own name');
     await w.snap('this-is-me');
     await w.key('fcjoin-confirm-me');

@@ -44,6 +44,7 @@ class _FindYourselfScreenState extends State<FindYourselfScreen> {
   late final int _session;
   FamilyCodeNamesTree? _tree;
   String? _selectedId;
+  String? _myName;
   String? _error;
   bool _loading = true;
   bool _submitting = false;
@@ -62,6 +63,38 @@ class _FindYourselfScreenState extends State<FindYourselfScreen> {
     } else {
       _load();
     }
+    _loadMyName();
+  }
+
+  /// The account's name, to show where it may be in the tree.
+  Future<void> _loadMyName() async {
+    var name = widget.initialName;
+    if (name == null) {
+      try {
+        final personal =
+            (await widget.api.getMyProfile())['personalProfile'];
+        name = personal is Map ? '${personal['fullName'] ?? ''}' : null;
+      } catch (_) {
+        // Looking for yourself works without it.
+      }
+    }
+    if (_current && name != null) setState(() => _myName = name);
+  }
+
+  static String _nameKey(String name) =>
+      name.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+
+  /// The one free place carrying the account's name. With none or several,
+  /// nothing is marked; the person always chooses.
+  String? get _namesakeId {
+    final mine = _nameKey(_myName ?? '');
+    if (mine.isEmpty) return null;
+    final same = [
+      for (final n in _tree?.nodes ?? const <FamilyCodeTreeNode>[])
+        if (n.state == FamilyCodeTreeNodeState.free && _nameKey(n.name) == mine)
+          n.id,
+    ];
+    return same.length == 1 ? same.single : null;
   }
 
   void _sessionChanged() {
@@ -267,6 +300,7 @@ class _FindYourselfScreenState extends State<FindYourselfScreen> {
                               : FamilyCodeNamesTreeView(
                                   nodes: tree?.nodes ?? const [],
                                   selectedId: selectedNode?.id,
+                                  suggestedId: _namesakeId,
                                   onNodeTap: _onNodeTap,
                                   bottomPadding: 24,
                                 ),
@@ -279,6 +313,7 @@ class _FindYourselfScreenState extends State<FindYourselfScreen> {
                           maxHeight: MediaQuery.sizeOf(context).height * 0.45),
                       child: _BottomAddSheet(
                         busy: _loading || _error != null,
+                        marked: _namesakeId != null,
                         onAddSelf: _openAddYourself,
                       ),
                     ),
@@ -328,10 +363,14 @@ class _FindYourselfScreenState extends State<FindYourselfScreen> {
 class _BottomAddSheet extends StatelessWidget {
   const _BottomAddSheet({
     required this.busy,
+    required this.marked,
     required this.onAddSelf,
   });
 
   final bool busy;
+
+  /// A free place with the account's name is marked in the tree.
+  final bool marked;
   final VoidCallback onAddSelf;
 
   @override
@@ -371,10 +410,15 @@ class _BottomAddSheet extends StatelessWidget {
                 const SizedBox(height: 2),
               ],
               Text(
-                copy(
-                  ne: '“खाली” लेखिएको आफ्नो नाम थिच्नुहोस्।',
-                  en: 'Tap your name if it says “Free”.',
-                ),
+                marked
+                    ? copy(
+                        ne: 'तपाईंको नाम भएको ठाउँ रंगले देखाइएको छ। तपाईं नै भए थिच्नुहोस्।',
+                        en: 'A place with your name is shaded. Tap it if it is you.',
+                      )
+                    : copy(
+                        ne: '“खाली” लेखिएको आफ्नो नाम थिच्नुहोस्।',
+                        en: 'Tap your name if it says “Free”.',
+                      ),
                 style: theme.textTheme.bodySmall,
               ),
               const SizedBox(height: 14),

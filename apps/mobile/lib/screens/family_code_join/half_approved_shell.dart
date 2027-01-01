@@ -552,7 +552,6 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
         _request.familyName(nepali: nepali);
     final count = _tree?.peopleCount ?? 0;
     final countText = localDigits('$count', nepali: nepali);
-    final first = _request.requesterFirstName(nepali: nepali);
     final full = _request.requesterDisplayName(nepali: nepali);
     final waitingDetail = _request.needsOneMoreAdmin
         ? copy(
@@ -560,8 +559,18 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
             en: 'One admin has said yes. One more is needed.',
           )
         : copy(
-            ne: 'व्यवस्थापकले ‘हो’ भनेपछि थोप्ले धर्को सिधा बन्छ।',
-            en: 'The dotted line becomes solid when an admin says yes.',
+            ne: 'परिवारका व्यवस्थापकले जवाफ दिनुहुन्छ। पर्खँदा परिवार हेर्न सक्नुहुन्छ।',
+            en: 'A family admin answers. Meanwhile you can look around.',
+          );
+    // What is true until then: what they asked for.
+    final asked = _request.isAddSelf
+        ? copy(
+            ne: 'तपाईंले आफूलाई थप्न भन्नुभएको छ',
+            en: 'You asked to be added',
+          )
+        : copy(
+            ne: 'तपाईंले यो व्यक्ति आफू हुँ भन्नुभएको छ',
+            en: 'You asked to be this person',
           );
     final bottomInset = MediaQuery.paddingOf(context).bottom;
     final largeText = MediaQuery.textScalerOf(context).scale(14) > 20;
@@ -681,11 +690,8 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
                                                   ne: 'एक जनाको ‘हो’ भयो · अर्को बाँकी',
                                                   en: 'One admin said yes · one more needed',
                                                 )
-                                              : copy(
-                                                  ne: 'तपाईं वृक्षमा हुनुहुन्छ, $first',
-                                                  en: 'You are in the tree, $first',
-                                                ),
-                                          maxLines: 1,
+                                              : asked,
+                                          maxLines: 2,
                                           overflow: TextOverflow.ellipsis,
                                           style: theme.textTheme.titleSmall
                                               ?.copyWith(
@@ -725,10 +731,7 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
                                             Text(
-                                              copy(
-                                                ne: 'तपाईं वृक्षमा हुनुहुन्छ, $first',
-                                                en: 'You are in the tree, $first',
-                                              ),
+                                              asked,
                                               style: theme.textTheme.titleMedium
                                                   ?.copyWith(
                                                 fontWeight: FontWeight.w700,

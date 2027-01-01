@@ -793,6 +793,12 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
       const SizedBox(height: 16),
       DropdownButtonFormField<String>(
           isExpanded: true,
+          // A dense choice is only as tall as its letter size, which cuts the
+          // bottom of large Nepali letters. Usual text stays as it was.
+          isDense: MediaQuery.textScalerOf(context).scale(16) <= 21,
+          itemHeight: MediaQuery.textScalerOf(context).scale(16) <= 21
+              ? kMinInteractiveDimension
+              : null,
           key: ValueKey('birth-calendar-$_calendar'),
           initialValue: _calendar,
           decoration: InputDecoration(

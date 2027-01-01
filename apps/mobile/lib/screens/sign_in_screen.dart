@@ -566,6 +566,14 @@ class _SignInScreenState extends State<SignInScreen>
     super.dispose();
   }
 
+  /// Large letters on a short phone: only what is needed stays.
+  static bool _largeShort(MediaQueryData media) =>
+      media.textScaler.scale(10) >= 15 && media.size.height < 700;
+
+  /// The same while typing, when the keyboard takes half of that.
+  static bool _typingTight(MediaQueryData media) =>
+      _largeShort(media) && media.viewInsets.bottom > 0;
+
   Widget _buildHeroPhoto(
     BuildContext context, {
     required double height,
@@ -577,7 +585,13 @@ class _SignInScreenState extends State<SignInScreen>
     return AnimatedContainer(
       duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 220),
       curve: Curves.easeOutCubic,
-      height: showPhoto ? height : (hasLanguage ? topPad + 64 : 0),
+      // While typing with large letters the globe gives its room to the
+      // buttons; the language row at the foot of the page stays.
+      height: showPhoto
+          ? height
+          : (hasLanguage && !_typingTight(MediaQuery.of(context))
+              ? topPad + 64
+              : 0),
       width: double.infinity,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(color: context.colors.background),
@@ -700,6 +714,9 @@ class _SignInScreenState extends State<SignInScreen>
         _email ? AutofillHints.email : AutofillHints.telephoneNumber,
       ],
       decoration: InputDecoration(
+        contentPadding: _typingTight(MediaQuery.of(context))
+            ? _tightFieldPadding
+            : null,
         hintText: _email ? 'a@mail.com' : '+97798…',
         prefixIcon: Icon(
           _email ? Icons.mail_outline : Icons.phone_outlined,
@@ -841,14 +858,27 @@ class _SignInScreenState extends State<SignInScreen>
     final emailField = _buildEmailField(context, isPasswordStep: isPasswordStep);
 
     final media = MediaQuery.of(context);
-    final largeShort =
-        media.textScaler.scale(10) >= 15 && media.size.height < 700;
+    final largeShort = _largeShort(media);
+    final tight = _typingTight(media);
+    // The family code can wait until after the button that sends the code.
+    final codeLater = _usePasswordMode &&
+        !isPasswordStep &&
+        !_forgotFlow &&
+        !widget.linkEmail;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (!widget.linkEmail)
-          _appName(context),
-        Text(
+        // Places are kept, so that the box being typed in is never rebuilt.
+        if (!widget.linkEmail && !tight)
+          _appName(context)
+        else
+          const SizedBox.shrink(),
+        // The slogan says nothing about what to do; large letters need its
+        // room for both ways in.
+        if (largeShort && isPasswordStep && !widget.linkEmail)
+          const SizedBox.shrink()
+        else
+          Text(
           widget.linkEmail
               ? copy(ne: 'इमेल पुष्टि गर्नुहोस्', en: 'Verify your email')
               : _usePasswordMode && _step == _SignInStep.codeRequest
@@ -948,20 +978,14 @@ class _SignInScreenState extends State<SignInScreen>
             ),
           ),
         // A code from a relative has no box here; say when it is asked for.
-        if (_usePasswordMode && !isPasswordStep && !_forgotFlow &&
-            !widget.linkEmail)
+        if (codeLater && !largeShort)
           Padding(
             padding: const EdgeInsets.only(top: 12),
-            child: Text(
-              copy(
-                ne: 'आफन्तले पारिवारिक कोड पठाउनुभएको छ? सम्हालेर राख्नुहोस्। खाता बनेपछि त्यो कोड हाल्न सकिन्छ।',
-                en: 'Did a relative send you a family code? Keep it. You can put it in once your account is made.',
-              ),
-              key: const Key('sign-in-code-later'),
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ),
-        const SizedBox(height: 18),
+            child: _codeLaterWords(context),
+          )
+        else
+          const SizedBox.shrink(),
+        SizedBox(height: tight ? 4 : 18),
         if (isPasswordStep)
           AutofillGroup(
             child: Column(
@@ -971,14 +995,14 @@ class _SignInScreenState extends State<SignInScreen>
                   copy(ne: 'इमेल ठेगाना', en: 'Email address'),
                   style: fieldLabelStyle,
                 ),
-                const SizedBox(height: 6),
+                SizedBox(height: tight ? 2 : 6),
                 emailField,
-                const SizedBox(height: 14),
+                SizedBox(height: tight ? 4 : 14),
                 Text(
                   copy(ne: 'पासवर्ड', en: 'Password'),
                   style: fieldLabelStyle,
                 ),
-                const SizedBox(height: 6),
+                SizedBox(height: tight ? 2 : 6),
                 Semantics(
                   label: copy(ne: 'पासवर्ड', en: 'Password'),
                   child: TextFormField(
@@ -992,6 +1016,7 @@ class _SignInScreenState extends State<SignInScreen>
                   textInputAction: TextInputAction.go,
                   onFieldSubmitted: (_) => _submit(),
                   decoration: InputDecoration(
+                    contentPadding: tight ? _tightFieldPadding : null,
                     prefixIcon: Icon(
                       Icons.lock_outline_rounded,
                       color: context.colors.muted,
@@ -1035,6 +1060,18 @@ class _SignInScreenState extends State<SignInScreen>
       ],
     );
   }
+
+  static const _tightFieldPadding =
+      EdgeInsets.symmetric(horizontal: 16, vertical: 6);
+
+  Widget _codeLaterWords(BuildContext context) => Text(
+        context.launchText(
+          ne: 'आफन्तले पारिवारिक कोड पठाउनुभएको छ? सम्हालेर राख्नुहोस्। खाता बनेपछि त्यो कोड हाल्न सकिन्छ।',
+          en: 'Did a relative send you a family code? Keep it. You can put it in once your account is made.',
+        ),
+        key: const Key('sign-in-code-later'),
+        style: Theme.of(context).textTheme.bodySmall,
+      );
 
   Widget _appName(BuildContext context) => Text(
         context.launchText(ne: 'वंशज', en: 'Bansaj'),
@@ -1276,7 +1313,7 @@ class _SignInScreenState extends State<SignInScreen>
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               padding: EdgeInsets.fromLTRB(
                 24,
-                showWelcomeChrome ? 8 : 12,
+                _typingTight(media) ? 2 : (showWelcomeChrome ? 8 : 12),
                 24,
                 24 + media.padding.bottom,
               ),
@@ -1383,20 +1420,24 @@ class _SignInScreenState extends State<SignInScreen>
                               ),
                             ),
                           ),
-                        const SizedBox(height: 18),
+                        SizedBox(height: _typingTight(media) ? 6 : 18),
                         FilledButton(
                           key: submitKey,
                           style: FilledButton.styleFrom(
                             backgroundColor: AppTheme.sindoor,
                             foregroundColor: Colors.white,
                             minimumSize: const Size.fromHeight(54),
+                            padding: _typingTight(media)
+                                ? const EdgeInsets.symmetric(
+                                    horizontal: 16, vertical: 4)
+                                : null,
                           ),
                           onPressed: _busy ? null : () => _submit(),
                           child: Text(submitLabel),
                         ),
                         if (_step == _SignInStep.password &&
                             _usePasswordMode) ...[
-                          const SizedBox(height: 8),
+                          SizedBox(height: _typingTight(media) ? 0 : 8),
                           Wrap(
                             alignment: WrapAlignment.center,
                             spacing: 4,
@@ -1456,6 +1497,15 @@ class _SignInScreenState extends State<SignInScreen>
                                 );
                               },
                             ),
+                          ),
+                        if (_step == _SignInStep.codeRequest &&
+                            _usePasswordMode &&
+                            !_forgotFlow &&
+                            !widget.linkEmail &&
+                            _largeShort(media))
+                          Padding(
+                            padding: const EdgeInsets.only(top: 12),
+                            child: _codeLaterWords(context),
                           ),
                         if (_step == _SignInStep.choosePassword)
                           Padding(

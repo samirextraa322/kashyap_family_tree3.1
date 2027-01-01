@@ -951,6 +951,22 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
           ne: 'म सूचीमा छैन, थपिदिनुहोस्',
           en: 'I am not listed: ask to be added')));
 
+  /// For somebody whose relative does not answer.
+  Future<void> _useCodeInstead() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (page) => Scaffold(
+            appBar: AppBar(),
+            body: SafeArea(
+                child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(20),
+                    child: FamilyCodeBox(
+                        api: widget.apiService,
+                        onRedeemed: () => Navigator.pop(page)))))));
+    if (!mounted) return;
+    await _loadNeedsCode();
+    if (mounted) await _performSearch(_searchController.text);
+  }
+
   void _openWaiting() => Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => WaitingScreen(api: widget.apiService)));
 
@@ -1335,6 +1351,18 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
               child: Text(context.launchText(
                   ne: 'मेरो अनुरोध हेर्नुहोस्', en: 'Check my request')),
             ),
+            if (_asked != null)
+              TextButton(
+                key: const Key('family-search-use-code'),
+                style: TextButton.styleFrom(
+                    foregroundColor: context.colors.muted),
+                onPressed: _useCodeInstead,
+                child: Text(
+                    context.launchText(
+                        ne: 'बरु पारिवारिक कोड प्रयोग गर्नुहोस्',
+                        en: 'Use a family code instead'),
+                    textAlign: TextAlign.center),
+              ),
             const SizedBox(height: 8),
           ],
           if (_tab == AppTab.tree && !_canFindFamily)

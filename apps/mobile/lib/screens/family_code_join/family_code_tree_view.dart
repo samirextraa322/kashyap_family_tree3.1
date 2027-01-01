@@ -437,6 +437,7 @@ class FamilyCodeNamesTreeView extends StatefulWidget {
     required this.onNodeTap,
     this.selectedId,
     this.highlightWaitingId,
+    this.suggestedId,
     this.bottomPadding = 24,
     this.searchHint,
   });
@@ -445,6 +446,9 @@ class FamilyCodeNamesTreeView extends StatefulWidget {
   final ValueChanged<FamilyCodeTreeNode> onNodeTap;
   final String? selectedId;
   final String? highlightWaitingId;
+
+  /// A place gently marked and brought to the middle, never chosen.
+  final String? suggestedId;
   final double bottomPadding;
   final String? searchHint;
 
@@ -469,14 +473,15 @@ class _FamilyCodeNamesTreeViewState extends State<FamilyCodeNamesTreeView> {
   @override
   void didUpdateWidget(covariant FamilyCodeNamesTreeView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.highlightWaitingId != widget.highlightWaitingId) {
+    if (oldWidget.highlightWaitingId != widget.highlightWaitingId ||
+        oldWidget.suggestedId != widget.suggestedId) {
       _centeredForId = null;
       _userPanned = false;
     }
   }
 
   void _scheduleCenterOnWaiting(Size viewport) {
-    final targetId = widget.highlightWaitingId;
+    final targetId = widget.highlightWaitingId ?? widget.suggestedId;
     if (targetId == null || _userPanned) return;
     if (_centeredForId == targetId && _centeredViewport == viewport) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -500,7 +505,9 @@ class _FamilyCodeNamesTreeViewState extends State<FamilyCodeNamesTreeView> {
       // Put the waiting person horizontally centred and low enough that the
       // dotted line from their parent above is clearly visible above the sheet.
       final targetX = viewport.width / 2;
-      final targetY = (viewport.height * 0.62).clamp(
+      // A suggested place has no line from above to keep in sight.
+      final low = widget.highlightWaitingId == null ? 0.5 : 0.62;
+      final targetY = (viewport.height * low).clamp(
         waitingBox.size.height / 2 + 56,
         math.max(waitingBox.size.height / 2 + 56, viewport.height - 64),
       );
@@ -647,7 +654,10 @@ class _FamilyCodeNamesTreeViewState extends State<FamilyCodeNamesTreeView> {
                     onTap: () => widget.onNodeTap(node),
                   )
                 : _PersonFaceNode(
-                    key: isWaitingTarget(node) ? _waitingNodeKey : null,
+                    key: isWaitingTarget(node) || node.id == widget.suggestedId
+                        ? _waitingNodeKey
+                        : null,
+                    suggested: node.id == widget.suggestedId,
                     node: node,
                     selected: node.id == widget.selectedId,
                     isSelfWaiting: isWaitingTarget(node),
@@ -748,8 +758,11 @@ class _PersonFaceNode extends StatelessWidget {
     required this.node,
     required this.selected,
     required this.isSelfWaiting,
+    required this.suggested,
     required this.onTap,
   });
+
+  final bool suggested;
 
   final FamilyCodeTreeNode node;
   final bool selected;
@@ -775,9 +788,14 @@ class _PersonFaceNode extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
-      label: '${node.name}, $stateLabel',
+      label: suggested
+          ? '${node.name}, $stateLabel, ${context.launchText(ne: 'तपाईंको नामसँग मिल्छ', en: 'same name as yours')}'
+          : '${node.name}, $stateLabel',
       child: Material(
-        type: MaterialType.transparency,
+        key: suggested ? const Key('fcjoin-suggested') : null,
+        type: suggested ? MaterialType.canvas : MaterialType.transparency,
+        color: suggested ? context.colors.marigoldSoft : null,
+        borderRadius: suggested ? BorderRadius.circular(18) : null,
         child: InkWell(
           key: Key('fcjoin-node-${node.id}'),
           borderRadius: BorderRadius.circular(18),
