@@ -1005,8 +1005,10 @@ export class CalendarService {
   private async withInviters(events:CalendarEventDetailDto[],actor:AuthenticatedUser):Promise<CalendarEventDetailDto[]>{
     const others=[...new Set(events.filter(e=>e.createdByUserId!==actor.id).map(e=>e.createdByUserId))];
     if(!others.length)return events;
-    const hosts=(await this.db.query(`SELECT u.id,${accountPersonSql('u')} AS person_id FROM user_accounts u WHERE u.id=ANY($1::uuid[]) AND ${accountPersonSql('u')} IS NOT NULL AND u.deleted_at IS NULL`,[others])).rows as Array<{id:string;person_id:string}>;
-    const mine=(await this.db.query(`SELECT ${accountPersonSql('u')} AS person_id FROM user_accounts u WHERE id=$1`,[actor.id])).rows[0]?.person_id??null;
+    const hosts=(await this.db.query(`SELECT u.id,${accountPersonSql('u')} AS person_id,
+      (SELECT ${accountPersonSql('reader')} FROM user_accounts reader WHERE reader.id=$2) AS reader_person_id
+      FROM user_accounts u WHERE u.id=ANY($1::uuid[]) AND ${accountPersonSql('u')} IS NOT NULL AND u.deleted_at IS NULL`,[others,actor.id])).rows as Array<{id:string;person_id:string;reader_person_id:string|null}>;
+    const mine=hosts[0]?.reader_person_id??null;
     const shown=await this.audiences.namesShownTo({userId:actor.id,personId:mine,roles:actor.roles},hosts.map(h=>h.person_id),this.db);
     const names=await namesByPerson(this.db,[...shown]);
     const byHost=new Map(hosts.map(h=>[h.id,names.get(h.person_id)]));

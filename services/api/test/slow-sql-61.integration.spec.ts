@@ -19,6 +19,17 @@ import { remembranceNoticeStillValid } from '../src/modules/calendar/shraddha-el
 import { eligibleDirectConversationIds } from '../src/modules/chat/direct-chat-safety';
 import { branchHidden } from '../src/database/repositories/branch-wall';
 import { FamilyCirclesService } from '../src/modules/genealogy';
+import { inboxEventDetails } from '../src/modules/notifications/inbox-event-details';
+import { eventNoticeDetails } from '../src/modules/calendar';
+import { memberNames } from '../src/common/names/member-names';
+import { countQueries } from './helpers/count-database-queries';
+import * as request from 'supertest';
+import { JwtService } from '@nestjs/jwt';
+import { Pool } from 'pg';
+import { SessionRepository } from '../src/database/repositories/session.repository';
+import { getJwtSecret, JWT_ALGORITHM, JWT_AUDIENCE, JWT_ISSUER } from '../src/modules/auth/auth.constants';
+import { requestQueryBudget } from '../src/database/request-query-budget';
+import { tripProbe } from './support/trip-probe';
 
 interface ExplainTimes {
   planningMs: number;
@@ -296,6 +307,7 @@ describe('SLOW-SQL-61 parity and relative speed', () => {
     process.env.SHRADDHA_REMINDERS_ENABLED = 'true';
     const module = await Test.createTestingModule({ imports: [AppModule()] }).compile();
     app = module.createNestApplication();
+    app.use(requestQueryBudget);
     await app.init();
     db = module.get(DatabaseService);
     inbox = module.get(NotificationInboxService);
@@ -562,6 +574,41 @@ describe('SLOW-SQL-61 parity and relative speed', () => {
     if (iso) await iso.drop();
   });
 
+  it('DEPTH-62 reports delayed physical trips and pins HTTP bytes and the two-connection cap for mixed pages', async () => {
+    for (const severalOn of [false,true]) {
+      app.get<AppConfig>(APP_CONFIG).severalFamilies.enabled=severalOn;
+      app.get<AppConfig>(APP_CONFIG).severalFamilies.backfillsReady=true;
+      for (const [reader,uid] of Object.entries(readers)) {
+        const session=await app.get(SessionRepository).createSession({userId:uid,refreshTokenHash:randomUUID(),
+          devicePlatform:'WEB',ipAddress:'127.0.0.1',userAgent:'depth62-fixture',expiresAt:new Date(Date.now()+3600000)});
+        const token=app.get(JwtService).sign({sub:uid,sid:session.id,tokenType:'access'},
+          {secret:getJwtSecret(),issuer:JWT_ISSUER,audience:JWT_AUDIENCE,algorithm:JWT_ALGORITHM});
+        for (const path of ['/notifications?limit=30','/calendar/events']) {
+          const get=()=>request(app.getHttpServer()).get(path).set('Authorization',`Bearer ${token}`);
+          const baseline=await get(); // warm deadline modes and catch-up writes
+          if(reader==='ordinary')expect(baseline.status).toBe(200);
+          if(reader==='ordinary' && path.startsWith('/notifications'))expect(baseline.body.items).toHaveLength(30);
+          const probe=tripProbe(Reflect.get(db,'pool') as Pool,20);
+          try {
+            const measured=await probe.measure(async()=>get());
+            expect(measured.result.status).toBe(baseline.status);
+            expect(measured.result.text).toBe(baseline.text);
+            expect(probe.snapshot().maximum).toBeLessThanOrEqual(2);
+            // Wall time includes PostgreSQL/HTTP work. This reports the baseline;
+            // it does not claim to enforce the still-unmet two-step depth target.
+            expect(measured.calls).toBeGreaterThan(0);
+            console.info('DEPTH-62',JSON.stringify({reader,severalOn,path,calls:measured.calls,
+              elapsedMs:measured.elapsedMs,delayMs:20,maximum:measured.maximum}));
+          } finally {
+            // The usage counter writes once more after the answer has gone out.
+            for(let i=0;i<100&&probe.snapshot().active;i++)await new Promise(done=>setTimeout(done,20));
+            probe.stop();
+          }
+        }
+      }
+    }
+  },120000);
+
   it('matches old page rows and unread count byte-for-byte for ordinary, admin, halfApproved, blocked, and minor readers', async () => {
     for (const severalOn of [false, true]) {
       app.get<AppConfig>(APP_CONFIG).severalFamilies.enabled = severalOn;
@@ -587,6 +634,21 @@ describe('SLOW-SQL-61 parity and relative speed', () => {
           expect({ roleName, severalOn, count: newCount }).toEqual({ roleName, severalOn, count: oldCount.rows[0].count });
           const strip = (rows: Record<string, unknown>[]) => rows.map(({ unread_count: _u, ...rest }) => rest);
           expect(JSON.stringify(strip(newRows))).toBe(JSON.stringify(oldPage.rows));
+
+          // DEPTH-62: real PostgreSQL JSON decoding versus the unchanged native
+          // projections, for all five readers and both family-switch states.
+          const accountIds = oldPage.rows.flatMap(row => [row.event_actor_id, row.rsvp_actor_id, row.chat_sender_id])
+            .filter((id): id is string => typeof id === 'string');
+          const notices = oldPage.rows.filter(row => row.calendar_event_id &&
+            ['CALENDAR_EVENT_UPDATED','CALENDAR_EVENT_CANCELLED'].includes(row.action as string))
+            .map(row => ({id:row.id as string,eventId:row.calendar_event_id as string,action:row.action as string}));
+          const expectedNames = await memberNames(db, accountIds, uid);
+          const expectedDetails = await eventNoticeDetails(db, notices, uid);
+          const merged = await countQueries(db, () => inboxEventDetails(db, accountIds, notices, uid));
+          const entries = <T>(map: Map<string,T>) => [...map].sort(([a],[b]) => a.localeCompare(b));
+          expect(JSON.stringify(entries(merged.result.names))).toBe(JSON.stringify(entries(expectedNames)));
+          expect(JSON.stringify(entries(merged.result.details))).toBe(JSON.stringify(entries(expectedDetails)));
+          expect(merged.report.total).toBe(accountIds.length || notices.length ? 1 : 0);
 
           // Also check page 2 stability via cursor if page 1 is full.
           if (oldPage.rows.length > 30) {

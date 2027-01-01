@@ -16,6 +16,7 @@ import { BIRTHDAY_ACTION, BIRTHDAY_MESSAGE, birthdayNoticePersonId, birthdayNoti
   REMEMBRANCE_MESSAGE, isRemembranceAction, remembranceNoticeStillValid, eventNoticeDetails } from '../calendar';
 import { FamilyCirclesService } from '../genealogy';
 import { memberNames, type MemberName } from '../../common/names/member-names';
+import { inboxEventDetails } from './inbox-event-details';
 import { relativeJoinedTexts } from './relative-joined-notices';
 import { requestNotices } from './request-notices';
 import { askingIsSettled, askingNotices, ASKING_ACTIONS } from './asking-notices';
@@ -480,7 +481,7 @@ export class NotificationInboxService {
       .map(r => r.event_actor_id as string);
     const senderIds = pageRows.filter(r => r.chat?.type==='DIRECT').map(r => r.chat_sender_id as string);
     // All names have the same recipient/privacy rule. One bounded batch serves both uses.
-    // Run the five detail reads two at a time to match the two-connection request cap.
+    // Four detail tasks, with the names/revisions sharing one physical trip.
     let eventNames!: Awaited<ReturnType<typeof memberNames>>;
     let eventDetails!: Awaited<ReturnType<typeof eventNoticeDetails>>;
     let requests!: Awaited<ReturnType<typeof requestNotices>>;
@@ -488,17 +489,16 @@ export class NotificationInboxService {
     let asking!: Awaited<ReturnType<typeof askingNotices>>;
     const detailTasks: Array<() => Promise<void>> = [
       async () => {
-        eventNames = await memberNames(this.db, [...rsvpActorIds, ...actorIds, ...senderIds], userId);
-      },
-      async () => {
-        eventDetails = await eventNoticeDetails(this.db, pageRows
+        const result = await inboxEventDetails(this.db, [...rsvpActorIds, ...actorIds, ...senderIds], pageRows
           .filter(r => r.calendar_event_id && (r.action==='CALENDAR_EVENT_UPDATED' || r.action==='CALENDAR_EVENT_CANCELLED'))
           .map(r => ({id:r.id as string,eventId:r.calendar_event_id as string,action:r.action as string})), userId);
+        eventNames = result.names;
+        eventDetails = result.details;
       },
       async () => {
         requests = await requestNotices(this.db,
           pageRows.filter(r => /^(CHANGE_REQUEST|CLAIM)_/.test(r.action) || r.action==='FAMILY_ADD_OBJECTED').map(r => r.id as string), userId,
-          async (personIds) => new Map([...await this.remembranceNames(userId, personIds)].map(([id, n]) => [id, {ne:n.subjectNe,en:n.subjectEn}])));
+          async (personIds) => new Map([...await this.remembranceNames(userId, personIds, readerSight)].map(([id, n]) => [id, {ne:n.subjectNe,en:n.subjectEn}])));
       },
       async () => {
         joined = await relativeJoinedTexts(this.db, pageRows.filter(r => r.action==='RELATIVE_JOINED').map(r => r.id as string), userId, this.circles);
@@ -507,6 +507,14 @@ export class NotificationInboxService {
         asking = await askingNotices(this.db, pageRows.filter(r => ASKING_ACTIONS.includes(r.action)).map(r => r.id as string), userId, this.familyAdd);
       },
     ];
+    // Who the reader is and whom they may see is asked once for the whole page, and at the same time as
+    // the details: it is a chain of four questions, and the database is far from the server.
+    let sight: ReturnType<NotificationInboxService['readerSight']> | undefined;
+    const readerSight = () => {
+      if (!sight) { sight = this.readerSight(userId); sight.catch(() => undefined); }
+      return sight;
+    };
+    if (pageRows.some(r => /^CHANGE_REQUEST_/.test(r.action) || r.action==='FAMILY_ADD_OBJECTED' || r.remembrance_person_id)) readerSight();
     let nextTask = 0;
     let taskFailed = false;
     const runDetailLane = async () => {
@@ -518,7 +526,9 @@ export class NotificationInboxService {
     await Promise.all([runDetailLane(), runDetailLane()]);
     const senderNames = eventNames;
     // Request rendering discovers extra Person ids, so this read must follow it.
-    const remembered = await this.remembranceNames(userId, [...pageRows.flatMap(r => r.remembrance_person_id ?? []), ...[...requests.values()].flatMap(r => r.personId ?? [])]);
+    // The reader's own requests already carry their names.
+    const remembered = await this.remembranceNames(userId, [...pageRows.flatMap(r => r.remembrance_person_id ?? []),
+      ...[...requests.values()].flatMap(r => r.personId && !r.own ? r.personId : [])], readerSight);
     const items = pageRows.map(r=>{
       // The group's title, or in a private chat the sender's name when it may be shown.
       const sender = r.chat?.type==='DIRECT' ? senderNames.get(r.chat_sender_id as string) : undefined;
@@ -565,13 +575,21 @@ export class NotificationInboxService {
     return (await branchHidden(this.db, userId)).accounts;
   }
 
-  private async remembranceNames(userId: string, personIds: string[]) {
-    const found = new Map<string, { personId: string; subject?: string; subjectNe?: string; subjectEn?: string }>();
-    if (!personIds.length || !this.circles) return found;
+  /** The reader's own Person and everybody they may see now; null without a place in the tree. */
+  private async readerSight(userId: string): Promise<{ seen: ReadonlySet<string> | ReadonlyMap<string, unknown>; hidden: ReadonlySet<string> } | null> {
+    if (!this.circles) return null;
     const me = (await this.db.query<{ person_id: string | null }>(`SELECT ${accountPersonSql('u')} AS person_id FROM user_accounts u WHERE id=$1`, [userId])).rows[0]?.person_id;
-    if (!me) return found;
-    const seen = (await this.circles.forPerson(me, true)).seen;
-    const hidden = new Set((await branchHidden(this.db, userId)).persons);
+    if (!me) return null;
+    const [circles, behind] = await Promise.all([this.circles.forPerson(me, true), branchHidden(this.db, userId)]);
+    return { seen: circles.seen, hidden: new Set(behind.persons) };
+  }
+
+  private async remembranceNames(userId: string, personIds: string[], sightOf = () => this.readerSight(userId)) {
+    const found = new Map<string, { personId: string; subject?: string; subjectNe?: string; subjectEn?: string }>();
+    if (!personIds.length) return found;
+    const sight = await sightOf();
+    if (!sight) return found;
+    const { seen, hidden } = sight;
     const ids = [...new Set(personIds)].filter((id) => seen.has(id) && !hidden.has(id));
     if (!ids.length) return found;
     const names = (await this.db.query<{ person_id: string; language: string; full_name: string }>(

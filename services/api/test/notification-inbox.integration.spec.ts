@@ -164,6 +164,14 @@ describe('Private durable notification inbox (real PostgreSQL and HTTP)',()=>{
   expect(fetched.items.find(n=>n.action==='CHANGE_REQUEST_APPROVED_AND_MERGED').messageEn).toBe('The details in the family tree were changed.');
   const mine=(await inbox.list(owner.id)).items.find((n:any)=>n.action==='CHANGE_REQUEST_APPROVED_AND_MERGED') as any;
   expect(mine).toMatchObject({messageEn:'Your request to correct your details was accepted.',messageNe:'आफ्नो विवरण सच्याउने तपाईंको अनुरोध स्वीकार भयो।'});
+  // Whom the reader may see is a chain of questions to a far database: once for the whole page (DEPTH-62).
+  const circles=(inbox as unknown as {circles:{forPerson:(...args:unknown[])=>unknown}}).circles;
+  for(const reader of [owner.id,other.id]){
+   const looked=jest.spyOn(circles,'forPerson');
+   await inbox.list(reader);
+   expect(looked.mock.calls.filter(call=>call[1]===true).length).toBe(1);
+   looked.mockRestore();
+  }
   await request(app.getHttpServer()).delete(`/notifications/follows/${follow.id}`).set('Authorization',auth(owner)).expect(404);
   for(const item of [follow,family,group])await request(app.getHttpServer()).delete(`/notifications/follows/${item.id}`).set('Authorization',auth(other)).expect(200);
   await dispatcher.processRecord(await event('CHANGE_REQUEST_APPROVED_AND_MERGED',owner.id,'CHANGE_REQUEST',change));

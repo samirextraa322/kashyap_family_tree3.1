@@ -2,15 +2,14 @@ import type { Pool, PoolClient } from 'pg';
 import { DatabaseService } from '../src/database/database.service';
 import { SeveralBackfillService } from '../src/database/several-backfill.service';
 import { NotificationInboxService } from '../src/modules/notifications/notification-inbox.service';
-import * as names from '../src/common/names/member-names';
 import * as direct from '../src/modules/chat/direct-chat-safety';
 import * as community from '../src/modules/community/community-notice-eligibility';
 import * as wall from '../src/database/repositories/branch-wall';
 import * as calendar from '../src/modules/calendar/calendar-eligibility';
-import * as calendarEvents from '../src/modules/calendar';
 import * as requests from '../src/modules/notifications/request-notices';
 import * as joined from '../src/modules/notifications/relative-joined-notices';
 import * as asking from '../src/modules/notifications/asking-notices';
+import * as inboxDetails from '../src/modules/notifications/inbox-event-details';
 
 const actor = '00000000-0000-4000-8000-000000000001';
 
@@ -20,7 +19,7 @@ describe('NIGHT-61 regression checks', () => {
     jest.useRealTimers();
   });
 
-  it('NIGHT-61-06 NotificationInboxService.list runs five detail reads at most two at a time', async () => {
+  it('NIGHT-61-06 NotificationInboxService.list runs detail tasks at most two at a time', async () => {
     jest.spyOn(direct, 'eligibleDirectConversationIds').mockResolvedValue([]);
     jest.spyOn(community, 'postAnswers').mockResolvedValue(new Map());
     jest.spyOn(wall, 'branchHidden').mockResolvedValue({ accounts: [], persons: [] } as Awaited<ReturnType<typeof wall.branchHidden>>);
@@ -36,8 +35,7 @@ describe('NIGHT-61 regression checks', () => {
       return value;
     };
 
-    jest.spyOn(names, 'memberNames').mockImplementation(() => track(new Map()));
-    jest.spyOn(calendarEvents, 'eventNoticeDetails').mockImplementation(() => track(new Map()));
+    jest.spyOn(inboxDetails, 'inboxEventDetails').mockImplementation(() => track({names:new Map(),details:new Map()}));
     jest.spyOn(requests, 'requestNotices').mockImplementation(() => track(new Map()));
     jest.spyOn(joined, 'relativeJoinedTexts').mockImplementation(() => track(new Map()));
     jest.spyOn(asking, 'askingNotices').mockImplementation(() => track(new Map()));

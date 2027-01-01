@@ -1,6 +1,8 @@
 /** Public surface of the calendar module. */
 export { eventManageability, eventViewableOrSuperAdmin, eventVisibility } from './calendar-eligibility';
 export { eventNoticeDetail, eventNoticeDetails } from './calendar-event-view';
+export { eventNoticeRowsSql, eventNoticeDetailsFromRows } from './calendar-event-view';
+export type { EventNoticeRow } from './calendar-event-view';
 export { validateViewerTimeZone } from './calendar-local-time';
 export { CALENDAR_CLOCK, calendarPushResumeAt, nptDateString } from './calendar-notification-time';
 export { birthdayNoticePersonId, birthdayNoticeStillValid } from './birthday-eligibility';

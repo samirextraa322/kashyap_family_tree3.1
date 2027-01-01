@@ -134,19 +134,33 @@ export async function eventNoticeDetails(
 ): Promise<Map<string, {ne:string;en:string}>> {
   const found = new Map<string, {ne:string;en:string}>();
   if (!notices.length) return found;
-  const events = (await db.query<{
-    id:string; version:number; host_user_id:string; reason:string|null; revisions:RevisionRow[];
-  }>(`SELECT e.id,e.version,e.host_user_id,e.provenance->>'cancellationReason' AS reason,
+  const events = (await db.query<EventNoticeRow>(eventNoticeRowsSql(),
+    [[...new Set(notices.map(n=>n.eventId))],viewerId,
+      [...new Set(notices.filter(n=>n.action==='CALENDAR_EVENT_UPDATED').map(n=>n.eventId))]])).rows;
+  return eventNoticeDetailsFromRows(events, notices, viewerId);
+}
+
+export interface EventNoticeRow {
+  id:string; version:number; host_user_id:string; reason:string|null; revisions:RevisionRow[];
+}
+
+/** Audited read projection, also used in the inbox's combined names/revisions trip. */
+export function eventNoticeRowsSql(ids = '$1', viewer = '$2', updated = '$3'): string {
+  return `SELECT e.id,e.version,e.host_user_id,e.provenance->>'cancellationReason' AS reason,
       COALESCE((SELECT json_agg(revision ORDER BY revision.version) FROM (
         SELECT r.version,r.snapshot->>'starts_at' AS starts_at,r.snapshot->>'location' AS location,
           r.snapshot->>'audience_scope' AS scope,
-          COALESCE(r.snapshot->'invitedUserIds' ? $2::text,FALSE) AS invited
+          COALESCE(r.snapshot->'invitedUserIds' ? ${viewer}::text,FALSE) AS invited
         FROM calendar_event_revisions r WHERE r.event_id=e.id AND r.version<=e.version
-          AND e.id=ANY($3::uuid[])
+          AND e.id=ANY(${updated}::uuid[])
       ) revision),'[]'::json) AS revisions
-    FROM calendar_events e WHERE e.id=ANY($1::uuid[])`,
-    [[...new Set(notices.map(n=>n.eventId))],viewerId,
-      [...new Set(notices.filter(n=>n.action==='CALENDAR_EVENT_UPDATED').map(n=>n.eventId))]])).rows;
+    FROM calendar_events e WHERE e.id=ANY(${ids}::uuid[])`;
+}
+
+export function eventNoticeDetailsFromRows(
+  events: ReadonlyArray<EventNoticeRow>, notices: ReadonlyArray<{id:string;eventId:string;action:string}>, viewerId:string,
+): Map<string, {ne:string;en:string}> {
+  const found = new Map<string, {ne:string;en:string}>();
   const byId = new Map(events.map(e=>[e.id,e]));
   for (const notice of notices) {
     const event = byId.get(notice.eventId);
