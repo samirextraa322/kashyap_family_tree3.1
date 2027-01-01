@@ -1,9 +1,5 @@
-import { mkdtempSync, writeFileSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
 import { AuditAction } from '@kashyap/contracts';
 import { DatabaseService } from '../src/database/database.service';
-import { MigrationService } from '../src/database/migration.service';
 import { AuditRepository } from '../src/database/repositories/audit.repository';
 import { NotificationInboxService } from '../src/modules/notifications/notification-inbox.service';
 import * as names from '../src/common/names/member-names';
@@ -67,29 +63,6 @@ describe('SPEED-60 sequential round trips', () => {
     expect(query.mock.calls[1][0]).toContain('host($1::inet)');
     expect(record.prev_record_hash).toBe('0'.repeat(64));
     expect(record.ip_address).toBe(ip);
-  });
-  it('runs migration 176 outside BEGIN and retries an interrupted concurrent build before recording success', async () => {
-    const dir = mkdtempSync(join(tmpdir(),'speed60-'));
-    writeFileSync(join(dir,'176_calendar_notice_lookup.sql'),'CREATE INDEX CONCURRENTLY idx_audit_outbox_calendar_notice ON audit_outbox(entity_id);');
-    let fail = true;
-    const statements: string[] = [];
-    const query = jest.fn(async (sql: string) => {
-      statements.push(sql);
-      if (sql.startsWith('CREATE INDEX') && fail) { fail=false; throw new Error('Fictional interrupted build'); }
-      return {rows:[]};
-    });
-    const release = jest.fn();
-    const service = new MigrationService({getIsMemoryDb:()=>false,getClient:async()=>({query,release})} as unknown as DatabaseService);
-    jest.spyOn(service as unknown as {resolveMigrationsDir:()=>string},'resolveMigrationsDir').mockReturnValue(dir);
-    try {
-      await expect(service.runMigrations()).rejects.toThrow('Fictional interrupted build');
-      expect(statements.some(sql=>sql.startsWith('INSERT INTO schema_migrations'))).toBe(false);
-      await service.runMigrations();
-      expect(statements).not.toContain('BEGIN');
-      expect(statements.filter(sql=>sql.startsWith('DROP INDEX CONCURRENTLY'))).toHaveLength(2);
-      expect(statements.filter(sql=>sql.startsWith('INSERT INTO schema_migrations'))).toHaveLength(1);
-      expect(release).toHaveBeenCalledTimes(2);
-    } finally { rmSync(dir,{recursive:true,force:true}); }
   });
 });
 

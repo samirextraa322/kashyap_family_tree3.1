@@ -129,19 +129,7 @@ export class MigrationService implements OnModuleInit {
         const start = Date.now();
 
         try {
-          if (file === '176_calendar_notice_lookup.sql') {
-            // CONCURRENTLY cannot run in a transaction. The session migration lock
-            // still serializes servers. A crash can leave an INVALID index, so
-            // discard an unrecorded attempt before rebuilding and recording it.
-            await this.querySql(queryRunner, dedicatedClient
-              ? 'DROP INDEX CONCURRENTLY IF EXISTS idx_audit_outbox_calendar_notice'
-              : 'DROP INDEX IF EXISTS idx_audit_outbox_calendar_notice');
-            await this.querySql(queryRunner, dedicatedClient ? sqlContent : sqlContent.replace('CREATE INDEX CONCURRENTLY', 'CREATE INDEX'));
-            await this.querySql(queryRunner,
-              'INSERT INTO schema_migrations (version, name, checksum, execution_time_ms) VALUES ($1, $2, $3, $4)',
-              [version, file, checksum, Date.now() - start],
-            );
-          } else if (dedicatedClient) {
+          if (dedicatedClient) {
             await dedicatedClient.query('BEGIN');
             await dedicatedClient.query(sqlContent);
             const duration = Date.now() - start;
@@ -162,7 +150,7 @@ export class MigrationService implements OnModuleInit {
           }
           this.logger.log(`Migration ${file} applied successfully in ${Date.now() - start}ms.`);
         } catch (err) {
-          if (dedicatedClient && file !== '176_calendar_notice_lookup.sql') {
+          if (dedicatedClient) {
             try {
               await dedicatedClient.query('ROLLBACK');
             } catch { /* rollback is best effort */ }
