@@ -10,6 +10,8 @@ import { useAuth } from '../../context/auth-context';
 import { ApiClient, ApiError } from '../../lib/api-client';
 import { formatDateTimeNepal } from '../../lib/format';
 import { useAsk } from '../../components/confirm';
+import { useReveal } from '../../components/useReveal';
+import { isRefusal } from '../../lib/plain-error';
 import {
   Alert, Badge, Button, Card, CardContent, EmptyState, ErrorState, PageContainer, PageHeader, Skeleton,
 } from '../../components/ui';
@@ -56,6 +58,9 @@ export default function FamilyInvitationsPage() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
+  const [moreFailed, setMoreFailed] = useState(false);
+  const messageRef = useReveal(message?.text);
+
   const fetchPage = useCallback((after?: string) => {
     const query = new URLSearchParams({ ...(status && { status }), ...(after && { cursor: after }) }).toString();
     return ApiClient.json<AdminRelativeInvitationPageDto>(`/admin/relative-invitations${query && `?${query}`}`, accessToken!);
@@ -66,6 +71,7 @@ export default function FamilyInvitationsPage() {
     let current = true;
     setItems(null);
     setFailed(false);
+    setMoreFailed(false);
     fetchPage().then((page) => {
       if (!current) return;
       if (!page || !Array.isArray(page.items)) {
@@ -86,16 +92,17 @@ export default function FamilyInvitationsPage() {
   async function more() {
     if (!cursor) return;
     setBusy(true);
+    setMoreFailed(false);
     try {
       const page = await fetchPage(cursor);
       if (!page || !Array.isArray(page.items)) {
-        setMessage({ type: 'error', text: 'The server sent an unexpected answer. Please try again.' });
+        setMoreFailed(true);
         return;
       }
       setItems((before) => [...(before ?? []), ...page.items]);
       setCursor(page.nextCursor ?? null);
-    } catch (error) {
-      setMessage({ type: 'error', text: plainError(error) });
+    } catch {
+      setMoreFailed(true);
     } finally {
       setBusy(false);
     }
@@ -116,11 +123,23 @@ export default function FamilyInvitationsPage() {
       await ApiClient.json(`/admin/relative-invitations/${item.id}/undo`, accessToken, 'POST', { reason });
       setMessage({ type: 'success', text: `The join for ${nameOf(item.person)} was undone.` });
     } catch (error) {
-      setMessage({ type: 'error', text: plainError(error) });
+      setMessage({
+        type: 'error',
+        text: isRefusal(error)
+          ? plainError(error)
+          : 'We did not get an answer, so we cannot tell whether the join was undone. Check its status in the list before pressing again.',
+      });
     }
     try {
-      const page = await fetchPage();
-      setItems(page.items);
+      // Read back as far as the list already reached, so that the person just decided stays on the screen.
+      const shown = items?.length ?? 0;
+      let page = await fetchPage();
+      const again = [...page.items];
+      while (page.nextCursor && again.length < shown) {
+        page = await fetchPage(page.nextCursor);
+        again.push(...page.items);
+      }
+      setItems(again);
       setCursor(page.nextCursor);
     } catch {
       setFailed(true);
@@ -156,7 +175,11 @@ export default function FamilyInvitationsPage() {
           </Button>
         ))}
       </div>
-      {message && <Alert variant={message.type}>{message.text}</Alert>}
+      {message && (
+        <div ref={messageRef} className="scroll-mt-20">
+          <Alert variant={message.type}>{message.text}</Alert>
+        </div>
+      )}
       {failed && <ErrorState title="Invitations could not load" message="Please try again." onRetry={() => setRetryTick((n) => n + 1)} />}
       {!items && !failed && <Skeleton className="h-64 w-full rounded-xl" />}
       {items?.length === 0 && (
@@ -214,6 +237,7 @@ export default function FamilyInvitationsPage() {
           ))}
         </ul>
       )}
+      {moreFailed && <Alert variant="error">The older invitations could not be loaded. Press Show more to try again.</Alert>}
       {cursor && <Button disabled={busy} onClick={() => void more()}>Show more</Button>}
     </PageContainer>
   );
