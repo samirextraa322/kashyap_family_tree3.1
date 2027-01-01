@@ -124,9 +124,10 @@ describe('Calendar create and RSVP SQL query counts (real PostgreSQL)', () => {
       }),
     );
 
-    // Same-day NPT event (23:55 NPT today)
+    // Same-day NPT event, at the day's last second: 23:55 had passed when the
+    // tests ran shortly before midnight in Nepal.
     const todayNpt = new Date(Date.now() + 345 * 60_000).toISOString().slice(0, 10);
-    const sameDayIso = new Date(`${todayNpt}T23:55:00+05:45`).toISOString();
+    const sameDayIso = new Date(`${todayNpt}T23:59:59+05:45`).toISOString();
     const sameDayCreate = await countQueries(db, () =>
       calendar.createEvent(organizer.id, {
         title: 'Fictional same-day event',
