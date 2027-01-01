@@ -72,6 +72,18 @@ describe('Person removal requests and privacy redaction (PostgreSQL/HTTP)', () =
     expect(list.body.items.length).toBeGreaterThanOrEqual(1);
   });
 
+  it('shows an open request before any number of decided ones', async () => {
+    await db.query(`INSERT INTO person_removal_requests(requester_relationship,requester_name,requester_contact,subject_description,status,due_at)
+      SELECT 'self','Fictional decided','decided@example.test','Fictional decided request','declined',now()-interval '90 days' FROM generate_series(1,200)`);
+    // Written directly: the public form allows only a few requests an hour.
+    const open = (await db.query(`INSERT INTO person_removal_requests(requester_relationship,requester_name,requester_contact,subject_description)
+      VALUES('self','Fictional open','open@example.test','Fictional open request') RETURNING id`)).rows[0].id;
+    const list = await http().get('/admin/removal-requests').set(bearer(central)).expect(200);
+    expect(list.body.items).toHaveLength(200);
+    expect(list.body.items.map((r: { id: string }) => r.id)).toContain(open);
+    await db.query("DELETE FROM person_removal_requests WHERE requester_name='Fictional decided' OR id=$1", [open]);
+  });
+
   it('needs two different people, the second a Super Admin, then redacts names and facts but keeps edges', async () => {
     const id = await submit();
     await http().post(`/admin/removal-requests/${id}/grant`).set(bearer(superB)).send({ reason: 'Fictional grant' }).expect(409);

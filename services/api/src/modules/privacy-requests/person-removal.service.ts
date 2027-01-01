@@ -72,7 +72,7 @@ export class PersonRemovalService {
       // A request that names no record yet came in from outside and is the first family's to look at.
       `SELECT * FROM person_removal_requests WHERE ($1::text IS NULL OR status = $1)
          AND ${inFamilySql('$2::uuid', `COALESCE((SELECT family_id FROM persons WHERE id = person_removal_requests.person_id), '${FIRST_FAMILY_ID}'::uuid)`)}
-        ORDER BY due_at, created_at LIMIT 200`, [status ?? null, actorId ?? null])).rows;
+        ORDER BY (status IN ('granted','declined')), due_at, created_at LIMIT 200`, [status ?? null, actorId ?? null])).rows;
     return { items: rows.map((r) => this.toDto(r)) };
   }
 

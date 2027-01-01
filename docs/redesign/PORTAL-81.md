@@ -17,7 +17,7 @@ Looked at 360 and 1280 wide with a mocked API and made-up data. Each repair has 
 | 11 | Invitations | A filter can be changed while "Show more" is loading, so rows of the old filter may be added. | No |
 
 ## Needs the server or the owner
-- The removal list is the first 200 by due date, decided ones included (`person-removal.service.ts`). Past 200 requests, new ones would not show; the server should put open ones first or give pages.
+- The removal list is the first 200 by due date, decided ones included (`person-removal.service.ts`). Past 200 requests, new ones would not have shown. Repaired by the manager: open requests come first.
 - Nobody is sent a message when a removal is decided. The owner should say who tells the asker, or the server should send it.
 - A suspension reason is returned to the suspended person by `jwt.strategy.ts` and phone sign-in. The owner should decide whether administrators' reasons are meant to be read by them.
 - Settings history gives only an account id, so every change shows as "Administrator". The server would need to send the name.
