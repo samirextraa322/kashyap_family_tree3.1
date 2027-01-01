@@ -34,13 +34,22 @@ describe('FCM HTTP v1 provider boundary',()=>{
     const [sendUrl,sendInit]=fetchSpy.mock.calls[1];
     expect(sendUrl).toBe('https://fcm.googleapis.com/v1/projects/fictional-family/messages:send');
     expect(sendInit.redirect).toBe('error');
-    expect(JSON.parse(sendInit.body)).toEqual({message:{token,notification:{title:'Bansaj',body:'नयाँ जानकारी / You have a new update'},data:{deliveryId:id}}});
+    expect(JSON.parse(sendInit.body)).toEqual({message:{token,notification:{title:'Bansaj',body:'नयाँ जानकारी / You have a new update'},data:{deliveryId:id,kind:'other'}}});
+  });
+  it.each([false, true])('PUSH-88 sends only allowed fields and a fixed kind (batch=%s)',async batch=>{
+    fetchSpy.mockResolvedValueOnce(oauth()).mockResolvedValueOnce(response({name:receipt}));
+    if (batch) await provider.sendBatch([{token,deliveryId:id,eventType:'CALENDAR_EVENT_DAY_REMINDER'}]);
+    else await provider.send(token,id,async()=>true,'CALENDAR_EVENT_DAY_REMINDER');
+    const message=JSON.parse(fetchSpy.mock.calls[1][1].body).message;
+    expect(message).toEqual({token,notification:{title:'Bansaj',body:'कार्यक्रमको सम्झना / Family event reminder'},
+      data:{deliveryId:id,kind:'event_reminder'}});
+    expect(Buffer.byteLength(JSON.stringify({notification:message.notification,data:message.data}),'utf8')).toBeLessThan(4096);
   });
   it('T09 push names its source family and carries that exact family in the link',async()=>{
     fetchSpy.mockResolvedValueOnce(oauth()).mockResolvedValueOnce(response({name:receipt}));
     const family={familyId:'90000000-0000-4000-8000-000000000001',familyName:'Fictional Amber Family'};
     await Reflect.apply(provider.send,provider,[token,id,async()=>true,undefined,'en',family]);
-    expect(JSON.parse(fetchSpy.mock.calls[1][1].body).message).toMatchObject({notification:{title:family.familyName},data:{deliveryId:id,familyId:family.familyId}});
+    expect(JSON.parse(fetchSpy.mock.calls[1][1].body).message).toMatchObject({notification:{title:family.familyName},data:{deliveryId:id,kind:'other',familyId:family.familyId}});
   });
   it('T09 a batched recipient revoked during OAuth is checked immediately before sending',async()=>{
     fetchSpy.mockResolvedValueOnce(oauth());

@@ -25,6 +25,29 @@ enum PushKind {
   familyCodeJoinUndone,
 }
 
+/// Fixed wire codes from the server push-kinds.ts contract.
+const _pushKinds = <String, PushKind>{
+  'chat': PushKind.chat,
+  'remembrance': PushKind.remembrance,
+  'birthday': PushKind.birthday,
+  'new_event': PushKind.newEvent,
+  'event_cancelled': PushKind.eventCancelled,
+  'event_changed': PushKind.eventChanged,
+  'event_reply': PushKind.eventReply,
+  'event_reminder': PushKind.eventReminder,
+  'event_photos': PushKind.eventPhotos,
+  'link_request': PushKind.linkRequest,
+  'request_confirmed': PushKind.requestConfirmed,
+  'family_code_join_undone': PushKind.familyCodeJoinUndone,
+  'family_code_join': PushKind.familyCodeJoin,
+  'family_code_join_approved': PushKind.familyCodeJoinApproved,
+  'family_code_join_ended': PushKind.familyCodeJoinEnded,
+  'family_code_join_chat': PushKind.familyCodeJoinChat,
+  'post_comment': PushKind.postComment,
+  'notice': PushKind.notice,
+  'other': PushKind.other,
+};
+
 /// What the server writes on the lock screen, in the one language the member
 /// chose, or in both ("Nepali / English") when it does not know which.
 const _pushTexts = <(String, String, PushKind)>[
@@ -92,7 +115,8 @@ const _pushTexts = <(String, String, PushKind)>[
 
 /// The server sends one fixed line per kind (`push-text.ts`), never a name or
 /// a title. Anything unrecognised opens the inbox.
-PushKind pushKindOf(String? body) {
+PushKind pushKindOf(String? body, {Object? code}) {
+  if (code is String && _pushKinds.containsKey(code)) return _pushKinds[code]!;
   if (body == null) return PushKind.other;
   for (final (nepali, english, kind) in _pushTexts) {
     if (body == nepali || body == english || body.endsWith('/ $english')) {

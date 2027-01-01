@@ -3,7 +3,7 @@
  * message, place or date, because anyone near the phone can read it. Details open inside the app.
  * In the one language the phone's owner chose in the app; both when that is not known.
  */
-const TEXT: ReadonlyArray<readonly [prefix: string, body: string]> = [
+export const TEXT: ReadonlyArray<readonly [prefix: string, body: string]> = [
   ['CHAT_VOICE_MESSAGE', 'नयाँ आवाज सन्देश / New voice message'],
   ['CHAT_MESSAGE_CREATED', 'नयाँ सन्देश / New message'],
   ['REMEMBRANCE_', 'परिवारमा सम्झनाको दिन आउँदै छ / A family remembrance is coming up'],

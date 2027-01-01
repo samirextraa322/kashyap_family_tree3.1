@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { createHash, createPrivateKey, sign } from 'crypto';
 import { CalendarPushDeferred, PushBatchItem, PushBatchOutcome, PushNotificationProvider, PushProviderOutcome } from './push-provider.interface';
 import { pushText } from './push-text';
+import { pushKind } from './push-kinds';
 
 const OAUTH_URL = 'https://oauth2.googleapis.com/token';
 const SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
@@ -81,7 +82,7 @@ export class FcmPushProvider implements PushNotificationProvider {
       const result=await this.request(`https://fcm.googleapis.com/v1/projects/${credentials.project}/messages:send`,{
         method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+access},
         body:JSON.stringify({message:{token,notification:family ? {...pushText(eventType,language),title:family.familyName} : pushText(eventType,language),
-          data:{deliveryId,...(family ? {familyId:family.familyId} : {})}}}),
+          data:{deliveryId,kind:pushKind(eventType),...(family ? {familyId:family.familyId} : {})}}}),
       });
       if (result.ok) {
         const prefix=`projects/${credentials.project}/messages/`, name=result.body?.name;
@@ -122,7 +123,7 @@ export class FcmPushProvider implements PushNotificationProvider {
       if (item.authorize && !await item.authorize()) return {status:'SKIPPED'};
       const result=await this.request(`https://fcm.googleapis.com/v1/projects/${credentials.project}/messages:send`,{
         method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+access},
-        body:JSON.stringify({message:{token,notification:item.family ? {...pushText(item.eventType,item.language),title:item.family.familyName} : pushText(item.eventType,item.language),data:{deliveryId,...(item.family ? {familyId:item.family.familyId} : {})}}}),
+        body:JSON.stringify({message:{token,notification:item.family ? {...pushText(item.eventType,item.language),title:item.family.familyName} : pushText(item.eventType,item.language),data:{deliveryId,kind:pushKind(item.eventType),...(item.family ? {familyId:item.family.familyId} : {})}}}),
       });
       if (result.ok) {
         const prefix=`projects/${credentials.project}/messages/`, name=result.body?.name;

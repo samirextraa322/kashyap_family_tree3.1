@@ -72,7 +72,7 @@ class FirebasePushSource implements PushTokenSource, PushInboxEventSource, PushK
     await _initialize();
     final message = await FirebaseMessaging.instance.getInitialMessage();
     if (message == null) { return false; }
-    _opened = pushKindOf(message.notification?.body);
+    _opened = pushKindOf(message.notification?.body, code: message.data['kind']);
     _openedDeliveryId = pushDeliveryIdOf(message.data['deliveryId']);
     return true;
   }
@@ -81,13 +81,13 @@ class FirebasePushSource implements PushTokenSource, PushInboxEventSource, PushK
   // no title, body, or other data map keys go further.
   @override
   Stream<void> get opened => FirebaseMessaging.onMessageOpenedApp.map<void>((message) {
-    _opened = pushKindOf(message.notification?.body);
+    _opened = pushKindOf(message.notification?.body, code: message.data['kind']);
     _openedDeliveryId = pushDeliveryIdOf(message.data['deliveryId']);
   });
 
   @override
   Stream<void> get foreground => FirebaseMessaging.onMessage.map<void>((message) {
-    _arrived = pushKindOf(message.notification?.body);
+    _arrived = pushKindOf(message.notification?.body, code: message.data['kind']);
     _arrivedDeliveryId = pushDeliveryIdOf(message.data['deliveryId']);
   });
 

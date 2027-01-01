@@ -1,4 +1,5 @@
-import { pushText } from '../src/modules/notifications/push-text';
+import { PUSH_KINDS, pushKind } from '../src/modules/notifications/push-kinds';
+import { pushText, TEXT } from '../src/modules/notifications/push-text';
 
 describe('pushText', () => {
   it.each([
@@ -27,6 +28,28 @@ describe('pushText', () => {
     for (const type of ['FAMILY_ADD_TO_CONFIRM', 'RELATIVE_INVITE_CONFIRMED', 'RELATIVE_INVITE_TO_CONFIRM']) {
       expect(pushText(type, 'en').body).not.toMatch(/[\u0900-\u097F]/);
       expect(pushText(type, 'ne').body).not.toMatch(/[A-Za-z]/);
+    }
+  });
+});
+
+
+describe('PUSH-88 wire kind coverage', () => {
+  it('maps every text prefix exactly and keeps unknown events general', () => {
+    expect(Object.keys(PUSH_KINDS).filter(key => key !== 'DEFAULT').sort())
+      .toEqual(TEXT.map(([prefix]) => prefix).sort());
+    for (const [prefix] of TEXT) {
+      expect(pushKind(prefix.endsWith('_') ? prefix + 'FICTIONAL' : prefix))
+        .toBe(PUSH_KINDS[prefix as keyof typeof PUSH_KINDS]);
+    }
+    for (const [prefix] of TEXT) {
+      for (const language of [undefined, 'ne', 'en']) {
+        const payload = { notification: pushText(prefix, language),
+          data: { deliveryId: '00000000-0000-4000-8000-000000000001', kind: pushKind(prefix) } };
+        expect(Buffer.byteLength(JSON.stringify(payload), 'utf8')).toBeLessThan(4096);
+      }
+    }
+    for (const value of [null, undefined, 'FICTIONAL_UNKNOWN', 'X_CHAT_MESSAGE_CREATED']) {
+      expect(pushKind(value)).toBe('other');
     }
   });
 });
