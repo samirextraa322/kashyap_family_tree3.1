@@ -888,16 +888,16 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
   static const _files=MethodChannel('kashyap/chat_attachments');
   Map<String,String>? _attachment;
   Map<dynamic,dynamic>? _replyTo;
-  late final DraftKeeper _draft = DraftKeeper(
-    widget.api, 'chat:${widget.conversation['id']}',
-    () => _text.text.trim().isEmpty ? null : {
+  Map<String, dynamic>? _draftWords() => _text.text.trim().isEmpty ? null : {
       'content': _text.text,
       if (_replyTo != null) 'replyTo': {
         for (final key in ['id', 'senderUserId', 'senderName', 'senderNameNe', 'kind', 'content'])
           if (_replyTo![key] != null) key: _replyTo![key],
       },
       if (_pendingQuestionId != null) 'questionId': _pendingQuestionId,
-    },
+    };
+  late final DraftKeeper _draft = DraftKeeper(
+    widget.api, 'chat:${widget.conversation['id']}', _draftWords,
   );
 
   Future<void> _restoreDraft() async {
@@ -1547,15 +1547,26 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
       final remaining = current.startsWith(sentText)
           ? current.substring(sentText.length) : current;
       _draft.cancel();
+      Map<String, dynamic>? fallback;
       if (mounted) {
-        setState(() { _error=null; _attachment=null; _replyTo=null; _pendingQuestionId=null; });
+        setState(() {
+          _error = null;
+          _attachment = null;
+          if (_replyTo?['id'] == replyToId) _replyTo = null;
+          if (_pendingQuestionId == questionId) _pendingQuestionId = null;
+        });
         _text.value = TextEditingValue(text: remaining,
             selection: TextSelection.collapsed(offset: remaining.length));
+        if (remaining.trim().isNotEmpty) fallback = _draftWords();
         _scrollToBottom();
       }
       unawaited(draftStore
-          .write('chat:${widget.conversation['id']}',
-              remaining.trim().isEmpty ? null : {'content': remaining})
+          .removeSent('chat:${widget.conversation['id']}',
+              sentText: sentText,
+              replyKey: 'replyTo',
+              sentReplyId: replyToId,
+              sentQuestionId: questionId,
+              fallbackWhenAbsent: fallback)
           .then<void>((_) {}, onError: (Object _) {}));
       unawaited(_pump());
     }catch(e){if(mounted){setState(()=>_error=_storageError);}}

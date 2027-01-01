@@ -244,7 +244,11 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
           waiting?.reviewState != _waitingCodeJoin?.reviewState) {
         setState(() => _waitingCodeJoin = waiting);
       }
-    } catch (_) {
+    } catch (error) {
+      if (_current && const {403, 404, 410}.contains(failureStatus(error))) {
+        widget.api.lastSeen.remove(_waitingKey);
+        if (_waitingCodeJoin != null) setState(() => _waitingCodeJoin = null);
+      }
       // Never break startup if the optional route fails or is absent.
     } finally {
       if (_current) setState(() => _checkingWaiting = false);

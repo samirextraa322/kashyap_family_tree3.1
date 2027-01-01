@@ -87,20 +87,71 @@ class UnsentWords {
           ? Map<String, dynamic>.from(kept[place] as Map)
           : null);
 
+  Future<void> _save(String account, Map<String, dynamic> kept) async {
+    while (kept.length > _most) {
+      kept.remove(kept.keys.first);
+    }
+    if (kept.isEmpty) {
+      await store.clear();
+    } else {
+      await store.write(
+          jsonEncode({'owner': account, 'server': server, 'words': kept}));
+    }
+  }
+
   /// Null removes it.
   Future<void> write(String place, Map<String, dynamic>? words) =>
       _next<void>((account, kept) async {
         kept.remove(place);
         if (words != null) kept[place] = words;
-        while (kept.length > _most) {
-          kept.remove(kept.keys.first);
-        }
-        if (kept.isEmpty) {
-          await store.clear();
+        await _save(account, kept);
+      });
+
+  /// Removes what was sent from the stored draft only when the stored text
+  /// still equals or starts with [sentText]. Reply target and linked question
+  /// are removed only when they still match what was sent.
+  Future<void> removeSent(
+    String place, {
+    required String sentText,
+    String? replyKey,
+    String? sentReplyId,
+    String? sentQuestionId,
+    Map<String, dynamic>? fallbackWhenAbsent,
+  }) =>
+      _next<void>((account, kept) async {
+        final raw = kept[place];
+        if (raw is! Map) {
+          if (fallbackWhenAbsent == null) return;
+          kept[place] = fallbackWhenAbsent;
         } else {
-          await store.write(jsonEncode(
-              {'owner': account, 'server': server, 'words': kept}));
+          if (sentText.trim().isEmpty) return;
+          final current = Map<String, dynamic>.from(raw);
+          final storedText = current['content'] is String
+              ? current['content'] as String
+              : '${current['content'] ?? ''}';
+          if (!storedText.startsWith(sentText)) return;
+          final remaining = storedText.substring(sentText.length);
+          final storedReply = replyKey != null ? current[replyKey] : null;
+          final storedReplyId = storedReply is Map
+              ? storedReply['id']
+              : (storedReply is String ? storedReply : null);
+          final replyDiffers = replyKey != null &&
+              storedReply != null &&
+              storedReplyId != sentReplyId;
+          final storedQuestion = current['questionId'];
+          final questionDiffers =
+              storedQuestion != null && storedQuestion != sentQuestionId;
+          if (remaining.trim().isEmpty) {
+            if (replyDiffers || questionDiffers) return;
+            kept.remove(place);
+          } else {
+            final next = <String, dynamic>{'content': remaining};
+            if (replyDiffers) next[replyKey] = storedReply;
+            if (questionDiffers) next['questionId'] = storedQuestion;
+            kept[place] = next;
+          }
         }
+        await _save(account, kept);
       });
 
   Future<void> clear() => _tail = _tail.then((_) async {

@@ -209,7 +209,8 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
         };
         if (property === 'query') return (...args: unknown[]) => {
           const sql = typeof args[0] === 'string' ? args[0] : (args[0] as {text?: string} | undefined)?.text;
-          if (sql && /^\s*(?:SET|RESET)\b[\s\S]*\bstatement_timeout\b/i.test(sql)) {
+          if (sql && (/^\s*(?:SET|RESET)\b[\s\S]*\bstatement_timeout\b/i.test(sql)
+            || /\bset_config\s*\(\s*'statement_timeout'/i.test(sql))) {
             deadlines.set(target, NaN);
           }
           // WITH remains conservative: SQL keywords alone cannot prove function purity.

@@ -47,7 +47,8 @@ export class SeveralBackfillService implements OnApplicationBootstrap, OnModuleD
     this.timer = setTimeout(() => {
       this.running = this.tick().then(ready => {
         this.failures = 0;
-        this.schedule(ready ? 10_000 : 1_000 + Math.random() * 1_000);
+        const idle = ready || Date.now() < this.workAfter;
+        this.schedule(idle ? 10_000 : 1_000 + Math.random() * 1_000);
       }).catch((error: unknown) => {
         this.setReady(false);
         // Never echo SQL errors, statements, parameters, stacks, or server details.

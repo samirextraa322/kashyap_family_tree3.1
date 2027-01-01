@@ -379,18 +379,42 @@ export class NotificationInboxService {
       .map(r => r.event_actor_id as string);
     const senderIds = pageRows.filter(r => r.chat?.type==='DIRECT').map(r => r.chat_sender_id as string);
     // All names have the same recipient/privacy rule. One bounded batch serves both uses.
-    // Detail lanes are independent; DatabaseService still admits at most two connections.
-    const [eventNames, eventDetails, requests, joined, asking] = await Promise.all([
-      memberNames(this.db, [...rsvpActorIds, ...actorIds, ...senderIds], userId),
-      eventNoticeDetails(this.db, pageRows
-        .filter(r => r.calendar_event_id && (r.action==='CALENDAR_EVENT_UPDATED' || r.action==='CALENDAR_EVENT_CANCELLED'))
-        .map(r => ({id:r.id as string,eventId:r.calendar_event_id as string,action:r.action as string})), userId),
-      requestNotices(this.db,
-        pageRows.filter(r => /^(CHANGE_REQUEST|CLAIM)_/.test(r.action) || r.action==='FAMILY_ADD_OBJECTED').map(r => r.id as string), userId,
-        async (personIds) => new Map([...await this.remembranceNames(userId, personIds)].map(([id, n]) => [id, {ne:n.subjectNe,en:n.subjectEn}]))),
-      relativeJoinedTexts(this.db, pageRows.filter(r => r.action==='RELATIVE_JOINED').map(r => r.id as string), userId, this.circles),
-      askingNotices(this.db, pageRows.filter(r => ASKING_ACTIONS.includes(r.action)).map(r => r.id as string), userId, this.familyAdd),
-    ]);
+    // Run the five detail reads two at a time to match the two-connection request cap.
+    let eventNames!: Awaited<ReturnType<typeof memberNames>>;
+    let eventDetails!: Awaited<ReturnType<typeof eventNoticeDetails>>;
+    let requests!: Awaited<ReturnType<typeof requestNotices>>;
+    let joined!: Awaited<ReturnType<typeof relativeJoinedTexts>>;
+    let asking!: Awaited<ReturnType<typeof askingNotices>>;
+    const detailTasks: Array<() => Promise<void>> = [
+      async () => {
+        eventNames = await memberNames(this.db, [...rsvpActorIds, ...actorIds, ...senderIds], userId);
+      },
+      async () => {
+        eventDetails = await eventNoticeDetails(this.db, pageRows
+          .filter(r => r.calendar_event_id && (r.action==='CALENDAR_EVENT_UPDATED' || r.action==='CALENDAR_EVENT_CANCELLED'))
+          .map(r => ({id:r.id as string,eventId:r.calendar_event_id as string,action:r.action as string})), userId);
+      },
+      async () => {
+        requests = await requestNotices(this.db,
+          pageRows.filter(r => /^(CHANGE_REQUEST|CLAIM)_/.test(r.action) || r.action==='FAMILY_ADD_OBJECTED').map(r => r.id as string), userId,
+          async (personIds) => new Map([...await this.remembranceNames(userId, personIds)].map(([id, n]) => [id, {ne:n.subjectNe,en:n.subjectEn}])));
+      },
+      async () => {
+        joined = await relativeJoinedTexts(this.db, pageRows.filter(r => r.action==='RELATIVE_JOINED').map(r => r.id as string), userId, this.circles);
+      },
+      async () => {
+        asking = await askingNotices(this.db, pageRows.filter(r => ASKING_ACTIONS.includes(r.action)).map(r => r.id as string), userId, this.familyAdd);
+      },
+    ];
+    let nextTask = 0;
+    let taskFailed = false;
+    const runDetailLane = async () => {
+      while (!taskFailed && nextTask < detailTasks.length) {
+        try { await detailTasks[nextTask++](); }
+        catch (error) { taskFailed = true; throw error; }
+      }
+    };
+    await Promise.all([runDetailLane(), runDetailLane()]);
     const senderNames = eventNames;
     // Request rendering discovers extra Person ids, so this read must follow it.
     const remembered = await this.remembranceNames(userId, [...pageRows.flatMap(r => r.remembrance_person_id ?? []), ...[...requests.values()].flatMap(r => r.personId ?? [])]);

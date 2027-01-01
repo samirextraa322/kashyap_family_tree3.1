@@ -1336,6 +1336,7 @@ class GenealogyApiService {
           if (etag != null && etag.isNotEmpty) 'If-None-Match': etag,
         },
       );
+      _responseChecks[response]?.call();
       if (generation != _sessionGeneration ||
           chatAccountId != account ||
           (family != null && familyPlaces.chosenFamilyId != family)) {

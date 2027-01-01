@@ -63,9 +63,13 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
   String? _replyTargetId;
   String? _closedText;
   bool _commentsLoaded = false;
+  bool _replyRejected = false;
 
-  bool get _replyUnavailable => _replyTargetId != null &&
-      (!_commentsLoaded || !_comments.any((c) => c['id'] == _replyTargetId));
+  bool get _replyUnavailable =>
+      _replyTargetId != null &&
+      (_replyRejected ||
+          !_commentsLoaded ||
+          (_before == null && !_comments.any((c) => c['id'] == _replyTargetId)));
   String? _pendingCommentId;
   String? _pendingCommentFingerprint;
   String? _before;
@@ -85,6 +89,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
     setState(() {
       _text.text = '${kept['content'] ?? ''}';
       _replyTargetId = kept['parentCommentId'] as String?;
+      _replyRejected = false;
       if (_replyTargetId != null) {
         _replyTo = _comments.whereType<Map>().where((c) => c['id'] == _replyTargetId).firstOrNull;
       }
@@ -126,10 +131,16 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                 ]
               : items;
           _commentsLoaded = true;
-          if (_replyTargetId != null) {
-            _replyTo = _comments.whereType<Map>().where((c) => c['id'] == _replyTargetId).firstOrNull;
-          }
           _before = page['nextBefore'] as String?;
+          if (_replyTargetId != null) {
+            final found = _comments.whereType<Map>().where((c) => c['id'] == _replyTargetId).firstOrNull;
+            if (found != null) {
+              _replyTo = found;
+              _replyRejected = false;
+            } else if (_before == null) {
+              _replyTo = null;
+            }
+          }
           _loadedOlder = older ? true : false;
           _error = null;
         });
@@ -182,22 +193,46 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
       final remaining = current.startsWith(sentText)
           ? current.substring(sentText.length) : current;
       _draft.cancel();
+      Map<String, dynamic>? fallback;
       if (mounted) {
         _pendingCommentId = null;
         _pendingCommentFingerprint = null;
-        setState(() { _replyTo = null; _replyTargetId = null; });
+        setState(() {
+          if (_replyTargetId == parentId) {
+            _replyTo = null;
+            _replyTargetId = null;
+            _replyRejected = false;
+          }
+        });
         _text.value = TextEditingValue(text: remaining,
             selection: TextSelection.collapsed(offset: remaining.length));
+        if (remaining.trim().isNotEmpty) {
+          fallback = {'content': remaining, if (_replyTargetId != null) 'parentCommentId': _replyTargetId};
+        }
       }
       unawaited(draftStore
-          .write('comment:${widget.post['id']}',
-              remaining.trim().isEmpty ? null : {'content': remaining})
+          .removeSent('comment:${widget.post['id']}',
+              sentText: sentText,
+              replyKey: 'parentCommentId',
+              sentReplyId: parentId,
+              fallbackWhenAbsent: fallback)
           .then<void>((_) {}, onError: (Object _) {}));
       if (!mounted) return;
       await _load();
     } catch (e) {
       if (mounted) {
-        setState(() => _error = friendlyError(e, nepali: context.usesNepali));
+        final replyRefused = parentId != null &&
+            e is ApiRequestException &&
+            e.statusCode == 400 &&
+            e.message.contains('Reply must belong to this post');
+        setState(() {
+          if (replyRefused && _replyTargetId == parentId) {
+            _replyRejected = true;
+            _replyTo = null;
+          } else {
+            _error = friendlyError(e, nepali: context.usesNepali);
+          }
+        });
       }
     } finally {
       if (mounted) {
@@ -408,7 +443,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                       Wrap(children: [
                         Text(copy(ne: 'जवाफ दिन खोजेको टिप्पणी उपलब्ध छैन।', en: 'The comment you were replying to is unavailable.')),
                         TextButton(onPressed: _busy ? null : () {
-                          setState(() { _replyTargetId = null; _replyTo = null; });
+                          setState(() { _replyTargetId = null; _replyTo = null; _replyRejected = false; });
                           _draft.changed();
                         }, child: Text(copy(ne: 'नयाँ टिप्पणी बनाउनुहोस्', en: 'Make this a new comment'))),
                       ]),
@@ -428,7 +463,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                             TextButton(
                               onPressed: _busy || _loading
                                   ? null
-                                  : () { setState(() { _replyTo = null; _replyTargetId = null; }); _draft.changed(); },
+                                  : () { setState(() { _replyTo = null; _replyTargetId = null; _replyRejected = false; }); _draft.changed(); },
                               child: Text(
                                 copy(ne: 'जवाफ रद्द', en: 'Cancel reply'),
                               ),
@@ -620,7 +655,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                       ),
                       onPressed: _busy || _loading
                           ? null
-                          : () { setState(() { _replyTo = comment; _replyTargetId = comment['id'] as String?; }); _draft.changed(); },
+                          : () { setState(() { _replyTo = comment; _replyTargetId = comment['id'] as String?; _replyRejected = false; }); _draft.changed(); },
                       child: Text(copy(ne: 'जवाफ', en: 'Reply')),
                     ),
                     if (comment['authorUserId'] == null ||
