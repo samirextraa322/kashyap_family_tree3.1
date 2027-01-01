@@ -603,13 +603,13 @@ const List<HelpGroup> helpGroups = [
         questionEn: 'How do I change my password or delete my account?',
         questionNe: 'पासवर्ड कसरी बदल्ने वा खाता कसरी हटाउने?',
         stepsEn: [
-          'In “Settings”, tap “Password” to change it, then tap “Save”.',
+          'In “Settings”, tap “Password” and choose a new one, then tap “Change password”.',
           'If you do not see “Password”, tap “Link email” first.',
           'To delete your account, tap “Delete my account” at the bottom of “Settings”.',
           'Tap “Send me a code”, enter the code, and tap “Request account deletion”. Sign in within 30 days to cancel.',
         ],
         stepsNe: [
-          '“सेटिङ” मा “पासवर्ड” थिचेर बदल्नुहोस् अनि “सेभ गर्नुहोस्” थिच्नुहोस्।',
+          '“सेटिङ” मा “पासवर्ड” थिचेर नयाँ पासवर्ड लेख्नुहोस् अनि “पासवर्ड बदल्नुहोस्” थिच्नुहोस्।',
           '“पासवर्ड” देखिएन भने पहिले “इमेल जोड्नुहोस्” थिच्नुहोस्।',
           'खाता हटाउन “सेटिङ” को तल “मेरो खाता हटाउनुहोस्” थिच्नुहोस्।',
           '“कोड पठाउनुहोस्” थिचेर कोड हाल्नुहोस् र “खाता हटाउन अनुरोध गर्नुहोस्” थिच्नुहोस्। ३० दिनभित्र साइन इन गरे रद्द हुन्छ।',

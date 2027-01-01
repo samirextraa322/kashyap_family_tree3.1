@@ -446,6 +446,7 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
       return _EndedOutcomeScreen(
         api: widget.api,
         status: _request.status,
+        reason: _request.decisionReason,
         familyName: _request.familyName(nepali: context.usesNepali),
         onSignOut: widget.onSignOut,
         onNewRequest: (next) {
@@ -1389,6 +1390,7 @@ class _EndedOutcomeScreen extends StatelessWidget {
     required this.api,
     required this.status,
     required this.familyName,
+    this.reason,
     required this.onSignOut,
     required this.onNewRequest,
     required this.onNext,
@@ -1397,6 +1399,7 @@ class _EndedOutcomeScreen extends StatelessWidget {
   final GenealogyApiService api;
   final FamilyCodeJoinStatus status;
   final String familyName;
+  final String? reason;
   final Future<void> Function() onSignOut;
   final ValueChanged<FamilyCodeJoinRequest> onNewRequest;
   final VoidCallback onNext;
@@ -1557,7 +1560,9 @@ class _EndedOutcomeScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      body,
+                      status == FamilyCodeJoinStatus.declined && reason?.trim().isNotEmpty == true
+                          ? '${copy(ne: 'व्यवस्थापकको कारण', en: 'Reason from the admin')}: ${reason!.trim()}'
+                          : body,
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodyLarge?.copyWith(
                         color: context.colors.muted,

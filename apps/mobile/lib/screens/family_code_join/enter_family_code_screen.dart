@@ -377,6 +377,7 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
                               copy(ne: 'कोड टाँस्नुहोस्', en: 'Paste code')),
                         ),
                       ),
+                      if (preview == null) ...[
                       const SizedBox(height: 4),
                       Text(
                         copy(
@@ -397,7 +398,7 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
                             context.colors.softPeach.withValues(alpha: 0.65),
                         onPressed: _busy ? null : _scanQr,
                       ),
-                      if (preview == null) TextButton.icon(
+                      TextButton.icon(
                         key: const Key('fcjoin-gallery'),
                         style: TextButton.styleFrom(
                             minimumSize: const Size(48, 48)),
@@ -407,6 +408,7 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
                             ne: 'ग्यालरीबाट छान्नुहोस्',
                             en: 'Choose from gallery')),
                       ),
+                      ],
                       if (_error != null) ...[
                         const SizedBox(height: 18),
                         Semantics(

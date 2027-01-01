@@ -36,6 +36,7 @@ class _AdminJoinReviewScreenState extends State<AdminJoinReviewScreen> {
   late final int _session;
   FamilyCodeJoinRequest? _request;
   FamilyCodeNamesTree? _tree;
+  final _declineReason = TextEditingController();
   bool _loading = true;
   bool _busy = false;
   bool _alreadyAnswered = false;
@@ -57,6 +58,12 @@ class _AdminJoinReviewScreenState extends State<AdminJoinReviewScreen> {
     } else {
       _load();
     }
+  }
+
+  @override
+  void dispose() {
+    _declineReason.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -195,17 +202,34 @@ class _AdminJoinReviewScreenState extends State<AdminJoinReviewScreen> {
     final yes = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
+        scrollable: true,
         title: Text(
           copy(
-            ne: '$firstलाई हटाउने?',
-            en: 'Say no to $first?',
+            ne: 'अनुरोध अस्वीकार गर्ने?',
+            en: 'Decline request?',
           ),
         ),
-        content: Text(
-          copy(
-            ne: '$firstलाई वृक्षबाट हटाइन्छ र यो परिवारको पहुँच तुरुन्त बन्द हुन्छ।',
-            en: '$first is taken out of the tree and loses access right away.',
-          ),
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(copy(
+              ne: '$firstको यो परिवार हेर्ने पहुँच बन्द हुन्छ। वृक्षको पुरानो विवरण मेटिँदैन।',
+              en: '$first loses access to this family. Existing tree details stay.',
+            )),
+            const SizedBox(height: 12),
+            Text(copy(ne: 'कारण (वैकल्पिक, उहाँले देख्नुहुन्छ)', en: 'Reason (optional, shown to them)')),
+            Semantics(
+              label: copy(ne: 'कारण', en: 'Reason'),
+              child: TextField(
+                key: const Key('fcjoin-decline-reason'),
+                controller: _declineReason,
+                minLines: 2,
+                maxLines: 4,
+                maxLength: 300,
+              ),
+            ),
+          ],
         ),
         actions: [
           TextButton(
@@ -215,13 +239,13 @@ class _AdminJoinReviewScreenState extends State<AdminJoinReviewScreen> {
           FilledButton(
             key: const Key('fcjoin-admin-decline-confirm'),
             onPressed: () => Navigator.pop(dialog, true),
-            child: Text(copy(ne: 'होइन, हटाउनुहोस्', en: 'No, remove')),
+            child: Text(copy(ne: 'अस्वीकार गर्नुहोस्', en: 'Decline')),
           ),
         ],
       ),
     );
     if (yes == true) {
-      await _handleDecision('DECLINE');
+      await _handleDecision('DECLINE', reason: _declineReason.text.trim());
     }
   }
 
@@ -666,7 +690,7 @@ class _AdminJoinReviewScreenState extends State<AdminJoinReviewScreen> {
                     buttonKey: const Key('fcjoin-admin-approve'),
                     label: _busy
                         ? copy(ne: 'पर्खनुहोस्…', en: 'Please wait…')
-                        : copy(ne: 'हो, ठीक छ', en: 'Yes, that’s right'),
+                        : copy(ne: 'जोडिने अनुरोध स्वीकृत गर्नुहोस्', en: 'Approve join request'),
                     onPressed: _busy
                         ? null
                         : () {
@@ -728,8 +752,8 @@ class _AdminJoinReviewScreenState extends State<AdminJoinReviewScreen> {
                               en: 'No, not our family',
                             ),
                             subtitle: copy(
-                              ne: '$firstलाई वृक्षबाट हटाइन्छ',
-                              en: '$first is taken out of the tree',
+                              ne: 'यो परिवार हेर्ने पहुँच बन्द हुन्छ',
+                              en: 'Ends access to this family',
                             ),
                             titleColor: colors.accent,
                             onTap: _busy ? null : _confirmDecline,
@@ -741,11 +765,11 @@ class _AdminJoinReviewScreenState extends State<AdminJoinReviewScreen> {
                   const SizedBox(height: 14),
                   Text(
                     copy(
-                      ne: 'तपाईं ७ दिनसम्म आफ्नो जवाफ फिर्ता लिन सक्नुहुन्छ।',
-                      en: 'You can undo your answer for 7 days.',
+                      ne: 'स्वीकृत अनुरोध ७ दिनसम्म “मेरो परिवार” बाट फिर्ता लिन सकिन्छ।',
+                      en: 'Undo an approved join in My family within 7 days.',
                     ),
                     textAlign: TextAlign.center,
-                    style: theme.textTheme.bodySmall?.copyWith(fontSize: 14),
+                    style: theme.textTheme.bodySmall,
                   ),
                 ],
               ),
@@ -840,14 +864,52 @@ class _OtherPlaceSheet extends StatefulWidget {
 
 class _OtherPlaceSheetState extends State<_OtherPlaceSheet> {
   bool _besideRelative = false;
-  FamilyCodeJoinRelation _relation = FamilyCodeJoinRelation.child;
+  FamilyCodeJoinRelation? _relation;
   String? _selectedId;
+
+  /// One answer of several: the chosen one has the colour and a check.
+  Widget _choice(
+    String label, {
+    required bool chosen,
+    required VoidCallback onTap,
+    Widget? face,
+  }) {
+    final colors = context.colors;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Semantics(
+        selected: chosen,
+        button: true,
+        child: Material(
+          color: chosen ? colors.softPeach : colors.stone,
+          borderRadius: BorderRadius.circular(16),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: onTap,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                child: Row(
+                  children: [
+                    if (face != null) ...[face, const SizedBox(width: 12)],
+                    Expanded(child: Text(label)),
+                    if (chosen) Icon(Icons.check, color: colors.accent),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final copy = context.launchText;
     final nepali = context.usesNepali;
-    final colors = context.colors;
     final theme = Theme.of(context);
     final freeNodes = [
       for (final n in widget.nodes)
@@ -871,113 +933,88 @@ class _OtherPlaceSheetState extends State<_OtherPlaceSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              copy(
-                ne: 'वृक्षमा अर्को ठाउँ छान्नुहोस्',
-                en: 'Choose another place in the tree',
-              ),
-              style: theme.textTheme.titleLarge,
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                ChoiceChip(
-                  label: Text(
-                    copy(ne: 'खाली नाम छान्नुहोस्', en: 'Existing free person'),
-                  ),
-                  selected: !_besideRelative,
-                  onSelected: (_) => setState(() {
-                    _besideRelative = false;
-                    _selectedId = null;
-                  }),
-                ),
-                ChoiceChip(
-                  label: Text(
-                    copy(ne: 'आफन्तको छेउमा राख्नुहोस्', en: 'Beside a relative'),
-                  ),
-                  selected: _besideRelative,
-                  onSelected: (_) => setState(() {
-                    _besideRelative = true;
-                    _selectedId = null;
-                  }),
-                ),
-              ],
-            ),
-            if (_besideRelative) ...[
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final rel in FamilyCodeJoinRelation.values)
-                    ChoiceChip(
-                      label: Text(rel.optionLabel(nepali: nepali)),
-                      selected: _relation == rel,
-                      onSelected: (_) => setState(() => _relation = rel),
-                    ),
-                ],
-              ),
-            ],
-            const SizedBox(height: 12),
+            // Questions and names scroll together; the button stays in view
+            // however many people the family has.
             Flexible(
-              child: list.isEmpty
-                  ? Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Text(
-                        copy(
-                          ne: 'यहाँ छान्न मिल्ने कोही भेटिएनन्।',
-                          en: 'No matching people in the tree.',
+              child: CustomScrollView(
+                shrinkWrap: true,
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          copy(
+                            ne: 'वृक्षमा अर्को ठाउँ छान्नुहोस्',
+                            en: 'Choose another place in the tree',
+                          ),
+                          style: theme.textTheme.titleLarge,
                         ),
-                        textAlign: TextAlign.center,
-                      ),
-                    )
-                  : ListView.builder(
-                      shrinkWrap: true,
-                      itemCount: list.length,
-                      itemBuilder: (context, i) {
-                        final node = list[i];
-                        final picked = node.id == _selectedId;
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Material(
-                            color: picked ? colors.softPeach : colors.stone,
-                            borderRadius: BorderRadius.circular(16),
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(16),
-                              onTap: () =>
-                                  setState(() => _selectedId = node.id),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 10,
-                                ),
-                                child: Row(
-                                  children: [
-                                    FamilyCodeFaceCircle(
-                                      name: node.name,
-                                      toneKey: node.id,
-                                      size: 40,
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(child: Text(node.name)),
-                                    if (picked)
-                                      Icon(Icons.check, color: colors.accent),
-                                  ],
-                                ),
+                        const SizedBox(height: 12),
+                        _choice(
+                          copy(ne: 'खाली नाम छान्नुहोस्', en: 'Choose an existing person'),
+                          chosen: !_besideRelative,
+                          onTap: () => setState(() {
+                            _besideRelative = false;
+                            _selectedId = null;
+                          }),
+                        ),
+                        _choice(
+                          copy(ne: 'आफन्तको छेउमा राख्नुहोस्', en: 'Beside a relative'),
+                          chosen: _besideRelative,
+                          onTap: () => setState(() {
+                            _besideRelative = true;
+                            _selectedId = null;
+                          }),
+                        ),
+                        if (_besideRelative) ...[
+                          const SizedBox(height: 8),
+                          for (final rel in FamilyCodeJoinRelation.values)
+                            _choice(
+                              rel.optionLabel(nepali: nepali),
+                              chosen: _relation == rel,
+                              onTap: () => setState(() => _relation = rel),
+                            ),
+                        ],
+                        const SizedBox(height: 12),
+                        if (list.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Text(
+                              copy(
+                                ne: 'यहाँ छान्न मिल्ने कोही भेटिएनन्।',
+                                en: 'No matching people in the tree.',
                               ),
+                              textAlign: TextAlign.center,
                             ),
                           ),
-                        );
-                      },
+                      ],
                     ),
+                  ),
+                  SliverList.builder(
+                    itemCount: list.length,
+                    itemBuilder: (context, i) {
+                      final node = list[i];
+                      return _choice(
+                        node.name,
+                        chosen: node.id == _selectedId,
+                        face: FamilyCodeFaceCircle(
+                          name: node.name,
+                          toneKey: node.id,
+                          size: 40,
+                        ),
+                        onTap: () => setState(() => _selectedId = node.id),
+                      );
+                    },
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 12),
             FamilyPrimaryButton(
               buttonKey: const Key('fcjoin-other-place-confirm'),
               label: copy(ne: 'यहाँ राख्नुहोस्', en: 'Place here'),
-              onPressed: _selectedId == null
+              onPressed: _selectedId == null || (_besideRelative && _relation == null)
                   ? null
                   : () {
                       Navigator.pop(

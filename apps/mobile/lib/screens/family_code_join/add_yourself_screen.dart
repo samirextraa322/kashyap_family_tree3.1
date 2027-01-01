@@ -34,7 +34,7 @@ class AddYourselfScreen extends StatefulWidget {
 class _AddYourselfScreenState extends State<AddYourselfScreen> {
   late final int _session;
   late FamilyCodeTreeNode _relative;
-  FamilyCodeJoinRelation _relation = FamilyCodeJoinRelation.child;
+  FamilyCodeJoinRelation? _relation;
   late final TextEditingController _name;
   bool _busy = false;
   String? _error;
@@ -86,12 +86,17 @@ class _AddYourselfScreenState extends State<AddYourselfScreen> {
       ),
     );
     if (chosen != null && _current) {
-      setState(() => _relative = chosen);
+      setState(() {
+        if (chosen.id != _relative.id) _relation = null;
+        _relative = chosen;
+      });
     }
   }
 
   Future<void> _submit() async {
     if (_busy || !_current) return;
+    final relation = _relation;
+    if (relation == null) return;
     final cleanName = _name.text.trim();
     if (cleanName.isEmpty) {
       setState(() {
@@ -111,7 +116,7 @@ class _AddYourselfScreenState extends State<AddYourselfScreen> {
       final created = await submitFamilyCodeAddSelf(
         widget.api,
         relativePersonId: _relative.id,
-        relationToRelative: _relation,
+        relationToRelative: relation,
         proposedName: cleanName,
         proposedNameLanguage: isDevanagari ? 'ne' : 'en',
       );
@@ -284,7 +289,13 @@ class _AddYourselfScreenState extends State<AddYourselfScreen> {
                                         child: Align(
                                           alignment:
                                               AlignmentDirectional.centerStart,
-                                          child: Text(
+                                          child: Row(
+                                            children: [
+                                              if (_relation == rel) ...[
+                                                Icon(Icons.check, color: colors.accent),
+                                                const SizedBox(width: 8),
+                                              ],
+                                              Expanded(child: Text(
                                             rel.optionLabel(nepali: nepali),
                                             style: theme.textTheme.titleMedium
                                                 ?.copyWith(
@@ -292,6 +303,8 @@ class _AddYourselfScreenState extends State<AddYourselfScreen> {
                                                   ? colors.accent
                                                   : colors.text,
                                             ),
+                                          )),
+                                            ],
                                           ),
                                         ),
                                       ),
@@ -356,10 +369,10 @@ class _AddYourselfScreenState extends State<AddYourselfScreen> {
                     label: _busy
                         ? copy(ne: 'पठाउँदै…', en: 'Sending…')
                         : copy(
-                            ne: 'मलाई वृक्षमा थप्नुहोस्',
-                            en: 'Add me to the tree',
+                            ne: 'व्यवस्थापकलाई अनुरोध पठाउनुहोस्',
+                            en: 'Send request to an admin',
                           ),
-                    onPressed: _busy ? null : _submit,
+                    onPressed: _busy || _relation == null ? null : _submit,
                   ),
                 ],
               ),

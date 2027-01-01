@@ -257,7 +257,7 @@ class _FindYourselfScreenState extends State<FindYourselfScreen> {
                                   cardCount: 2, showRows: true),
                             )
                           : _error != null
-                              ? Padding(
+                              ? SingleChildScrollView(
                                   padding: const EdgeInsets.all(20),
                                   child: FamilyErrorCard(
                                     message: _error!,

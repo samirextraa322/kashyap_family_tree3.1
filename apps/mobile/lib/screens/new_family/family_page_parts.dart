@@ -277,7 +277,10 @@ class FamilyLoadingBody extends StatelessWidget {
   final bool showRows;
 
   @override
-  Widget build(BuildContext context) => Column(
+  // Cut off at the bottom of a small page, never squeezed past it.
+  Widget build(BuildContext context) => SingleChildScrollView(
+      physics: const NeverScrollableScrollPhysics(),
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (var i = 0; i < cardCount; i++) ...[
@@ -289,7 +292,7 @@ class FamilyLoadingBody extends StatelessWidget {
             const LoadingRows(count: 3),
           ],
         ],
-      );
+      ));
 }
 
 /// Soft dashed circle painter for unknown-person slots (no `Border.all`).

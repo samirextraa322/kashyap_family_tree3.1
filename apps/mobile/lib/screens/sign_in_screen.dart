@@ -1056,7 +1056,11 @@ class _SignInScreenState extends State<SignInScreen>
           style: Theme.of(context).textTheme.headlineLarge,
         ),
         const SizedBox(height: 24),
-        TextFormField(
+        Text(copy(ne: 'नयाँ पासवर्ड', en: 'New password')),
+        const SizedBox(height: 6),
+        Semantics(
+          label: copy(ne: 'नयाँ पासवर्ड', en: 'New password'),
+          child: TextFormField(
           key: const Key('new-password'),
           controller: _newPassword,
           enabled: !_busy,
@@ -1068,7 +1072,6 @@ class _SignInScreenState extends State<SignInScreen>
           textInputAction: TextInputAction.done,
           onFieldSubmitted: (_) => _submit(),
           decoration: InputDecoration(
-            labelText: copy(ne: 'नयाँ पासवर्ड', en: 'New password'),
             helperText: copy(ne: 'कम्तीमा ८ अक्षर', en: 'At least 8 characters'),
             prefixIcon: Icon(
               Icons.lock_outline_rounded,
@@ -1098,6 +1101,7 @@ class _SignInScreenState extends State<SignInScreen>
             }
             return null;
           },
+        ),
         ),
       ],
     );
@@ -1162,8 +1166,8 @@ class _SignInScreenState extends State<SignInScreen>
           const SizedBox(height: 12),
           Text(
             copy(
-              ne: 'कोड आएन? अनावश्यक इमेलको बाकस (Spam) हेर्नुहोस् र माथिको ठेगाना जाँच्नुहोस्। समय सकिएपछि "कोड फेरि पठाउनुहोस्" थिच्नुहोस्। एक घण्टापछि पनि नआए आफन्त वा परिवारका व्यवस्थापकलाई भन्नुहोस्।',
-              en: 'No code? Look in Spam and check the address above. Press “Resend code” when the time ends. Still nothing after an hour? Ask a relative or the family admin for help.',
+              ne: 'कोड आएन? अनावश्यक इमेलको बाकस (Spam) हेर्नुहोस् वा इमेल बदल्नुहोस्।',
+              en: 'No code? Check Spam or change your email.',
             ),
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.bodySmall,
@@ -1206,7 +1210,7 @@ class _SignInScreenState extends State<SignInScreen>
                 ne: 'पुष्टि गर्नुहोस्',
                 en: widget.linkEmail ? 'Verify email' : 'Verify and sign in',
               ),
-            _SignInStep.choosePassword => copy(ne: 'सेभ गर्नुहोस्', en: 'Save'),
+            _SignInStep.choosePassword => copy(ne: 'पासवर्ड राख्नुहोस्', en: 'Set password'),
           };
 
     // The phone's Back goes to the page before, keeping what was typed.

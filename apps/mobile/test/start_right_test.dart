@@ -309,7 +309,8 @@ void main() {
         await tryCode(tester);
       }
       expect(find.textContaining('Five wrong tries'), findsOneWidget);
-      expect(find.textContaining('Ask a relative'), findsOneWidget);
+      // The way on is named: a new code, not a relative who cannot help.
+      expect(find.textContaining('Press “Resend code”'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });
 
