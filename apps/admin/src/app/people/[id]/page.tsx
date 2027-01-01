@@ -297,7 +297,7 @@ export default function PersonProfilePage() {
     return (
       <PageContainer aria-label="Loading person profile">
         <Skeleton className="h-10 w-64" />
-        <Skeleton className="h-10 w-96" />
+        <Skeleton className="h-10 w-96 max-w-full" />
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <Skeleton className="h-64 w-full rounded-xl" />
           <Skeleton className="h-64 w-full rounded-xl" />

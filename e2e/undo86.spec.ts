@@ -47,12 +47,15 @@ for (const width of [320, 1280]) {
       await expect(confirm).toBeDisabled();
       expect(state.writes).toBe(0);
       await page.getByLabel('Reason for bringing back').fill('Fictional archive corrected');
+      // The page is never wider than the screen, not even while it loads again.
+      await page.evaluate(() => { const w = window as unknown as { widest: number }; w.widest = 0;
+        const look = () => { w.widest = Math.max(w.widest, document.documentElement.scrollWidth - innerWidth); requestAnimationFrame(look); }; look(); });
       await confirm.focus(); await page.keyboard.press('Enter');
       await expect(dialog.getByRole('status')).toHaveText('This person is back.');
       expect(state.writes).toBe(1);
       await dialog.getByRole('button', { name: 'Done', exact: true }).click();
       await expect(page.getByText('Archived', { exact: true })).toHaveCount(0);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      expect(await page.evaluate(() => (window as unknown as { widest: number }).widest)).toBeLessThanOrEqual(0);
     });
     test('UNDO-86-E02 lost successful reply checks without a second write; a failed check stays blocked', async ({ page }) => {
       const state = await setup(page); state.reply = 'lost';

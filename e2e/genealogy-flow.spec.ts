@@ -90,7 +90,7 @@ test.describe('End-to-End Genealogy, Tree & Duplicate Governance Flow (Milestone
     await expect(warningBox).toBeVisible({ timeout: 10000 });
 
     // Assert override checkbox is rendered
-    const overrideCheckbox = page.locator('input[type="checkbox"]');
+    const overrideCheckbox = page.getByRole('checkbox', { name: 'I confirm this is a different' });
     await expect(overrideCheckbox).toBeVisible();
 
     // Explicitly toggle allowDuplicateOverride checkbox

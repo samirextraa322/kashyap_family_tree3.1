@@ -33,6 +33,6 @@ describe('Tier2 correction durable intent',()=>{
   expect(notificationCategoryEnabled(action,{})).toBe(true);
   const dispatcher=new NotificationDispatcherService({} as any);
   const message=(dispatcher as any).formatNotificationMessage(action,{new_value:{notes:'Private fictional correction'}});
-  expect(message).toContain('Correction requested');expect(message).toContain('संशोधन');expect(message).not.toContain('Private fictional correction');
+  expect(message).toContain('Correction requested');expect(message).toContain('सच्याउनुपर्छ');expect(message).not.toContain('Private fictional correction');
  });
 });
