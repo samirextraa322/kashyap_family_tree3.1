@@ -1,3 +1,4 @@
+import { expectCalendarListParity } from './helpers/calendar-list-parity';
 import { CalendarRecurrenceService } from '../src/modules/calendar/calendar-recurrence.service';
 import { MediaStorageService } from '../src/media/media-storage.service';
 import { ChatAttachmentsService } from '../src/modules/chat/chat-attachments.service';
@@ -104,6 +105,7 @@ describe('T07-T09 family jobs and personal pair chats',()=>{
      await t.db.query('INSERT INTO event_invitations(event_id,invited_user_id) VALUES($1,$2)',[event,user]);
      expect((await t.f.app.get(CommunityService).visiblePost(post,actor)).id).toBe(post);
      expect((await t.f.app.get(CalendarService).getEvent(event,actor)).id).toBe(event);
+     expect((await expectCalendarListParity(t.f.app.get(CalendarService),actor)).map(e=>e.id)).toContain(event);
      const http=(url:string)=>request(t.f.app.getHttpServer()).get(url).set('Authorization',`Bearer ${home.who.token}`).set('x-family-id',home.family);
      await http(`/community/posts/${post}`).expect(200);await http(`/calendar/events/${event}`).expect(200);
      expect(JSON.stringify(await t.f.app.get(CommunityService).feedPosts(actor,{q:'Fictional connected'}))).toContain(post);
@@ -117,6 +119,7 @@ describe('T07-T09 family jobs and personal pair chats',()=>{
      const source=(await t.db.query('SELECT * FROM calendar_events WHERE id=$1',[event])).rows[0];
      const guest=side?home.who:guestA;
      await t.db.query('INSERT INTO event_invitations(event_id,invited_user_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[event,guest.userId]);
+     await scoped(home.family,async guestActor=>expect((await expectCalendarListParity(t.f.app.get(CalendarService),guestActor)).map(e=>e.id)).toContain(event),guest.userId);
      const outbox=await runFamilyJob(remote.family,()=>t.db.transaction(tx=>t.f.app.get(CalendarDeliveryService).recordNotice(source,'CALENDAR_EVENT_REMINDER_DUE',remote.who.userId,tx,guest.userId)));
      expect((await t.db.query('SELECT user_id FROM calendar_notification_recipients WHERE outbox_id=$1',[outbox])).rows.map(r=>r.user_id)).toEqual([guest.userId]);
      await t.db.query("UPDATE family_connections SET status='UNDONE' WHERE family_a=$1 AND family_b=$2",[a.family,b.family]);
@@ -186,6 +189,7 @@ describe('T07-T09 family jobs and personal pair chats',()=>{
    expect(await service.materializeDue()).toBeGreaterThanOrEqual(2);expect(await service.materializeDue()).toBe(0);
    const events=(await t.db.query<{family_id:string}>("SELECT family_id FROM calendar_events WHERE recurrence_rule_id=ANY($1::uuid[]) AND starts_at>NOW()",[rules])).rows;
    expect(new Set(events.map(e=>e.family_id))).toEqual(new Set([a.family,b.family]));
+   for(const family of [a.family,b.family])await scoped(family,actor=>expectCalendarListParity(t.f.app.get(CalendarService),actor));
  });
  it('T07/T09 shraddha jobs resolve each local place without copying dates or text',async()=>{
    const at=new Date('2027-01-01T03:00:00Z'),day='2027-01-02',bsYear=adToBs(new Date(`${day}T06:15:00Z`))?.year;

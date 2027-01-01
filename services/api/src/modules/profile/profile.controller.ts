@@ -10,12 +10,14 @@ import {
   Put,
   Delete,
   Body,
+  Optional,
   Param,
   Query,
   Res,
   UseGuards,
   ForbiddenException,
 } from '@nestjs/common';
+import { AccountRateLimiterService } from '../../redis/redis.module';
 import { Response } from 'express';
 import {
   UpdateProfileDto,
@@ -35,7 +37,7 @@ import { OptionalJwtAuthGuard } from '../auth/guards/optional-jwt-auth.guard';
 
 @Controller(['me', 'profile'])
 export class ProfileController {
-  constructor(private readonly profileService: ProfileService, private readonly policies:PolicyAcknowledgementService, private readonly exports:ProfileExportService) {}
+  constructor(private readonly profileService: ProfileService, private readonly policies:PolicyAcknowledgementService, private readonly exports:ProfileExportService, @Optional() private readonly rateLimiter?:AccountRateLimiterService) {}
 
   @Get('policies')
   @Header('Cache-Control','private, no-store')
@@ -82,7 +84,10 @@ export class ProfileController {
   @Post('claim-evidence')
   @Header('Cache-Control','private, no-store')
   @UseGuards(JwtAuthGuard)
-  uploadClaimEvidence(@CurrentUser() user:AuthenticatedUser,@Body() body:any){return this.profileService.uploadClaimEvidence(user.id,body);}
+  async uploadClaimEvidence(@CurrentUser() user:AuthenticatedUser,@Body() body:any){
+    const work = () => this.profileService.uploadClaimEvidence(user.id,body);
+    return (this.rateLimiter ? this.rateLimiter.run('uploads', user.id, work) : work());
+  }
 
   @Post('photo')
   @UseGuards(JwtAuthGuard)
@@ -91,7 +96,8 @@ export class ProfileController {
     @Body() body: { mimeType: string; dataBase64: string; crop?: unknown },
   ) {
     allowedFields(body,['mimeType','dataBase64','crop']);
-    return this.profileService.uploadPhoto(user.id, body.mimeType, body.dataBase64, body.crop);
+    const work = () => this.profileService.uploadPhoto(user.id, body.mimeType, body.dataBase64, body.crop);
+    return (this.rateLimiter ? this.rateLimiter.run('uploads', user.id, work) : work());
   }
 
   @Get('media/:assetId/processing')

@@ -155,8 +155,8 @@ export class MigrationService implements OnModuleInit {
               await dedicatedClient.query('ROLLBACK');
             } catch { /* rollback is best effort */ }
           }
-          this.logger.error(`Migration ${file} failed: ${err.message}`, err.stack);
-          throw new Error(`Migration ${file} failed: ${err.message}`);
+          this.logger.error(`MIGRATION_APPLY_FAILED file=${file}`);
+          throw new Error(`MIGRATION_APPLY_FAILED file=${file}`);
         }
       }
 
@@ -166,8 +166,8 @@ export class MigrationService implements OnModuleInit {
         try {
           await dedicatedClient.query('SELECT pg_advisory_unlock($1)', [MIGRATION_LOCK_ID]);
           this.logger.log('Released PostgreSQL advisory lock for migration execution.');
-        } catch (unlockErr) {
-          this.logger.error(`Failed to release advisory lock: ${unlockErr.message}`);
+        } catch {
+          this.logger.error('MIGRATION_LOCK_RELEASE_FAILED');
         } finally {
           dedicatedClient.release();
         }

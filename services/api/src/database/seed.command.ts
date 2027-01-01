@@ -273,7 +273,7 @@ async function seedDevelopmentDatabase() {
   }
 }
 
-seedDevelopmentDatabase().catch((err) => {
-  console.error('Seeding failed:', err);
+seedDevelopmentDatabase().catch(() => {
+  console.error('SEED_COMMAND_FAILED');
   process.exit(1);
 });

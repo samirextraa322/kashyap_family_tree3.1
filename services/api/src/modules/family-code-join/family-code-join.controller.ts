@@ -4,6 +4,7 @@ import {
   Get,
   Header,
   HttpCode,
+  Optional,
   Param,
   Post,
   Query,
@@ -11,6 +12,7 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
+import { AccountRateLimiterService, AccountRateLimitException } from '../../redis/redis.module';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
@@ -32,7 +34,7 @@ class FamilyCodeJoinSwitchGuard {
 @Controller('family-code-join')
 @UseGuards(FamilyCodeJoinSwitchGuard, JwtAuthGuard)
 export class FamilyCodeJoinController {
-  constructor(private readonly service: FamilyCodeJoinService) {}
+  constructor(private readonly service: FamilyCodeJoinService, @Optional() private readonly rateLimiter?: AccountRateLimiterService) {}
 
   // --- Stage 0: code entered, nothing chosen ---
 
@@ -70,8 +72,9 @@ export class FamilyCodeJoinController {
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'Pick a free person or add yourself next to a relative (Stage 1)' })
-  submitRequest(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
-    return this.service.submitRequest(user, body);
+  async submitRequest(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
+    const work = () => this.service.submitRequest(user, body);
+    return (this.rateLimiter ? this.rateLimiter.run('invitesAndJoins', user.id, work) : work());
   }
 
   @Get('me')
@@ -155,12 +158,17 @@ export class FamilyCodeJoinController {
   @HttpCode(200)
   @Throttle({ default: { limit: 30, ttl: 60000 } })
   @Header('Cache-Control', 'private, no-store')
-  sendChat(
+  async sendChat(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
     @Body() body: unknown,
   ) {
-    return this.service.sendChat(user, id, body);
+    let quotaError: AccountRateLimitException | undefined;
+    try { await this.rateLimiter?.consume('chatMessages', user.id); } catch (error: unknown) {
+      if (!(error instanceof AccountRateLimitException)) throw error;
+      quotaError = error;
+    }
+    return this.service.sendChat(user, id, body, quotaError);
   }
 
   @Post('requests/:id/chat/block')
@@ -236,12 +244,17 @@ export class FamilyCodeJoinController {
   @HttpCode(200)
   @Throttle({ default: { limit: 30, ttl: 60000 } })
   @Header('Cache-Control', 'private, no-store')
-  adminSendChat(
+  async adminSendChat(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
     @Body() body: unknown,
   ) {
-    return this.service.adminSendChat(user, id, body);
+    let quotaError: AccountRateLimitException | undefined;
+    try { await this.rateLimiter?.consume('chatMessages', user.id); } catch (error: unknown) {
+      if (!(error instanceof AccountRateLimitException)) throw error;
+      quotaError = error;
+    }
+    return this.service.adminSendChat(user, id, body, quotaError);
   }
 
   @Post('admin/requests/:id/chat/block')

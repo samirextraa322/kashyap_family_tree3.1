@@ -1,7 +1,8 @@
+import { familiesConnectEnabled } from '../../platform/config/families-connect';
 import { pureRequestRead, requestPrivateBranches, requestRead } from '../request-query-budget';
 import { accountPersonSql, selectedFamilySql, requestPlace } from '../../common/family/request-place';
 import { Role } from '@kashyap/contracts';
-import { accountsOfPersonsSql, blockedBetweenSql, connectedPeople } from './family-door';
+import { accountsOfPersonsSql, blockedBetweenSql, connectedPeople, connectedPeopleSql } from './family-door';
 
 /**
  * Family branches (docs/20-Many-Families-Plan.md, "Branches"): who belongs to a branch, and whom a private branch
@@ -165,10 +166,7 @@ export async function branchHidden(db: Queryable, accountId: string | null | und
 async function readBranchHidden(db: Queryable, accountId: string | null | undefined, anyPrivate?: boolean): Promise<BranchHidden> {
   if (!(anyPrivate ?? (await anyPrivateBranch(db)))) return NOTHING;
   const found = (await pureRequestRead(() => db.query(
-    `WITH gone AS MATERIALIZED (${hiddenPersonsSql('$1::uuid')})
-     SELECT person_id AS id, FALSE AS account FROM gone
-     UNION SELECT account_id, TRUE FROM family_memberships WHERE person_id IN (SELECT person_id FROM gone)
-     UNION SELECT u.id, TRUE FROM user_accounts u WHERE ${accountPersonSql('u')} IN (SELECT person_id FROM gone)`,
+    branchHiddenRowsSql('$1::uuid'),
     [accountId || null],
   ))) as { rows: Array<{ id: string; account: boolean }> };
   if (!found.rows.length) return NOTHING;
@@ -176,8 +174,7 @@ async function readBranchHidden(db: Queryable, accountId: string | null | undefi
   const open = new Set((await connectedPeople(db, accountId)).keys());
   if (open.size) {
     const theirs = (await db.query(
-      `SELECT claimed_user_id AS id FROM persons WHERE id = ANY($1::uuid[]) AND claimed_user_id IS NOT NULL
-       UNION SELECT account_id FROM family_memberships WHERE person_id = ANY($1::uuid[])`, [[...open]])) as { rows: Array<{ id: string }> };
+      connectedAccountsSql('$1::uuid[]'), [[...open]])) as { rows: Array<{ id: string }> };
     for (const row of theirs.rows) open.add(row.id);
   }
   return {
@@ -353,3 +350,27 @@ export async function asBranchReviewer<T extends {
       { role: Role.BRANCH_ADMIN, branchId: request.recordsBranch, familyId: request.familyId }],
   };
 }
+
+/** Set projection of branchHidden's exact hidden-person and connected-household rules.
+ * No authority is retained beyond this statement. The account expression is internal SQL. */
+export function branchHiddenSql(account: string): string {
+  const connected = familiesConnectEnabled() ? connectedPeopleSql(account) :
+    'SELECT NULL::uuid AS person_id WHERE FALSE';
+  return `WITH found AS MATERIALIZED (SELECT * FROM (${branchHiddenRowsSql(account)}) hidden
+      WHERE EXISTS(SELECT 1 FROM family_branches WHERE is_private)),
+    connected AS MATERIALIZED (${connected}),
+    open AS MATERIALIZED (
+      SELECT person_id AS id FROM connected
+      UNION ${connectedAccountsSql('ARRAY(SELECT person_id FROM connected)')})
+    SELECT ARRAY(SELECT id FROM found WHERE NOT account AND id NOT IN (SELECT id FROM open)) AS persons,
+      ARRAY(SELECT id FROM found WHERE account AND id<>${account} AND id NOT IN (SELECT id FROM open)) AS accounts`;
+}
+
+/** Canonical hidden Person/account identity projection for scalar and bulk readers. */
+const branchHiddenRowsSql = (account:string) => `WITH gone AS MATERIALIZED (${hiddenPersonsSql(account)})
+     SELECT person_id AS id, FALSE AS account FROM gone
+     UNION SELECT account_id, TRUE FROM family_memberships WHERE person_id IN (SELECT person_id FROM gone)
+     UNION SELECT u.id, TRUE FROM user_accounts u WHERE ${accountPersonSql('u')} IN (SELECT person_id FROM gone)`;
+
+const connectedAccountsSql = (ids:string) => `SELECT claimed_user_id AS id FROM persons WHERE id = ANY(${ids}) AND claimed_user_id IS NOT NULL
+       UNION SELECT account_id FROM family_memberships WHERE person_id = ANY(${ids})`;

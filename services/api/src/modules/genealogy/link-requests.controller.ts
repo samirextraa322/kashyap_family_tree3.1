@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Header, HttpCode, Param, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Optional, Param, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
+import { AccountRateLimiterService } from '../../redis/redis.module';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { IsIn, IsOptional, IsString } from 'class-validator';
 import type { Request, Response } from 'express';
@@ -31,7 +32,7 @@ function extractIdempotencyKey(req: Request): string | undefined {
 @UseGuards(JwtAuthGuard)
 @ApiBearerAuth()
 export class LinkRequestsController {
-  constructor(private readonly linkService: LinkService) {}
+  constructor(private readonly linkService: LinkService, @Optional() private readonly rateLimiter?: AccountRateLimiterService) {}
 
   @Post()
   @Header('Cache-Control', 'private, no-store')
@@ -44,7 +45,8 @@ export class LinkRequestsController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<LinkRequestDto> {
     try {
-      return await this.linkService.propose(user, body, extractIdempotencyKey(req));
+      const work = () => this.linkService.propose(user, body, extractIdempotencyKey(req));
+      return await (this.rateLimiter ? this.rateLimiter.run('invitesAndJoins', user.id, work) : work());
     } catch (error) {
       if (error instanceof LinkRequestRateLimitException) {
         res.setHeader('Retry-After', String(error.retryAfterSeconds));

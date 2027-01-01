@@ -1,3 +1,5 @@
+import { expectCalendarListParity } from './helpers/calendar-list-parity';
+import { CalendarService } from '../src/modules/calendar/calendar.service';
 import { Test } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -54,6 +56,7 @@ describe('Approved private Gregorian annual reminders (real PostgreSQL/HTTP)',()
  it('materializes approved future occurrences exactly once across concurrent workers',async()=>{
   const {r}=await approved();await Promise.all([service.materializeDue(),service.materializeDue()]);await db.query('UPDATE calendar_recurrence_rules SET next_check_at=NOW() WHERE id=$1',[r.id]);await service.materializeDue();
   const events=(await db.query('SELECT * FROM calendar_events WHERE recurrence_rule_id=$1',[r.id])).rows;expect(events.length).toBeGreaterThan(0);expect(new Set(events.map(e=>e.recurrence_year)).size).toBe(events.length);
+  await expectCalendarListParity(app.get(CalendarService),{id:owner.id,roles:[Role.SUPER_ADMIN],branchIds:[],roleAssignments:[],phoneNumber:'',sessionId:''});
   for(const e of events){expect(e.audience_scope).toBe('PRIVATE');expect(e.title).toBe('Private annual reminder');await request(app.getHttpServer()).get(`/calendar/events/${e.id}`).set(auth()).expect(200);await request(app.getHttpServer()).get(`/calendar/events/${e.id}`).set(auth(reviewer)).expect(404);await request(app.getHttpServer()).patch(`/calendar/events/${e.id}`).set(auth()).send({version:1,title:'Share source'}).expect(409);await propose({id:e.id,version:1}).expect(400);}
  });
  it('does not generate reminders before a future source event or duplicate its original year',async()=>{

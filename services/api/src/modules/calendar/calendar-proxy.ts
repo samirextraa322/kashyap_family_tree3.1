@@ -247,34 +247,13 @@ export async function loadProxyViewerContext(
       roles: string[];
       assignments: Array<{ role: Role; branchId: string | null }>;
     }>(
-      `SELECT ${accountPersonSql('u')} AS person_id,
-         ${selectedAccountRolesSql('u.id') ?? 'COALESCE(ARRAY(SELECT role FROM user_roles WHERE user_id=u.id), ARRAY[]::text[])'} AS roles,
-         COALESCE(ARRAY(SELECT jsonb_build_object('role', role, 'branchId', branch_id) FROM user_roles WHERE user_id=u.id${selectedRoleSql('user_roles')}), ARRAY[]::jsonb[]) AS assignments
-       FROM user_accounts u
-       WHERE u.id=$1 AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL`,
+      proxyViewerSql(),
       [userId],
       client,
     )
   ).rows[0];
   if (!row) return undefined;
-  const roles = row.roles as Role[];
-  const roleAssignments = row.assignments.map((a) => ({
-    role: a.role,
-    branchId: a.branchId,
-  }));
-  const branchIds = roleAssignments
-    .map((a) => a.branchId)
-    .filter((b): b is string => Boolean(b));
-  const base: ViewerContext = {
-    userId,
-    personId: row.person_id ?? undefined,
-    roles,
-    roleAssignments,
-    branchId: branchIds[0],
-    branchIds,
-    isVerifiedMember: roles.some((r) => !['GUEST', 'REGISTERED_USER'].includes(r)),
-  };
-  return circles ? circles.withCircles(base, client) : base;
+  return proxyViewerOf(row, userId, circles, client);
 }
 
 /**
@@ -293,10 +272,11 @@ export async function loadProxyTargetsForEvents(params: {
   privacy: PrivacyEngineService;
   circles?: FamilyCirclesService;
   client?: PoolClient;
+  preloaded?: { candidates: ProxyCandidateRow[]; viewer: ViewerContext | undefined; names: Map<string, DualNames> };
 }): Promise<LoadedEventProxyContext> {
   const { executor, events, userId, privacy, circles, client } = params;
-  let cachedViewer: ViewerContext | undefined;
-  let viewerLoaded = false;
+  let cachedViewer = params.preloaded?.viewer;
+  let viewerLoaded = params.preloaded !== undefined;
 
   const loadViewer = async (): Promise<ViewerContext | undefined> => {
     if (!viewerLoaded) {
@@ -317,54 +297,9 @@ export async function loadProxyTargetsForEvents(params: {
     return { answerForByEvent, loadViewer, isVisible };
   }
 
-  const candidateRows = (
+  const candidateRows = params.preloaded?.candidates ?? (
     await executor.query<ProxyCandidateRow>(
-      `SELECT DISTINCT ON (e.id, p.id)
-         e.id AS "eventId",
-         p.id,
-         p.branch_id,
-         p.living_status,
-         p.birth_date_ad,
-         p.birth_date_bs,
-         p.birth_year_bs,
-         p.is_minor_protected,
-         p.is_archived,
-         p.profile_visibility,
-         p.claimed_user_id,
-         i.rsvp_status AS "response",
-         i.proxy_by AS "proxyBy",
-         ${accountPersonSql('pu')} AS "proxyByPersonId",
-         pp.id AS "pp_id",
-         pp.branch_id AS "pp_branch_id",
-         pp.living_status AS "pp_living_status",
-         pp.birth_date_ad AS "pp_birth_date_ad",
-         pp.birth_date_bs AS "pp_birth_date_bs",
-         pp.birth_year_bs AS "pp_birth_year_bs",
-         pp.is_minor_protected AS "pp_is_minor_protected",
-         pp.is_archived AS "pp_is_archived",
-         pp.profile_visibility AS "pp_profile_visibility",
-         pp.claimed_user_id AS "pp_claimed_user_id",
-         (${accountPersonSql('u')} IS NOT NULL AND ${accountPersonSql('u')} <> p.id AND ${proxyRelationshipSql('p.id', accountPersonSql('u'))}) AS "isCloseRelative"
-       FROM calendar_events e
-       JOIN user_accounts u ON u.id = $2
-       JOIN event_invitations i ON i.event_id = e.id AND i.revoked_at IS NULL
-       LEFT JOIN user_accounts iu ON iu.id = i.invited_user_id
-       JOIN persons p ON p.id = COALESCE(i.invited_person_id, ${accountPersonSql('iu')})
-       LEFT JOIN user_accounts pu ON pu.id = i.proxy_by
-       LEFT JOIN persons pp ON pp.id = ${accountPersonSql('pu')}
-       WHERE e.id = ANY($1::uuid[])
-         AND u.is_active = TRUE AND u.is_suspended = FALSE AND u.deleted_at IS NULL
-         AND p.is_archived = FALSE
-         AND (${accountPersonSql('u')} IS NULL OR p.id <> ${accountPersonSql('u')})
-         AND ${notDeceasedSql('p')}
-         AND NOT ${activeAccountExistsSql('p')}
-         AND ${canProxyForInviteeSql({
-           eventAlias: 'e',
-           actorIdParam: 'u.id',
-           actorPersonParam: accountPersonSql('u'),
-           personExpr: 'p.id',
-         })}
-       ORDER BY e.id, p.id, (i.invited_person_id = p.id) DESC, i.updated_at DESC`,
+      proxyCandidatesSql(),
       [eligibleEventIds, userId],
       client,
     )
@@ -392,7 +327,7 @@ export async function loadProxyTargetsForEvents(params: {
     }
   }
 
-  const namesMap = await loadDualNamesMap(executor, nameIds, client);
+  const namesMap = params.preloaded?.names ?? await loadDualNamesMap(executor, nameIds, client);
   const byEvent = new Map<string, CalendarRsvpProxyTargetDto[]>();
 
   for (const row of visibleRows) {
@@ -447,4 +382,82 @@ export async function loadProxyTargetsForEvents(params: {
   }
 
   return { answerForByEvent, loadViewer, isVisible };
+}
+
+/** Shared projection for event-page and calendar-page proxy targets. */
+export const proxyCandidatesSql = () => `SELECT DISTINCT ON (e.id, p.id)
+         e.id AS "eventId",
+         p.id,
+         p.branch_id,
+         p.living_status,
+         p.birth_date_ad,
+         p.birth_date_bs,
+         p.birth_year_bs,
+         p.is_minor_protected,
+         p.is_archived,
+         p.profile_visibility,
+         p.claimed_user_id,
+         i.rsvp_status AS "response",
+         i.proxy_by AS "proxyBy",
+         ${accountPersonSql('pu')} AS "proxyByPersonId",
+         pp.id AS "pp_id",
+         pp.branch_id AS "pp_branch_id",
+         pp.living_status AS "pp_living_status",
+         pp.birth_date_ad AS "pp_birth_date_ad",
+         pp.birth_date_bs AS "pp_birth_date_bs",
+         pp.birth_year_bs AS "pp_birth_year_bs",
+         pp.is_minor_protected AS "pp_is_minor_protected",
+         pp.is_archived AS "pp_is_archived",
+         pp.profile_visibility AS "pp_profile_visibility",
+         pp.claimed_user_id AS "pp_claimed_user_id",
+         (${accountPersonSql('u')} IS NOT NULL AND ${accountPersonSql('u')} <> p.id AND ${proxyRelationshipSql('p.id', accountPersonSql('u'))}) AS "isCloseRelative"
+       FROM calendar_events e
+       JOIN user_accounts u ON u.id = $2
+       JOIN event_invitations i ON i.event_id = e.id AND i.revoked_at IS NULL
+       LEFT JOIN user_accounts iu ON iu.id = i.invited_user_id
+       JOIN persons p ON p.id = COALESCE(i.invited_person_id, ${accountPersonSql('iu')})
+       LEFT JOIN user_accounts pu ON pu.id = i.proxy_by
+       LEFT JOIN persons pp ON pp.id = ${accountPersonSql('pu')}
+       WHERE e.id = ANY($1::uuid[])
+         AND u.is_active = TRUE AND u.is_suspended = FALSE AND u.deleted_at IS NULL
+         AND p.is_archived = FALSE
+         AND (${accountPersonSql('u')} IS NULL OR p.id <> ${accountPersonSql('u')})
+         AND ${notDeceasedSql('p')}
+         AND NOT ${activeAccountExistsSql('p')}
+         AND ${canProxyForInviteeSql({
+           eventAlias: 'e',
+           actorIdParam: 'u.id',
+           actorPersonParam: accountPersonSql('u'),
+           personExpr: 'p.id',
+         })}
+       ORDER BY e.id, p.id, (i.invited_person_id = p.id) DESC, i.updated_at DESC`;
+
+export const proxyViewerSql = () => `SELECT ${accountPersonSql('u')} AS person_id,
+         ${selectedAccountRolesSql('u.id') ?? 'COALESCE(ARRAY(SELECT role FROM user_roles WHERE user_id=u.id), ARRAY[]::text[])'} AS roles,
+         COALESCE(ARRAY(SELECT jsonb_build_object('role', role, 'branchId', branch_id) FROM user_roles WHERE user_id=u.id${selectedRoleSql('user_roles')}), ARRAY[]::jsonb[]) AS assignments
+       FROM user_accounts u
+       WHERE u.id=$1 AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL`;
+
+export async function proxyViewerOf(
+  row: {person_id: string | null; roles: string[]; assignments: Array<{role: Role; branchId: string | null}>},
+  userId: string, circles?: FamilyCirclesService, client?: PoolClient,
+): Promise<ViewerContext> {
+  const roles = row.roles as Role[];
+  const roleAssignments = row.assignments.map((a) => ({
+    role: a.role,
+    branchId: a.branchId,
+  }));
+  const branchIds = roleAssignments
+    .map((a) => a.branchId)
+    .filter((b): b is string => Boolean(b));
+  const base: ViewerContext = {
+    userId,
+    personId: row.person_id ?? undefined,
+    roles,
+    roleAssignments,
+    branchId: branchIds[0],
+    branchIds,
+    isVerifiedMember: roles.some((r) => !['GUEST', 'REGISTERED_USER'].includes(r)),
+  };
+  return circles ? circles.withCircles(base, client) : base;
 }

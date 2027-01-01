@@ -30,6 +30,7 @@ import { EventPhotosService } from './event-photos.service';
 import { CurrentUser, AuthenticatedUser } from '../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AnalyticsService } from '../analytics';
+import { AccountRateLimiterService } from '../../redis/redis.module';
 
 function normalizeCalendarEntry(entry: string | undefined, fallback: AnalyticsCalendarEntry): AnalyticsCalendarEntry {
   if (entry === 'home_header' || entry === 'deep_link' || entry === 'tab') return entry;
@@ -44,6 +45,7 @@ export class CalendarController {
     private readonly eventPhotos: EventPhotosService,
     private readonly contentReports: ContentReportsService,
     @Optional() private readonly analytics?: AnalyticsService,
+    @Optional() private readonly rateLimiter?: AccountRateLimiterService,
   ) {}
 
   @Post(['', 'events'])
@@ -168,12 +170,13 @@ export class CalendarController {
 
   @Post('events/:id/photos')
   @Header('Cache-Control', 'private, no-store')
-  uploadEventPhoto(
+  async uploadEventPhoto(
     @Param('id') id: string,
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: unknown,
   ) {
-    return this.eventPhotos.upload(id, user, body);
+    const work = () => this.eventPhotos.upload(id, user, body);
+    return (this.rateLimiter ? this.rateLimiter.run('uploads', user.id, work) : work());
   }
 
   @Get('events/:id/photos/:photoId')

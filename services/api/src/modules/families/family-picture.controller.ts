@@ -1,17 +1,19 @@
-import { Body, Controller, Delete, Get, Header, Param, Post, Query, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Optional, Param, Post, Query, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
 import { AuthenticatedUser, CurrentUser, JwtAuthGuard } from '../auth';
 import { ProfileService } from '../profile';
+import { AccountRateLimiterService } from '../../redis/redis.module';
 
 /** Family pictures also work for the single-family app; no several/start switch. */
 @Controller('families/:familyId/picture')
 @UseGuards(JwtAuthGuard)
 export class FamilyPictureController {
-  constructor(private readonly profile: ProfileService) {}
+  constructor(private readonly profile: ProfileService, @Optional() private readonly rateLimiter?: AccountRateLimiterService) {}
   @Post()
   @Header('Cache-Control','private, no-store')
-  upload(@CurrentUser() user:AuthenticatedUser,@Param('familyId') id:string,@Body() body:unknown) {
-    return this.profile.uploadFamilyPicture(user.id,id,body);
+  async upload(@CurrentUser() user:AuthenticatedUser,@Param('familyId') id:string,@Body() body:unknown) {
+    const work = () => this.profile.uploadFamilyPicture(user.id,id,body);
+    return (this.rateLimiter ? this.rateLimiter.run('uploads', user.id, work) : work());
   }
   @Delete()
   @Header('Cache-Control','private, no-store')

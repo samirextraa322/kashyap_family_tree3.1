@@ -272,7 +272,7 @@ test.describe('End-to-End Browser Session Flow (Milestone 2)', () => {
     // Commit the reload before waiting for the app's redirect. An already-started
     // redirect can interrupt reload; only that navigation race is recoverable.
     await page.reload({ waitUntil: 'commit' }).catch(async (error: unknown) => {
-      if (!(error instanceof Error) || !/interrupted by another navigation|ERR_ABORTED/.test(error.message)) throw error;
+      if (!(error instanceof Error) || !/interrupted by another navigation|ERR_ABORTED|Not attached to an active page/.test(error.message)) throw error;
       await expect(page).toHaveURL(url => url.pathname === '/login');
     });
     await expect(page).toHaveURL(url => url.pathname === '/login');

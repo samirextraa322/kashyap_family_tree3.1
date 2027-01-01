@@ -1,4 +1,5 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Optional, Param, Post, Query, Res, UseGuards } from '@nestjs/common';
+import { AccountRateLimiterService } from '../../../redis/redis.module';
 import { Throttle } from '@nestjs/throttler';
 import { Response } from 'express';
 import { CurrentUser, AuthenticatedUser } from '../decorators/current-user.decorator';
@@ -15,7 +16,7 @@ import { AccessInvitesService, InviteQuotaExceededException } from './access-inv
 @Controller('auth/access-invites')
 @UseGuards(JwtAuthGuard)
 export class AccessInvitesController {
-  constructor(private readonly invites: AccessInvitesService) {}
+  constructor(private readonly invites: AccessInvitesService, @Optional() private readonly rateLimiter?: AccountRateLimiterService) {}
 
   @Post()
   // Tests drive many requests from 127.0.0.1; mirror AppConfig's test exemption while keeping 20/min in runtime.
@@ -26,7 +27,8 @@ export class AccessInvitesController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<AccessInviteReceiptDto> {
     try {
-      return await this.invites.issue(actor, body);
+      const work = () => this.invites.issue(actor, body);
+      return await (this.rateLimiter ? this.rateLimiter.run('invitesAndJoins', actor.id, work) : work());
     } catch (error) {
       if (error instanceof InviteQuotaExceededException) {
         res.setHeader('Retry-After', String(error.retryAfterSeconds));

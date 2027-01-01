@@ -25,8 +25,8 @@ export class NameKeyBackfillService implements OnModuleInit, OnApplicationBootst
     this.timer = setInterval(() => {
       if (this.running) return;
       this.running = this.tick()
-        .catch((err: unknown) => {
-          this.logger.error(`Name key backfill tick failed: ${err instanceof Error ? err.message : 'unknown error'}`);
+        .catch(() => {
+          this.logger.error('NAME_KEY_BACKFILL_TICK_FAILED');
           return 0;
         })
         .finally(() => {
@@ -38,8 +38,8 @@ export class NameKeyBackfillService implements OnModuleInit, OnApplicationBootst
 
   onApplicationBootstrap(): void {
     if (process.env.NODE_ENV === 'test' || !runsBackgroundJobs() || this.db.getIsMemoryDb()) return;
-    void this.backfillAll().catch((err: unknown) =>
-      this.logger.error(`Name key backfill failed: ${err instanceof Error ? err.message : 'unknown error'}`),
+    void this.backfillAll().catch(() =>
+      this.logger.error('NAME_KEY_BACKFILL_FAILED'),
     );
   }
 

@@ -1,5 +1,5 @@
 {
-  "off /calendar/events": 11,
+  "off /calendar/events": 6,
   "off /families/mine": 5,
   "off /community/posts": 8,
   "off /profile/me": 4,
@@ -8,7 +8,7 @@
   "off /capabilities": 2,
   "off /fictional-missing": 0,
   "off POST /auth/email/password/login": 17,
-  "on /calendar/events": 11,
+  "on /calendar/events": 6,
   "on /families/mine": 6,
   "on /community/posts": 8,
   "on /profile/me": 5,

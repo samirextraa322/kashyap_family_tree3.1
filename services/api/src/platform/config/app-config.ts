@@ -67,6 +67,23 @@ const schema = z.object({
   NOTIFICATION_BACKLOG_INTERVAL_MS: int(0, 5_000).optional(),
   THROTTLE_LIMIT: int(1, 1_000_000).optional(),
   THROTTLE_TTL_MS: int(1_000, 3_600_000).optional(),
+  REDIS_KEY_PREFIX: z.string().trim().optional().refine(v => v === undefined || v === '' || /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/.test(v),
+    'must be 1-64 characters using letters, numbers, dot, underscore, colon or hyphen'),
+  RL_UPLOADS_LIMIT: int(1, 100_000).optional(),
+  RL_UPLOADS_WINDOW_SECONDS: int(10, 86_400).optional(),
+  RL_POSTS_LIMIT: int(1, 100_000).optional(),
+  RL_POSTS_WINDOW_SECONDS: int(10, 86_400).optional(),
+  RL_COMMENTS_LIMIT: int(1, 100_000).optional(),
+  RL_COMMENTS_WINDOW_SECONDS: int(10, 86_400).optional(),
+  RL_CHAT_MESSAGES_LIMIT: int(1, 100_000).optional(),
+  RL_CHAT_MESSAGES_WINDOW_SECONDS: int(10, 86_400).optional(),
+  RL_CHAT_SIGNALS_LIMIT: int(1, 100_000).optional(),
+  RL_CHAT_SIGNALS_WINDOW_SECONDS: int(10, 86_400).optional(),
+  RL_CHAT_GROUPS_LIMIT: int(1, 100_000).optional(),
+  RL_CHAT_GROUPS_WINDOW_SECONDS: int(10, 86_400).optional(),
+  RL_INVITES_LIMIT: int(1, 100_000).optional(),
+  RL_INVITES_WINDOW_SECONDS: int(10, 86_400).optional(),
+  RL_CHAT_SOCKETS_LIMIT: int(1, 500).optional(),
   DATABASE_URL: z.string().optional().refine(v => v === undefined || /^postgres(ql)?:\/\//.test(v),
     'must start with postgres:// or postgresql://'),
   JWT_SECRET: z.string().optional(),
@@ -82,6 +99,45 @@ const schema = z.object({
     'must be empty or a valid email address'),
 }).passthrough();
 
+export interface RateLimitRule { limit: number; windowSeconds: number }
+
+export interface AccountRateLimitsConfig {
+  uploads: RateLimitRule;
+  posts: RateLimitRule;
+  comments: RateLimitRule;
+  chatMessages: RateLimitRule;
+  chatSignals: RateLimitRule;
+  chatGroups: RateLimitRule;
+  invitesAndJoins: RateLimitRule;
+  chatSockets: { limit: number };
+}
+
+export const DEFAULT_ACCOUNT_RATE_LIMITS: Readonly<AccountRateLimitsConfig> = Object.freeze({
+  uploads: { limit: 600, windowSeconds: 3600 },
+  posts: { limit: 120, windowSeconds: 3600 },
+  comments: { limit: 120, windowSeconds: 3600 },
+  chatMessages: { limit: 60, windowSeconds: 60 },
+  chatSignals: { limit: 3600, windowSeconds: 60 },
+  chatGroups: { limit: 20, windowSeconds: 3600 },
+  invitesAndJoins: { limit: 400, windowSeconds: 3600 },
+  chatSockets: { limit: 50 },
+});
+
+/** Resolves the Redis namespace prefix so environments sharing one Redis do not collide. */
+export function redisKeyPrefix(env: NodeJS.ProcessEnv = process.env): string {
+  const explicit = env.REDIS_KEY_PREFIX?.trim();
+  if (explicit) return explicit;
+  if (env.DB_NAME?.trim() && env.DB_NAME.trim() !== 'undefined') return env.DB_NAME.trim();
+  if (env.DATABASE_URL) {
+    try {
+      const name = decodeURIComponent(new URL(env.DATABASE_URL).pathname.slice(1)).trim();
+      if (name && name !== 'undefined') return name;
+    } catch { /* Boot validation reports invalid database configuration. */ }
+  }
+  const nodeEnv = (NODE_ENVS as readonly string[]).includes(env.NODE_ENV || '') ? env.NODE_ENV! : 'development';
+  return `kashyap-${nodeEnv}`;
+}
+
 export interface AppConfig {
   realProduction?: boolean;
   severalFamilies: { enabled: boolean; backfillsReady?: boolean };
@@ -94,6 +150,10 @@ export interface AppConfig {
   /** Lowest supported app version (ADR-0010); "0.0.0" means no forced upgrade. */
   minAppVersion: string;
   throttle: { limit: number; ttlMs: number };
+  /** SAFE-62: environment prefix for new shared Redis keys (defaults to DB_NAME, URL db name, or kashyap-<env>). */
+  redisKeyPrefix: string;
+  /** SAFE-62: generous per-account calm write limits shared across API servers via Redis. */
+  rateLimits: AccountRateLimitsConfig;
   /** IAM-08 / D-07 (pending sign-off): reject profile saves below the minimum age. Default off. */
   minAge: { enforcementEnabled: boolean; years: number };
   /** IAM-09 (story E1-3): gate new sign-ups behind access_invites. Default off. */
@@ -204,6 +264,40 @@ export function loadAppConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       // Tests drive many requests from one IP; keep them unthrottled unless a limit is set explicitly.
       limit: data.THROTTLE_LIMIT ?? (nodeEnv === 'test' ? 1_000_000 : 300),
       ttlMs: data.THROTTLE_TTL_MS ?? 60_000,
+    },
+    redisKeyPrefix: redisKeyPrefix(env),
+    rateLimits: {
+      uploads: {
+        limit: data.RL_UPLOADS_LIMIT ?? DEFAULT_ACCOUNT_RATE_LIMITS.uploads.limit,
+        windowSeconds: data.RL_UPLOADS_WINDOW_SECONDS ?? DEFAULT_ACCOUNT_RATE_LIMITS.uploads.windowSeconds,
+      },
+      posts: {
+        limit: data.RL_POSTS_LIMIT ?? DEFAULT_ACCOUNT_RATE_LIMITS.posts.limit,
+        windowSeconds: data.RL_POSTS_WINDOW_SECONDS ?? DEFAULT_ACCOUNT_RATE_LIMITS.posts.windowSeconds,
+      },
+      comments: {
+        limit: data.RL_COMMENTS_LIMIT ?? DEFAULT_ACCOUNT_RATE_LIMITS.comments.limit,
+        windowSeconds: data.RL_COMMENTS_WINDOW_SECONDS ?? DEFAULT_ACCOUNT_RATE_LIMITS.comments.windowSeconds,
+      },
+      chatMessages: {
+        limit: data.RL_CHAT_MESSAGES_LIMIT ?? DEFAULT_ACCOUNT_RATE_LIMITS.chatMessages.limit,
+        windowSeconds: data.RL_CHAT_MESSAGES_WINDOW_SECONDS ?? DEFAULT_ACCOUNT_RATE_LIMITS.chatMessages.windowSeconds,
+      },
+      chatSignals: {
+        limit: data.RL_CHAT_SIGNALS_LIMIT ?? DEFAULT_ACCOUNT_RATE_LIMITS.chatSignals.limit,
+        windowSeconds: data.RL_CHAT_SIGNALS_WINDOW_SECONDS ?? DEFAULT_ACCOUNT_RATE_LIMITS.chatSignals.windowSeconds,
+      },
+      chatGroups: {
+        limit: data.RL_CHAT_GROUPS_LIMIT ?? DEFAULT_ACCOUNT_RATE_LIMITS.chatGroups.limit,
+        windowSeconds: data.RL_CHAT_GROUPS_WINDOW_SECONDS ?? DEFAULT_ACCOUNT_RATE_LIMITS.chatGroups.windowSeconds,
+      },
+      invitesAndJoins: {
+        limit: data.RL_INVITES_LIMIT ?? DEFAULT_ACCOUNT_RATE_LIMITS.invitesAndJoins.limit,
+        windowSeconds: data.RL_INVITES_WINDOW_SECONDS ?? DEFAULT_ACCOUNT_RATE_LIMITS.invitesAndJoins.windowSeconds,
+      },
+      chatSockets: {
+        limit: data.RL_CHAT_SOCKETS_LIMIT ?? DEFAULT_ACCOUNT_RATE_LIMITS.chatSockets.limit,
+      },
     },
     minAge: { enforcementEnabled: env.MIN_AGE_ENFORCEMENT_ENABLED === 'true', years: data.MIN_AGE_YEARS ?? 16 },
     auth: { accessInvites: { enforced: accessInvitesEnforced, hashKey: accessInviteHashKey } },

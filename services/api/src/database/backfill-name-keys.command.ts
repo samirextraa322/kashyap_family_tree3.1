@@ -13,7 +13,7 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((err: unknown) => {
-  console.error(err instanceof Error ? err.message : 'backfill failed');
+main().catch(() => {
+  console.error('NAME_KEY_BACKFILL_COMMAND_FAILED');
   process.exit(1);
 });

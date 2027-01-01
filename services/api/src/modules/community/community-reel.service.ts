@@ -12,6 +12,7 @@ import { MalwareScannerService } from '../profile/malware-scanner.service';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
 import { branchAccess } from '../auth/membership.policy';
 import { CommunityService } from './community.service';
+import { AccountRateLimiterService } from '../../redis/redis.module';
 import { REEL_MAX_BYTES } from './reel-transcoder.service';
 
 export { REEL_MAX_BYTES };
@@ -25,6 +26,7 @@ export class CommunityReelService {
     private readonly scanner: MalwareScannerService,
     private readonly audit: AuditOutboxRepository,
     @Optional() private readonly cohorts?: CapabilityCohortService,
+    @Optional() private readonly rateLimiter?: AccountRateLimiterService,
   ) {}
 
   private async enabled(user: AuthenticatedUser) {
@@ -62,6 +64,7 @@ export class CommunityReelService {
     };
     const existing = await replay();
     if (existing) return existing;
+    await this.rateLimiter?.consume('uploads', user.id);
 
     const assetId = randomUUID();
     const name = `community_${assetId}.mp4`;

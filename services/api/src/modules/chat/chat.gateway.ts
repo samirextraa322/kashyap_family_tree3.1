@@ -7,7 +7,7 @@ import { JwtService } from '@nestjs/jwt';
 import { WebSocket, WebSocketServer } from 'ws';
 import { JwtStrategy } from '../auth/guards/jwt.strategy';
 import { ChatService } from './chat.service';
-import { RedisService } from '../../redis/redis.service';
+import { RedisService, AccountRateLimiterService, AccountRateLimitException, SocketLease } from '../../redis/redis.module';
 import { member } from '../auth/membership.policy';
 import { APP_CONFIG, AppConfig, severalFamiliesEnabled } from '../../platform/config/app-config';
 import { ChatEvents, ChatSignalKind, chatTypingKey } from './chat-events';
@@ -32,7 +32,8 @@ export class ChatGateway implements OnApplicationBootstrap, OnModuleDestroy {
  private readonly members=new SocketPlaces(MAX_SOCKETS_PER_MEMBER);
  constructor(private readonly adapter:HttpAdapterHost,private readonly jwt:JwtService,
   private readonly strategy:JwtStrategy,private readonly chat:ChatService,private readonly redis:RedisService,
-  private readonly events:ChatEvents,private readonly subscriber:ChatEventsSubscriber,@Optional() @Inject(APP_CONFIG) private readonly config?:AppConfig){}
+  private readonly events:ChatEvents,private readonly subscriber:ChatEventsSubscriber,@Optional() @Inject(APP_CONFIG) private readonly config?:AppConfig,
+  @Optional() private readonly rateLimiter?:AccountRateLimiterService){}
  onApplicationBootstrap(){
   // A worker process (application context) has no HTTP server to attach the socket to.
   if(!this.adapter.httpAdapter)return;
@@ -60,6 +61,7 @@ export class ChatGateway implements OnApplicationBootstrap, OnModuleDestroy {
  /** `signedIn` gives back the address's waiting place. */
  private connect(ws:WebSocket,signedIn:()=>void=()=>undefined){
   let leave:(()=>void)|null=null;
+  let lease:SocketLease|null=null;
   let familyId:string|undefined;
   let token:string|null=null,conversation:string|null=null,lastSnapshot='',busy=false,again=false;
   let serial=Promise.resolve(),windowAt=Date.now(),frames=0;
@@ -70,7 +72,7 @@ export class ChatGateway implements OnApplicationBootstrap, OnModuleDestroy {
   ws.on('pong',()=>{alive=true;});
   const heartbeat=setInterval(()=>{
    if(!alive){ws.terminate();return;}
-   alive=false;if(ws.readyState===WebSocket.OPEN)ws.ping();
+   alive=false;if(ws.readyState===WebSocket.OPEN){ws.ping();void lease?.refresh();}
   },30_000);heartbeat.unref();
   const deadline=setTimeout(()=>{if(!token)ws.close(4401,'Authentication required');},5000);
   const currentUser=async(method='GET')=>{
@@ -148,8 +150,16 @@ export class ChatGateway implements OnApplicationBootstrap, OnModuleDestroy {
       ? await this.strategy.validate({method:'GET',headers:familyId?{'x-family-id':familyId}:{},url:'/chat/socket'},payload)
       : await this.strategy.validate(payload);member(who);
      if(ws.readyState!==WebSocket.OPEN)return;
-     signedIn();leave=this.members.take(who.id);
-     if(!leave){ws.close(1008,'Too many connections');return;}
+     signedIn();
+     if(this.rateLimiter){
+      lease=await this.rateLimiter.acquireSocket(who.id);
+      if(!lease.allowed){ws.close(1008,'Too many connections');return;}
+      if(ws.readyState!==WebSocket.OPEN){void lease.release();lease=null;return;}
+      const currentLease=lease;leave=()=>{void currentLease.release();};
+     }else{
+      leave=this.members.take(who.id);
+      if(!leave){ws.close(1008,'Too many connections');return;}
+     }
      token=frame.token;clearTimeout(deadline);armExpiry();send({type:'authenticated'});return;
     }
     const user=await currentUser(['typing','delivered','read'].includes(frame.type)?'POST':'GET');
@@ -160,6 +170,7 @@ export class ChatGateway implements OnApplicationBootstrap, OnModuleDestroy {
     }else if(frame.type==='typing'&&conversation){
      // Silently dropped across a block, so the frame does not tell the sender about it.
      if(!await this.chat.mayShowTyping(conversation,user))return;
+     if(this.rateLimiter)await this.rateLimiter.consume('chatSignals',user.id);
      const key=chatTypingKey(conversation);
      const client=this.redis.getClient();if(client){await client.hset(key,user.id,Date.now().toString());await client.expire(key,10);}
      await this.events.publish(conversation,'typing');
@@ -169,7 +180,13 @@ export class ChatGateway implements OnApplicationBootstrap, OnModuleDestroy {
      await this.chat.read(conversation,user,frame.sequence);await snapshot();
     }else if(frame.type==='ping'){send({type:'pong'});}
     else throw new Error('Unsupported frame');
-   })).catch(()=>{ws.close(4403,'Invalid request or expired authorization');});
+   })).catch((err:unknown)=>{
+    if(err instanceof AccountRateLimitException){
+     send({type:'error',...(err.getResponse() as Record<string,unknown>)});
+     return;
+    }
+    ws.close(4403,'Invalid request or expired authorization');
+   });
   });
   ws.on('close',()=>{
    clearInterval(heartbeat);signedIn();leave?.();

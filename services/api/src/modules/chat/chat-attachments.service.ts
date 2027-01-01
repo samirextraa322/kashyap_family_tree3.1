@@ -11,6 +11,7 @@ import { MediaStorageService } from '../../media/media-storage.service';
 import { PoolClient } from 'pg';
 import { DatabaseService } from '../../database/database.service';
 import { ChatService } from './chat.service';
+import { AccountRateLimiterService } from '../../redis/redis.module';
 import { MalwareScannerService, ScanResultStatus } from '../profile/malware-scanner.service';
 import { AuthenticatedUser } from '../auth/decorators/current-user.decorator';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
@@ -34,7 +35,7 @@ export function decodeChatAttachment(body:any){
 
 @Injectable()
 export class ChatAttachmentsService {
- constructor(private readonly db:DatabaseService,private readonly chat:ChatService,private readonly scanner:MalwareScannerService,@Optional() private readonly storage:MediaStorageService=new MediaStorageService(),@Optional() private readonly images?:ImageDerivativesService,@Optional() private readonly processor:ImageProcessorService=new ImageProcessorService()){}
+ constructor(private readonly db:DatabaseService,private readonly chat:ChatService,private readonly scanner:MalwareScannerService,@Optional() private readonly storage:MediaStorageService=new MediaStorageService(),@Optional() private readonly images?:ImageDerivativesService,@Optional() private readonly processor:ImageProcessorService=new ImageProcessorService(),@Optional() private readonly rateLimiter?:AccountRateLimiterService){}
  private async retry(id:string,user:AuthenticatedUser,input:ReturnType<typeof decodeChatAttachment>,client:PoolClient){
   const row=(await client.query(`SELECT m.id,m.message_text,m.reply_to_message_id,a.sha256_checksum,a.mime_type FROM chat_messages m
    LEFT JOIN chat_message_attachments link ON link.message_id=m.id LEFT JOIN media_assets a ON a.id=link.asset_id
@@ -49,6 +50,8 @@ export class ChatAttachmentsService {
   const input=decodeChatAttachment(body);
   const previous=await this.db.transaction(async client=>{await this.chat.access(id,user,client);return this.retry(id,user,input,client);});
   if(previous)return previous;
+  await this.rateLimiter?.consume('uploads',user.id);
+  await this.chat.consumeMessageLimit(user.id);
   const ext:{[key:string]:string}={'image/png':'png','image/jpeg':'jpg','image/webp':'webp','application/pdf':'pdf'};
   const assetId=randomUUID(),fileName=`attachment_${assetId}.${ext[input.mimeType]}`;
   const scan=await this.scanner.scanFile(input.buffer,fileName);

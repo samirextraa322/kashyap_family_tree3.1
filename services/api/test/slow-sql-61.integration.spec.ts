@@ -1,3 +1,10 @@
+import { SeveralBackfillService } from '../src/database/several-backfill.service';
+import { completeSeveralBackfills } from './helpers/family-fixture';
+import { Role } from '@kashyap/contracts';
+import type { AuthenticatedUser } from '../src/modules/auth';
+import { CalendarService } from '../src/modules/calendar/calendar.service';
+import { calendarPageSql } from '../src/modules/calendar/calendar-page';
+import { expectCalendarListParity } from './helpers/calendar-list-parity';
 import { randomUUID } from 'crypto';
 import { Test } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
@@ -19,6 +26,17 @@ import { remembranceNoticeStillValid } from '../src/modules/calendar/shraddha-el
 import { eligibleDirectConversationIds } from '../src/modules/chat/direct-chat-safety';
 import { branchHidden } from '../src/database/repositories/branch-wall';
 import { FamilyCirclesService } from '../src/modules/genealogy';
+import { inboxEventDetails } from '../src/modules/notifications/inbox-event-details';
+import { eventNoticeDetails } from '../src/modules/calendar';
+import { memberNames } from '../src/common/names/member-names';
+import { countQueries } from './helpers/count-database-queries';
+import * as request from 'supertest';
+import { JwtService } from '@nestjs/jwt';
+import { Pool } from 'pg';
+import { SessionRepository } from '../src/database/repositories/session.repository';
+import { getJwtSecret, JWT_ALGORITHM, JWT_AUDIENCE, JWT_ISSUER } from '../src/modules/auth/auth.constants';
+import { requestQueryBudget } from '../src/database/request-query-budget';
+import { tripProbe } from './support/trip-probe';
 
 interface ExplainTimes {
   planningMs: number;
@@ -296,8 +314,11 @@ describe('SLOW-SQL-61 parity and relative speed', () => {
     process.env.SHRADDHA_REMINDERS_ENABLED = 'true';
     const module = await Test.createTestingModule({ imports: [AppModule()] }).compile();
     app = module.createNestApplication();
+    app.use(requestQueryBudget);
     await app.init();
     db = module.get(DatabaseService);
+    // Otherwise the safety check closes the switch again a few seconds after the start.
+    await completeSeveralBackfills(db, app.get<AppConfig>(APP_CONFIG), app.get(SeveralBackfillService));
     inbox = module.get(NotificationInboxService);
     circles = module.get(FamilyCirclesService);
     await assertDatabaseIsolation(db, iso.dbName);
@@ -562,6 +583,136 @@ describe('SLOW-SQL-61 parity and relative speed', () => {
     if (iso) await iso.drop();
   });
 
+  it('DEPTH-62 reports delayed physical trips and pins HTTP bytes and the two-connection cap for mixed pages', async () => {
+    for (const severalOn of [false,true]) {
+      app.get<AppConfig>(APP_CONFIG).severalFamilies.enabled=severalOn;
+      app.get<AppConfig>(APP_CONFIG).severalFamilies.backfillsReady=true;
+      for (const [reader,uid] of Object.entries(readers)) {
+        const session=await app.get(SessionRepository).createSession({userId:uid,refreshTokenHash:randomUUID(),
+          devicePlatform:'WEB',ipAddress:'127.0.0.1',userAgent:'depth62-fixture',expiresAt:new Date(Date.now()+3600000)});
+        const token=app.get(JwtService).sign({sub:uid,sid:session.id,tokenType:'access'},
+          {secret:getJwtSecret(),issuer:JWT_ISSUER,audience:JWT_AUDIENCE,algorithm:JWT_ALGORITHM});
+        for (const path of ['/notifications?limit=30','/calendar/events']) {
+          const get=()=>request(app.getHttpServer()).get(path).set('Authorization',`Bearer ${token}`);
+          const baseline=await get(); // warm deadline modes and catch-up writes
+          if(reader==='ordinary')expect(baseline.status).toBe(200);
+          if(reader==='ordinary' && path.startsWith('/notifications'))expect(baseline.body.items).toHaveLength(30);
+          const probe=tripProbe(Reflect.get(db,'pool') as Pool,20,true);
+          try {
+            const measured=await probe.measure(async()=>get());
+            expect(measured.result.status).toBe(baseline.status);
+            expect(measured.result.text).toBe(baseline.text);
+            expect(probe.snapshot().maximum).toBeLessThanOrEqual(2);
+            // Wall time includes PostgreSQL/HTTP work. This reports the baseline;
+            // it does not claim to enforce the still-unmet two-step depth target.
+            expect(measured.calls).toBeGreaterThan(0);
+            if(path==='/calendar/events')expect(measured.calls).toBeLessThanOrEqual(8);
+            console.info('DEPTH-62',JSON.stringify({reader,severalOn,path,calls:measured.calls,
+              elapsedMs:measured.elapsedMs,delayMs:20,maximum:measured.maximum}));
+          } finally {
+            // A refused answer may go out while a question asked beside it still runs.
+            for(let i=0;i<100&&probe.snapshot().active;i++)await new Promise(done=>setTimeout(done,20));
+            probe.stop();
+          }
+        }
+      }
+    }
+  },120000);
+
+  it('DEPTH-62: five and forty events have equal statement counts and byte parity with single-event readers',async()=>{
+    const calendar=app.get(CalendarService);
+    const testBranch=(await db.query<{id:string}>(`INSERT INTO branches(code,name_nepali,name_english,family_id)
+      VALUES('DEPTH62','काल्पनिक','Fictional bulk calendar',$1) RETURNING id`,[familyId])).rows[0].id;
+    const ids:string[]=[];
+    const add=async(start:number,end:number)=>{
+      for(let i=start;i<end;i++){
+        const event=(await db.query<{id:string}>(`INSERT INTO calendar_events(family_id,branch_id,host_user_id,title,event_type,
+          audience_scope,is_public,starts_at,lifecycle_state,version,ask_party_size,reminder_offsets)
+          VALUES($1,$2,$3,$4,'GENERAL_EVENT','PUBLIC',TRUE,NOW()+INTERVAL '5 days',$5,1,TRUE,ARRAY[60]) RETURNING id`,
+          [familyId,testBranch,i%2?readers.admin:readers.ordinary,`Fictional bulk event ${i}`,i%5===0?'CANCELLED':'ACTIVE'])).rows[0].id;
+        ids.push(event);
+        await db.query(`INSERT INTO event_invitations(event_id,invited_user_id,invited_person_id,rsvp_status,party_size)
+          SELECT $1,u.id,u.person_id,CASE WHEN u.id=$2 THEN 'GOING' ELSE 'INVITED' END,
+            CASE WHEN u.id=$2 THEN 2 ELSE NULL END FROM user_accounts u WHERE u.id=ANY($3::uuid[])`,
+          [event,readers.ordinary,Object.values(readers)]);
+      }
+    };
+    const measure=async()=>{
+      const totals:number[]=[];
+      for(const severalOn of [false,true]){
+        app.get<AppConfig>(APP_CONFIG).severalFamilies.enabled=severalOn;
+        app.get<AppConfig>(APP_CONFIG).severalFamilies.backfillsReady=true;
+        for(const [reader,uid] of Object.entries(readers)){
+          const account=(await db.query<{person_id:string|null;roles:Role[]}>(`SELECT person_id,
+            ARRAY(SELECT role FROM user_roles WHERE user_id=u.id) AS roles FROM user_accounts u WHERE id=$1`,[uid])).rows[0];
+          const actor:AuthenticatedUser={id:uid,personId:account.person_id??undefined,roles:account.roles,
+            phoneNumber:'',branchIds:[],roleAssignments:[],sessionId:''};
+          const run=<T>(read:()=>Promise<T>)=>severalOn?runFamilyRequest(()=>{
+            setRequestPlace({accountId:uid,familyId,personId:account.person_id});return read();
+          }):read();
+          const measured=await run(()=>countQueries(db,()=>calendar.listEvents(actor,{branchId:testBranch})));
+          // Canonical old page SQL also pins list ordering independently of the new renderer.
+          const native=await run(()=>db.query(oldCalendarListSql(),[uid,null,null,testBranch,null,null,null,
+            new Date('2000-01-01T00:00:00Z').toISOString(),null]));
+          expect(measured.result.map(e=>e.id)).toEqual(native.rows.map(e=>e.id));
+          // Somebody let in halfway has no calendar yet; everybody else sees all of them.
+          expect({reader,severalOn,seen:measured.result.length}).toEqual({reader,severalOn,seen:reader==='halfApproved'?0:ids.length});
+          if(!measured.result.length)continue;
+          expect(measured.report.total).toBe(5);
+          totals.push(measured.report.total);
+          await run(()=>expectCalendarListParity(calendar,actor,{branchId:testBranch}));
+        }
+      }
+      return totals;
+    };
+    try{
+      await add(0,5);const five=await measure();
+      await add(5,40);expect(await measure()).toEqual(five);
+      const person=(await db.query<{person_id:string|null}>('SELECT person_id FROM user_accounts WHERE id=$1',[readers.ordinary])).rows[0].person_id;
+      app.get<AppConfig>(APP_CONFIG).severalFamilies.enabled=false;
+      const plan=await explain(db,calendarPageSql(),[ids,readers.ordinary,3,null,null,person]);
+      console.info('PLAN-62',JSON.stringify(plan));
+      expect(plan.totalMs).toBeLessThan(1500);
+      // Cross a real page boundary and pin browse/period items, count dots and cursors.
+      app.get<AppConfig>(APP_CONFIG).severalFamilies.enabled=false;
+      await add(40,55);
+      const actor:AuthenticatedUser={id:readers.ordinary,roles:[Role.VERIFIED_MEMBER],phoneNumber:'',branchIds:[],roleAssignments:[],sessionId:''};
+      const ordered=(await db.query<{id:string;browse_sequence:string;display_date:string;lifecycle_state:string}>(
+        `SELECT id,browse_sequence,to_char(starts_at AT TIME ZONE 'Asia/Kathmandu','YYYY-MM-DD') AS display_date,lifecycle_state
+         FROM calendar_events WHERE branch_id=$1 ORDER BY browse_sequence DESC`,[testBranch])).rows;
+      const browse=await calendar.browseEvents(actor,{branchId:testBranch});
+      expect(browse.items.map(e=>e.id)).toEqual(ordered.slice(0,50).map(e=>e.id));
+      expect(browse.nextBefore).toBe(String(ordered[49].browse_sequence));
+      const next=await calendar.browseEvents(actor,{branchId:testBranch,before:browse.nextBefore!});
+      expect(next.items.map(e=>e.id)).toEqual(ordered.slice(50).map(e=>e.id));expect(next.nextBefore).toBeNull();
+      for(const page of [browse,next]){
+        const native=[];for(const item of page.items)native.push(await calendar.getEvent(item.id,actor));
+        expect(JSON.stringify(page.items)).toBe(JSON.stringify(native));
+      }
+      const date=ordered[0].display_date;
+      const period=await calendar.periodEvents(actor,{source:'AD',view:'DAY',date});
+      // This fixture also has existing events on that date: derive expected day/cursor rows independently.
+      const allDay=(await db.query<{id:string;browse_sequence:string;lifecycle_state:string}>(
+        `SELECT id,browse_sequence,lifecycle_state FROM calendar_events WHERE
+          (starts_at AT TIME ZONE 'Asia/Kathmandu')::date=$1::date ORDER BY browse_sequence DESC`,[date])).rows;
+      expect(period.items.map(e=>e.id)).toEqual(allDay.slice(0,50).map(e=>e.id));
+      expect(period.days[0].count).toBe(allDay.filter(e=>e.lifecycle_state!=='CANCELLED').length);
+      expect(period.nextBefore).toBe(allDay.length>50?`${date}|${allDay[49].browse_sequence}`:null);
+      const periodNext=await calendar.periodEvents(actor,{source:'AD',view:'DAY',date,before:period.nextBefore!});
+      expect(periodNext.items.map(e=>e.id)).toEqual(allDay.slice(50).map(e=>e.id));
+      for(const page of [period,periodNext]){
+        const native=[];for(const item of page.items)native.push({...await calendar.getEvent(item.id,actor),displayDate:date});
+        expect(JSON.stringify(page.items)).toBe(JSON.stringify(native));
+      }
+
+    }finally{
+      for(const table of ['calendar_event_reminders','calendar_event_day_reminders'])await db.query(`DELETE FROM ${table} WHERE event_id=ANY($1::uuid[])`,[ids]);
+      await db.query('DELETE FROM calendar_events WHERE id=ANY($1::uuid[])',[ids]);
+      await db.query('DELETE FROM branches WHERE id=$1',[testBranch]);
+      app.get<AppConfig>(APP_CONFIG).severalFamilies.enabled=false;
+    }
+  },180000);
+
   it('matches old page rows and unread count byte-for-byte for ordinary, admin, halfApproved, blocked, and minor readers', async () => {
     for (const severalOn of [false, true]) {
       app.get<AppConfig>(APP_CONFIG).severalFamilies.enabled = severalOn;
@@ -587,6 +738,21 @@ describe('SLOW-SQL-61 parity and relative speed', () => {
           expect({ roleName, severalOn, count: newCount }).toEqual({ roleName, severalOn, count: oldCount.rows[0].count });
           const strip = (rows: Record<string, unknown>[]) => rows.map(({ unread_count: _u, ...rest }) => rest);
           expect(JSON.stringify(strip(newRows))).toBe(JSON.stringify(oldPage.rows));
+
+          // DEPTH-62: real PostgreSQL JSON decoding versus the unchanged native
+          // projections, for all five readers and both family-switch states.
+          const accountIds = oldPage.rows.flatMap(row => [row.event_actor_id, row.rsvp_actor_id, row.chat_sender_id])
+            .filter((id): id is string => typeof id === 'string');
+          const notices = oldPage.rows.filter(row => row.calendar_event_id &&
+            ['CALENDAR_EVENT_UPDATED','CALENDAR_EVENT_CANCELLED'].includes(row.action as string))
+            .map(row => ({id:row.id as string,eventId:row.calendar_event_id as string,action:row.action as string}));
+          const expectedNames = await memberNames(db, accountIds, uid);
+          const expectedDetails = await eventNoticeDetails(db, notices, uid);
+          const merged = await countQueries(db, () => inboxEventDetails(db, accountIds, notices, uid));
+          const entries = <T>(map: Map<string,T>) => [...map].sort(([a],[b]) => a.localeCompare(b));
+          expect(JSON.stringify(entries(merged.result.names))).toBe(JSON.stringify(entries(expectedNames)));
+          expect(JSON.stringify(entries(merged.result.details))).toBe(JSON.stringify(entries(expectedDetails)));
+          expect(merged.report.total).toBe(accountIds.length || notices.length ? 1 : 0);
 
           // Also check page 2 stability via cursor if page 1 is full.
           if (oldPage.rows.length > 30) {

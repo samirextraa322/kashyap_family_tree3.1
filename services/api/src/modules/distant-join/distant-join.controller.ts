@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Header, HttpCode, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Optional, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { AccountRateLimiterService, AccountRateLimitException } from '../../redis/redis.module';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { assertFamilyDistantJoinEnabled } from '../../platform/config/family-distant-join';
@@ -18,7 +19,7 @@ class DistantJoinSwitchGuard {
 @Controller('distant-join')
 @UseGuards(DistantJoinSwitchGuard, JwtAuthGuard)
 export class DistantJoinController {
-  constructor(private readonly service: DistantJoinService) {}
+  constructor(private readonly service: DistantJoinService, @Optional() private readonly rateLimiter?: AccountRateLimiterService) {}
 
   // --- Part A: Distant relative already in tree ("second yes") ---
 
@@ -26,8 +27,9 @@ export class DistantJoinController {
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'Issue an invite for a distant relative already in the tree' })
-  issueInvite(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
-    return this.service.issueDistantInvite(user, body);
+  async issueInvite(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
+    const work = () => this.service.issueDistantInvite(user, body);
+    return (this.rateLimiter ? this.rateLimiter.run('invitesAndJoins', user.id, work) : work());
   }
 
   @Post('invites/accept')
@@ -87,8 +89,9 @@ export class DistantJoinController {
   @Post('unplaced/invites')
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Header('Cache-Control', 'private, no-store')
-  issueUnplacedInvite(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
-    return this.service.issueUnplacedInvite(user, body);
+  async issueUnplacedInvite(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
+    const work = () => this.service.issueUnplacedInvite(user, body);
+    return (this.rateLimiter ? this.rateLimiter.run('invitesAndJoins', user.id, work) : work());
   }
 
   @Post('unplaced/accept')
@@ -127,8 +130,13 @@ export class DistantJoinController {
   @HttpCode(200)
   @Throttle({ default: { limit: 30, ttl: 60000 } })
   @Header('Cache-Control', 'private, no-store')
-  sendUnplacedMyChat(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
-    return this.service.sendUnplacedChat(user, body);
+  async sendUnplacedMyChat(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
+    let quotaError: AccountRateLimitException | undefined;
+    try { await this.rateLimiter?.consume('chatMessages', user.id); } catch (error: unknown) {
+      if (!(error instanceof AccountRateLimitException)) throw error;
+      quotaError = error;
+    }
+    return this.service.sendUnplacedChat(user, body, undefined, quotaError);
   }
 
   @Post('unplaced/me/chat/block')
@@ -170,8 +178,9 @@ export class DistantJoinController {
   @HttpCode(200)
   @Throttle({ default: { limit: 30, ttl: 60000 } })
   @Header('Cache-Control', 'private, no-store')
-  inviteUnplacedToPost(@CurrentUser() user: AuthenticatedUser, @Param('postId') postId: string, @Body() body: unknown) {
-    return this.service.inviteUnplacedToPost(user, postId, body);
+  async inviteUnplacedToPost(@CurrentUser() user: AuthenticatedUser, @Param('postId') postId: string, @Body() body: unknown) {
+    const work = () => this.service.inviteUnplacedToPost(user, postId, body);
+    return (this.rateLimiter ? this.rateLimiter.run('invitesAndJoins', user.id, work) : work());
   }
 
   @Get('families/:familyId/unplaced')
@@ -190,8 +199,13 @@ export class DistantJoinController {
   @HttpCode(200)
   @Throttle({ default: { limit: 30, ttl: 60000 } })
   @Header('Cache-Control', 'private, no-store')
-  adminSendChat(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: unknown) {
-    return this.service.sendUnplacedChat(user, body, id);
+  async adminSendChat(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: unknown) {
+    let quotaError: AccountRateLimitException | undefined;
+    try { await this.rateLimiter?.consume('chatMessages', user.id); } catch (error: unknown) {
+      if (!(error instanceof AccountRateLimitException)) throw error;
+      quotaError = error;
+    }
+    return this.service.sendUnplacedChat(user, body, id, quotaError);
   }
 
   @Post('unplaced/:id/chat/block')

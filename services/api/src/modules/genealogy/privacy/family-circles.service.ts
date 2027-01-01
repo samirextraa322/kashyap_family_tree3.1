@@ -147,10 +147,7 @@ export class FamilyCirclesService {
   private async subjects(ids: string[], client?: PoolClient): Promise<Map<string, CircleSubject>> {
     if (!ids.length) return new Map();
     const rows = (await this.db.query<SubjectRow>(
-      `SELECT p.id, p.profile_visibility, p.living_status = 'DECEASED' AS deceased, p.show_in_family_line,
-              (${livingMinorSql('p')} OR (p.living_status <> 'DECEASED' AND ${accountMinorSql('a')})) AS living_minor
-         FROM persons p LEFT JOIN user_accounts a ON a.id = p.claimed_user_id
-        WHERE p.id = ANY($1::uuid[]) AND p.is_archived = FALSE`, [ids], client)).rows;
+      circleSubjectsSql('$1::uuid[]'), [ids], client)).rows;
     return new Map(rows.map((r) => [r.id, {
       profileVisibility: r.profile_visibility, deceased: r.deceased, livingMinor: r.living_minor, showInFamilyLine: r.show_in_family_line,
     }]));
@@ -275,4 +272,34 @@ function projectCircles(personId:string,graph:FamilyGraph,circles:ReadonlyMap<st
     }
     const immediate = [...graph.parentsOf(personId), ...graph.childrenOf(personId), ...graph.spousesOf(personId)];
     return { seen, immediate: new Set(immediate.filter((id) => seen.has(id))) };
+}
+
+/** Shared subject consent/minor projection, also used by bounded bulk reads. */
+const circleSubjectsSql = (ids: string) => `SELECT p.id, p.profile_visibility, p.living_status = 'DECEASED' AS deceased, p.show_in_family_line,
+              (${livingMinorSql('p')} OR (p.living_status <> 'DECEASED' AND ${accountMinorSql('a')})) AS living_minor
+         FROM persons p LEFT JOIN user_accounts a ON a.id = p.claimed_user_id
+        WHERE p.id = ANY(${ids}) AND p.is_archived = FALSE`;
+
+export interface ViewerCircleData { links: LinkRow[]; subjects: SubjectRow[] }
+/** One viewer walk and subject projection, using the same SQL as forPerson. */
+export function viewerCircleDataSql(person: string, verified: string, relatives: string, line: string): string {
+  const expressions:Record<string,string>={
+    '$1':person,
+    '$2':`CASE WHEN ${verified} THEN GREATEST(COALESCE(${line},${MAX_GENERATIONS_UP}),${relatives}+1) ELSE 2 END`,
+    '$3':relatives,'$4':verified,
+  };
+  const walk=viewerLinksSql().replace(/\$[1-4]\b/g,parameter=>expressions[parameter]);
+  return `WITH graph AS MATERIALIZED (${walk}),
+    ids AS (SELECT a AS id FROM graph UNION SELECT b FROM graph UNION SELECT ${person})
+    SELECT COALESCE((SELECT jsonb_agg(g) FROM graph g),'[]'::jsonb) AS links,
+      COALESCE((SELECT jsonb_agg(s) FROM (${circleSubjectsSql('ARRAY(SELECT id FROM ids)')}) s),'[]'::jsonb) AS subjects`;
+}
+export function viewerCircles(personId: string, verified: boolean,
+  reach: {relativesGenerations: number; lineGenerations: number | null}, data: ViewerCircleData): FamilyCircles {
+  const graph=graphOf(data.links);
+  const circles=classifyCircles(personId,graph,reach,{withLine:verified});
+  if(!verified)for(const [id,circle] of circles)if(circle!=='CLOSE')circles.delete(id);
+  return projectCircles(personId,graph,circles,new Map(data.subjects.map(s=>[s.id,{
+    profileVisibility:s.profile_visibility,deceased:s.deceased,livingMinor:s.living_minor,showInFamilyLine:s.show_in_family_line,
+  }])));
 }

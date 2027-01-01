@@ -1,3 +1,5 @@
+import { loadCalendarPage, inviterHostsSql, type CalendarDetailData } from './calendar-page';
+import { invitationSql, countsSql, proxiesSql, calendarManagementGrantSql, selectionSql, invitedIdsSql } from './calendar-detail-sql';
 import { lockContentActor } from '../../common/family/content-actor';
 import { accountPersonSql, selectedContentFamilySql, selectedRoleSql, requestPlace, contentSourceColumnsSql, contentSourceValueSql, selectedAccountRolesSql } from '../../common/family/request-place';
 import { branchHidden } from '../../database/repositories/branch-wall';
@@ -428,13 +430,7 @@ export class CalendarService {
   private async manageable(e:any,userId:string,client?:any){
     if(requestPlace() && requestPlace()!.familyId!==e.family_id)return false;
     if(e.host_user_id===userId)return true;
-    if(requestPlace())return !!(await this.db.query(`SELECT 1 FROM family_memberships m
-      WHERE m.account_id=$1 AND m.family_id=$3 AND m.status='ACTIVE'
-        AND (m.role IN ('OWNER','ADMIN') OR EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=m.account_id
-          AND r.role='BRANCH_ADMIN' AND r.branch_id=$2))`,[userId,e.branch_id,e.family_id],client)).rows.length;
-    return !!(await this.db.query(`SELECT 1 FROM user_roles r WHERE r.user_id=$1${selectedRoleSql('r')} AND
-      (r.role='SUPER_ADMIN' OR (r.role='BRANCH_ADMIN' AND r.branch_id=$2)
-        OR (r.family_grant AND EXISTS(SELECT 1 FROM branches fb WHERE fb.id=r.branch_id AND fb.family_id=$3)))`,[userId,e.branch_id,e.family_id],client)).rows.length;
+    return !!(await this.db.query(`SELECT 1 WHERE ${calendarManagementGrantSql('$1','$2','$3')}`,[userId,e.branch_id,e.family_id],client)).rows.length;
   }
   private async locked(eventId:string,actor:AuthenticatedUser,client:any,version?:number){
     const e=(await client.query(`SELECT * FROM calendar_events WHERE id=$1${selectedContentFamilySql('family_id')} FOR UPDATE`,[uuid(eventId)])).rows[0];
@@ -903,10 +899,12 @@ export class CalendarService {
     if(options?.monthBs!==undefined&&(!Number.isInteger(options.monthBs)||options.monthBs<1||options.monthBs>12))throw new BadRequestException('monthBs must be 1..12');
     if(options?.branchId)uuid(options.branchId,'branch');
     if(options?.audienceScope&&!Object.values(EventAudienceScope).includes(options.audienceScope))throw new BadRequestException('Invalid event audience');
-    await Promise.all([
+    const preparation=Promise.all([
       syncLateClaimerCalendarInbox(this.db,actor.id),
-      syncLateClaimerReminders(this.db,actor.id),
+      syncLateClaimerReminders(this.db,actor.id,{combineStatements:true}),
+      this.settings.familyReach(),
     ]);
+    preparation.catch(()=>undefined); // Still awaited below; a refusal before that must not go unhandled.
     // A day is over once Nepal's calendar has moved past it. Tithi-only events have no day to judge.
     const today=nepalDay(new Date()),todayBs=adToBs(new Date());
     const past=options?.when==='past';
@@ -934,12 +932,14 @@ export class CalendarService {
       return ad?nepalDay(ad):'';
     };
     // Old events must never push a coming one out of the hundred.
-    const rows=past
-      ?(await this.db.query(`${matching} AND e.lifecycle_state<>'CANCELLED' AND ${over} ORDER BY e.browse_sequence DESC LIMIT 500`,params)).rows
-        .sort((a,b)=>day(b).localeCompare(day(a))).slice(0,100)
-      :(await this.db.query(`SELECT e.* FROM (${matching} ORDER BY ${over},${key},e.id LIMIT 100) e ORDER BY ${key},e.id`,params)).rows;
-    const proxyContext=await loadProxyTargetsForEvents({executor:this.db,events:rows,userId:actor.id,privacy:this.privacy,circles:this.circles});
-    return this.withInviters(await Promise.all(rows.map(async e=>withDeviceLocal(await this.detail(e,actor.id,undefined,proxyContext),viewerTz))),actor);
+    const [result,[,,reach]]=await Promise.all([
+      past
+        ?this.db.query(`${matching} AND e.lifecycle_state<>'CANCELLED' AND ${over} ORDER BY e.browse_sequence DESC LIMIT 500`,params)
+        :this.db.query(`SELECT e.* FROM (${matching} ORDER BY ${over},${key},e.id LIMIT 100) e ORDER BY ${key},e.id`,params),
+      preparation,
+    ]);
+    const rows=past?result.rows.sort((a,b)=>day(b).localeCompare(day(a))).slice(0,100):result.rows;
+    return this.pageDetails(rows,actor,reach,true,viewerTz);
   }
   async browseEvents(actor:AuthenticatedUser,options?:{yearBs?:number;monthBs?:number;branchId?:string;audienceScope?:EventAudienceScope;before?:string;q?:string}){
     const before=options?.before;
@@ -949,11 +949,13 @@ export class CalendarService {
     if(options?.monthBs!==undefined&&(!Number.isInteger(options.monthBs)||options.monthBs<1||options.monthBs>12))throw new BadRequestException('monthBs must be 1..12');
     if(options?.branchId)uuid(options.branchId,'branch');
     if(options?.audienceScope&&!Object.values(EventAudienceScope).includes(options.audienceScope))throw new BadRequestException('Invalid event audience');
-    await Promise.all([
+    const preparation=Promise.all([
       syncLateClaimerCalendarInbox(this.db,actor.id),
-      syncLateClaimerReminders(this.db,actor.id),
+      syncLateClaimerReminders(this.db,actor.id,{combineStatements:true}),
+      this.settings.familyReach(),
     ]);
-    const rows=(await this.db.query(`SELECT e.* FROM calendar_events e JOIN user_accounts u ON u.id=$1
+    preparation.catch(()=>undefined); // Still awaited below; a refusal before that must not go unhandled.
+    const [result,[,,reach]]=await Promise.all([this.db.query(`SELECT e.* FROM calendar_events e JOIN user_accounts u ON u.id=$1
       WHERE ${recurrenceVisibility()} AND ${eventListVisibility('e','u','$1::uuid')}
       AND (($2::int IS NULL OR left(e.date_bs,4)=$2::text OR e.tithi_year_bs=$2)
         AND ($3::int IS NULL OR substring(e.date_bs,6,2)=$3::text OR substring(e.date_bs,6,2)=LPAD($3::text,2,'0') OR e.tithi_month_bs=$3)
@@ -963,17 +965,19 @@ export class CalendarService {
       AND ($6::bigint IS NULL OR e.browse_sequence<$6)
       AND ($7::text IS NULL OR e.title ILIKE $7 ESCAPE '\\' OR e.description ILIKE $7 ESCAPE '\\')
       ORDER BY e.browse_sequence DESC LIMIT 51`,
-      [actor.id,options?.yearBs??null,options?.monthBs??null,options?.branchId??null,options?.audienceScope??null,before??null,pattern,...bsInstantRange(options?.yearBs,options?.monthBs)])).rows;
+      [actor.id,options?.yearBs??null,options?.monthBs??null,options?.branchId??null,options?.audienceScope??null,before??null,pattern,...bsInstantRange(options?.yearBs,options?.monthBs)]),preparation]);
+    const rows=result.rows;
     const page=rows.slice(0,50);
-    const proxyContext=await loadProxyTargetsForEvents({executor:this.db,events:page,userId:actor.id,privacy:this.privacy,circles:this.circles});
-    return {items:await Promise.all(page.map(e=>this.detail(e,actor.id,undefined,proxyContext))),nextBefore:rows.length>50?String(rows[49].browse_sequence):null};
+    return {items:await this.pageDetails(page,actor,reach),nextBefore:rows.length>50?String(rows[49].browse_sequence):null};
   }
   async periodEvents(actor:AuthenticatedUser,options:{source?:string;view?:string;date?:string;before?:string}){
     const period=calendarPeriod(options.source,options.view,options.date),cursor=periodCursor(options.before,period);
-    await Promise.all([
+    const preparation=Promise.all([
       syncLateClaimerCalendarInbox(this.db,actor.id),
-      syncLateClaimerReminders(this.db,actor.id),
+      syncLateClaimerReminders(this.db,actor.id,{combineStatements:true}),
+      this.settings.familyReach(),
     ]);
+    preparation.catch(()=>undefined); // Still awaited below; a refusal before that must not go unhandled.
     const dateFilter=period.source==='AD'?"e.starts_at>=(bounds.period_start::date::timestamp AT TIME ZONE 'Asia/Kathmandu') AND e.starts_at<(bounds.period_end::date::timestamp AT TIME ZONE 'Asia/Kathmandu')":
       period.view==='DAY'?"e.date_bs=bounds.period_start":"left(e.date_bs,7)=bounds.period_start OR (e.date_bs IS NULL AND e.tithi_year_bs=bounds.period_year AND e.tithi_month_bs=bounds.period_month)";
     const displayDate=period.source==='AD'?"to_char(e.starts_at AT TIME ZONE 'Asia/Kathmandu','YYYY-MM-DD')":"e.date_bs";
@@ -982,19 +986,36 @@ export class CalendarService {
       WHERE ${recurrenceVisibility()} AND ${eventListVisibility('e','u','$1::uuid')} AND (${dateFilter})`;
     const params=[actor.id,period.source==='AD'?period.start:period.view==='DAY'?period.date:period.prefix,period.end,period.year,period.month];
     // A dot promises something to go to; a cancelled event stays in the list, marked, but is not counted.
-    const counts=(await this.db.query(`WITH eligible AS (${eligible}) SELECT display_date,count(*) FILTER (WHERE lifecycle_state<>'CANCELLED')::int AS count FROM eligible GROUP BY display_date`,params)).rows;
-    const rows=(await this.db.query(`WITH eligible AS (${eligible}) SELECT * FROM eligible
+    const [countResult,rowResult,[,,reach]]=await Promise.all([this.db.query(`WITH eligible AS (${eligible}) SELECT display_date,count(*) FILTER (WHERE lifecycle_state<>'CANCELLED')::int AS count FROM eligible GROUP BY display_date`,params),
+      this.db.query(`WITH eligible AS (${eligible}) SELECT * FROM eligible
       WHERE ($6::text IS NULL OR ($6='UNDATED' AND display_date IS NULL AND browse_sequence<$7::bigint)
         OR ($6<>'UNDATED' AND (display_date>$6 OR (display_date=$6 AND browse_sequence<$7::bigint) OR display_date IS NULL)))
-      ORDER BY display_date ASC NULLS LAST,browse_sequence DESC LIMIT 51`,[...params,cursor.date,cursor.sequence])).rows;
+      ORDER BY display_date ASC NULLS LAST,browse_sequence DESC LIMIT 51`,[...params,cursor.date,cursor.sequence]),preparation]);
+    const counts=countResult.rows,rows=rowResult.rows;
     const days=(period.view==='DAY'?[period.day]:Array.from({length:period.daysInMonth},(_,i)=>i+1)).map(day=>{
       const date=`${period.prefix}-${String(day).padStart(2,'0')}`;return {date,count:counts.find(r=>r.display_date===date)?.count??0};
     });
     const page=rows.slice(0,50);
-    const proxyContext=await loadProxyTargetsForEvents({executor:this.db,events:page,userId:actor.id,privacy:this.privacy,circles:this.circles});
+    const details=await this.pageDetails(page,actor,reach);
     return {period,days,undatedCount:counts.find(r=>r.display_date===null)?.count??0,
-      items:await Promise.all(page.map(async e=>({...await this.detail(e,actor.id,undefined,proxyContext),displayDate:e.display_date}))),
+      items:details.map((e,i)=>({...e,displayDate:page[i].display_date})),
       nextBefore:rows.length>50?`${rows[49].display_date??'UNDATED'}|${rows[49].browse_sequence}`:null};
+  }
+  private async pageDetails(
+    rows:ReadonlyArray<{id:string;host_user_id:string;lifecycle_state:string;recurrence_rule_id:string|null}>,
+    actor:AuthenticatedUser,reach:{relativesGenerations:number;lineGenerations:number|null},withInviters=false,viewerTz?:string,
+  ):Promise<CalendarEventDetailDto[]>{
+    if(!rows.length)return [];
+    const page=await loadCalendarPage(this.db,rows.map(e=>e.id),actor,this.audiences,reach,Boolean(this.circles));
+    const proxyContext=await loadProxyTargetsForEvents({executor:this.db,events:rows,userId:actor.id,
+      privacy:this.privacy,preloaded:page.proxy});
+    return Promise.all(rows.map(async e=>{
+      const data=page.details.get(e.id);
+      if(!data)throw new Error('Calendar page projection missing event');
+      const detail=withDeviceLocal(await this.detail(e,actor.id,undefined,proxyContext,data),viewerTz);
+      const invitedBy=withInviters?page.invitedBy.get(e.host_user_id):undefined;
+      return invitedBy?{...detail,invitedBy}:detail;
+    }));
   }
   async getEventById(id:string,actor:AuthenticatedUser,tz?:string){
     const zone=validateViewerTimeZone(tz);
@@ -1005,8 +1026,8 @@ export class CalendarService {
   private async withInviters(events:CalendarEventDetailDto[],actor:AuthenticatedUser):Promise<CalendarEventDetailDto[]>{
     const others=[...new Set(events.filter(e=>e.createdByUserId!==actor.id).map(e=>e.createdByUserId))];
     if(!others.length)return events;
-    const hosts=(await this.db.query(`SELECT u.id,${accountPersonSql('u')} AS person_id FROM user_accounts u WHERE u.id=ANY($1::uuid[]) AND ${accountPersonSql('u')} IS NOT NULL AND u.deleted_at IS NULL`,[others])).rows as Array<{id:string;person_id:string}>;
-    const mine=(await this.db.query(`SELECT ${accountPersonSql('u')} AS person_id FROM user_accounts u WHERE id=$1`,[actor.id])).rows[0]?.person_id??null;
+    const hosts=(await this.db.query(inviterHostsSql('$1::uuid[]','$2'),[others,actor.id])).rows as Array<{id:string;person_id:string;reader_person_id:string|null}>;
+    const mine=hosts[0]?.reader_person_id??null;
     const shown=await this.audiences.namesShownTo({userId:actor.id,personId:mine,roles:actor.roles},hosts.map(h=>h.person_id),this.db);
     const names=await namesByPerson(this.db,[...shown]);
     const byHost=new Map(hosts.map(h=>[h.id,names.get(h.person_id)]));
@@ -1199,19 +1220,9 @@ export class CalendarService {
     ON CONFLICT DO NOTHING`,[e.id,recipientUserId,e.version]);
   }
 
-  private async detail(e:any,userId:string,client?:any,existingProxyContext?:LoadedEventProxyContext):Promise<CalendarEventDetailDto>{
-    const invitation=(await this.db.query(
-      `SELECT i.rsvp_status,i.party_size,i.proxy_by,
-         ${accountPersonSql('pu')} AS pp_id,pp.branch_id AS pp_branch_id,pp.living_status AS pp_living_status,
-         pp.birth_date_ad AS pp_birth_date_ad,pp.birth_date_bs AS pp_birth_date_bs,pp.birth_year_bs AS pp_birth_year_bs,
-         pp.is_minor_protected AS pp_is_minor_protected,pp.is_archived AS pp_is_archived,
-         pp.profile_visibility AS pp_profile_visibility,pp.claimed_user_id AS pp_claimed_user_id
-       FROM event_invitations i
-       LEFT JOIN user_accounts pu ON pu.id=i.proxy_by
-       LEFT JOIN persons pp ON pp.id=${accountPersonSql('pu')}
-       WHERE i.event_id=$1 AND i.revoked_at IS NULL
-         AND (i.invited_user_id=$2 OR i.invited_person_id=(SELECT ${accountPersonSql('self')} FROM user_accounts self WHERE self.id=$2))
-       ORDER BY (i.invited_user_id=$2) DESC,i.updated_at DESC LIMIT 1`,[e.id,userId],client)).rows[0];
+  private async detail(e:any,userId:string,client?:any,existingProxyContext?:LoadedEventProxyContext,data?:CalendarDetailData):Promise<CalendarEventDetailDto>{
+    const invitation=data?data.invitation:(await this.db.query(
+      invitationSql('$1','$2'),[e.id,userId],client)).rows[0];
     const proxyContext=existingProxyContext??await loadProxyTargetsForEvents({
       executor:this.db,events:[e],userId,privacy:this.privacy,circles:this.circles,client,
     });
@@ -1226,7 +1237,7 @@ export class CalendarService {
       if(ppRow){
         const viewer=await proxyContext.loadViewer();
         if(proxyContext.isVisible(viewer,ppRow)){
-          const namesMap=await loadDualNamesMap(this.db,[ppRow.id],client);
+          const namesMap=data?.dualNames??await loadDualNamesMap(this.db,[ppRow.id],client);
           const names=namesMap.get(ppRow.id);
           if(names){
             myRsvpProxyByName=names.displayName;
@@ -1236,22 +1247,15 @@ export class CalendarService {
         }
       }
     }
-    const canManage=!e.recurrence_rule_id&&await this.manageable(e,userId,client);
+    const canManage=data?data.canManage:!e.recurrence_rule_id&&await this.manageable(e,userId,client);
     let counts:any;
-    const behind=canManage||e.host_user_id===userId?await branchHidden(client??this.db,userId):{accounts:[],persons:[]};
-    const selection=canManage&&e.audience_preview_id?(await this.db.query('SELECT selection FROM calendar_audience_previews WHERE id=$1',[e.audience_preview_id],client)).rows[0]?.selection:undefined;
-    if(e.host_user_id===userId&&!e.recurrence_rule_id)counts=(await this.db.query(`SELECT count(*) FILTER(WHERE rsvp_status='GOING')::int AS going,
-      count(*) FILTER(WHERE rsvp_status='MAYBE')::int AS maybe,count(*) FILTER(WHERE rsvp_status='DECLINED')::int AS declined,
-      count(*) FILTER(WHERE rsvp_status='INVITED')::int AS awaiting
-      FROM event_invitations WHERE event_id=$1 AND revoked_at IS NULL AND NOT COALESCE(invited_user_id=ANY($2::uuid[]),FALSE)
-        AND NOT COALESCE(invited_person_id=ANY($3::uuid[]),FALSE)`,[e.id,behind.accounts,behind.persons],client)).rows[0];
-    const rsvpProxies=canManage?(await this.db.query(
-      `SELECT i.invited_person_id AS "personId",i.invited_user_id AS "userId",i.rsvp_status AS "response",i.proxy_by AS "proxyBy",
-        COALESCE(pn.full_name,'Member') AS "proxyByName",${accountPersonSql('pu')} AS "byPersonId"
-       FROM event_invitations i JOIN user_accounts pu ON pu.id=i.proxy_by
-       LEFT JOIN LATERAL(SELECT full_name FROM person_names WHERE person_id=${accountPersonSql('pu')} ORDER BY is_primary DESC,id LIMIT 1)pn ON TRUE
-       WHERE i.event_id=$1 AND i.revoked_at IS NULL AND i.proxy_by IS NOT NULL ORDER BY i.updated_at,i.id`,[e.id],client)).rows:undefined;
-    if(rsvpProxies?.length){
+    const behind=data?data.behind:canManage||e.host_user_id===userId?await branchHidden(client??this.db,userId):{accounts:[],persons:[]};
+    const selection=data?data.selection:canManage&&e.audience_preview_id?(await this.db.query(selectionSql('$1'),[e.audience_preview_id],client)).rows[0]?.selection:undefined;
+    if(data)counts=data.counts;
+    else if(e.host_user_id===userId&&!e.recurrence_rule_id)counts=(await this.db.query(countsSql('$1','$2','$3'),[e.id,behind.accounts,behind.persons],client)).rows[0];
+    const rsvpProxies=data?data.proxies:canManage?(await this.db.query(
+      proxiesSql('$1'),[e.id],client)).rows:undefined;
+    if(rsvpProxies?.length&&!data){
       // The same name rule as the guest list: who answered is named only to somebody who may see that person.
       const viewer=(await this.db.query(`SELECT ${accountPersonSql('u')} AS person_id,ARRAY(SELECT r.role FROM user_roles r WHERE r.user_id=u.id${selectedRoleSql('r')}) AS roles FROM user_accounts u WHERE u.id=$1`,[userId],client)).rows[0];
       const shown=await this.audiences.namesShownTo({userId,personId:viewer?.person_id??null,roles:viewer?.roles??[]},
@@ -1262,7 +1266,7 @@ export class CalendarService {
       audienceScope:e.audience_scope,branchId:e.branch_id,location:e.location,isAllDay:!e.starts_at||e.provenance?.source==='SOLAR_BS',solarDate:e.date_bs,
       tithiYearBs:e.tithi_year_bs,tithiMonthBs:e.tithi_month_bs,tithiPaksha:e.tithi_paksha,tithiNumber:e.tithi_number,
       startsAt:e.starts_at?new Date(e.starts_at).toISOString():null,reminderOffsets:e.reminder_offsets,version:e.version,lifecycleState:e.lifecycle_state,
-      invitedUserIds:canManage?(await this.db.query('SELECT invited_user_id FROM event_invitations WHERE event_id=$1 AND revoked_at IS NULL ORDER BY invited_user_id',[e.id],client)).rows.map(r=>r.invited_user_id).filter((v:any)=>v):undefined,
+      invitedUserIds:data?data.invitedUserIds:canManage?(await this.db.query(invitedIdsSql('$1'),[e.id],client)).rows.map(r=>r.invited_user_id).filter((v:any)=>v):undefined,
       rsvpProxies,
       ...(e.lifecycle_state==='CANCELLED'&&e.provenance?.cancellationReason?{cancellationReason:e.provenance.cancellationReason}:{}),
       ...(myRsvpProxyBy?{myRsvpProxyBy,myRsvpProxyByName,myRsvpProxyByNameNepali,myRsvpProxyByNameEnglish}:{}),

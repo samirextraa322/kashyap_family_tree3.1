@@ -1,4 +1,5 @@
-import { Body, CanActivate, Controller, ForbiddenException, Get, Header, HttpCode, Injectable, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, CanActivate, Controller, ForbiddenException, Get, Header, HttpCode, Injectable, Optional, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { AccountRateLimiterService } from '../../redis/redis.module';
 import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { assertQrJoinEnabled } from '../../platform/config/qr-join';
@@ -79,7 +80,7 @@ export class QrJoinController {
 @Controller('qr-join')
 @UseGuards(JwtAuthGuard)
 export class QrJoinMemberController {
-  constructor(private readonly qr: QrJoinService, private readonly joined: QrJoinedService) {}
+  constructor(private readonly qr: QrJoinService, private readonly joined: QrJoinedService, @Optional() private readonly rateLimiter?: AccountRateLimiterService) {}
 
   @Get('me')
   @Header('Cache-Control', 'private, no-store')
@@ -110,8 +111,9 @@ export class QrJoinMemberController {
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')
   @Throttle({ default: { limit: 10, ttl: 60000 } })
-  open(@CurrentUser() actor: AuthenticatedUser, @Body() body: unknown) {
-    return this.qr.previewForMember(actor, body);
+  async open(@CurrentUser() actor: AuthenticatedUser, @Body() body: unknown) {
+    const work = () => this.qr.previewForMember(actor, body);
+    return (this.rateLimiter ? this.rateLimiter.run('invitesAndJoins', actor.id, work) : work());
   }
 
   @Post('member/ask')
@@ -145,8 +147,9 @@ export class QrJoinMemberController {
   @UseGuards(QrJoinSwitch)
   @Header('Cache-Control', 'private, no-store')
   @Throttle({ default: { limit: 10, ttl: 60000 } })
-  show(@CurrentUser() actor: AuthenticatedUser, @Body() body: unknown) {
-    return this.qr.show(actor, body);
+  async show(@CurrentUser() actor: AuthenticatedUser, @Body() body: unknown) {
+    const work = () => this.qr.show(actor, body);
+    return (this.rateLimiter ? this.rateLimiter.run('invitesAndJoins', actor.id, work) : work());
   }
 
   @Get('codes/:id')
