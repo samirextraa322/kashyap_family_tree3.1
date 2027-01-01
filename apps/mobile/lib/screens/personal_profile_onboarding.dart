@@ -54,6 +54,7 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
   bool _leftStepForLink = false;
   bool _findMyself = false;
   FamilyCodeJoinRequest? _waitingCodeJoin;
+  bool _checkingWaiting = false;
 
   /// What comes before the family step for a newcomer, when starting a family
   /// is on: asked, then offered. Null is the family step as it always was.
@@ -170,6 +171,10 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
   void _use(Map<String, dynamic> profile) {
     final onboarding = profile['onboarding'];
     setState(() {
+      if (!_ready || (!_canFindFamily && onboarding is Map &&
+          onboarding['familyStatus'] == 'UNLINKED')) {
+        _checkingWaiting = true;
+      }
       _profile = profile;
       _ready = _done(onboarding);
       _canFindFamily = onboarding is Map &&
@@ -179,19 +184,38 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
     _offerInvitation();
     if (_canFindFamily) {
       _checkWaitingCodeJoin();
-    } else if (_waitingCodeJoin != null) {
-      setState(() => _waitingCodeJoin = null);
+    } else {
+      _checkingWaiting = false;
+      if (_ready) widget.api.lastSeen.remove(_waitingKey);
+      if (_waitingCodeJoin != null) setState(() => _waitingCodeJoin = null);
     }
   }
+
+  /// The request last seen waiting, so a slow or silent server does not send
+  /// somebody back to "did your family invite you?".
+  static const _waitingKey = '/family-code-join/waiting';
 
   Future<void> _checkWaitingCodeJoin() async {
     if (!_current || !_ready) return;
     try {
+      final saved = await widget.api.lastSeen.get(_waitingKey);
+      if (!_current) return;
+      final kept = saved?.value;
+      if (kept is Map && _canFindFamily && _waitingCodeJoin == null) {
+        setState(
+            () => _waitingCodeJoin = FamilyCodeJoinRequest.fromJson(kept));
+      }
       final caps = await widget.api.capabilities();
-      if (!_current || !caps.familyCodeJoin) return;
+      // With a copy kept, the request itself is asked for: no answer keeps it.
+      if (!_current || (!caps.familyCodeJoin && kept == null)) return;
       final items = await loadMyFamilyCodeJoinRequests(widget.api);
       if (!_current) return;
       final waiting = items.where((r) => r.status.isWaiting).firstOrNull;
+      if (waiting == null) {
+        widget.api.lastSeen.remove(_waitingKey);
+      } else {
+        widget.api.lastSeen.put(_waitingKey, waiting.toSavedCopy());
+      }
       if (waiting != null && !_canFindFamily) {
         // An approval may just have been undone: refresh profile cleanly so
         // the account falls back to the half-approved shell with no error.
@@ -222,6 +246,8 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
       }
     } catch (_) {
       // Never break startup if the optional route fails or is absent.
+    } finally {
+      if (_current) setState(() => _checkingWaiting = false);
     }
   }
 
@@ -276,6 +302,9 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
           body: Center(
               child: Text(context.launchText(
                   ne: 'तपाईंको साइन इन बदलियो', en: 'Your sign-in changed'))));
+    }
+    if (_checkingWaiting && _waitingCodeJoin == null && _canFindFamily) {
+      return const StartPage();
     }
     // Somebody holding an invitation is never led away from it.
     if (_showFamilyStep &&
@@ -334,6 +363,7 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
         onSignOut: widget.onSignOut,
         onApproved: () {
           if (!_current) return;
+          widget.api.lastSeen.remove(_waitingKey);
           setState(() {
             _waitingCodeJoin = null;
             _homeEpoch++;
@@ -342,6 +372,7 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
         },
         onEnded: (_) {
           if (!_current) return;
+          widget.api.lastSeen.remove(_waitingKey);
           setState(() {
             _waitingCodeJoin = null;
             _homeEpoch++;

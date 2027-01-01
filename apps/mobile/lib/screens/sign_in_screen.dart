@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../theme/app_theme.dart';
+import '../services/family_code_join.dart' show extractFamilyCode;
 import '../services/friendly_error.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
@@ -172,8 +173,17 @@ class _SignInScreenState extends State<SignInScreen>
   void _submitInviteLink() {
     final text = _inviteLink.text;
     if (joinTokenIn(text) == null) {
+      // Relatives send family codes too, and this box cannot take one.
+      final code = extractFamilyCode(text);
+      final isCode = code != null &&
+          (text.trim().length <= 9 || RegExp(r'[2-9]').hasMatch(code));
       setState(() {
-        _linkError = context.launchText(
+        _linkError = isCode
+            ? context.launchText(
+                ne: 'यो लिङ्क होइन, पारिवारिक कोड हो। सम्हालेर राख्नुहोस्। साइन इन गरेपछि यो कोड हाल्न सकिन्छ।',
+                en: 'This is a family code, not a link. Keep it: you can put it in after you sign in.',
+              )
+            : context.launchText(
           ne: 'यो निम्तो लिङ्क जस्तो देखिएन। आफन्तले पठाएको पूरा लिङ्क वा सन्देश यहाँ राख्नुहोस्।',
           en: 'This does not look like an invitation link. Put in the whole link or message your relative sent.',
         );
@@ -264,6 +274,10 @@ class _SignInScreenState extends State<SignInScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      if (!_qrOffered) _askQr();
+      if (!_linkOffered) _askLinks();
+    }
     if (state == AppLifecycleState.inactive &&
         _step != _SignInStep.choosePassword) {
       _remember();
@@ -925,6 +939,20 @@ class _SignInScreenState extends State<SignInScreen>
                 ne: 'साइन इन गरेको पाँच मिनेटभित्र इमेल जोड्नुहोस्।',
                 en: 'Link your email within five minutes of signing in.',
               ),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+        // A code from a relative has no box here; say when it is asked for.
+        if (_usePasswordMode && !isPasswordStep && !_forgotFlow &&
+            !widget.linkEmail)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(
+              copy(
+                ne: 'आफन्तले पारिवारिक कोड पठाउनुभएको छ? सम्हालेर राख्नुहोस्। खाता बनेपछि त्यो कोड हाल्न सकिन्छ।',
+                en: 'Did a relative send you a family code? Keep it. You can put it in once your account is made.',
+              ),
+              key: const Key('sign-in-code-later'),
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ),

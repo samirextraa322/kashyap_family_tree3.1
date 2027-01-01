@@ -382,6 +382,23 @@ class FamilyCodeJoinRequest {
   String requesterFirstName({required bool nepali}) =>
       requesterDisplayName(nepali: nepali).split(RegExp(r'\s+')).first;
 
+  /// What the waiting page needs when the server cannot be asked.
+  Map<String, dynamic> toSavedCopy() => {
+        'id': id,
+        'familyId': familyId,
+        'familyNameNepali': familyNameNepali,
+        'familyNameEnglish': familyNameEnglish,
+        'codeId': codeId,
+        'accountId': accountId,
+        'kind': kind,
+        'status': status.wire,
+        'reviewState': reviewState.wire,
+        'targetPersonName': targetPersonName,
+        'applicantName': applicantName,
+        'proposedName': proposedName,
+        'createdAt': createdAt,
+      };
+
   factory FamilyCodeJoinRequest.fromJson(Map<dynamic, dynamic> json) =>
       FamilyCodeJoinRequest(
         id: '${json['id'] ?? ''}',

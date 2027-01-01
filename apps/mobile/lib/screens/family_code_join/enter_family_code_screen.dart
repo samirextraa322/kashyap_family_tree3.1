@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -48,7 +49,13 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
   late final int _session;
   FamilyCodePreview? _preview;
   bool _busy = false;
+  bool _slow = false;
+  Timer? _slowTimer;
+  String? _checkedCode;
   String? _error;
+
+  /// The server said the code itself is wrong: sending it again cannot help.
+  bool _wrongCode = false;
 
   bool get _current => mounted && widget.api.pushSessionGeneration == _session;
   String get _normalized => normalizeFamilyCodeInput(_input.text);
@@ -57,6 +64,7 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
   void initState() {
     super.initState();
     _session = widget.api.pushSessionGeneration;
+    widget.api.sessionChanges.addListener(_sessionChanged);
     _preview = widget.initialPreview;
     if (widget.initialCode != null) {
       _input.text = normalizeFamilyCodeInput(widget.initialCode!);
@@ -64,8 +72,14 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
     _input.addListener(_onChanged);
   }
 
+  void _sessionChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
+    widget.api.sessionChanges.removeListener(_sessionChanged);
+    _slowTimer?.cancel();
     _input.removeListener(_onChanged);
     _input.dispose();
     _focus.dispose();
@@ -83,7 +97,7 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
     }
     setState(() {
       _error = null;
-      if (clean.length < familyCodeLength) _preview = null;
+      if (clean != _checkedCode) _preview = null;
     });
     if (clean.length == familyCodeLength && _preview == null && !_busy) {
       _checkCode(clean);
@@ -127,7 +141,10 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
 
   Future<void> _gallery() async {
     if (_busy) return;
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _slow = false;
+    });
     String? text;
     try {
       text = await (widget.pickQrPhoto ?? pickFamilyCodePhoto)();
@@ -150,23 +167,39 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
     if (!_current || _busy) return;
     setState(() {
       _busy = true;
+      _slow = false;
       _error = null;
+      _wrongCode = false;
+      _checkedCode = normalized;
+    });
+    _slowTimer?.cancel();
+    _slowTimer = Timer(const Duration(seconds: 6), () {
+      if (_current && _busy) setState(() => _slow = true);
     });
     try {
       final preview = await previewFamilyCode(widget.api, normalized);
       if (!_current) return;
+      if (_normalized != normalized) return;
       setState(() {
         _preview = preview;
         _busy = false;
       });
       familyCodeJoinStatusPulse.value++;
     } catch (error) {
-      if (!_current) return;
+      if (!_current || _normalized != normalized) return;
       setState(() {
         _busy = false;
         _preview = null;
+        _wrongCode = error is ApiRequestException &&
+            error.errorCode == 'FAMILY_CODE_INVALID';
         _error = familyCodeJoinErrorText(error, nepali: context.usesNepali);
       });
+    } finally {
+      _slowTimer?.cancel();
+      if (_current && _normalized != normalized) {
+        setState(() => _busy = false);
+        if (_normalized.length == familyCodeLength) _checkCode(_normalized);
+      }
     }
   }
 
@@ -251,6 +284,8 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
           Positioned.fill(
             child: Opacity(
               opacity: 0.0,
+              // Unseen, but still the box a screen reader types into.
+              alwaysIncludeSemantics: true,
               child: TextField(
                 key: const Key('fcjoin-code-input'),
                 controller: _input,
@@ -281,6 +316,11 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_current) {
+      return Scaffold(body: Center(child: Text(context.launchText(
+        ne: 'तपाईंको साइन इन बदलियो', en: 'Your sign-in changed'))));
+    }
+
     final copy = context.launchText;
     final nepali = context.usesNepali;
     final theme = Theme.of(context);
@@ -326,6 +366,12 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
                         const SizedBox(height: 16),
                       ],
                       _codeBoxes(context),
+                      const SizedBox(height: 8),
+                      Text(
+                        copy(ne: 'कोड लेख्न बाकसहरू थिच्नुहोस्', en: 'Tap the boxes to type'),
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
                       const SizedBox(height: 10),
                       if (preview == null) Align(
                         alignment: Alignment.center,
@@ -400,7 +446,9 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
                         Semantics(
                           liveRegion: true,
                           child: Text(
-                            copy(ne: 'कोड जाँच्दै…', en: 'Checking code…'),
+                            _slow
+                                ? copy(ne: 'सर्भर खुल्दै हुन सक्छ। एक मिनेटसम्म लाग्न सक्छ।', en: 'The server may be waking up. This can take up to a minute.')
+                                : copy(ne: 'कोड जाँच्दै…', en: 'Checking code…'),
                             textAlign: TextAlign.center,
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
@@ -455,6 +503,7 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
                         ),
                       ] else if (_normalized.length == familyCodeLength &&
                           !_busy &&
+                          !_wrongCode &&
                           _error != null) ...[
                         const SizedBox(height: 16),
                         FamilyPrimaryButton(

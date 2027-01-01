@@ -287,8 +287,11 @@ void main() {
       findsOneWidget,
     );
 
+    // A wrong code is not sent again; changing a letter checks by itself.
+    expect(find.byKey(const Key('fcjoin-retry')), findsNothing);
     mode = 'rate';
-    await tester.tap(find.byKey(const Key('fcjoin-retry')));
+    await tester.enterText(
+        find.byKey(const Key('fcjoin-code-input')), 'ABCD2346');
     await tester.pumpAndSettle();
     expect(
       find.text('Too many tries. Please try again in about 3 minutes.'),
