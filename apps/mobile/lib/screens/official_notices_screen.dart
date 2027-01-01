@@ -7,7 +7,6 @@ import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/pull_to_refresh.dart';
-import '../widgets/look/quiet_loading.dart';
 
 class OfficialNoticesScreen extends StatefulWidget {
   final GenealogyApiService apiService;
@@ -29,6 +28,7 @@ class _OfficialNoticesScreenState extends State<OfficialNoticesScreen> {
   String? _errorKey;
   List<_Notice> _notices = [];
   _Notice? _selected;
+  String? _retryNoticeId;
 
   String _errorMessage(BuildContext context, String key) {
     final copy = context.launchText;
@@ -94,6 +94,7 @@ class _OfficialNoticesScreenState extends State<OfficialNoticesScreen> {
   }
 
   Future<void> _load() async {
+    _retryNoticeId = null;
     final epoch = ++_epoch;
     setState(() { _busy = true; _errorKey = null; _notices = []; _selected = null; });
     if (!_canPresent(epoch)) { return; }
@@ -120,6 +121,7 @@ class _OfficialNoticesScreenState extends State<OfficialNoticesScreen> {
   }
 
   Future<void> _openId(String id) async {
+    _retryNoticeId = id;
     final epoch = ++_epoch;
     setState(() { _busy = true; _errorKey = null; _selected = null; });
     if (!_canPresent(epoch)) { return; }
@@ -164,7 +166,7 @@ class _OfficialNoticesScreenState extends State<OfficialNoticesScreen> {
               controller: _scroll,
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
               children: [
-                if (_busy) const BusyLine(),
+                if (_busy) Text(copy(ne: 'आउँदै छ…', en: 'Loading…')),
                 if (errorMessage != null)
                   Container(
                     margin: const EdgeInsets.only(top: 8, bottom: 12),
@@ -191,8 +193,19 @@ class _OfficialNoticesScreenState extends State<OfficialNoticesScreen> {
                   Align(
                     alignment: Alignment.centerLeft,
                     child: OutlinedButton(
-                      onPressed: _busy ? null : _load,
-                      child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again')),
+                        key: const ValueKey('notice-retry'),
+                        onPressed: _busy
+                            ? null
+                            : () {
+                                final id = _retryNoticeId;
+                                if (id == null) {
+                                  _load();
+                                } else {
+                                  _openId(id);
+                                }
+                              },
+                        child: Text(
+                            copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again')),
                     ),
                   ),
                 if (!_busy &&

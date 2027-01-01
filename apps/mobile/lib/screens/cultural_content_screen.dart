@@ -75,26 +75,42 @@ class _CulturalContentScreenState extends State<CulturalContentScreen> {
         children: [
           // Nothing to search until something has been published.
           if (_searched || _loading || _error != null || _articles.isNotEmpty)
-            TextField(
-              controller: _query,
-              maxLength: 120,
-              buildCounter: (_,
-                      {required currentLength,
-                      required isFocused,
-                      maxLength}) =>
-                  null,
-              textInputAction: TextInputAction.search,
-              decoration: InputDecoration(
-                labelText: copy(
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  copy(
                     ne: 'संस्कृति र इतिहास खोज्नुहोस्',
-                    en: 'Search culture and history'),
-                suffixIcon: IconButton(
-                  tooltip: copy(ne: 'खोज्नुहोस्', en: 'Search'),
-                  onPressed: _loading ? null : _load,
-                  icon: const AppIcon(AppGlyph.search),
+                    en: 'Search culture and history',
+                  ),
                 ),
-              ),
-              onSubmitted: (_) => _load(),
+                const SizedBox(height: 8),
+                Semantics(
+                  label: copy(
+                    ne: 'संस्कृति र इतिहास खोज्नुहोस्',
+                    en: 'Search culture and history',
+                  ),
+                  child: TextField(
+                    controller: _query,
+                    maxLength: 120,
+                    buildCounter: (
+                      _, {
+                      required currentLength,
+                      required isFocused,
+                      maxLength,
+                    }) => null,
+                    textInputAction: TextInputAction.search,
+                    decoration: InputDecoration(
+                      suffixIcon: IconButton(
+                        tooltip: copy(ne: 'खोज्नुहोस्', en: 'Search'),
+                        onPressed: _loading ? null : _load,
+                        icon: const AppIcon(AppGlyph.search),
+                      ),
+                    ),
+                    onSubmitted: (_) => _load(),
+                  ),
+                ),
+              ],
             ),
           if (_loading)
             const Padding(
@@ -104,20 +120,32 @@ class _CulturalContentScreenState extends State<CulturalContentScreen> {
           if (_error != null)
             Container(
               margin: const EdgeInsets.only(top: 12),
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 10,
+              ),
               decoration: BoxDecoration(
                 color: context.colors.softPeach,
                 borderRadius: BorderRadius.circular(16),
               ),
               child: Semantics(
                 liveRegion: true,
-                child: Text(
-                  _error!,
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodySmall
-                      ?.copyWith(color: context.colors.accent),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _error!,
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: context.colors.accent),
+                    ),
+                    TextButton(
+                      key: const ValueKey('culture-retry'),
+                      onPressed: _loading ? null : _load,
+                      child: Text(
+                        copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),

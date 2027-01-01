@@ -171,34 +171,50 @@ class _RootsTextEditorState extends State<RootsTextEditor> {
             Text(rootsTopicQuestion(context, widget.topic),
                 style: theme.titleLarge),
             const SizedBox(height: 16),
-            TextField(
-              key: const Key('roots-text'),
-              controller: _text,
-              enabled: !_sending,
-              minLines: 5,
-              maxLines: null,
-              maxLength: 2000,
-              buildCounter: localizedCounter,
-              textCapitalization: TextCapitalization.sentences,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                labelText: copy(ne: 'यहाँ लेख्नुहोस्', en: 'Write here'),
-                alignLabelWithHint: true,
+            Text(copy(ne: 'यहाँ लेख्नुहोस्', en: 'Write here')),
+            const SizedBox(height: 8),
+            Semantics(
+              label: copy(ne: 'यहाँ लेख्नुहोस्', en: 'Write here'),
+              child: TextField(
+                key: const Key('roots-text'),
+                controller: _text,
+                enabled: !_sending,
+                minLines: 5,
+                maxLines: null,
+                maxLength: 2000,
+                buildCounter: localizedCounter,
+                textCapitalization: TextCapitalization.sentences,
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(),
               ),
             ),
             const SizedBox(height: 8),
-            TextField(
-              key: const Key('roots-told-by'),
-              controller: _toldBy,
-              enabled: !_sending,
-              maxLength: 200,
-              buildCounter: localizedCounter,
-              textCapitalization: TextCapitalization.words,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                labelText: copy(ne: 'कसले सुनाउनुभयो?', en: 'Who told you?'),
-                helperText: copy(
-                    ne: 'थाहा भए मात्र लेख्नुहोस्।', en: 'Only if you know.'),
+            Text(
+              copy(
+                ne: 'कसले सुनाउनुभयो? (ऐच्छिक)',
+                en: 'Who told you? (optional)',
+              ),
+            ),
+            const SizedBox(height: 8),
+            Semantics(
+              label: copy(
+                ne: 'कसले सुनाउनुभयो? (ऐच्छिक)',
+                en: 'Who told you? (optional)',
+              ),
+              child: TextField(
+                key: const Key('roots-told-by'),
+                controller: _toldBy,
+                enabled: !_sending,
+                maxLength: 200,
+                buildCounter: localizedCounter,
+                textCapitalization: TextCapitalization.words,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  hintText: copy(
+                    ne: 'थाहा भए मात्र लेख्नुहोस्।',
+                    en: 'Only if you know.',
+                  ),
+                ),
               ),
             ),
             const SizedBox(height: 16),
@@ -230,11 +246,11 @@ class _RootsTextEditorState extends State<RootsTextEditor> {
             Text(
               forGotra
                   ? copy(
-                      ne: 'पहिले अर्को एक जनाले जाँच्नुहुन्छ। त्यसपछि तपाईंको गोत्रका सदस्यले मात्र पढ्छन्।',
-                      en: 'Another person checks it first. Then only members of your gotra read it.')
+                      ne: 'स्वीकृत भएपछि तपाईंको गोत्रका सदस्यले मात्र पढ्न सक्छन्।',
+                      en: 'If approved, only members of your gotra can read it.')
                   : copy(
-                      ne: 'पहिले अर्को एक जनाले जाँच्नुहुन्छ। त्यसपछि तपाईंको शाखाका सदस्यले मात्र पढ्छन्।',
-                      en: 'Another person checks it first. Then only members of your branch read it.'),
+                      ne: 'स्वीकृत भएपछि तपाईंको शाखाका सदस्यले मात्र पढ्न सक्छन्।',
+                      en: 'If approved, only members of your branch can read it.'),
               style: theme.bodyMedium?.copyWith(color: context.colors.muted),
             ),
             if (_error != null) ...[
@@ -253,7 +269,7 @@ class _RootsTextEditorState extends State<RootsTextEditor> {
               onPressed: _sending ? null : _send,
               child: Text(_sending
                   ? copy(ne: 'पठाउँदै…', en: 'Sending…')
-                  : copy(ne: 'पठाउनुहोस्', en: 'Send')),
+                  : copy(ne: 'जाँचका लागि पठाउनुहोस्', en: 'Send for review')),
             ),
           ],
         ),

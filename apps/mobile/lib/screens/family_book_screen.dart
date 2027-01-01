@@ -338,10 +338,47 @@ class _FamilyBookScreenState extends State<FamilyBookScreen> {
           : copy(
               ne: 'तपाईंको परिवार पढ्दै… ${context.bsNumber(_found)} जना भेटिए',
               en: 'Reading your family… $_found people found'),
-      above: const CircularProgressIndicator(),
       action: TextButton(
           onPressed: () => Navigator.of(context).maybePop(),
           child: Text(copy(ne: 'रद्द गर्नुहोस्', en: 'Cancel'))),
+    );
+  }
+
+  Future<void> _enlargePage() async {
+    final page = _layout!.pages[_page];
+    final copy = context.launchText;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          appBar: AppBar(
+            title: Text(copy(ne: 'पृष्ठ', en: 'Book page')),
+          ),
+          body: ListenableBuilder(
+            listenable: widget.apiService.sessionChanges,
+            builder: (context, _) => _sessionChanged
+                ? _centre(
+                    copy(
+                      ne: 'तपाईंको साइन इन बदलियो। वंशवृक्ष फेरि खोल्नुहोस्।',
+                      en: 'Your sign-in changed. Open the tree again.',
+                    ),
+                  )
+                : LayoutBuilder(
+                    builder: (context, bounds) => InteractiveViewer(
+                      key: const ValueKey('book-page-zoom'),
+                      maxScale: 6,
+                      child: Center(
+                        child: SizedBox(
+                          width: bounds.maxWidth,
+                          height:
+                              bounds.maxWidth * bookPageHeight / bookPageWidth,
+                          child: BookPagePreview(page),
+                        ),
+                      ),
+                    ),
+                  ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -411,10 +448,36 @@ class _FamilyBookScreenState extends State<FamilyBookScreen> {
         const SizedBox(height: 8),
         Text(
           copy(
-              ne: 'पृष्ठ ${context.bsNumber(_page + 1)} / ${context.bsNumber(count)}  ·  हेर्न औंलाले सार्नुहोस्',
-              en: 'Page ${_page + 1} of $count  ·  Swipe to look'),
+              ne: 'पृष्ठ ${context.bsNumber(_page + 1)} / ${context.bsNumber(count)}',
+              en: 'Page ${_page + 1} of $count'),
           textAlign: TextAlign.center,
           style: text.bodySmall,
+        ),
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 8,
+          children: [
+            TextButton(
+              key: const ValueKey('book-previous-page'),
+              onPressed: writing == null && _page > 0
+                  ? () => _pages.jumpToPage(_page - 1)
+                  : null,
+              child: Text(copy(ne: 'अघिल्लो पृष्ठ', en: 'Previous page')),
+            ),
+            TextButton(
+              key: const ValueKey('book-next-page'),
+              onPressed: writing == null && _page + 1 < count
+                  ? () => _pages.jumpToPage(_page + 1)
+                  : null,
+              child: Text(copy(ne: 'अर्को पृष्ठ', en: 'Next page')),
+            ),
+            TextButton(
+              key: const ValueKey('book-enlarge-page'),
+              onPressed: writing == null ? _enlargePage : null,
+              child:
+                  Text(copy(ne: 'पृष्ठ ठूलो पार्नुहोस्', en: 'Enlarge page')),
+            ),
+          ],
         ),
         if (_graph!.truncated) ...[
           const SizedBox(height: 12),
@@ -440,7 +503,6 @@ class _FamilyBookScreenState extends State<FamilyBookScreen> {
         ],
         const SizedBox(height: 16),
         if (writing != null) ...[
-          LinearProgressIndicator(value: writing / count),
           const SizedBox(height: 8),
           Text(
             copy(
