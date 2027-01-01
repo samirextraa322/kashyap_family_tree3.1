@@ -28,6 +28,7 @@ import {
   Textarea,
 } from '../../components/ui';
 import { UpdateProfileDto, PrivacySettingsDto, VisibilityScope } from '@kashyap/contracts';
+import { plainError } from '../../lib/plain-error';
 
 export default function ProfileAdminPage() {
   const { user, accessToken, isLoading } = useAuth();
@@ -82,7 +83,7 @@ export default function ProfileAdminPage() {
       if (data.privacySettings) setPrivacy(data.privacySettings);
       if (data.preferences) setPreferences(data.preferences);
     } catch (err: unknown) {
-      setLoadError(err instanceof Error ? err.message : 'Unable to load profile');
+      setLoadError(plainError(err, 'Unable to load profile'));
     } finally {
       setLoading(false);
     }
@@ -108,7 +109,7 @@ export default function ProfileAdminPage() {
     } catch (err: unknown) {
       setMessage({
         type: 'error',
-        text: err instanceof Error ? err.message : 'Failed to save profile',
+        text: plainError(err, 'Failed to save profile'),
       });
     } finally {
       setSaving(false);
@@ -126,7 +127,7 @@ export default function ProfileAdminPage() {
     } catch (err: unknown) {
       setMessage({
         type: 'error',
-        text: err instanceof Error ? err.message : 'Failed to update privacy settings',
+        text: plainError(err, 'Failed to update privacy settings'),
       });
     } finally {
       setSaving(false);
@@ -144,7 +145,7 @@ export default function ProfileAdminPage() {
     } catch (err: unknown) {
       setMessage({
         type: 'error',
-        text: err instanceof Error ? err.message : 'Failed to save preferences',
+        text: plainError(err, 'Failed to save preferences'),
       });
     } finally {
       setSaving(false);

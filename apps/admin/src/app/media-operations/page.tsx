@@ -28,6 +28,7 @@ import {
 } from '../../components/ui';
 import { apiFetch } from '../../lib/session';
 import { useAsk } from '../../components/confirm';
+import { plainError } from '../../lib/plain-error';
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:3000';
 
@@ -107,7 +108,7 @@ export default function MediaOperations() {
         if (mine === generation.current) setRuns(value);
       })
       .catch((e) => {
-        if (mine === generation.current) setError(e.message);
+        if (mine === generation.current) setError(plainError(e));
       });
     return () => {
       generation.current++;
@@ -145,7 +146,7 @@ export default function MediaOperations() {
       }
     } catch (e: unknown) {
       if (mine === generation.current) {
-        setError(e instanceof Error ? e.message : 'Operation unavailable');
+        setError(plainError(e, 'Operation unavailable'));
       }
     } finally {
       if (mine === generation.current) setBusy(false);

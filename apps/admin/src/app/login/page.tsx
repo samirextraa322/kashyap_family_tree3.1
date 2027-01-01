@@ -10,6 +10,7 @@ import { safeNext } from '../../lib/session';
 import { isEditorOnly, landingPage } from '../../lib/nav-roles';
 import { Alert, Button, Card, CardContent } from '../../components/ui';
 import { BansajMark } from '../../components/BansajMark';
+import { plainError } from '../../lib/plain-error';
 
 function afterSignIn(next: string | null, roles: string[]) {
   const path = landingPage(safeNext(next), roles);
@@ -78,7 +79,7 @@ export default function LoginPage() {
       setCooldown(res.cooldownSeconds || 60);
       setStep('OTP');
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to request verification code');
+      setError(plainError(err, 'Failed to request verification code'));
     } finally {
       setIsSubmitting(false);
     }
@@ -123,7 +124,7 @@ export default function LoginPage() {
       setPassword('');
       enter(session);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Could not sign in');
+      setError(plainError(err, 'Could not sign in'));
     } finally {
       setIsSubmitting(false);
     }
@@ -150,7 +151,7 @@ export default function LoginPage() {
 
       enter(session);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Verification failed');
+      setError(plainError(err, 'Verification failed'));
     } finally {
       setIsSubmitting(false);
     }
@@ -168,7 +169,7 @@ export default function LoginPage() {
       setOtpSessionId(res.otpSessionId);
       setCooldown(res.cooldownSeconds || 60);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Could not resend verification code');
+      setError(plainError(err, 'Could not resend verification code'));
     } finally {
       setIsSubmitting(false);
     }
@@ -295,7 +296,7 @@ export default function LoginPage() {
               >
                 {withPassword
                   ? isSubmitting ? 'Signing in...' : 'Sign in'
-                  : isSubmitting ? 'Sending code...' : 'Send OTP'}
+                  : isSubmitting ? 'Sending code...' : 'Send code'}
               </Button>
 
               {emailMethod && (
@@ -377,7 +378,7 @@ export default function LoginPage() {
                   disabled={cooldown > 0 || isSubmitting}
                   className="inline-flex min-h-[44px] items-center text-xs font-medium text-slate-600 hover:text-maroon-700 disabled:cursor-not-allowed disabled:text-slate-400 sm:min-h-0"
                 >
-                  {cooldown > 0 ? `Resend code in ${cooldown}s` : 'Resend OTP'}
+                  {cooldown > 0 ? `Resend code in ${cooldown}s` : 'Resend code'}
                 </button>
               </div>
             </form>

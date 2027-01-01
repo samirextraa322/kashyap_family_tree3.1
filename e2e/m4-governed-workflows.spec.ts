@@ -16,7 +16,7 @@ async function loginAdmin(page: Page, phone = '9800000001') {
   await checkedJson(await page.request.post(`${API_BASE}/auth/test-clear-cooldown`, { data: { phoneNumber: phone } }));
   await page.goto(`${ADMIN_BASE}/login`);
   await page.locator('input[type="tel"]').fill(phone);
-  await page.getByRole('button', { name: /Send OTP/ }).click();
+  await page.getByRole('button', { name: /Send code/ }).click();
   await expect(page.getByText('Verification code', { exact: true })).toBeVisible();
   const { otp } = await checkedJson(await page.request.get(`${API_BASE}/auth/test-otp`, { params: { phoneNumber: `+977${phone}` } }));
   expect(otp).toMatch(/^\d{6}$/);

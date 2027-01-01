@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '../../context/auth-context';
 import { Alert, Button, Card, CardContent, Field, Input, PageContainer, PageHeader, Skeleton } from '../../components/ui';
 import { apiFetch, safeNext } from '../../lib/session';
+import { plainError } from '../../lib/plain-error';
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:3000';
 
@@ -79,7 +80,7 @@ export default function VerificationPage() {
       })
       .catch((e: unknown) => {
         if (!controller.signal.aborted) {
-          setError(e instanceof Error ? e.message : 'Unable to load verification');
+          setError(plainError(e, 'Unable to load verification'));
         }
       });
     return () => {
@@ -119,7 +120,7 @@ export default function VerificationPage() {
       }
     } catch (e: unknown) {
       if (generation === epoch.current && tokenRef.current === token) {
-        setError(e instanceof Error ? e.message : 'Verification failed');
+        setError(plainError(e, 'Verification failed'));
       }
     } finally {
       if (generation === epoch.current && tokenRef.current === token) setBusy(false);

@@ -22,6 +22,7 @@ import {
   Select,
   Skeleton,
 } from '../../components/ui';
+import { plainError } from '../../lib/plain-error';
 
 export default function ExactLookupPage() {
   const { accessToken, user, isLoading } = useAuth();
@@ -62,7 +63,7 @@ export default function ExactLookupPage() {
       if (current.current === token && request === epoch.current) setRecord(data);
     } catch (err: unknown) {
       if (current.current === token && request === epoch.current) {
-        setError(err instanceof Error ? err.message : 'Lookup failed');
+        setError(plainError(err, 'Lookup failed'));
       }
     } finally {
       if (current.current === token && request === epoch.current) setBusy(false);

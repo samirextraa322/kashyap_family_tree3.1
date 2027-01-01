@@ -27,6 +27,7 @@ import {
   Skeleton,
   Textarea,
 } from '../../components/ui';
+import { plainError } from '../../lib/plain-error';
 
 function formatSettingValue(setting: ApplicationSettingDto, branchNames: Map<string, string>): string {
   if (setting.type === 'BOOLEAN') {
@@ -125,7 +126,7 @@ export default function SettingsPage() {
       })
       .catch((e: unknown) => {
         if (current.current === token && epoch.current === request) {
-          setError(e instanceof Error ? e.message : 'Unable to load settings');
+          setError(plainError(e, 'Unable to load settings'));
         }
       })
       .finally(() => {

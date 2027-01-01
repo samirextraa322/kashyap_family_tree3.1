@@ -725,7 +725,7 @@ function BranchDetailContent({ accessToken, family }: BranchContextValue) {
                 </p>
                 <Link
                   href={`/family-branches/admins?branchId=${encodeURIComponent(branch.branchId)}`}
-                  className="text-xs font-semibold text-[#A8182D] hover:underline"
+                  className="inline-flex min-h-[44px] items-center text-xs font-semibold text-[#A8182D] hover:underline"
                 >
                   Manage
                 </Link>
@@ -907,7 +907,7 @@ function BranchDetailContent({ accessToken, family }: BranchContextValue) {
                     {allowMove && (
                       <Link
                         href={`/family-branches/new?from=${encodeURIComponent(branch.branchId)}&personId=${encodeURIComponent(member.personId)}&personName=${encodeURIComponent(memberName)}`}
-                        className="inline-flex min-h-[36px] shrink-0 items-center rounded-full bg-[#F3F0EB] px-3 py-1 text-xs font-semibold text-[#1F1A17] hover:bg-[#E9E3DA]"
+                        className="inline-flex min-h-[44px] shrink-0 items-center rounded-full bg-[#F3F0EB] px-3 py-1 text-xs font-semibold text-[#1F1A17] hover:bg-[#E9E3DA]"
                       >
                         Split from here
                       </Link>

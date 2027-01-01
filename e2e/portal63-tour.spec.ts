@@ -116,7 +116,9 @@ async function setup(page: Page, unanswered: Set<string>, login: boolean) {
   };
   for (const b of branches) answers[`/family-branches/${b.branchId}`] = b;
   for (const p of people) {
-    answers[`/genealogy/people/${p.id}`] = p;
+    answers[`/genealogy/people/${p.id}`] = { ...p, names: [
+      { language: 'en', firstName: p.firstNameEnglish, lastName: p.lastNameEnglish, fullName: p.primaryNameEnglish, isPrimary: true },
+    ], parents: [], children: [], spouses: [], siblings: [] };
     answers[`/person-invitations/person/${p.id}`] = [];
   }
   if (login) await page.addInitScript(() => localStorage.setItem('kashyap_admin_signed_out', '1'));
@@ -239,7 +241,7 @@ for (const stop of stops) {
       let readinessError: string | null = null;
       try {
         await page.goto(stop.url, { timeout: 15_000 });
-        await expect(page.getByText(stop.content, { exact: false }).first()).toBeVisible();
+        await expect(page.getByText(stop.content, { exact: false }).filter({ visible: true }).first()).toBeVisible();
         await expect(page.locator('[aria-busy="true"]:visible, [aria-label^="Loading"]:visible, div[aria-hidden="true"][class*="bg-[#EDE8DF]"]:visible')).toHaveCount(0);
         if (stop.name === 'family-settings') await expect(page.getByLabel('Family name', { exact: true })).toHaveValue(family.nameEnglish);
         await expect.poll(() => pending.size).toBe(0);

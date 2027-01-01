@@ -49,5 +49,5 @@ test('signs in with email and password, says plainly what went wrong, and offers
 
   await page.getByRole('button', { name: 'Email me a code instead', exact: true }).click();
   await expect(password).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Send OTP', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Send code', exact: true })).toBeVisible();
 });

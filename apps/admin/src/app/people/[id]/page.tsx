@@ -40,6 +40,7 @@ import {
   Gender,
   LivingStatus,
 } from '@kashyap/contracts';
+import { plainError } from '../../../lib/plain-error';
 
 
 const genderWord = (gender: Gender | undefined, male: string, female: string, neutral: string) =>
@@ -149,7 +150,7 @@ export default function PersonProfilePage() {
       setEditForm(form);
     } catch (err: unknown) {
       if (!isCurrent()) return;
-      setError(err instanceof Error ? err.message : 'Unable to load person details');
+      setError(plainError(err, 'Unable to load person details'));
     } finally {
       if (isCurrent()) setLoading(false);
     }
@@ -223,7 +224,7 @@ export default function PersonProfilePage() {
       setShowEditModal(false);
       void fetchPerson();
     } catch (err: unknown) {
-      setEditError(err instanceof Error ? err.message : 'Failed to update person');
+      setEditError(plainError(err, 'Failed to update person'));
     } finally {
       setSavingEdit(false);
     }
@@ -237,7 +238,7 @@ export default function PersonProfilePage() {
       await ApiClient.archivePerson(person.id, { reason: archiveReason.trim() }, token);
       navigateInFamily('/people', router.push);
     } catch (err: unknown) {
-      setArchiveError(err instanceof Error ? err.message : 'Archive failed');
+      setArchiveError(plainError(err, 'Archive failed'));
       setArchiving(false);
     }
   };
@@ -260,7 +261,7 @@ export default function PersonProfilePage() {
         person.id, { showInFamilyLine: show, justificationReason: reason, version: person.version || 1 }, token);
       void fetchPerson();
     } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : 'Could not save this choice');
+      setActionError(plainError(err, 'Could not save this choice'));
     }
   };
 
@@ -280,7 +281,7 @@ export default function PersonProfilePage() {
       else await ApiClient.removeSpouseLink(id, otherId, token);
       void fetchPerson();
     } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : `Could not remove the ${kind}`);
+      setActionError(plainError(err, `Could not remove the ${kind}`));
     }
   };
 

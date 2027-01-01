@@ -50,7 +50,7 @@ test('branch verifier can sign in at the normal login page and only sees permitt
   const emailInput = page.locator('#login-phone');
   const isEmail = (await emailInput.getAttribute('type')) === 'email';
   await emailInput.fill(isEmail ? 'verifier@example.test' : '9800000001');
-  await page.getByRole('button', { name: 'Send OTP' }).click();
+  await page.getByRole('button', { name: 'Send code' }).click();
   await page.locator('#login-otp').fill('123456');
   await page.getByRole('button', { name: 'Verify and sign in' }).click();
   await page.waitForURL('**/');

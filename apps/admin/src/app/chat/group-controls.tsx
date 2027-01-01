@@ -1,5 +1,6 @@
 'use client';
 
+import { plainError } from '../../lib/plain-error';
 import { useEffect, useState } from 'react';
 import { chatManagement as labels } from '../../lib/chat-labels';
 import { ApiClient } from '../../lib/api-client';
@@ -166,7 +167,7 @@ export function GroupManager({
         }
       })
       .catch((e) => {
-        if (active) setError(e.message);
+        if (active) setError(plainError(e));
       });
     return () => {
       active = false;

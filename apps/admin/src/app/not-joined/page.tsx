@@ -94,7 +94,7 @@ export default function NotJoinedPage() {
                     <div className="min-w-0 space-y-1">
                       <Link
                         href={`/people/${person.id}`}
-                        className="block break-words font-semibold text-[#1F1A17] hover:text-[#A8182D] hover:underline"
+                        className="flex min-h-[44px] items-center break-words font-semibold text-[#1F1A17] hover:text-[#A8182D] hover:underline"
                       >
                         {person.name || 'Name not recorded'}
                       </Link>
