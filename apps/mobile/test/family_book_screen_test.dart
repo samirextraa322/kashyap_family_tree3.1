@@ -147,7 +147,7 @@ void main() {
     await open(tester, api, language: 'ne', scale: 2);
     expect(find.textContaining('परिवार पढ्न सकिएन'), findsOneWidget);
     api.failWith = null;
-    await tester.tap(find.text('फेरि प्रयास'));
+    await tester.tap(find.text('फेरि प्रयास गर्नुहोस्'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(find.textContaining('सुरुवात:'), findsOneWidget);
