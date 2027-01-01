@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:kashyap_mobile/widgets/server_wait_notice.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -47,18 +48,20 @@ void main() {
     );
     addTearDown(api.dispose);
     var signedIn = false;
-    await tester.pumpWidget(_wrap(SignInScreen(
-        apiService: api,
-        passwordSignIn: true,
-        onSignedIn: () => signedIn = true)));
+    await tester.pumpWidget(_wrap(ServerWaitNotice(
+        wait: api.serverWait,
+        child: SignInScreen(
+          apiService: api,
+          passwordSignIn: true,
+          onSignedIn: () => signedIn = true))));
     await tester.enterText(find.byKey(const Key('sign-in-email')), 'maya@example.com');
     await tester.enterText(find.byKey(const Key('sign-in-password')), 'correct horse');
     await tester.ensureVisible(find.byKey(const Key('sign-in-submit')));
     await tester.tap(find.byKey(const Key('sign-in-submit')));
     await tester.pump(const Duration(seconds: 5));
-    expect(find.byKey(const Key('sign-in-slow')), findsNothing);
+    expect(find.text('Taking a little longer. Still trying.'), findsNothing);
     await tester.pump(const Duration(seconds: 2));
-    expect(find.byKey(const Key('sign-in-slow')), findsOneWidget);
+    expect(find.text('Taking a little longer. Still trying.'), findsOneWidget);
     await tester.pump(const Duration(seconds: 20));
     expect(find.textContaining('No connection'), findsNothing);
     await tester.pump(const Duration(seconds: 30));

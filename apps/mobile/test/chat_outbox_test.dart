@@ -57,11 +57,26 @@ void main(){
  });
  test('a message the server keeps refusing is stepped over and later ones go in order',() async {
   var clock=1000;final sent=<String>[];
-  final queue=ChatOutbox(store:MemoryChatOutboxStore(),server:'fixture-api',currentOwner:()=> 'owner',now:()=>clock,send:(row,owner)async{if(row.content=='Voice'){throw const ChatSendFailure(503);}sent.add(row.content);});addTearDown(queue.dispose);
+  final queue=ChatOutbox(store:MemoryChatOutboxStore(),server:'fixture-api',currentOwner:()=> 'owner',now:()=>clock,send:(row,owner)async{if(row.content=='Voice'){throw const ChatSendFailure(500);}sent.add(row.content);});addTearDown(queue.dispose);
   await queue.enqueue(conversation,'Voice');await queue.enqueue(conversation,'Second');await queue.enqueue(conversation,'Third');
   for(var i=0;i<QueuedChatMessage.maxServerFailures;i++){await queue.pump();clock+=61000;}
   await queue.pump();
   expect(sent,['Second','Third']);expect((await queue.list()).single.state,'failed');
+ });
+ testWidgets('WAKE-62 sleeping-host 503 keeps the same queued message after five failures', (tester) async {
+  var clock=0;var awake=false;final ids=<String>[];
+  final queue=ChatOutbox(store:MemoryChatOutboxStore(),server:'fictional-api',
+    currentOwner:()=> 'fictional-relative',now:()=>clock,
+    send:(row,owner)async{ids.add(row.id);if(!awake)throw const ChatSendFailure(503);});
+  addTearDown(queue.dispose);
+  final row=await queue.enqueue(conversation,'Morning message');
+  for(final seconds in [0,2,4,8,16]){
+    clock+=seconds*1000;await tester.pump(Duration(seconds:seconds));await queue.pump();
+  }
+  expect((await queue.list()).single.state,'queued');
+  expect(ids,hasLength(5));
+  awake=true;clock+=32000;await tester.pump(const Duration(seconds:32));await queue.pump();
+  expect(await queue.list(),isEmpty);expect(ids.toSet(),{row.id});
  });
  test('a failed message does not hold back the next one, and a server that is away keeps every message waiting',() async {
   var clock=1000;final sent=<String>[];var away=true;

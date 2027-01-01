@@ -18,6 +18,7 @@ import 'screens/authenticator_screen.dart';
 import 'screens/personal_profile_onboarding.dart';
 import 'localization/launch_copy.dart';
 import 'widgets/appearance.dart';
+import 'widgets/server_wait_notice.dart';
 import 'widgets/keyboard_guard.dart';
 import 'widgets/look/quiet_loading.dart';
 import 'widgets/look/opening.dart';
@@ -327,7 +328,9 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
           child: SystemBars(
               child: KeyboardInsetGuard(
                   child: ReadingScope(
-                      child: widget.openingPicture
+                      child: ServerWaitNotice(
+                        wait: _apiService.serverWait,
+                        child: widget.openingPicture
                           ? OpeningCurtain(
                               key: _openingKey,
                               session: _openingSession,
@@ -336,7 +339,7 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
                               onCanApplyWork: _preloader.setCanApplyResults,
                               onDone: () => _openingAllowed = false,
                               child: child!)
-                          : child!)))),
+                          : child!))))),
       locale: _locale,
       supportedLocales: const [Locale('en'), Locale('ne')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
