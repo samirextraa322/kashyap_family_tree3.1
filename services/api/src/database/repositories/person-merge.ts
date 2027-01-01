@@ -326,8 +326,8 @@ export async function moveRecordsForMerge(
     AND NOT EXISTS (SELECT 1 FROM genealogy_import_match_decisions k WHERE k.batch_id = t.batch_id AND k.target_person_id = $2)`);
 
   // "These two are different people" and pairs still to be reviewed hold for the surviving id too.
-  await run(`INSERT INTO duplicate_candidates (person_a_id, person_b_id, confidence_score, detection_signals, status, review_notes, reviewed_by, reviewed_at)
-    SELECT LEAST($2::uuid, o.other), GREATEST($2::uuid, o.other), c.confidence_score, c.detection_signals, c.status, c.review_notes, c.reviewed_by, c.reviewed_at
+  await run(`INSERT INTO duplicate_candidates (person_a_id, person_b_id, confidence_score, detection_signals, status, review_notes, reviewed_by, reviewed_at, reported_by, reported_at, report_note)
+    SELECT LEAST($2::uuid, o.other), GREATEST($2::uuid, o.other), c.confidence_score, c.detection_signals, c.status, c.review_notes, c.reviewed_by, c.reviewed_at, c.reported_by, c.reported_at, c.report_note
       FROM duplicate_candidates c
       CROSS JOIN LATERAL (SELECT CASE WHEN c.person_a_id = $1 THEN c.person_b_id ELSE c.person_a_id END AS other) o
      WHERE (c.person_a_id = $1 OR c.person_b_id = $1) AND o.other <> $2 AND c.status <> 'MERGED'

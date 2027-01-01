@@ -57,6 +57,8 @@ export interface DuplicateCandidateRecord {
   reviewed_by?: string;
   reviewed_at?: string;
   created_at: string;
+  reported_at?: string | null;
+  report_note?: string | null;
 }
 
 export interface DuplicateMergeRecord {
@@ -187,6 +189,7 @@ export class DuplicateRepository {
        ${whereClause} 
        ORDER BY
          CASE
+           WHEN reported_at IS NOT NULL THEN 0
            WHEN confidence_score < 0.70 THEN 1
            WHEN COALESCE((detection_signals->>'nameSimilarity')::numeric, 0) < 0.40
             AND COALESCE((detection_signals->>'sharedParentsCount')::int, 0) = 0

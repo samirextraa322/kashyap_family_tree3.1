@@ -10,6 +10,7 @@ import { GuardiansController } from './guardians.controller';
 import { GuardianService } from './guardian.service';
 import { SearchService } from './search.service';
 import { DuplicateService } from './duplicate.service';
+import { MemberDuplicateReportService } from './member-duplicate-report.service';
 import { FamilySuggestionsService } from './family-suggestions.service';
 import { FamilySuggestionsIpThrottleGuard } from './family-suggestions-throttle.guard';
 import { LinkRequestsController } from './link-requests.controller';
@@ -41,6 +42,7 @@ import { FamilyCirclesService } from './privacy/family-circles.service';
     GuardianService,
     SearchService,
     DuplicateService,
+    MemberDuplicateReportService,
     FamilySuggestionsService,
     FamilySuggestionsIpThrottleGuard,
     LinkService,

@@ -322,6 +322,8 @@ export interface DuplicateCandidateDto {
   reviewedBy?: string;
   reviewedAt?: string;
   createdAt: string;
+  /** Present when a family member said these two may be the same person. */
+  memberReport?: { at: string; note?: string };
 }
 
 export interface DuplicateCandidateQueryDto {
@@ -329,6 +331,19 @@ export interface DuplicateCandidateQueryDto {
   branchId?: string;
   page?: number;
   limit?: number;
+}
+
+/** "These two may be the same person", from a member. It changes neither record. */
+export interface MemberDuplicateReportDto {
+  personAId: string;
+  personBId: string;
+  /** Up to 300 characters, read only by the reviewers. */
+  note?: string;
+}
+
+export interface MemberDuplicateReportResultDto {
+  /** ALREADY_WAITING: the pair was reported before. ALREADY_CHECKED: an admin has already decided about it. */
+  outcome: 'SENT' | 'ALREADY_WAITING' | 'ALREADY_CHECKED';
 }
 
 export interface DuplicateCompareDto {
