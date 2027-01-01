@@ -904,6 +904,7 @@ export class CalendarService {
       syncLateClaimerReminders(this.db,actor.id,{combineStatements:true}),
       this.settings.familyReach(),
     ]);
+    preparation.catch(()=>undefined); // Still awaited below; a refusal before that must not go unhandled.
     // A day is over once Nepal's calendar has moved past it. Tithi-only events have no day to judge.
     const today=nepalDay(new Date()),todayBs=adToBs(new Date());
     const past=options?.when==='past';
@@ -953,6 +954,7 @@ export class CalendarService {
       syncLateClaimerReminders(this.db,actor.id,{combineStatements:true}),
       this.settings.familyReach(),
     ]);
+    preparation.catch(()=>undefined); // Still awaited below; a refusal before that must not go unhandled.
     const [result,[,,reach]]=await Promise.all([this.db.query(`SELECT e.* FROM calendar_events e JOIN user_accounts u ON u.id=$1
       WHERE ${recurrenceVisibility()} AND ${eventListVisibility('e','u','$1::uuid')}
       AND (($2::int IS NULL OR left(e.date_bs,4)=$2::text OR e.tithi_year_bs=$2)
@@ -975,6 +977,7 @@ export class CalendarService {
       syncLateClaimerReminders(this.db,actor.id,{combineStatements:true}),
       this.settings.familyReach(),
     ]);
+    preparation.catch(()=>undefined); // Still awaited below; a refusal before that must not go unhandled.
     const dateFilter=period.source==='AD'?"e.starts_at>=(bounds.period_start::date::timestamp AT TIME ZONE 'Asia/Kathmandu') AND e.starts_at<(bounds.period_end::date::timestamp AT TIME ZONE 'Asia/Kathmandu')":
       period.view==='DAY'?"e.date_bs=bounds.period_start":"left(e.date_bs,7)=bounds.period_start OR (e.date_bs IS NULL AND e.tithi_year_bs=bounds.period_year AND e.tithi_month_bs=bounds.period_month)";
     const displayDate=period.source==='AD'?"to_char(e.starts_at AT TIME ZONE 'Asia/Kathmandu','YYYY-MM-DD')":"e.date_bs";
