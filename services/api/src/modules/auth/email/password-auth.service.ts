@@ -123,12 +123,19 @@ export class PasswordAuthService {
     const row = identityRes.rows[0] ?? null;
     const storedHash = row?.password_hash ?? null;
 
-    // Always run exactly one scrypt verification so response timing does not reveal accounts.
-    // The invite check does not depend on it, so it runs meanwhile.
-    const [passwordOk, invited] = await Promise.all([
+    // Two read lanes at most, including the invite query. Every rejection uses
+    // the same reads and barriers; an unknown identity uses a non-account UUID.
+    const userId = row?.user_id ?? '00000000-0000-0000-0000-000000000000';
+    const [passwordOk, user, preparation] = await Promise.all([
       verifyPassword(dto.password, storedHash ?? DUMMY_PASSWORD_HASH),
-      this.emailAuth.isDestinationAllowed(email),
+      this.users.findById(userId),
+      (async () => {
+        const invited = await this.emailAuth.isDestinationAllowed(email);
+        const reads = await this.auth.preparePasswordSession(userId);
+        return { invited, reads };
+      })(),
     ]);
+    const { invited, reads } = preparation;
     const accountUsable = Boolean(row && row.is_active && !row.is_suspended && !row.deleted_at);
     const operationId = randomUUID();
 
@@ -142,7 +149,6 @@ export class PasswordAuthService {
       throw new UnauthorizedException(INVALID_CREDENTIALS);
     }
 
-    const user = await this.users.findById(row.user_id);
     if (!user || !user.is_active || user.is_suspended || user.deleted_at) {
       await this.audit.recordAuditIntent({
         action: 'PASSWORD_LOGIN_REJECTED',
@@ -154,21 +160,22 @@ export class PasswordAuthService {
     }
 
     await this.redis.del(this.throttleKey(email));
-    const session = await this.auth.createVerifiedSession(
-      user,
-      { otpSessionId: operationId, code: '', deviceInfo: dto.deviceInfo },
-      ip,
-      agent,
-      operationId,
-    );
-    await this.audit.recordAuditIntent({
-      action: 'PASSWORD_LOGIN_SUCCEEDED',
-      entityType: 'user_accounts',
-      entityId: user.id,
-      actorId: user.id,
-      ipAddress: ip,
-    });
-    return session;
+    try {
+      return await this.auth.createVerifiedSession(
+        user,
+        { otpSessionId: operationId, code: '', deviceInfo: dto.deviceInfo },
+        ip, agent, operationId, undefined, { ...reads, passwordHash: storedHash },
+      );
+    } catch (error) {
+      if (error instanceof UnauthorizedException) {
+        await this.audit.recordAuditIntent({
+          action: 'PASSWORD_LOGIN_REJECTED', entityType: 'user_accounts', entityId: operationId,
+          ipAddress: ip,
+        });
+        throw new UnauthorizedException(INVALID_CREDENTIALS);
+      }
+      throw error;
+    }
   }
 
   async status(owner: AuthenticatedUser): Promise<{ available: boolean; set: boolean }> {

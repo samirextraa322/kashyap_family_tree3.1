@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg';
+import { PasswordSessionReads, readPasswordSession, writePasswordSession } from './password-session';
 import { highestRole } from './membership.policy';
 import { emailPilotEnabled } from './email-pilot';
 import { privilegedSessionExpired } from './privileged-session.policy';
@@ -589,10 +590,17 @@ export class AuthService {
     return session;
   }
 
+  /** Read-only preparation; its result grants no authority until the locked write. */
+  preparePasswordSession(userId: string): Promise<Pick<PasswordSessionReads, 'roles'>> {
+    if (!this.db) throw this.evidenceUnavailable();
+    return readPasswordSession(this.db, userId);
+  }
+
   async createVerifiedSession(
     user: UserAccountRecord, dto: VerifyOtpDto, clientIp: string, userAgent: string, operationId: string,
     /** QR-JOIN: the sign-in commits or fails with the caller's own transaction. */
     within?: PoolClient,
+    passwordReads?: PasswordSessionReads,
   ): Promise<AuthSessionDto> {
     if (user.is_suspended || !user.is_active || user.deleted_at) {
       throw new ForbiddenException({
@@ -602,12 +610,13 @@ export class AuthService {
       });
     }
     // Retrieve database roles (the caller's transaction sees the ones it just gave)
-    let roleRecords = within
+    let roleRecords = passwordReads ? passwordReads.roles : within
       ? (await within.query<{ role: Role; branch_id: string | null }>('SELECT role, branch_id FROM user_roles WHERE user_id = $1 ORDER BY created_at', [user.id])).rows
       : await this.userRepo.getUserRoles(user.id);
     if (roleRecords.length === 0) {
-      const defaultRole = await this.userRepo.assignRole(user.id, Role.REGISTERED_USER);
-      roleRecords = [defaultRole];
+      roleRecords = passwordReads
+        ? [{ role: Role.REGISTERED_USER, branch_id: null }]
+        : [await this.userRepo.assignRole(user.id, Role.REGISTERED_USER)];
     }
 
     const roles = roleRecords.map((r) => r.role);
@@ -621,14 +630,32 @@ export class AuthService {
     let session: Awaited<ReturnType<SessionRepository['createSession']>>;
     let loginAuditId: string;
     let deletion = 'none' as 'none' | 'cancelled' | 'due';
+    const deletionDue = (): never => {
+      throw new ForbiddenException({
+        errorCode: ErrorCode.ACCOUNT_DELETED,
+        message: 'Your account has been deactivated or deleted.',
+        messageNepali: 'तपाईंको खाता निष्क्रिय वा हटाइएको छ।',
+      });
+    };
     try {
       const open = async (tx: PoolClient) => {
+        if (passwordReads) {
+          const created = await writePasswordSession(tx, {
+            userId: user.id, reads: passwordReads, refreshTokenHash, expiresAt: refreshExpiresAt,
+            platform: dto.deviceInfo?.platform || 'web', deviceId: dto.deviceInfo?.deviceId || null,
+            deviceName: dto.deviceInfo?.appVersion || null, ip: clientIp, agent: userAgent,
+            operationId, roles, actorRole: highestRole(roles, Role.REGISTERED_USER),
+          });
+          if (!created) {
+            // The same answer as every other sign-in when the day of deletion has come.
+            if (user.deletion_effective_at && new Date(user.deletion_effective_at).getTime() <= Date.now()) deletionDue();
+            throw new UnauthorizedException('Email or password is incorrect');
+          }
+          deletion = created.deletion_cancelled ? 'cancelled' : 'none';
+          return created;
+        }
         deletion = await this.cancelPendingDeletion(user.id, tx);
-        if (deletion === 'due') throw new ForbiddenException({
-          errorCode: ErrorCode.ACCOUNT_DELETED,
-          message: 'Your account has been deactivated or deleted.',
-          messageNepali: 'तपाईंको खाता निष्क्रिय वा हटाइएको छ।',
-        });
+        if (deletion === 'due') deletionDue();
         const created = await this.sessionRepo.createSession({
           userId: user.id,
           refreshTokenHash,
@@ -649,7 +676,7 @@ export class AuthService {
       };
       session = within ? await open(within) : await this.db.transaction(open);
     } catch (error) {
-      if (within || error instanceof ForbiddenException) throw error;
+      if (within || error instanceof ForbiddenException || error instanceof UnauthorizedException) throw error;
       // The challenge is already consumed. Never return credentials for a
       // session whose durable audit/commit could not be confirmed.
       throw new ServiceUnavailableException({
@@ -662,7 +689,7 @@ export class AuthService {
     // Delivery can be retried from durable evidence without undoing a committed
     // login. Do not drain unrelated backlog or expose downstream error details.
     // Inside a caller's transaction nothing is committed yet: the scheduled worker delivers it.
-    if (!within) {
+    if (!within && !passwordReads) {
       try {
         await this.auditOutboxRepo.processOutboxEntry(loginAuditId!, this.auditRepo);
       } catch {

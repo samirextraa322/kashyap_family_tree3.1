@@ -103,6 +103,7 @@ describe('AUTH-1 PasswordAuthService (unit)', () => {
     };
     const auth = {
       createVerifiedSession: jest.fn().mockResolvedValue(sessionResponse),
+      preparePasswordSession: jest.fn().mockResolvedValue({ roles: [] }),
     };
     const emailAuth = {
       digest: jest.fn((value: string) =>
@@ -146,10 +147,10 @@ describe('AUTH-1 PasswordAuthService (unit)', () => {
     expect(keyArg).not.toContain('member@example.org');
     expect(h.redis.del).toHaveBeenCalledWith(keyArg);
     expect(h.auth.createVerifiedSession).toHaveBeenCalledTimes(1);
-    const auditCall = h.audit.recordAuditIntent.mock.calls[0][0];
-    expect(auditCall.action).toBe('PASSWORD_LOGIN_SUCCEEDED');
-    expect(JSON.stringify(auditCall)).not.toContain('member@example.org');
-    expect(JSON.stringify(auditCall)).not.toContain('courtyard-lamp-9');
+    expect(h.audit.recordAuditIntent).not.toHaveBeenCalled();
+    expect((h.auth.createVerifiedSession.mock.calls as unknown[][])[0].slice(5)).toEqual([
+      undefined, { roles: [], passwordHash: expect.any(String) },
+    ]);
   }, 30000);
 
   it.each([
@@ -178,12 +179,55 @@ describe('AUTH-1 PasswordAuthService (unit)', () => {
     }
     expect(h.redis.del).not.toHaveBeenCalled();
     expect(h.auth.createVerifiedSession).not.toHaveBeenCalled();
+    // LOGIN-63: identical read count/order for every rejection, including unknown.
+    expect(h.users.findById).toHaveBeenCalledTimes(1);
+    expect(h.auth.preparePasswordSession).toHaveBeenCalledTimes(1);
+    expect(h.db.query).toHaveBeenCalledTimes(1);
+    expect(h.users.findById.mock.invocationCallOrder[0]).toBeLessThan(
+      h.auth.preparePasswordSession.mock.invocationCallOrder[0]);
+    expect(h.auth.preparePasswordSession.mock.invocationCallOrder[0]).toBeLessThan(
+      h.audit.recordAuditIntent.mock.invocationCallOrder[0]);
     const auditCall = h.audit.recordAuditIntent.mock.calls[0][0];
     expect(auditCall.action).toBe('PASSWORD_LOGIN_REJECTED');
     expect(JSON.stringify(auditCall)).not.toContain('member@example.org');
     expect(JSON.stringify(auditCall)).not.toContain(submitted);
     expect(auditCall.actorId).toBeUndefined();
   }, 60000);
+
+  it.each(['unknown', 'wrong', 'no-password', 'suspended', 'deleted', 'not-invited'])(
+    'LOGIN-63 %s starts both read lanes during scrypt and waits at the same barriers', async state => {
+    const h = createHarness({ invited: state !== 'not-invited' });
+    h.db.query.mockResolvedValue({ rows: state === 'unknown' ? [] : [{
+      user_id: makeUser().id, password_hash: state === 'no-password' ? null : validHash,
+      is_active: true, is_suspended: state === 'suspended', deleted_at: state === 'deleted' ? new Date() : null,
+    }] });
+    let finishPassword!: (ok: boolean) => void;
+    let finishReads!: (user: UserAccountRecord) => void;
+    jest.spyOn(passwordCrypto, 'verifyPassword').mockImplementation(() => new Promise(resolve => { finishPassword = resolve; }));
+    h.users.findById.mockImplementation(() => new Promise(resolve => { finishReads = resolve; }));
+    const result = h.service.login({ email: 'fictional@example.invalid', password: 'fictional' }, '127.0.0.1', 'agent');
+    const rejected = expect(result).rejects.toThrow(UnauthorizedException);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(h.users.findById).toHaveBeenCalledTimes(1);
+    expect(h.emailAuth.isDestinationAllowed).toHaveBeenCalledTimes(1);
+    finishPassword(state !== 'wrong');
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(h.audit.recordAuditIntent).not.toHaveBeenCalled();
+    finishReads(makeUser());
+    await rejected;
+    expect(h.auth.preparePasswordSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('LOGIN-63 maps a locked suspension or changed password to the identical answer', async () => {
+    const h = createHarness();
+    h.db.query.mockResolvedValue({ rows: [{ user_id: makeUser().id, password_hash: validHash,
+      is_active: true, is_suspended: false, deleted_at: null }] });
+    jest.spyOn(passwordCrypto, 'verifyPassword').mockResolvedValue(true);
+    h.auth.createVerifiedSession.mockRejectedValue(new UnauthorizedException('Email or password is incorrect'));
+    await expect(h.service.login({ email: 'fictional@example.invalid', password: 'fictional' },
+      '127.0.0.1', 'agent')).rejects.toThrow(new UnauthorizedException('Email or password is incorrect'));
+    expect(h.audit.recordAuditIntent).toHaveBeenCalledWith(expect.objectContaining({ action: 'PASSWORD_LOGIN_REJECTED' }));
+  });
 
   it('returns 429 with retryAfter when above 10 attempts for both existing and unknown addresses', async () => {
     const h = createHarness({ redisCount: 11, redisTtl: 420 });
