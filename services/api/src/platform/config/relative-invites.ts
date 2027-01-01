@@ -3,7 +3,7 @@ import { NotFoundException } from '@nestjs/common';
 /** INVITE-LINK: a member invites one close relative by a link, and newcomers may ask as a spouse, brother or sister. Default off. */
 export const relativeInvitesEnabled = (env: NodeJS.ProcessEnv = process.env) => env.RELATIVE_INVITES_ENABLED === 'true';
 
-const DEFAULT_JOIN_LINK_HOST = 'kashyap-staging-admin.vercel.app';
+export const DEFAULT_JOIN_LINK_HOST = 'kashyap-staging-admin.vercel.app';
 export const JOIN_LINK_HOST_PATTERN = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}$/i;
 
 /** The token goes after '#': a browser never sends that part to a web server. */
