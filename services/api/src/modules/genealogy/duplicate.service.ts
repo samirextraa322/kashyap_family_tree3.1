@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { highestRole } from '../auth';
 import { DatabaseService } from '../../database/database.service';
-import { FIRST_FAMILY_ID, startMembership } from '../../database/repositories/families';
+import { allowSeveralFamiliesInTx, FIRST_FAMILY_ID, rethrowSeveralFamiliesGuardError, startMembership } from '../../database/repositories/families';
 import {
   mergedPersonColumns, moveRecordsForMerge, OPEN_CLAIM_STATUSES, writeMergedColumns,
 } from '../../database/repositories/person-merge';
@@ -748,6 +748,7 @@ export class DuplicateService {
 
       // The claim goes with the record that stays. An account may claim only one record at a time, so the record
       // that goes lets it go first.
+      await allowSeveralFamiliesInTx(client);
       if (mergedRecord.is_claimed || mergedRecord.claimed_user_id) {
         resolvedFields.is_claimed = true;
         if (mergedRecord.claimed_user_id) resolvedFields.claimed_user_id = mergedRecord.claimed_user_id;
@@ -755,7 +756,11 @@ export class DuplicateService {
       }
 
       // Update surviving record
-      await this.personRepo.updatePerson(survivingPersonId, resolvedFields, undefined, survivingRecord.version, client);
+      try {
+        await this.personRepo.updatePerson(survivingPersonId, resolvedFields, undefined, survivingRecord.version, client);
+      } catch (error) {
+        rethrowSeveralFamiliesGuardError(error);
+      }
 
       await writeMergedColumns(client, { from: mergedPersonId, to: survivingPersonId }, columns);
 
@@ -763,7 +768,13 @@ export class DuplicateService {
       const moved = await client.query('UPDATE user_accounts SET person_id = $1 WHERE person_id = $2 RETURNING id', [survivingPersonId, mergedPersonId]);
       for (const account of moved.rows) await startMembership(client, account.id, survivingPersonId);
 
-      if (familySqlScopeEnabled()) await client.query('UPDATE family_memberships SET person_id=$1,updated_at=NOW() WHERE person_id=$2', [survivingPersonId,mergedPersonId]);
+      if (familySqlScopeEnabled()) {
+        try {
+          await client.query('UPDATE family_memberships SET person_id=$1,updated_at=NOW() WHERE person_id=$2', [survivingPersonId,mergedPersonId]);
+        } catch (error) {
+          rethrowSeveralFamiliesGuardError(error);
+        }
+      }
 
       // 7. Migrate relationships (parents, children, spouses)
       const linkMigration = await this.linkRepo.migrateLinksForMerge(mergedPersonId, survivingPersonId, client);

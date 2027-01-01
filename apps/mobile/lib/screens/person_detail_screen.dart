@@ -33,12 +33,16 @@ class PersonDetailScreen extends StatefulWidget {
   final String personId;
   final GenealogyApiService apiService;
   final String? viewerPersonId;
+  /// Source family when opened from an aggregate several-family list.
+  /// Leaves the user's selected family unchanged.
+  final String? familyId;
 
   const PersonDetailScreen({
     super.key,
     required this.personId,
     required this.apiService,
     this.viewerPersonId,
+    this.familyId,
   });
 
   @override
@@ -49,6 +53,12 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
   PersonDetail? _person;
   late final GenealogyApiService _api;
   late final int _generation;
+  FamilyOperation? _familyOp;
+
+  Future<T> _inFamily<T>(Future<T> Function() work) {
+    final op = _familyOp;
+    return op == null ? work() : op.run(work);
+  }
   bool _expired = false;
   bool _isLoading = true;
   bool _messaging = false;
@@ -92,6 +102,10 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
     super.initState();
     _api = widget.apiService;
     _generation = _api.pushSessionGeneration;
+    final fid = widget.familyId;
+    if (fid != null && _api.familyPlaces.contains(fid)) {
+      _familyOp = _api.captureFamilyFor(fid);
+    }
     _api.sessionChanges.addListener(_sessionChanged);
     _me = widget.viewerPersonId;
     _fetchDetail();
@@ -101,7 +115,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
 
   Future<void> _loadReach() async {
     if (_api.authToken == null) return;
-    final reach = await _api.messageReach(widget.personId);
+    final reach = await _inFamily(() => _api.messageReach(widget.personId));
     if (_current) setState(() => _reach = reach ?? 'UNKNOWN');
   }
 
@@ -114,13 +128,14 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
 
   Future<void> _loadMine() async {
     var me = _me;
+    final lastSeen = _familyOp?.lastSeen ?? _api.lastSeen;
     if (me == null) {
-      final profile = await _api.lastSeen.get('/profile/me');
+      final profile = await lastSeen.get('/profile/me');
       final id = profile?.value is Map ? profile!.value['personId'] : null;
       if (id is String && id.isNotEmpty) me = id;
     }
     if (me == null || !_current) return;
-    final saved = await _api.lastSeen.get('/genealogy/people/$me');
+    final saved = await lastSeen.get('/genealogy/people/$me');
     if (!_current) return;
     setState(() {
       _me = me;
@@ -133,8 +148,9 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
 
   Future<void> _fetchDetail() async {
     final key = '/genealogy/people/${widget.personId}';
+    final lastSeen = _familyOp?.lastSeen ?? _api.lastSeen;
     if (_person == null) {
-      final saved = await _api.lastSeen.get(key);
+      final saved = await lastSeen.get(key);
       if (!_current) return;
       if (saved != null) {
         setState(() {
@@ -145,7 +161,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
       }
     }
     try {
-      final data = await _api.getPerson(widget.personId);
+      final data = await _inFamily(() => _api.getPerson(widget.personId));
       if (!_current) return;
       setState(() {
         _person = data;
@@ -153,7 +169,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
         _staleAt = null;
       });
     } catch (_) {
-      final saved = await _api.lastSeen.get(key);
+      final saved = await lastSeen.get(key);
       if (!_current) return;
       setState(() {
         if (saved != null && _person != null) {

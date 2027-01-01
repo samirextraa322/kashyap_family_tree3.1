@@ -1,3 +1,4 @@
+import '../widgets/family_places_view.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
@@ -212,6 +213,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
             canInvite: personId != null)),
       ),
       if (_familiesOn && personId != null) _familyGroupRow(context),
+      FamilyPlacesView(api: widget.api, profile: true),
       LinkRow(
         icon: Icons.assignment_outlined,
         title: copy(
@@ -256,6 +258,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
   Widget _buildHeader(BuildContext context, String title) {
     final canPop = Navigator.maybeOf(context)?.canPop() == true;
     return PageHeader(
+        compact: widget.api.familyPlaces.several,
         leading: canPop ? const HeaderBack() : null,
         actions: [if (widget.noticesAction != null) widget.noticesAction!],
         child: PageTitle(title, showLogo: !canPop));
@@ -273,7 +276,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
         api: widget.api,
         assetId: _profile!['avatarAssetId'] as String?,
         name: name,
-        size: 96);
+        size: widget.api.familyPlaces.several ? 64 : 96);
     return SoftCard(
         margin: EdgeInsets.zero,
         child: Padding(
@@ -393,6 +396,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
     final copy = context.launchText;
     return RowsCard(children: [
       if (_familiesOn && personId != null) _familyGroupRow(context),
+      if (!widget.api.familyPlaces.several) FamilyPlacesView(api: widget.api, profile: true),
       LinkRow(
         leading: ClipOval(
             child: Image.asset('assets/heritage/village.webp',
@@ -598,6 +602,10 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                             _photoCard(context,
                                 name: name, personId: personId),
                             const SizedBox(height: 12),
+                            if (widget.api.familyPlaces.several) ...[
+                              FamilyPlacesView(api: widget.api, profile: true),
+                              const SizedBox(height: 16),
+                            ],
                             _tiles(context, personId),
                             if (personId != null) ...[
                               const SizedBox(height: 12),

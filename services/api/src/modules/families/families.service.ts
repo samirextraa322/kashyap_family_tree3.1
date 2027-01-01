@@ -19,7 +19,7 @@ import { allowedFields, uuid } from '../../common/validation/request-fields';
 import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import { UserRepository } from '../../database/repositories/user.repository';
-import { FIRST_FAMILY_ID, startMembership, syncFamilyAdminRoles } from '../../database/repositories/families';
+import { allowSeveralFamiliesInTx, FIRST_FAMILY_ID, rethrowSeveralFamiliesGuardError, startMembership, syncFamilyAdminRoles } from '../../database/repositories/families';
 import { isMinor, loadAccountBirthDate, readPersonalProfile, todayInNepal } from '../profile';
 
 /** A person is one record of one account today, so these only stop starting again after leaving. */
@@ -119,14 +119,20 @@ export class FamiliesService {
       )).rows[0].id as string;
 
       // Exactly what the starter said about themself; each date stays in the calendar it was typed in.
+      await allowSeveralFamiliesInTx(tx);
       const { calendar, value } = profile.birthDate;
-      const personId = (await tx.query(
-        `INSERT INTO persons (gender, living_status, branch_id, family_id, version, birth_date_ad, birth_date_bs, birth_year_bs,
-           created_via, birth_source, is_claimed, claimed_user_id)
-         VALUES ($1, 'LIVING', $2, $3, 1, $4, $5, $6, 'proposal', 'self_reported', TRUE, $7) RETURNING id`,
-        [profile.gender ?? 'UNKNOWN', branchId, id, calendar === 'AD' ? value : null, calendar === 'BS' ? value : null,
-          calendar === 'BS' ? Number(value.slice(0, 4)) : null, accountId],
-      )).rows[0].id as string;
+      let personId: string;
+      try {
+        personId = (await tx.query(
+          `INSERT INTO persons (gender, living_status, branch_id, family_id, version, birth_date_ad, birth_date_bs, birth_year_bs,
+             created_via, birth_source, is_claimed, claimed_user_id)
+           VALUES ($1, 'LIVING', $2, $3, 1, $4, $5, $6, 'proposal', 'self_reported', TRUE, $7) RETURNING id`,
+          [profile.gender ?? 'UNKNOWN', branchId, id, calendar === 'AD' ? value : null, calendar === 'BS' ? value : null,
+            calendar === 'BS' ? Number(value.slice(0, 4)) : null, accountId],
+        )).rows[0].id as string;
+      } catch (error) {
+        rethrowSeveralFamiliesGuardError(error);
+      }
       const [first, ...rest] = profile.fullName.trim().split(/\s+/);
       await tx.query(
         `INSERT INTO person_names (person_id, language, first_name, last_name, full_name, is_primary)

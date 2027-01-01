@@ -18,7 +18,7 @@ import 'support/gallery_api.dart' show galleryToken;
 import 'support/pictures.dart';
 import 'dart:convert';
 import 'package:kashyap_mobile/screens/chat_screen.dart';
-import 'chat_outbox_test.dart' show conversation;
+import 'chat_outbox_test.dart' show conversation, MemoryChatOutboxStore;
 import 'chat_screen_test.dart' show ChatTestApi, FakeChatConnection;
 import 'support/fake_voice_audio.dart';
 
@@ -41,7 +41,7 @@ Map<String, dynamic> _event(String id, String title, int days,
 
 /// A server that answers the paths given and nothing else.
 GenealogyApiService _api(Map<String, Object? Function()> answers) {
-  final api = GenealogyApiService(client: MockClient((request) async {
+  final api = GenealogyApiService(chatOutboxStore: MemoryChatOutboxStore(), client: MockClient((request) async {
     final path = request.url.path.replaceFirst(RegExp(r'^.*?/api(/v1)?'), '');
     final key = request.url.query.isEmpty ? path : '$path?${request.url.query}';
     final answer = answers[key] ?? answers[path];

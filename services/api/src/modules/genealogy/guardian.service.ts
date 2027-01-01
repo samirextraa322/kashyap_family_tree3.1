@@ -8,6 +8,7 @@ import { PersonRepository } from '../../database/repositories/person.repository'
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import { loadAccountBirthDate, minorVisibilityLocked } from '../profile';
 import { isoDay } from './life-dates';
+import { validatePersonNames } from './validate-person-names';
 import { GuardianRefusal, guardianEligibility, guardianEndReason, widenedVisibilityFields } from './guardian-rules';
 import type { ActorContext } from './genealogy.service';
 
@@ -156,6 +157,7 @@ export class GuardianService {
    */
   async updateManagedPerson(minorId: string, dto: ManagedPersonUpdate, actor: ActorContext): Promise<{ id: string; version: number }> {
     if (typeof dto.version !== 'number') throw new BadRequestException({ errorCode: 'STALE_UPDATE_DETECTED', message: 'Record version is required' });
+    validatePersonNames(dto.names, false);
     const widened = widenedVisibilityFields(dto);
     if (widened.length) throw minorVisibilityLocked(widened);
     const outcome = await this.db.transaction(async (client: PoolClient) => {

@@ -35,7 +35,7 @@ import {
 import { MATCHING_THRESHOLDS, scoreMatch } from '../../common/matching/name-matcher';
 import { allowedFields, uuid } from '../../common/validation/request-fields';
 import { DatabaseService } from '../../database/database.service';
-import { familyOfPersonSql, startMembership } from '../../database/repositories/families';
+import { allowSeveralFamiliesInTx, familyOfPersonSql, rethrowSeveralFamiliesGuardError, startMembership } from '../../database/repositories/families';
 import { notFormerCodeFamilySql } from '../../database/repositories/family-code-waiting';
 import { alignGenerations } from '../../database/repositories/generations';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
@@ -1874,21 +1874,27 @@ export class LinkService {
       let childPersonIdForEdge: string;
 
       if (row.child_person_id === null) {
+        await allowSeveralFamiliesInTx(tx);
         const generation = parentPerson.generation === null ? null : kind === 'parent_child' ? Math.min(100, parentPerson.generation + 1) : parentPerson.generation;
         const typed = typedProfileFacts(childAccount.unlinked_profile);
-        const insertedPerson = (
-          await tx.query<{ id: string }>(
-            `INSERT INTO persons (
-               branch_id, generation, gender, living_status, birth_date_ad, birth_date_bs, birth_year_bs, birth_source,
-               created_via, profile_visibility, is_minor_protected, is_claimed, claimed_user_id,
-               created_by, updated_by, version, family_id
-             ) VALUES ($1, $2, $5, 'LIVING', $3::date, $6, $7, 'self_reported',
-                       'self_claim', 'VERIFIED_COMMUNITY', FALSE, TRUE, $4,
-                       $4, $4, 1, ${familyOfPersonSql('$8')})
-             RETURNING id`,
-            [parentPerson.branch_id, generation, childDob.earliest, childAccount.id, typed.gender, typed.birthDateBs, typed.birthYearBs, parentPerson.id],
-          )
-        ).rows[0];
+        let insertedPerson: { id: string };
+        try {
+          insertedPerson = (
+            await tx.query<{ id: string }>(
+              `INSERT INTO persons (
+                 branch_id, generation, gender, living_status, birth_date_ad, birth_date_bs, birth_year_bs, birth_source,
+                 created_via, profile_visibility, is_minor_protected, is_claimed, claimed_user_id,
+                 created_by, updated_by, version, family_id
+               ) VALUES ($1, $2, $5, 'LIVING', $3::date, $6, $7, 'self_reported',
+                         'self_claim', 'VERIFIED_COMMUNITY', FALSE, TRUE, $4,
+                         $4, $4, 1, ${familyOfPersonSql('$8')})
+               RETURNING id`,
+              [parentPerson.branch_id, generation, childDob.earliest, childAccount.id, typed.gender, typed.birthDateBs, typed.birthYearBs, parentPerson.id],
+            )
+          ).rows[0];
+        } catch (error) {
+          rethrowSeveralFamiliesGuardError(error);
+        }
         createdPersonId = insertedPerson.id;
         childPersonIdForEdge = createdPersonId;
 

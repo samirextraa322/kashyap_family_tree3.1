@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { Activity, ChevronDown } from 'lucide-react';
 import { AuditDeliveryPanel } from '../../components/audit-delivery-panel';
 import { mayOpen } from '../../lib/nav-roles';
@@ -298,7 +298,7 @@ export default function AuditPage() {
                       onClick={() => setExpandedId(expanded ? null : row.id)}
                       className="inline-flex min-h-[44px] w-full items-center justify-center gap-1 rounded-full bg-[#F3F0EB] px-4 py-2 text-xs font-semibold text-[#1F1A17] hover:bg-[#E9E3DA]"
                     >
-                      <span>{expanded ? 'Hide' : 'Raw detail'}</span>
+                      <span>{expanded ? 'Hide details' : 'Show details'}</span>
                       <ChevronDown
                         className={`h-3.5 w-3.5 transition-transform motion-reduce:transition-none ${
                           expanded ? 'rotate-180' : ''
@@ -345,61 +345,67 @@ export default function AuditPage() {
                 {items.map((row) => {
                   const expanded = expandedId === row.id;
                   return (
-                    <TableRow key={row.id}>
-                      <TableCell className="whitespace-nowrap text-xs text-slate-700">
-                        {formatDateTimeNepal(row.createdAt)}
-                      </TableCell>
-                      <TableCell className="text-sm">
-                        <p className="font-medium text-slate-900">{formatPlainLabel(row.action)}</p>
-                      </TableCell>
-                      <TableCell className="text-xs text-slate-700">
-                        <p className="font-medium text-slate-900">
-                          {row.actorName || (row.actorId ? 'Administrator' : 'System')}
-                        </p>
-                        <p className="text-slate-500">
-                          {row.actorRole ? formatEnumLabel(row.actorRole) : 'System'}
-                        </p>
-                      </TableCell>
-                      <TableCell className="max-w-[20rem] break-all text-xs">
-                        <p className="font-medium text-slate-800">
-                          {formatEnumLabel(row.entityType)}
-                        </p>
-                        <IdWithCopy id={row.entityId} label="ID" />
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <button
-                          type="button"
-                          aria-expanded={expanded}
-                          onClick={() => setExpandedId(expanded ? null : row.id)}
-                          className="inline-flex min-h-[34px] items-center gap-1 rounded-full bg-[#F3F0EB] px-3.5 py-1 text-xs font-semibold text-[#1F1A17] hover:bg-[#E9E3DA]"
-                        >
-                          <span>{expanded ? 'Hide' : 'Raw detail'}</span>
-                          <ChevronDown
-                            className={`h-3.5 w-3.5 transition-transform motion-reduce:transition-none ${
-                              expanded ? 'rotate-180' : ''
-                            }`}
-                            aria-hidden="true"
-                          />
-                        </button>
-                        {expanded && (
-                          <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-left text-[11px] space-y-2">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-slate-600">Event:</span>
-                              <IdWithCopy id={row.id} label="Event ID" />
-                            </div>
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-slate-600">Verification code:</span>
-                              <IdWithCopy id={row.currentRecordHash} label="Code" />
+                    <Fragment key={row.id}>
+                      <TableRow>
+                        <TableCell className="whitespace-nowrap text-xs text-slate-700">
+                          {formatDateTimeNepal(row.createdAt)}
+                        </TableCell>
+                        <TableCell className="text-sm">
+                          <p className="font-medium text-slate-900">{formatPlainLabel(row.action)}</p>
+                        </TableCell>
+                        <TableCell className="text-xs text-slate-700">
+                          <p className="font-medium text-slate-900">
+                            {row.actorName || (row.actorId ? 'Administrator' : 'System')}
+                          </p>
+                          <p className="text-slate-500">
+                            {row.actorRole ? formatEnumLabel(row.actorRole) : 'System'}
+                          </p>
+                        </TableCell>
+                        <TableCell className="max-w-[20rem] break-all text-xs">
+                          <p className="font-medium text-slate-800">
+                            {formatEnumLabel(row.entityType)}
+                          </p>
+                          <IdWithCopy id={row.entityId} label="ID" />
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <button
+                            type="button"
+                            aria-expanded={expanded}
+                            onClick={() => setExpandedId(expanded ? null : row.id)}
+                            className="inline-flex min-h-[34px] items-center gap-1 rounded-full bg-[#F3F0EB] px-3.5 py-1 text-xs font-semibold text-[#1F1A17] hover:bg-[#E9E3DA]"
+                          >
+                            <span>{expanded ? 'Hide details' : 'Show details'}</span>
+                            <ChevronDown
+                              className={`h-3.5 w-3.5 transition-transform motion-reduce:transition-none ${
+                                expanded ? 'rotate-180' : ''
+                              }`}
+                              aria-hidden="true"
+                            />
+                          </button>
+                        </TableCell>
+                      </TableRow>
+                      {expanded && (
+                        <TableRow className="bg-[#FAF8F5] hover:bg-[#FAF8F5]">
+                          <TableCell colSpan={5} className="space-y-2 py-3 text-left text-xs">
+                            <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-slate-600">Event:</span>
+                                <IdWithCopy id={row.id} label="Event ID" />
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-slate-600">Verification code:</span>
+                                <IdWithCopy id={row.currentRecordHash} label="Code" />
+                              </div>
                             </div>
                             {row.metadata && (
-                              <pre className="mt-2 max-h-40 overflow-auto text-slate-700">
+                              <pre className="mt-2 max-h-48 overflow-auto rounded-lg bg-white p-3 text-[11px] text-slate-700">
                                 {JSON.stringify(row.metadata, null, 2)}
                               </pre>
                             )}
-                          </div>
-                        )}
-                      </TableCell>
-                    </TableRow>
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </Fragment>
                   );
                 })}
               </TableBody>

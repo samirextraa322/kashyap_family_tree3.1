@@ -26,6 +26,7 @@ import '../widgets/elder_stories.dart';
 import '../widgets/family_date_tile.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/app_logo.dart';
+import '../widgets/look/opening.dart';
 import '../widgets/look/quiet_loading.dart';
 import '../widgets/person_avatar.dart';
 import '../widgets/invite_relative.dart';
@@ -50,6 +51,7 @@ import 'home/home_feed_controller.dart';
 import 'home/home_feed_models.dart';
 import 'home/home_feed_slivers.dart';
 import 'home/tree_gap_store.dart';
+import 'home/several_family_home.dart';
 import 'home_cards.dart';
 import 'link_request_create_screen.dart';
 import 'link_requests_screen.dart';
@@ -175,6 +177,15 @@ class _HomeDashboardState extends State<HomeDashboard>
   late final HomePreloader _preloader;
   final ScrollController _scrollController = ScrollController();
   final _away = AwayTime();
+  // While the opening curtain plays, build Home section by section over a few
+  // frames so no single build/layout stalls the animation:
+  // 0: header + Coming up, 1: + My family, 2: + Elder story & Family news,
+  // 3: + Card of the day & Our roots.
+  static const _maxBuildStage = 3;
+  int _buildStage = _maxBuildStage;
+  bool _buildStageInit = false;
+  bool _buildStageScheduled = false;
+  bool _openingPlaying = false;
   static const _openClaims = {
     'PENDING_TIER1',
     'PENDING_TIER2',
@@ -184,6 +195,8 @@ class _HomeDashboardState extends State<HomeDashboard>
     'DISPUTED',
   };
   bool get _current => mounted && widget.api.pushSessionGeneration == _session;
+  bool? _severalHome;
+
   @override
   void initState() {
     super.initState();
@@ -205,23 +218,57 @@ class _HomeDashboardState extends State<HomeDashboard>
     widget.api.sessionChanges.addListener(_sessionChanged);
     WidgetsBinding.instance.addObserver(this);
     if (widget.api.authToken != null) {
-      // Show stored last-seen data immediately (same account, same privacy rules).
-      _startWithSavedProfile();
-      final first = _preloader.takeFirstView();
-      _loadProfile(initial: first);
-      _loadDates(initial: first);
-      _feed.loadLinkRequests(usePreloader: first);
-      _feed.loadInvitations(usePreloader: first);
-      _feed.loadNewlyJoined(usePreloader: first);
+      if (widget.api.familyPlaces.several) _severalHome = true;
+      if (_severalHome != true) _startWithSavedProfile();
+      unawaited(_startHome());
       unawaited(widget.api.eventRsvpOutbox.resume());
       // Messages still waiting go out from any screen, not only from a chat.
       widget.api.chatOutbox.start();
     }
   }
 
+  Future<void> _startHome() async {
+    var several = false;
+    try { several = await _preloader.severalHome(); } catch (_) { /* Legacy fallback. */ }
+    if (!_current) return;
+    if (several) {
+      setState(() => _severalHome = true);
+      return;
+    }
+    _startLegacyHome();
+  }
+
+  void _startLegacyHome() {
+    if (!_current || _severalHome == false) return;
+    setState(() => _severalHome = false);
+    _startWithSavedProfile();
+    final first = _preloader.takeFirstView();
+    _loadProfile(initial: first);
+    _loadDates(initial: first);
+    _feed.loadLinkRequests(usePreloader: first);
+    _feed.loadInvitations(usePreloader: first);
+    _feed.loadNewlyJoined(usePreloader: first);
+  }
+
   void _onCanApplyChanged() {
     if (!mounted || !_preloader.canApplyResults.value) return;
     _precacheCurrentImages();
+    if (_buildStage < _maxBuildStage) _scheduleNextBuildStage();
+  }
+
+  void _scheduleNextBuildStage() {
+    if (_buildStageScheduled || _buildStage >= _maxBuildStage) return;
+    // Build the first screen first. The remaining cards wait for completion:
+    // allowing network results at the still moment does not guarantee that
+    // the animation stays still for the following build/layout frames.
+    if (_buildStage >= 1 && _openingPlaying) return;
+    _buildStageScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _buildStageScheduled = false;
+      if (!mounted || _buildStage >= _maxBuildStage) return;
+      setState(() => _buildStage++);
+      _scheduleNextBuildStage();
+    });
   }
 
   void _precacheCurrentImages() {
@@ -319,11 +366,12 @@ class _HomeDashboardState extends State<HomeDashboard>
 
   @override
   void onNewNepalDay(DateTime previous) {
-    if (_current && widget.api.authToken != null) _loadDates();
+    if (_current && _severalHome == false && widget.api.authToken != null) _loadDates();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_severalHome != false) return;
     final long = _away.backAfterLong(state, nepalNow());
     // "Today" may have changed while the app was away.
     if (state == AppLifecycleState.resumed &&
@@ -342,11 +390,22 @@ class _HomeDashboardState extends State<HomeDashboard>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final openingPlaying = OpeningCurtain.isPlayingOf(context);
+    _openingPlaying = openingPlaying;
+    if (!_buildStageInit) {
+      _buildStageInit = true;
+      if (openingPlaying) {
+        _buildStage = 0;
+        _scheduleNextBuildStage();
+      }
+    } else if (!openingPlaying && _buildStage < _maxBuildStage) {
+      _buildStage = _maxBuildStage;
+    }
     final onTop = ModalRoute.isCurrentOf(context) ?? true;
     // Back from a person, a request or another page: the family may differ.
     if (onTop && !_onTop) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!_current || widget.api.authToken == null) return;
+        if (!_current || _severalHome != false || widget.api.authToken == null) return;
         _reloadFamily();
         _askForStory();
       });
@@ -489,7 +548,7 @@ class _HomeDashboardState extends State<HomeDashboard>
     try {
       // Ask at once; the copy is drawn while the answer travels.
       final asked = (initial
-          ? _preloader.myProfile()
+          ? (_preloader.takeDecisionProfile() ?? _preloader.myProfile())
           : _preloader.myProfile(refresh: true))
         ..ignore();
       if (_profile == null) await _showSavedProfile();
@@ -826,6 +885,7 @@ class _HomeDashboardState extends State<HomeDashboard>
   }
 
   Future<void> _composePost() async {
+    final family = widget.api.captureFamily();
     final result = await Navigator.push<Map<String, dynamic>>(
       context,
       MaterialPageRoute(builder: (_) => CommunityPostEditor(api: widget.api)),
@@ -835,7 +895,7 @@ class _HomeDashboardState extends State<HomeDashboard>
     await Navigator.push(
       context,
       MaterialPageRoute<void>(
-        builder: (_) => CommunityScreen(apiService: widget.api, draft: result),
+        builder: (_) => CommunityScreen(apiService: widget.api, draft: result, draftFamily: family),
       ),
     );
     await _reloadFeed();
@@ -1006,6 +1066,31 @@ class _HomeDashboardState extends State<HomeDashboard>
   @override
   Widget build(BuildContext context) {
     if (!_current) return const SizedBox.shrink();
+    if ((_severalHome == true || (_severalHome == null && _profile == null)) && widget.api.authToken != null) {
+      final header = PageHeader(
+        actions: widget.headerActions ?? const [],
+        below: _dateHero(context), child: const AppLogo.brand());
+      if (_severalHome == null) return Column(children: [header, const QuietLoading(child: LoadingShape.line())]);
+      if (widget.searching) {
+        return Column(children: [
+          header,
+          if (widget.searchField != null) widget.searchField!,
+          ...?widget.searchResultWidgets,
+        ]);
+      }
+      return SeveralFamilyHome(
+        api: widget.api,
+        header: header,
+        scrollable: widget.useSliverList,
+        now: widget.now,
+        onLegacy: _startLegacyHome,
+        onPerson: widget.onPerson,
+        onTree: widget.onTree,
+        onEvents: widget.onEvents ?? widget.onCalendar,
+        onCommunity: widget.onCommunity,
+        onCulture: widget.onCulture,
+      );
+    }
     final usesNepali = context.usesNepali;
     final authenticated = widget.api.authToken != null;
     final person = _profile?['person'];
@@ -1326,117 +1411,121 @@ class _HomeDashboardState extends State<HomeDashboard>
         ),
       ));
       // 3. My family (clean horizontal row, no repeated red Invite buttons)
-      topBlocks.add(Padding(
-        key: const ValueKey('home-section-myFamily'),
-        padding: const EdgeInsets.only(bottom: 14),
-        child: _myFamily(context, people, linked: true),
-      ));
-      if (_feed.newlyJoined case final relative?) {
+      if (_buildStage >= 1) {
         topBlocks.add(Padding(
-          key: const ValueKey('home-joined'),
-          padding: const EdgeInsets.only(bottom: 18),
-          child: HomeNewlyJoinedCard(
-            api: widget.api,
-            relative: relative,
-            onGreet: () => _greet(relative),
-            onClose: () => _feed.dismissTreeGap(relative.promptId),
+          key: const ValueKey('home-section-myFamily'),
+          padding: const EdgeInsets.only(bottom: 14),
+          child: _myFamily(context, people, linked: true),
+        ));
+        if (_feed.newlyJoined case final relative?) {
+          topBlocks.add(Padding(
+            key: const ValueKey('home-joined'),
+            padding: const EdgeInsets.only(bottom: 18),
+            child: HomeNewlyJoinedCard(
+              api: widget.api,
+              relative: relative,
+              onGreet: () => _greet(relative),
+              onClose: () => _feed.dismissTreeGap(relative.promptId),
+            ),
+          ));
+        }
+      }
+      if (_buildStage >= 2) {
+        topBlocks.add(HomeElderStoryCard(
+          api: widget.api,
+          viewerPersonId: myPersonIdStr,
+          asked: _storyAsked,
+        ));
+        // 4. Family news (newest 2 posts; composer line ONLY when no post)
+        topBlocks.add(Padding(
+          key: const ValueKey('home-feed-top'),
+          padding: const EdgeInsets.only(bottom: 8),
+          child: HomeFeedTopBlock(
+            authorName: name,
+            personId: myPersonIdStr,
+            photoVersion: _myPhoto,
+            controller: _feed,
+            onCompose: _composePost,
+            showComposer:
+                recentPosts.isEmpty && !_feed.feedLoading && !_feed.postsFailed,
+            showShareButton: recentPosts.isNotEmpty,
+            onRetry: () => _feed.loadFeed(
+              linked: true,
+              myPersonId: myPersonIdStr,
+              userInitiated: true,
+            ),
           ),
         ));
-      }
-      topBlocks.add(HomeElderStoryCard(
-        api: widget.api,
-        viewerPersonId: myPersonIdStr,
-        asked: _storyAsked,
-      ));
-      // 4. Family news (newest 2 posts; composer line ONLY when no post)
-      topBlocks.add(Padding(
-        key: const ValueKey('home-feed-top'),
-        padding: const EdgeInsets.only(bottom: 8),
-        child: HomeFeedTopBlock(
-          authorName: name,
-          personId: myPersonIdStr,
-          photoVersion: _myPhoto,
-          controller: _feed,
-          onCompose: _composePost,
-          showComposer:
-              recentPosts.isEmpty && !_feed.feedLoading && !_feed.postsFailed,
-          showShareButton: recentPosts.isNotEmpty,
-          onRetry: () => _feed.loadFeed(
-            linked: true,
-            myPersonId: myPersonIdStr,
-            userInitiated: true,
-          ),
-        ),
-      ));
-      for (final post in recentPosts) {
-        final postId = post['id'] as String? ?? '';
-        topBlocks.add(Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: HomePostCard(
-            key: ValueKey('feed-item-post:$postId'),
-            api: widget.api,
-            post: post,
-            busy: _feed.isPostLikeBusy(postId),
-            onLike: () => _feed.togglePostLike(postId),
-            onComments: () => _openPostComments(post),
-            now: now,
-          ),
-        ));
-      }
-      if (hasMorePosts) {
-        topBlocks.add(
-          Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: InkWell(
-              key: const ValueKey('home-see-all-news'),
-              borderRadius: BorderRadius.circular(14),
-              onTap: widget.onCommunity ??
-                  () => Navigator.push(
-                        context,
-                        MaterialPageRoute<void>(
-                          builder: (_) =>
-                              CommunityScreen(apiService: widget.api),
-                        ),
-                      ),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 48),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          context.launchText(
-                            ne: 'सबै पारिवारिक समाचार हेर्नुहोस्',
-                            en: 'See all family news',
+        for (final post in recentPosts) {
+          final postId = post['id'] as String? ?? '';
+          topBlocks.add(Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: HomePostCard(
+              key: ValueKey('feed-item-post:$postId'),
+              api: widget.api,
+              post: post,
+              busy: _feed.isPostLikeBusy(postId),
+              onLike: () => _feed.togglePostLike(postId),
+              onComments: () => _openPostComments(post),
+              now: now,
+            ),
+          ));
+        }
+        if (hasMorePosts) {
+          topBlocks.add(
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: InkWell(
+                key: const ValueKey('home-see-all-news'),
+                borderRadius: BorderRadius.circular(14),
+                onTap: widget.onCommunity ??
+                    () => Navigator.push(
+                          context,
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                CommunityScreen(apiService: widget.api),
                           ),
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodyMedium
-                              ?.copyWith(
-                                color: context.colors.muted,
-                                fontWeight: FontWeight.w600,
-                              ),
                         ),
-                      ),
-                      const SizedBox(width: 4),
-                      AppIcon(
-                        AppGlyph.next,
-                        size: 16,
-                        color: context.colors.muted,
-                      ),
-                    ],
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            context.launchText(
+                              ne: 'सबै पारिवारिक समाचार हेर्नुहोस्',
+                              en: 'See all family news',
+                            ),
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodyMedium
+                                ?.copyWith(
+                                  color: context.colors.muted,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        AppIcon(
+                          AppGlyph.next,
+                          size: 16,
+                          color: context.colors.muted,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-        );
+          );
+        }
       }
       // 5. ONE card of the day (elder, grow, or culture)
-      if (cardOfDay != null) {
+      if (_buildStage >= 3 && cardOfDay != null) {
         topBlocks.add(Padding(
           key: const ValueKey('home-card-of-day'),
           padding: const EdgeInsets.only(top: 6, bottom: 16),
@@ -1454,11 +1543,13 @@ class _HomeDashboardState extends State<HomeDashboard>
         ));
       }
       // 6. Our roots as the last slim row
-      topBlocks.add(Padding(
-        key: const ValueKey('home-section-culture'),
-        padding: const EdgeInsets.only(top: 2, bottom: 18),
-        child: OurRootsCard(api: widget.api),
-      ));
+      if (_buildStage >= 3) {
+        topBlocks.add(Padding(
+          key: const ValueKey('home-section-culture'),
+          padding: const EdgeInsets.only(top: 2, bottom: 18),
+          child: OurRootsCard(api: widget.api),
+        ));
+      }
     }
 
     if (widget.useSliverList) {
@@ -1473,7 +1564,19 @@ class _HomeDashboardState extends State<HomeDashboard>
             SliverToBoxAdapter(child: header),
             SliverPadding(
               padding: const EdgeInsets.symmetric(horizontal: 18),
-              sliver: SliverList.list(children: topBlocks),
+              // Keep keyed cards attached to their existing state when an
+              // earlier request, greeting or news row appears/disappears.
+              // The list delegate still builds/layouts children lazily.
+              sliver: SliverList(
+                delegate: SliverChildBuilderDelegate(
+                  (context, index) => topBlocks[index],
+                  childCount: topBlocks.length,
+                  findChildIndexCallback: (key) {
+                    final index = topBlocks.indexWhere((child) => child.key == key);
+                    return index < 0 ? null : index;
+                  },
+                ),
+              ),
             ),
             // The last line ends above the floating bar.
             SliverToBoxAdapter(

@@ -281,6 +281,9 @@ export class NotificationInboxService {
   async record(outbox: {id: string; action: string; entity_id?: string; new_value?: Record<string, unknown> | null; family_id?: string; family_name?: string}, recipientId: string, prefs: any): Promise<void> {
     const kind = this.classify(outbox.action, outbox.new_value);
     if (!kind || prefs.in_app_enabled === false || !notificationCategoryEnabled(outbox.action, prefs)) return;
+    const familyPrefix = familySqlScopeEnabled() && outbox.family_id && outbox.family_name?.trim()
+      ? `${outbox.family_name.trim()}: `
+      : '';
     // A message already read on screen before its notice arrived stays read.
     await this.db.query(`INSERT INTO notification_inbox
       (outbox_id,recipient_user_id,category,action,message,destination,chat_message_id,read_at${familySqlScopeEnabled() ? ',family_id' : ''})
@@ -290,7 +293,7 @@ export class NotificationInboxService {
       FROM user_accounts u
       WHERE u.id=$2${familySqlScopeEnabled() && ['WORKFLOW','BROADCAST'].includes(kind.category) ? ` AND ${noticeFamilyAccessSql('u.id','(SELECT family_id FROM audit_outbox WHERE id=$1)')}` : ''} AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
       ON CONFLICT (outbox_id,recipient_user_id) DO NOTHING`,
-      [outbox.id,recipientId,kind.category,outbox.action,outbox.family_id ? `${outbox.family_name ?? ''}: ${kind.message}` : kind.message,kind.destination,
+      [outbox.id,recipientId,kind.category,outbox.action,`${familyPrefix}${kind.message}`,kind.destination,
         kind.category === 'CHAT' ? outbox.entity_id : null]);
   }
 

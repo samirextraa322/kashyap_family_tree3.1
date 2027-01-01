@@ -27,7 +27,7 @@ import 'package:kashyap_mobile/widgets/look/app_icon.dart';
 import 'package:kashyap_mobile/widgets/look/event_share_card.dart';
 import 'package:kashyap_mobile/widgets/newcomer_home.dart';
 
-import 'chat_outbox_test.dart' show conversation;
+import 'chat_outbox_test.dart' show conversation, MemoryChatOutboxStore;
 import 'chat_screen_test.dart' show ChatTestApi, FakeChatConnection;
 import 'native_session_test.dart' show jsonResponse;
 import 'start_right_test.dart' show Server, found, press, show;
@@ -67,7 +67,7 @@ class _Family {
   final writes = <(String, String)>[];
 
   GenealogyApiService api() {
-    final api = GenealogyApiService(client: MockClient((request) async {
+    final api = GenealogyApiService(chatOutboxStore: MemoryChatOutboxStore(), client: MockClient((request) async {
       final path = request.url.path;
       if (request.method != 'GET') {
         writes.add((path, request.body));

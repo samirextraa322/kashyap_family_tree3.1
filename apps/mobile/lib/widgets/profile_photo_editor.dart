@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
+import '../services/families.dart';
 import '../theme/app_theme.dart';
 import 'heritage.dart';
 import 'look/arch_frame.dart';
@@ -13,6 +14,7 @@ import 'look/arch_frame.dart';
 class ProfilePhotoEditor extends StatefulWidget {
   final GenealogyApiService api;
   final String? initialAsset;
+  final String? familyId;
   final bool readOnly;
   final bool friendly;
   final String? displayName;
@@ -21,6 +23,7 @@ class ProfilePhotoEditor extends StatefulWidget {
     super.key,
     required this.api,
     this.initialAsset,
+    this.familyId,
     this.readOnly = false,
     this.friendly = false,
     this.displayName,
@@ -31,6 +34,7 @@ class ProfilePhotoEditor extends StatefulWidget {
 }
 class _ProfilePhotoEditorState extends State<ProfilePhotoEditor> {
   static const channel=MethodChannel('kashyap/chat_attachments');
+  Future<FamilyOperation>? _familySource;
   String? _owner, _asset, _mime, _encoded, _errorKey;
   String _status = '';
   bool _busy = false;
@@ -62,7 +66,7 @@ class _ProfilePhotoEditorState extends State<ProfilePhotoEditor> {
         return key;
     }
   }
-  @override void initState(){super.initState();_owner=widget.api.chatAccountId;_asset=widget.initialAsset;if(_asset!=null){unawaited(_check());}}
+  @override void initState(){super.initState();final family = widget.familyId;if (family != null) {_familySource = widget.api.withFamily(family, () async => widget.api.captureFamily());}_owner=widget.api.chatAccountId;_asset=widget.initialAsset;if(_asset!=null){unawaited(_check());}}
   @override void didUpdateWidget(ProfilePhotoEditor old){super.didUpdateWidget(old);if(old.initialAsset!=widget.initialAsset){_asset=widget.initialAsset;_thumbnail=null;_timer?.cancel();if(_asset!=null){unawaited(_check());}}}
   bool _current(int generation)=>mounted&&generation==_generation&&_owner!=null&&widget.api.chatAccountId==_owner;
   @override void dispose(){_generation++;_timer?.cancel();_preview?.dispose();super.dispose();}
@@ -111,7 +115,16 @@ class _ProfilePhotoEditorState extends State<ProfilePhotoEditor> {
     final generation=_generation,owner=_owner;if(owner==null||_encoded==null||_busy){return;}
     setState((){_busy=true;_errorKey=null;});
     try{
-      final result=await widget.api.profilePhotoRequest('/photo',owner,method:'POST',data:{'mimeType':_mime,'dataBase64':_encoded,'crop':_crop});
+      final payload = <String, dynamic>{'mimeType':_mime,'dataBase64':_encoded,'crop':_crop};
+      final family = widget.familyId;
+      if (family != null) {
+        final source = await _familySource!;
+        await source.run(() => widget.api.requestJson('/families/$family/picture', method: 'POST', data: payload));
+        await loadMyFamilies(widget.api);
+        if (mounted && _current(generation)) { Navigator.maybePop(context); }
+        return;
+      }
+      final result=await widget.api.profilePhotoRequest('/photo',owner,method:'POST',data:payload);
       if(!_current(generation)){return;}
       final previous=_preview;
       setState((){_asset=result['assetId'] as String;_status='PENDING';_preview=null;_encoded=null;_thumbnail=null;});

@@ -41,6 +41,19 @@ class OpeningSession {
   static String date(DateTime value) =>
       '${value.year.toString().padLeft(4, '0')}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
 
+  factory OpeningSession.fromSavedDate(
+    String? saved, {
+    OpeningStore? store,
+    DateTime Function()? clock,
+  }) {
+    final now = clock ?? DateTime.now;
+    return OpeningSession(
+      kind: saved == date(now()) ? OpeningKind.line : OpeningKind.lamps,
+      store: store ?? PreferencesOpeningStore(),
+      clock: now,
+    );
+  }
+
   static Future<OpeningSession> read(
       {OpeningStore? store,
       DateTime Function()? clock,
@@ -49,10 +62,7 @@ class OpeningSession {
     final now = clock ?? DateTime.now;
     try {
       final saved = await source.readDate().timeout(timeout);
-      return OpeningSession(
-          kind: saved == date(now()) ? OpeningKind.line : OpeningKind.lamps,
-          store: source,
-          clock: now);
+      return OpeningSession.fromSavedDate(saved, store: source, clock: now);
     } catch (_) {
       return OpeningSession(kind: OpeningKind.line);
     }
@@ -173,6 +183,15 @@ class _OpeningStartTargetState extends State<OpeningStartTarget> {
   Widget build(BuildContext context) => widget.child;
 }
 
+class _OpeningScope extends InheritedWidget {
+  const _OpeningScope({required this.playing, required super.child});
+  final bool playing;
+
+  @override
+  bool updateShouldNotify(_OpeningScope oldWidget) =>
+      playing != oldWidget.playing;
+}
+
 class OpeningCurtain extends StatefulWidget {
   const OpeningCurtain(
       {super.key,
@@ -182,6 +201,11 @@ class OpeningCurtain extends StatefulWidget {
       this.onDone,
       this.holdForHome,
       this.onCanApplyWork});
+
+  /// True while an ancestor [OpeningCurtain] is actively playing.
+  static bool isPlayingOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_OpeningScope>()?.playing ??
+      false;
   final Widget child;
   final OpeningSession session;
   final bool playing;
@@ -209,12 +233,11 @@ class OpeningCurtainState extends State<OpeningCurtain>
         ..addListener(_tick);
   late final Ticker _frames = createTicker(_frame);
   Timer? _deadline;
-  Duration? _firstFrame, _lastFrame, _openingFirstFrame;
+  Duration? _lastFrame, _openingFirstFrame;
   bool _wasWaitingForHome = false;
   bool _holdingForHome = false;
   bool _canApplyNotified = true;
-  int _quickFrames = 0;
-  bool _ready = false;
+  bool? _launchDark;
   _OpeningStartTargetState? _startPage;
   double? _dissolveAt;
   late final _opacity = AnimationController(vsync: this, value: 1);
@@ -228,8 +251,9 @@ class OpeningCurtainState extends State<OpeningCurtain>
   void _frame(Duration elapsed) {
     if (_done) return;
     _openingFirstFrame ??= elapsed;
-    _firstFrame ??= elapsed;
-    final delta = _lastFrame == null ? Duration.zero : elapsed - _lastFrame!;
+    final firstTick = _lastFrame == null;
+    final delta =
+        firstTick ? const Duration(milliseconds: 16) : elapsed - _lastFrame!;
     _lastFrame = elapsed;
     if (_startPage?.widget.showStatus == true) {
       _dissolveAt ??= elapsed.inMicroseconds / 1e6;
@@ -241,28 +265,11 @@ class OpeningCurtainState extends State<OpeningCurtain>
       if (fade <= 0) dismiss();
       return;
     }
-    // The Home build/layout belongs to the still picture. Do not charge that
-    // frame to the picture clock; require fresh quick frames before continuing.
+    // The Home swap after holding on StartPage belongs to the still picture.
+    // Do not charge that frame to the picture clock.
     if (_wasWaitingForHome && _startPage == null) {
       _wasWaitingForHome = false;
-      _ready = false;
-      _quickFrames = 0;
-      _firstFrame = elapsed;
       return;
-    }
-    if (!_ready) {
-      _quickFrames = delta > Duration.zero && delta.inMicroseconds <= 50000
-          ? _quickFrames + 1
-          : 0;
-      final waited = elapsed - _firstFrame!;
-      // Building Home is the longest frame of all. With a saved session it
-      // comes a moment after the start, so let it fall on the still icon.
-      final homeIsComing = _startPage != null &&
-          !_wasWaitingForHome &&
-          waited < const Duration(milliseconds: 700);
-      _ready = !homeIsComing &&
-          (_quickFrames >= 2 || waited >= const Duration(milliseconds: 400));
-      if (!_ready) return;
     }
     final step = delta.inMicroseconds.clamp(0, 1000000 / 30) / 1e6;
     var next = _time.value * 1.8 + step;
@@ -359,20 +366,26 @@ class OpeningCurtainState extends State<OpeningCurtain>
     }
     if (_done) return;
 
+    _launchDark ??=
+        MediaQuery.platformBrightnessOf(context) == Brightness.dark;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
     _painter?.dispose();
     _painter = OpeningPainter(
         time: _time,
         opacity: _opacity,
         kind: widget.session.kind,
         dark: Theme.of(context).brightness == Brightness.dark,
+        launchDark: _launchDark,
         nepali: context.usesNepali,
         landing: _landing,
         headerBottom: _headerBottom,
         safeArea: MediaQuery.paddingOf(context),
-        devicePixelRatio: MediaQuery.devicePixelRatioOf(context));
+        devicePixelRatio: dpr);
     _logoStream?.removeListener(_logoListener);
-    _logoStream = const AssetImage('assets/heritage/app_icon.png')
-        .resolve(createLocalImageConfiguration(context));
+    _logoStream = ResizeImage(
+      const AssetImage('assets/heritage/app_icon.png'),
+      width: (150 * dpr).ceil(),
+    ).resolve(createLocalImageConfiguration(context));
     _logoStream!.addListener(_logoListener);
     if (_started || _done) return;
     _started = true;
@@ -420,7 +433,7 @@ class OpeningCurtainState extends State<OpeningCurtain>
                         : widget.session.kind == OpeningKind.lamps
                             ? 1.08
                             : 1.02),
-            child: widget.child),
+            child: _OpeningScope(playing: !_done, child: widget.child)),
         if (!_done)
           Positioned.fill(
               child: ExcludeSemantics(

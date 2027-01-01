@@ -71,7 +71,7 @@ export function ChatReports({
         {rows.map((r) => (
           <article
             key={r.id}
-            className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm"
+            className="space-y-2 rounded-xl bg-[#FAF8F5] p-3 text-sm"
           >
             <p className="whitespace-pre-wrap break-words text-slate-900">
               {r.isDeleted ? 'Message removed' : r.content}
@@ -108,7 +108,7 @@ export function ChatReports({
         ))}
         {selected && (
           <form
-            className="space-y-3 border-t border-slate-200 pt-3"
+            className="space-y-3 border-t border-[#EDE3CF] pt-3"
             onSubmit={(e) => {
               e.preventDefault();
               void resolve('DISMISSED');

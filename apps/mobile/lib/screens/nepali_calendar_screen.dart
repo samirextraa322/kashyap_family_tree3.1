@@ -1,3 +1,4 @@
+import 'events/several_remembrance_screen.dart';
 import 'package:flutter/material.dart';
 import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
@@ -5,6 +6,8 @@ import '../services/bs_calendar.dart';
 import '../services/family_dates.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
+import '../services/several_events.dart';
+import '../widgets/family_places_view.dart';
 import 'calendar_event_detail_screen.dart';
 import 'calendar_events_screen.dart';
 import 'calendar_session_guard.dart';
@@ -32,6 +35,9 @@ class NepaliCalendarScreen extends StatefulWidget {
     this.scroll,
     this.changed,
     this.endRoom = 0,
+    this.filterFamilyId,
+    this.onFilterFamilyChanged,
+    this.onSeveralUnsupported,
   });
   final GenealogyApiService api;
 
@@ -51,11 +57,22 @@ class NepaliCalendarScreen extends StatefulWidget {
   /// Clock override for tests.
   final DateTime Function()? now;
 
+  /// Shared family filter when embedded inside the Events tab.
+  final String? filterFamilyId;
+  final ValueChanged<String?>? onFilterFamilyChanged;
+  final VoidCallback? onSeveralUnsupported;
+
   @override
   State<NepaliCalendarScreen> createState() => _NepaliCalendarScreenState();
 }
 
-typedef _AgendaEvent = ({String id, String title, bool cancelled});
+typedef _AgendaEvent = ({
+  String id,
+  String title,
+  bool cancelled,
+  String? familyId,
+  String? familyName,
+});
 
 class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
     with CalendarSessionGuard<NepaliCalendarScreen>, NepalDayWatcher {
@@ -66,9 +83,18 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
   var _events = <_AgendaEvent>[];
   var _eventDays = <String>{};
   var _birthdaysByDay = <String, List<FamilyDateItem>>{};
+  var _severalByDay = <String, List<SeveralEventItem>>{};
+  String? _localFilterFamilyId;
+  bool _severalUnsupported = false;
   String? _loadedMonth;
   DateTime? _staleAt;
   late final AppLifecycleListener _onReturn;
+
+  String? get _activeFilter =>
+      widget.onFilterFamilyChanged != null ? widget.filterFamilyId : _localFilterFamilyId;
+
+  bool get _useSeveral =>
+      widget.api.familyPlaces.several && !_severalUnsupported;
 
   @override
   GenealogyApiService get calendarApi => widget.api;
@@ -86,12 +112,41 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
       if (mounted) _load(refreshMonth: true, quiet: !_loading && !_failed);
     });
     widget.changed?.addListener(_readAgain);
+    widget.api.familyPlaces.addListener(_placesChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant NepaliCalendarScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.filterFamilyId != widget.filterFamilyId && _useSeveral) {
+      _load(refreshMonth: true);
+    }
+  }
+
+  void _placesChanged() {
+    if (!mounted) return;
+    if (_localFilterFamilyId != null &&
+        !widget.api.familyPlaces.contains(_localFilterFamilyId!)) {
+      _localFilterFamilyId = null;
+    }
+    _load(refreshMonth: true);
+  }
+
+  void _selectFilter(String? familyId) {
+    if (widget.onFilterFamilyChanged != null) {
+      widget.onFilterFamilyChanged!(familyId);
+    } else {
+      if (_localFilterFamilyId == familyId) return;
+      setState(() => _localFilterFamilyId = familyId);
+      _load(refreshMonth: true);
+    }
   }
 
   void _readAgain() => _load(refreshMonth: true);
 
   @override
   void dispose() {
+    widget.api.familyPlaces.removeListener(_placesChanged);
     widget.changed?.removeListener(_readAgain);
     _onReturn.dispose();
     super.dispose();
@@ -113,6 +168,8 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
     _events = [];
     _eventDays = {};
     _birthdaysByDay = {};
+    _severalByDay = {};
+    _severalUnsupported = false;
     _loadedMonth = null;
     _staleAt = null;
     _loading = false;
@@ -146,7 +203,9 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
   static _AgendaEvent _eventOf(Map row) => (
         id: row['id'] as String,
         title: row['title'] as String,
-        cancelled: row['lifecycleState'] == 'CANCELLED'
+        cancelled: row['lifecycleState'] == 'CANCELLED',
+        familyId: row['familyId'] as String?,
+        familyName: row['familyName'] as String?,
       );
 
   static List<_AgendaEvent>? _agendaOf(Object? rows) => rows is List
@@ -156,9 +215,167 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
         ]
       : null;
 
+  /// Loads calendar marks and the selected day's agenda from one `/me/events`
+  /// stream when the account belongs to several families.
+  Future<void> _loadSeveral({bool refreshMonth = false, bool quiet = false}) async {
+    if (!checkCalendarSession()) return;
+    final day = _day;
+    final first = BsDay(day.year, day.month, 1);
+    final filter = _activeFilter;
+    final range = adMonthsForBsMonth(first);
+    final request = ++_request;
+    final loadMonth = refreshMonth || _loadedMonth != first.iso;
+    bool latest() => mounted && request == _request && calendarSessionCurrent;
+
+    if (!loadMonth) {
+      final forDay = _severalByDay[day.iso] ?? const <SeveralEventItem>[];
+      setState(() {
+        _loading = false;
+        _failed = false;
+        _events = [
+          for (final item in forDay)
+            if (item.isEvent)
+              (
+                id: item.id,
+                title: item.title ?? '',
+                cancelled: item.isCancelled,
+                familyId: item.familyId,
+                familyName: item.familyName,
+              ),
+        ];
+      });
+      return;
+    }
+
+    if (!quiet) {
+      setState(() {
+        _loading = true;
+        _failed = false;
+        _staleAt = null;
+        _events = [];
+        _eventDays = {};
+        _birthdaysByDay = {};
+        _severalByDay = {};
+        _loadedMonth = null;
+      });
+    }
+
+    void applyItems(List<SeveralEventItem> items, {DateTime? staleAt}) {
+      final byDay = <String, List<SeveralEventItem>>{};
+      final days = <String>{};
+      final birthdays = <String, List<FamilyDateItem>>{};
+      for (final item in items) {
+        final bs = item.bsDay;
+        if (bs == null || bs.year != day.year || bs.month != day.month) {
+          continue;
+        }
+        days.add(bs.iso);
+        (byDay[bs.iso] ??= []).add(item);
+        if (item.isBirthday || item.isRemembrance) {
+          final dateItem = item.toDateItem(nepalNow());
+          if (dateItem != null) (birthdays[bs.iso] ??= []).add(dateItem);
+        }
+      }
+      final dayItems = byDay[day.iso] ?? const <SeveralEventItem>[];
+      setState(() {
+        _severalByDay = byDay;
+        _eventDays = days;
+        _birthdaysByDay = birthdays;
+        _events = [
+          for (final item in dayItems)
+            if (item.isEvent)
+              (
+                id: item.id,
+                title: item.title ?? '',
+                cancelled: item.isCancelled,
+                familyId: item.familyId,
+                familyName: item.familyName,
+              ),
+        ];
+        _loadedMonth = first.iso;
+        _loading = false;
+        _failed = false;
+        _staleAt = staleAt;
+      });
+    }
+
+    if (!quiet) {
+      final saved = await loadSavedSeveralEvents(
+        widget.api,
+        fromMonth: range.fromMonth,
+        toMonth: range.toMonth,
+        filterFamilyId: filter,
+      );
+      if (!latest()) return;
+      if (saved != null) {
+        applyItems(saved.page.items, staleAt: saved.at);
+      }
+    }
+
+    var allItems = <SeveralEventItem>[];
+    String? cursor;
+    for (var pageIndex = 0; pageIndex < 5; pageIndex++) {
+      final result = await loadSeveralEvents(
+        widget.api,
+        fromMonth: range.fromMonth,
+        toMonth: range.toMonth,
+        limit: 50,
+        cursor: cursor,
+        filterFamilyId: filter,
+      );
+      if (!latest()) return;
+      if (result.unsupported) {
+        setState(() => _severalUnsupported = true);
+        widget.onSeveralUnsupported?.call();
+        await _load(refreshMonth: true, quiet: quiet);
+        return;
+      }
+      final page = result.page;
+      if (page == null || page.eventsUnavailable || page.directoryUnavailable) {
+        if (quiet && _loadedMonth != null) return;
+        final saved = await loadSavedSeveralEvents(
+          widget.api,
+          fromMonth: range.fromMonth,
+          toMonth: range.toMonth,
+          filterFamilyId: filter,
+        );
+        if (!latest()) return;
+        if (saved != null) {
+          applyItems(saved.page.items, staleAt: saved.at);
+        } else {
+          setState(() {
+            _loading = false;
+            _failed = true;
+            _events = [];
+            _eventDays = {};
+            _birthdaysByDay = {};
+            _severalByDay = {};
+          });
+        }
+        return;
+      }
+      allItems = mergeSeveralEventItems(allItems, page.items);
+      if (!page.hasMore) break;
+      cursor = page.nextCursor;
+      if (pageIndex == 4) {
+        // Bounded read still has more items; avoid showing a silently incomplete month.
+        setState(() {
+          _loading = false;
+          _failed = true;
+        });
+        return;
+      }
+    }
+    applyItems(allItems);
+  }
+
   /// [quiet] reads again behind what is shown, and shows nothing until it has
   /// the answer.
   Future<void> _load({bool refreshMonth = false, bool quiet = false}) async {
+    if (_useSeveral) {
+      await _loadSeveral(refreshMonth: refreshMonth, quiet: quiet);
+      return;
+    }
     if (!checkCalendarSession()) return;
     final day = _day;
     final first = BsDay(day.year, day.month, 1);
@@ -365,6 +582,14 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
                     showLogo: !widget.showBackButton)),
           ...[
           if (inTab) widget.header!,
+          if (_useSeveral) ...[
+            _clear(FamilyFilterChips(
+              api: widget.api,
+              selectedFamilyId: _activeFilter,
+              onSelect: _selectFilter,
+            )),
+            const SizedBox(height: 10),
+          ],
 
           if (_staleAt != null)
             _clear(StaleNotice(
@@ -409,6 +634,10 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
   Widget _agenda(BuildContext context) {
     final theme = Theme.of(context);
     final dayBirthdays = _birthdaysByDay[_day.iso] ?? const <FamilyDateItem>[];
+    final remembranceIds = {
+      for (final item in _severalByDay[_day.iso] ?? const <SeveralEventItem>[])
+        if (item.isRemembrance) '${item.familyId}|${item.id}',
+    };
     return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -443,16 +672,55 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
                 _clear(ListTile(
                   key: ValueKey('calendar-birthday-${birthday.id}'),
                   contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.cake_outlined,
+                  leading: Icon(
+                      remembranceIds.contains(
+                              '${birthday.familyId}|${birthday.id}')
+                          ? Icons.wb_twilight_outlined
+                          : Icons.cake_outlined,
                       color: context.colors.accent),
                   title: Text(birthday.displayTitle(context)),
-                  subtitle: Text(
-                    context.launchText(ne: 'जन्मदिन', en: 'Birthday'),
-                    style: theme.textTheme.bodySmall,
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (_useSeveral && birthday.familyId != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 3, top: 2),
+                          child: FamilyTag(
+                            api: widget.api,
+                            familyId: birthday.familyId!,
+                            label: severalFamilyLabel(
+                              widget.api,
+                              birthday.familyId!,
+                              birthday.familyName ?? '',
+                              nepali: context.usesNepali,
+                            ),
+                          ),
+                        ),
+                      Text(
+                        remembranceIds.contains(
+                                '${birthday.familyId}|${birthday.id}')
+                            ? context.launchText(
+                                ne: 'सम्झना दिन', en: 'Remembrance day')
+                            : context.launchText(
+                                ne: 'जन्मदिन', en: 'Birthday'),
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ],
                   ),
                   trailing: const AppIcon(AppGlyph.next),
-                  onTap: () => _open(PersonDetailScreen(
-                      personId: birthday.id, apiService: widget.api)),
+                  onTap: () => _open(remembranceIds.contains(
+                          '${birthday.familyId}|${birthday.id}')
+                      ? SeveralRemembranceScreen(
+                          api: widget.api,
+                          item: _severalByDay[_day.iso]!.firstWhere((item) =>
+                              item.isRemembrance && item.id == birthday.id &&
+                              item.familyId == birthday.familyId),
+                        )
+                      : PersonDetailScreen(
+                    personId: birthday.id,
+                    apiService: widget.api,
+                    familyId: birthday.familyId,
+                  )),
                 )),
               for (final event in _events)
                 _clear(ListTile(
@@ -460,23 +728,50 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
                   leading: event.cancelled
                       ? Icon(Icons.event_busy, color: context.colors.muted)
                       : AppIcon(AppGlyph.event, color: context.colors.accent),
-                  title: Text(event.title,
+                  title: Text(
+                      event.title.isEmpty
+                          ? context.launchText(
+                              ne: 'पारिवारिक कार्यक्रम', en: 'Family event')
+                          : event.title,
                       style: event.cancelled
                           ? TextStyle(
                               color: context.colors.muted,
                               decoration: TextDecoration.lineThrough)
                           : null),
-                  subtitle: event.cancelled
-                      ? Text(
-                          context.launchText(
-                              ne: 'कार्यक्रम रद्द भयो', en: 'Cancelled'),
-                          style: TextStyle(
-                              color: context.colors.accent,
-                              fontWeight: FontWeight.w600))
+                  subtitle: event.cancelled || (_useSeveral && event.familyId != null)
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (_useSeveral && event.familyId != null)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2, bottom: 2),
+                                child: FamilyTag(
+                                  api: widget.api,
+                                  familyId: event.familyId!,
+                                  label: severalFamilyLabel(
+                                    widget.api,
+                                    event.familyId!,
+                                    event.familyName ?? '',
+                                    nepali: context.usesNepali,
+                                  ),
+                                ),
+                              ),
+                            if (event.cancelled)
+                              Text(
+                                  context.launchText(
+                                      ne: 'कार्यक्रम रद्द भयो', en: 'Cancelled'),
+                                  style: TextStyle(
+                                      color: context.colors.accent,
+                                      fontWeight: FontWeight.w600)),
+                          ],
+                        )
                       : null,
                   trailing: const AppIcon(AppGlyph.next),
                   onTap: () => _open(CalendarEventDetailScreen(
-                      api: widget.api, eventId: event.id)),
+                    api: widget.api,
+                    eventId: event.id,
+                    familyId: event.familyId,
+                  )),
                 )),
             ],
           ],

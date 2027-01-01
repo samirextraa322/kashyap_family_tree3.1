@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import '../services/home_preloader.dart';
+
 import '../config/app_layout.dart';
 import '../widgets/family_code.dart';
 import '../widgets/no_family_yet.dart';
@@ -87,6 +89,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
   int _unreadSession = -1;
   int _unreadRequest = 0;
   bool _unreadNotices = false;
+  int? _noticeCount;
   int _noticeSession = -1;
   int _noticeRequest = 0;
   String? _treeId;
@@ -100,10 +103,17 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
   int _myPersonSession = -1;
   bool _loadingMyPersonId = false;
 
-  String? get _currentMyPersonId =>
-      _myPersonSession == widget.apiService.pushSessionGeneration
-          ? _myPersonId
-          : null;
+  String? get _currentMyPersonId {
+    final places = widget.apiService.familyPlaces;
+    if (places.usesScope) {
+      return places.places
+          .where((p) => p.familyId == places.chosenFamilyId)
+          .firstOrNull?.personId;
+    }
+    return _myPersonSession == widget.apiService.pushSessionGeneration
+        ? _myPersonId
+        : null;
+  }
 
   Future<void> _loadMyPersonIdForTree() async {
     final session = widget.apiService.pushSessionGeneration;
@@ -158,7 +168,9 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.apiService.sessionChanges.addListener(_sessionChanged);
+    widget.apiService.localDataCleared.addListener(_familyDataChanged);
     widget.apiService.chatReads.addListener(_chatRead);
+    HomePreloader.of(widget.apiService).severalUnread.addListener(_aggregateUnreadChanged);
     widget.apiService.treeTabRequests.addListener(_onTreeTabRequested);
     if (!_shows(_tab)) _tab = _tabs.firstOrNull?.tab ?? AppTab.home;
     final pendingTree = widget.apiService.takePendingTreeTab();
@@ -225,6 +237,35 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     _loadUnreadNotices();
   }
 
+  void _familyDataChanged() {
+    _searchVersion++;
+    _treeVisit++;
+    _error = null;
+    _isLoading = false;
+    _loadingMyPersonId = false;
+    _unread = 0;
+    _unreadNotices = false;
+    _noticeCount = null;
+    _searchController.clear();
+    _results = [];
+    _directory = [];
+    _relations = const {};
+    _selectedPerson = null;
+    _treeId = _treeStart = _myPersonId = null;
+    if (widget.apiService.familyPlaces.usesScope) {
+      _treeId = _currentMyPersonId;
+    }
+    _familyLinkConfirmed = false;
+    _myPersonSession = -1;
+    _unreadSession = _noticeSession = -1;
+    _unreadRequest++;
+    _noticeRequest++;
+    if (HomePreloader.of(widget.apiService).severalUnread.value != null) {
+      _aggregateUnreadChanged();
+    }
+    if (mounted) setState(() {});
+  }
+
   void _sessionChanged() {
     if (mounted) setState(() {});
   }
@@ -247,10 +288,41 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     }
   }
 
+  void _aggregateUnreadChanged() {
+    if (!mounted) return;
+    final api = widget.apiService;
+    final unread = HomePreloader.of(api).severalUnread.value;
+    final available = unread != null && unread['status'] == 'available';
+    final notices = available ? unread['notifications'] : null;
+    setState(() {
+      _unread = available && unread['chat'] is int
+          ? unread['chat'] as int : 0;
+      _noticeCount = notices is int ? notices : null;
+      _unreadNotices = notices is int && notices > 0;
+      _unreadSession = _noticeSession = api.pushSessionGeneration;
+    });
+  }
+
+  Future<bool> _usesAggregateUnread() async {
+    final preload = HomePreloader.of(widget.apiService);
+    if (!preload.started && !widget.apiService.familyPlaces.supported) return false;
+    try {
+      if (await HomePreloader.of(widget.apiService).useSeveralHome()) {
+        _aggregateUnreadChanged();
+        return true;
+      }
+    } catch (_) { /* Legacy counts still work without discovery. */ }
+    return false;
+  }
+
   /// The bell's dot. Asked at the same moments as the Messages count.
   Future<void> _loadUnreadNotices() async {
     final api = widget.apiService;
     if (api.authToken == null) return;
+    if ((HomePreloader.of(api).started || api.familyPlaces.supported) &&
+        await _usesAggregateUnread()) {
+      return;
+    }
     final session = api.pushSessionGeneration;
     final request = ++_noticeRequest;
     var waiting = false;
@@ -269,6 +341,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     }
     setState(() {
       _unreadNotices = waiting;
+      _noticeCount = null;
       _noticeSession = session;
     });
   }
@@ -278,6 +351,10 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
   Future<void> _loadUnread() async {
     final api = widget.apiService;
     if (api.authToken == null) return;
+    if ((HomePreloader.of(api).started || api.familyPlaces.supported) &&
+        await _usesAggregateUnread()) {
+      return;
+    }
     final session = api.pushSessionGeneration;
     final request = ++_unreadRequest;
     var count = 0;
@@ -378,7 +455,9 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     widget.apiService.sessionChanges.removeListener(_sessionChanged);
+    widget.apiService.localDataCleared.removeListener(_familyDataChanged);
     widget.apiService.chatReads.removeListener(_chatRead);
+    HomePreloader.of(widget.apiService).severalUnread.removeListener(_aggregateUnreadChanged);
     widget.apiService.treeTabRequests.removeListener(_onTreeTabRequested);
     _searchController.dispose();
     _searchFocusNode.dispose();
@@ -488,8 +567,59 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
   Widget? _accountButton() {
     final copy = context.launchText;
     if (widget.apiService.authToken != null) {
-      final waiting = _unreadNotices &&
+      const badgeColor = AppTheme.sindoor;
+      final current =
           _noticeSession == widget.apiService.pushSessionGeneration;
+      final waiting = _unreadNotices && current;
+      final count = current ? _noticeCount : null;
+      final showCount = count != null && count > 0;
+      Future<void> openInbox() async {
+        await Navigator.push(
+            context,
+            MaterialPageRoute<void>(
+                builder: (_) => NotificationInboxScreen(
+                    apiService: widget.apiService,
+                    onEnablePush: widget.onEnablePush,
+                    onDisablePush: widget.onDisablePush)));
+        // A chat may have been read from there.
+        if (mounted) {
+          await Future.wait([_loadUnread(), _loadUnreadNotices()]);
+        }
+      }
+      if (showCount) {
+        final label = copy(ne: 'सूचनाहरू', en: 'Notifications');
+        final semanticsLabel = copy(
+          ne: 'सूचनाहरू, ${context.bsNumber(count)} नपढिएका',
+          en: 'Notifications, $count unread',
+        );
+        final button = IconButton(
+          key: const ValueKey('appbar-notifications-button'),
+          tooltip: label,
+          style: roundIconStyle(context),
+          onPressed: openInbox,
+          icon: AppIcon(AppGlyph.bell, size: 24, color: context.colors.text),
+        );
+        return Semantics(
+          container: true,
+          label: semanticsLabel,
+          button: true,
+          onTap: openInbox,
+          child: ExcludeSemantics(
+            child: Badge(
+              key: const Key('notifications-dot'),
+              backgroundColor: badgeColor,
+              textStyle: Theme.of(context)
+                  .textTheme
+                  .labelSmall
+                  ?.copyWith(height: 1.2),
+              offset: const Offset(2, -4),
+              label: MediaQuery.withNoTextScaling(
+                  child: Text(context.bsNumber(count))),
+              child: button,
+            ),
+          ),
+        );
+      }
       return IconButton(
           tooltip: waiting
               ? copy(ne: 'नयाँ सूचनाहरू', en: 'New notifications')
@@ -506,22 +636,10 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                     width: 10,
                     height: 10,
                     decoration: const BoxDecoration(
-                        color: AppTheme.sindoor, shape: BoxShape.circle)),
+                        color: badgeColor, shape: BoxShape.circle)),
               ),
           ]),
-          onPressed: () async {
-            await Navigator.push(
-                context,
-                MaterialPageRoute<void>(
-                    builder: (_) => NotificationInboxScreen(
-                        apiService: widget.apiService,
-                        onEnablePush: widget.onEnablePush,
-                        onDisablePush: widget.onDisablePush)));
-            // A chat may have been read from there.
-            if (mounted) {
-              await Future.wait([_loadUnread(), _loadUnreadNotices()]);
-            }
-          });
+          onPressed: openInbox);
     }
     if (widget.onSignIn == null) return null;
     return IconButton(
@@ -595,7 +713,12 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
         data: AppTheme.tabLook(Theme.of(context)),
         child: Builder(
             builder: (context) => ColoredBox(
-                color: context.colors.background, child: _tabBody())))
+                color: context.colors.background, child: widget.apiService.familyPlaces.usesScope
+                    ? KeyedSubtree(
+                        key: ValueKey(
+                            'family-view-${widget.apiService.familyPlaces.epoch}'),
+                        child: _tabBody())
+                    : _tabBody())))
         as Widget;
     // The drawn tree ends above the bar: nobody is left under it.
     if (_tab == AppTab.tree && _treeId != null) {

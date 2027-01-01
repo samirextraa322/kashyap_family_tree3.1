@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { MapPin, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/auth-context';
+import { useAsk } from '../../components/confirm';
 import { ApiClient } from '../../lib/api-client';
 import { formatEnumLabel } from '../../lib/format';
 import {
@@ -43,6 +44,7 @@ type MapTab = 'map' | 'mine' | 'queue';
 
 export default function HouseholdMapPage() {
   const { accessToken, isLoading, user } = useAuth();
+  const ask = useAsk();
   const [activeTab, setActiveTab] = useState<MapTab>('map');
   const [points, setPoints] = useState<Array<Record<string, any>>>([]);
   const [mine, setMine] = useState<Record<string, any> | null>(null);
@@ -84,25 +86,27 @@ export default function HouseholdMapPage() {
         ...(branch ? { branchId: branch } : {}),
         ...(district ? { district } : {}),
       });
-      setPoints((await request(`/households?${q}`)).data);
-      if (accessToken) {
-        const record = await request('/mine');
-        setMine(record);
-        if (record) {
-          setForm({
-            title: record.title,
-            district: record.district,
-            municipality: record.municipality,
-            latitude: record.approx_latitude ?? '',
-            longitude: record.approx_longitude ?? '',
-            visibility: record.visibility,
-            mapConsent: record.map_consent,
-            protectedLocation: record.protected_location,
-            version: record.version,
-          });
-        }
-        setQueue(await request('/review-queue'));
+      const [householdsRes, record, queueRes] = await Promise.all([
+        request(`/households?${q}`),
+        request('/mine'),
+        request('/review-queue'),
+      ]);
+      setPoints(householdsRes.data);
+      setMine(record);
+      if (record) {
+        setForm({
+          title: record.title,
+          district: record.district,
+          municipality: record.municipality,
+          latitude: record.approx_latitude ?? '',
+          longitude: record.approx_longitude ?? '',
+          visibility: record.visibility,
+          mapConsent: record.map_consent,
+          protectedLocation: record.protected_location,
+          version: record.version,
+        });
       }
+      setQueue(queueRes);
       setError('');
     } catch (e) {
       setError((e as Error).message);
@@ -425,12 +429,20 @@ export default function HouseholdMapPage() {
                       variant="danger"
                       size="sm"
                       disabled={busy}
-                      onClick={() =>
+                      onClick={async () => {
+                        const answer = await ask({
+                          title: 'Withdraw your map consent?',
+                          message:
+                            'Your saved locality and approximate coordinates will be removed from the household map.',
+                          confirmLabel: 'Yes, withdraw',
+                          danger: true,
+                        });
+                        if (answer === null) return;
                         void action(async () => {
                           await request('/mine', 'DELETE');
                           setNotice('Map consent withdrawn; coordinates removed.');
-                        })
-                      }
+                        });
+                      }}
                     >
                       Withdraw map consent
                     </Button>

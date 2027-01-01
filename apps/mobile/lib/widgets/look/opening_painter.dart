@@ -51,6 +51,7 @@ class OpeningPainter extends CustomPainter {
       required this.kind,
       required this.dark,
       required this.nepali,
+      this.launchDark,
       this.landing,
       this.headerBottom,
       this.safeArea = EdgeInsets.zero,
@@ -63,35 +64,39 @@ class OpeningPainter extends CustomPainter {
       _mid,
       _low,
       _va,
-      _flame,
-      _core,
-      _bowl,
-      _saucer,
-      ..._ridges,
-      _skyClip
+      if (kind == OpeningKind.lamps) ...[
+        _flame,
+        _core,
+        _bowl,
+        _saucer,
+        ..._ridges,
+        _skyClip,
+      ],
     ]) {
       path.getBounds();
     }
-    final chars = nepali ? ['व', 'श', 'ज'] : ['B', 'a', 'n', 's', 'a', 'j'];
-    for (final ch in chars) {
-      final text = TextPainter(
-          text: TextSpan(
-              text: ch,
-              style: TextStyle(
-                  fontFamily: 'Mukta',
-                  fontWeight: FontWeight.w700,
-                  fontSize: nepali ? 74 : 62,
-                  color: dark ? _c(0xF5EEE8) : _c(0xA8182D))),
-          textDirection: TextDirection.ltr)
-        ..layout();
-      _letters.add(text);
-      final recorder = ui.PictureRecorder();
-      final glyphCanvas = Canvas(recorder)..scale(_glyphScale);
-      text.paint(glyphCanvas, Offset.zero);
-      final picture = recorder.endRecording();
-      _glyphImages.add(picture.toImageSync((text.width * _glyphScale).ceil(),
-          (text.height * _glyphScale).ceil()));
-      picture.dispose();
+    if (kind == OpeningKind.line) {
+      final chars = nepali ? ['व', 'श', 'ज'] : ['B', 'a', 'n', 's', 'a', 'j'];
+      for (final ch in chars) {
+        final text = TextPainter(
+            text: TextSpan(
+                text: ch,
+                style: TextStyle(
+                    fontFamily: 'Mukta',
+                    fontWeight: FontWeight.w700,
+                    fontSize: nepali ? 74 : 62,
+                    color: dark ? _c(0xF5EEE8) : _c(0xA8182D))),
+            textDirection: TextDirection.ltr)
+          ..layout();
+        _letters.add(text);
+        final recorder = ui.PictureRecorder();
+        final glyphCanvas = Canvas(recorder)..scale(_glyphScale);
+        text.paint(glyphCanvas, Offset.zero);
+        final picture = recorder.endRecording();
+        _glyphImages.add(picture.toImageSync((text.width * _glyphScale).ceil(),
+            (text.height * _glyphScale).ceil()));
+        picture.dispose();
+      }
     }
   }
   // Last lamp ignites at .88; the first rising flame starts at .94. The word
@@ -102,6 +107,7 @@ class OpeningPainter extends CustomPainter {
   final Animation<double> time;
   final OpeningKind kind;
   final bool dark, nepali;
+  final bool? launchDark;
   final Rect? Function()? landing;
   final double? Function()? headerBottom;
   final EdgeInsets safeArea;
@@ -127,9 +133,9 @@ class OpeningPainter extends CustomPainter {
 
   final _wisp = Path(), _cordPath = Path(), _cordShadow = Path();
   late final ui.Shader _iconShader;
-  late final ui.Shader _cordShader;
+  ui.Shader? _cordShader;
   final List<ui.Image> _hillImages = [];
-  late final ui.Image _starsImage, _flameImage, _coreImage, _fireAtlas;
+  ui.Image? _starsImage, _flameImage, _coreImage, _fireAtlas;
   final List<ui.Image> _vesselImages = [];
   static const _vesselRect = Rect.fromLTWH(-18, -7, 36, 24);
 
@@ -146,18 +152,21 @@ class OpeningPainter extends CustomPainter {
   }
 
   void _prepareImages() {
-    _cordShader = LinearGradient(
-            colors: [0xA8182D, 0xBE2836, 0xD9863B, 0xBE2836, 0xA8182D]
-                .map(_c)
-                .toList(),
-            stops: const [0, .28, .5, .72, 1])
-        .createShader(const Rect.fromLTWH(0, 0, 390, 1));
     _iconShader = LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             stops: const [0, .55, 1],
             colors: [_c(0xC82C45), _c(0xB3223A), _c(0x7F1E2F)])
         .createShader(const Rect.fromLTWH(0, 0, 1, 1));
+    if (kind == OpeningKind.line) {
+      _cordShader = LinearGradient(
+              colors: [0xA8182D, 0xBE2836, 0xD9863B, 0xBE2836, 0xA8182D]
+                  .map(_c)
+                  .toList(),
+              stops: const [0, .28, .5, .72, 1])
+          .createShader(const Rect.fromLTWH(0, 0, 390, 1));
+      return;
+    }
     for (var i = 0; i < 3; i++) {
       _hillImages.add(_record(const Size(410, 440), (c) {
         c.translate(10, -444);
@@ -186,11 +195,11 @@ class OpeningPainter extends CustomPainter {
         c.drawCircle(at, i % 3 == 0 ? 1.4 : 1, p);
       }
     });
-    _flameImage = _record(const Size(20, 28), (c) {
+    final flameImg = _flameImage = _record(const Size(20, 28), (c) {
       c.translate(10, 24);
       c.drawPath(_flame, Paint()..color = _c(0xF6B84B));
     });
-    _coreImage = _record(const Size(20, 28), (c) {
+    final coreImg = _coreImage = _record(const Size(20, 28), (c) {
       c.translate(10, 24);
       c.drawPath(_core, Paint()..color = _c(0xFFF4C8));
     });
@@ -241,15 +250,15 @@ class OpeningPainter extends CustomPainter {
     _fireAtlas = _record(const Size(100, 60), (c) {
       final p = Paint();
       c.drawImageRect(
-          _flameImage,
-          Rect.fromLTWH(0, 0, _flameImage.width.toDouble(),
-              _flameImage.height.toDouble()),
+          flameImg,
+          Rect.fromLTWH(
+              0, 0, flameImg.width.toDouble(), flameImg.height.toDouble()),
           const Rect.fromLTWH(0, 0, 20, 28),
           p);
       c.drawImageRect(
-          _coreImage,
+          coreImg,
           Rect.fromLTWH(
-              0, 0, _coreImage.width.toDouble(), _coreImage.height.toDouble()),
+              0, 0, coreImg.width.toDouble(), coreImg.height.toDouble()),
           const Rect.fromLTWH(20, 0, 20, 28),
           p);
       c.drawImageRect(
@@ -525,7 +534,7 @@ class OpeningPainter extends CustomPainter {
             translateY: at.dy);
     final ratio = devicePixelRatio;
     c.drawAtlas(
-        _fireAtlas,
+        _fireAtlas!,
         [
           transform(30, 30 + 9.66 / boost, sz * boost / ratio),
           transform(10, 24, sz / ratio),
@@ -589,7 +598,13 @@ class OpeningPainter extends CustomPainter {
     canvas.save();
     canvas.translate(origin.dx, origin.dy);
     canvas.scale(scale);
-    final bg = _c(dark ? 0x161110 : 0xFBF7F2);
+    // Exact match to Android launch_background and AppTheme colours; smoothly
+    // blends if the phone's launch screen brightness differs from the app's.
+    final startBg = _c((launchDark ?? dark) ? 0x151110 : 0xFBF7F3);
+    final targetBg = _c(dark ? 0x151110 : 0xFBF7F3);
+    final bg = startBg == targetBg
+        ? targetBg
+        : Color.lerp(startBg, targetBg, _io(_p(t, 0.0, 0.28)))!;
     final base = 1 -
         _p(t, kind == OpeningKind.lamps ? 1.08 : 1.02,
             kind == OpeningKind.lamps ? 1.32 : 1.24);
@@ -615,10 +630,10 @@ class OpeningPainter extends CustomPainter {
     if (kind == OpeningKind.lamps) {
       _light(canvas, t, bounds, icon, target, bg, header);
     } else {
-      _line(canvas, t, bounds, icon, target, header);
+      _line(canvas, t, bounds, icon, target, targetBg, header);
     }
     final image = logo;
-    final logoAlpha = (1 - t / .06).clamp(0.0, 1.0);
+    final logoAlpha = (1 - t / .035).clamp(0.0, 1.0);
     if (image != null && logoAlpha > 0) {
       canvas.save();
       canvas.clipRRect(
@@ -631,9 +646,9 @@ class OpeningPainter extends CustomPainter {
 
   void _light(Canvas c, double t, Rect bounds, Rect icon, Rect? target,
       Color bg, double header) {
-    final spread = _io(_p(t, .03, .42)), dawn = _io(_p(t, .96, 1.40));
+    final spread = _io(_p(t, 0.0, .40)), dawn = _io(_p(t, .96, 1.40));
     final skyFade = 1 - _io(_p(t, 1.18, 1.42));
-    final shift = _io(_p(t, .06, .46));
+    final shift = _io(_p(t, 0.0, .44));
     final origins = [0xC82C45, 0xC82C45, 0xB3223A, 0x7F1E2F, 0x7F1E2F];
     final dusk = dark
         ? [0x1E1626, 0x3B2135, 0x6E3138, 0x3F212B, 0x20141C]
@@ -682,10 +697,10 @@ class OpeningPainter extends CustomPainter {
         .55,
         1
       ]);
-      final inner = 1 - _out(_p(t, .05, .26));
+      final inner = 1 - _out(_p(t, 0.0, .24));
       c.save();
       c.translate(195, 422);
-      final sc = _mix(1, .94, _p(t, .05, .26));
+      final sc = _mix(1, .94, _p(t, 0.0, .24));
       c.scale(sc);
       c.translate(-195, -422);
       // Details alone ride the expanding red ground.
@@ -703,7 +718,7 @@ class OpeningPainter extends CustomPainter {
           (1 - _io(_p(t, .92, 1.20))) *
           (dark ? .52 : .34) *
           skyFade;
-      _image(c, _starsImage, const Rect.fromLTWH(0, 0, 390, 280), stars);
+      _image(c, _starsImage!, const Rect.fromLTWH(0, 0, 390, 280), stars);
       c.save();
       c.translate(0, drop);
       for (var i = 0; i < 3; i++) {
@@ -718,11 +733,11 @@ class OpeningPainter extends CustomPainter {
     }
     final dot =
         Offset(icon.left + icon.width * .6291, icon.top + icon.height * .2005);
-    final lead = _io(_p(t, .04, .42));
+    final lead = _io(_p(t, 0.0, .42));
     if (t < .435) {
       final at =
           _q(dot, const Offset(242, 492), const Offset(195, 629.5), lead);
-      if (t > .06) {
+      if (t > .02) {
         for (var k = 1; k <= 5; k++) {
           _dot(
               c,
@@ -837,9 +852,9 @@ class OpeningPainter extends CustomPainter {
         math.sin(u * math.pi * 2 - t * 3.2) * math.sin(u * math.pi) * sag * .14;
   }
 
-  void _line(
-      Canvas c, double t, Rect bounds, Rect icon, Rect? target, double header) {
-    final glow = math.sin(_p(t, .08, 1.32) * math.pi) * (dark ? .22 : .56);
+  void _line(Canvas c, double t, Rect bounds, Rect icon, Rect? target,
+      Color targetBg, double header) {
+    final glow = math.sin(_p(t, 0.0, 1.30) * math.pi) * (dark ? .22 : .56);
     _gradient(
         c,
         bounds,
@@ -847,11 +862,11 @@ class OpeningPainter extends CustomPainter {
           _c(dark ? 0x48262C : 0xF6DFCD).withValues(alpha: glow),
           _c(dark ? 0x221716 : 0xFBF2E8)
               .withValues(alpha: glow * (dark ? .4 : .55)),
-          _c(0xFBF7F2).withValues(alpha: 0)
+          targetBg.withValues(alpha: 0)
         ],
         const [0, .55, 1],
         bounds);
-    final shootP = _p(t, .08, .44);
+    final shootP = _p(t, 0.0, .42);
     final shoot = shootP == 1 ? 1.0 : 1 - math.pow(2, -10 * shootP).toDouble();
     final lift = _io(_p(t, 1.02, 1.38));
     final x0 = icon.left + .205 * icon.width;
@@ -859,15 +874,15 @@ class OpeningPainter extends CustomPainter {
     final left = _mix(x0, bounds.left - 4, shoot),
         right = _mix(x0 + .588 * icon.width, bounds.right + 4, shoot);
     final sag =
-        14 * math.pow(math.sin(_p(t, .14, .88) * math.pi), 2).toDouble();
+        14 * math.pow(math.sin(_p(t, .10, .86) * math.pi), 2).toDouble();
     final headerEdge = target == null ? 156.0 : header;
     final y = _mix(y0, headerEdge, lift);
     final thick =
-        _mix(.0996 * icon.width, nepali ? 6.4 : 4.2, _out(_p(t, .08, .40)));
+        _mix(.0996 * icon.width, nepali ? 6.4 : 4.2, _out(_p(t, 0.0, .38)));
     final alpha = 1 - _io(_p(t, 1.36, 1.56));
-    final colorShift = _out(_p(t, .08, .36));
-    final fade = 1 - _out(_p(t, .06, .28)),
-        sc = _mix(1, .90, _out(_p(t, .06, .28)));
+    final colorShift = _out(_p(t, 0.0, .34));
+    final fade = 1 - _out(_p(t, 0.0, .26)),
+        sc = _mix(1, .90, _out(_p(t, 0.0, .26)));
     _icon(
         c,
         Rect.fromCenter(
@@ -877,7 +892,7 @@ class OpeningPainter extends CustomPainter {
         fade,
         bar: false,
         dot: false,
-        bodyAlpha: 1 - _p(t, .04, .14));
+        bodyAlpha: 1 - _p(t, 0.0, .12));
     Path cord(double dy) {
       final p = (dy == 0 ? _cordPath : _cordShadow)..reset();
       for (var i = 0; i <= 48; i++) {
@@ -947,7 +962,7 @@ class OpeningPainter extends CustomPainter {
     for (var i = 0; i < _letters.length; i++) {
       final text = _letters[i], w = widths[i], gx = cursor + w / 2;
       cursor += w;
-      final t0 = nepali ? [.08, .22, .32][i] : .16 + i * .05;
+      final t0 = nepali ? [.04, .20, .30][i] : .14 + i * .05;
       final drop = _p(t, t0, t0 + (nepali ? .44 : .36));
       if (drop <= .001 || wordFade <= .002) continue;
       final local = math.max(0, t - t0), settle = 1 - _out(_p(t, .72, .90));
@@ -957,14 +972,14 @@ class OpeningPainter extends CustomPainter {
           math.cos(local * 7.8) *
           settle;
       final ax = _mix(icon.left + icon.width * .496, gx,
-          nepali && i == 0 ? _io(_p(t, .08, .30)) : 1);
+          nepali && i == 0 ? _io(_p(t, .04, .26)) : 1);
       final ay = _cord(ax, y, sag, t);
       final slope =
           math.atan2(_cord(ax + 4, y, sag, t) - _cord(ax - 4, y, sag, t), 8) *
               .42 *
               settle;
       final enter = nepali && i == 0
-          ? _out(_p(t, .06, .20))
+          ? _out(_p(t, .02, .16))
           : _out((drop * 1.9).clamp(0.0, 1.0));
       final sy = nepali && i == 0
           ? 1.0
@@ -995,7 +1010,7 @@ class OpeningPainter extends CustomPainter {
                       TextBaseline.alphabetic)),
           opacity);
       if (nepali && i == 0) {
-        final u = _io(_p(t, .06, .30));
+        final u = _io(_p(t, 0.0, .28));
         _dot(
             c,
             Offset(
@@ -1007,9 +1022,9 @@ class OpeningPainter extends CustomPainter {
       c.restore();
     }
     // The source dot stays visible through the early Nepali glyph handoff.
-    if (nepali && t <= .08) _dot(c, dot0, icon.width * .0659, _c(0xF7C65E));
+    if (nepali && t <= .04) _dot(c, dot0, icon.width * .0659, _c(0xF7C65E));
     if (!nepali) {
-      final u = _io(_p(t, .08, .42));
+      final u = _io(_p(t, 0.0, .40));
       final gp = _p(t, 1.02, 1.44);
       final glide = gp < .5
           ? 8 * math.pow(gp, 4).toDouble()
@@ -1046,6 +1061,7 @@ class OpeningPainter extends CustomPainter {
       old.time != time ||
       old.kind != kind ||
       old.dark != dark ||
+      old.launchDark != launchDark ||
       old.nepali != nepali ||
       old.landing != landing ||
       old.headerBottom != headerBottom ||
@@ -1053,11 +1069,11 @@ class OpeningPainter extends CustomPainter {
   void dispose() {
     logo?.dispose();
     _iconShader.dispose();
-    _cordShader.dispose();
-    _starsImage.dispose();
-    _flameImage.dispose();
-    _coreImage.dispose();
-    _fireAtlas.dispose();
+    _cordShader?.dispose();
+    _starsImage?.dispose();
+    _flameImage?.dispose();
+    _coreImage?.dispose();
+    _fireAtlas?.dispose();
     for (final image in _vesselImages) {
       image.dispose();
     }
@@ -1079,6 +1095,10 @@ class _OpeningAlphaCanvas implements Canvas {
   late Canvas canvas;
   double alpha = 1;
   void _with(Paint paint, void Function() draw) {
+    if (alpha >= 1) {
+      draw();
+      return;
+    }
     final color = paint.color;
     paint.color = color.withValues(alpha: color.a * alpha);
     draw();

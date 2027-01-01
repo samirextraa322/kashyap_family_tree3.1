@@ -671,30 +671,39 @@ class HomePostCard extends StatelessWidget {
   const HomePostCard({
     super.key,
     required this.api,
+    this.family,
     required this.post,
     required this.busy,
     required this.onLike,
     required this.onComments,
+    this.onTap,
+    this.headerExtra,
     this.now,
   });
 
   final GenealogyApiService api;
+  final FamilyOperation? family;
   final Map<String, dynamic> post;
   final bool busy;
   final VoidCallback onLike;
   final VoidCallback onComments;
+  final VoidCallback? onTap;
+  final Widget? headerExtra;
   final DateTime? now;
 
   @override
   Widget build(BuildContext context) {
     return CommunityPostCard(
       api: api,
+      family: family,
       post: post,
       busy: busy,
       showReels: false,
       edge: 0,
       onLike: onLike,
       onComments: onComments,
+      onTap: onTap,
+      headerExtra: headerExtra,
       onPlayReel: () {},
       now: now,
     );

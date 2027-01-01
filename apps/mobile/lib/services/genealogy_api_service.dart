@@ -1,4 +1,6 @@
 import 'review_features.dart';
+import 'family_places.dart';
+import 'family_local_store.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
@@ -60,52 +62,159 @@ class GenealogyApiService {
   final http.Client _client;
   final SessionStore _sessionStore;
   final ChatOutboxStore _chatOutboxStore;
-  ChatOutbox? _chatOutbox;
   final LastSeenStore _lastSeenStore;
   final PhotoDiskStore _photoDiskStore;
   final EventRsvpOutboxStore _eventRsvpOutboxStore;
   final ArticleDraftStore _articleDraftStore;
   final FamilyDraftStore _familyDraftStore;
   final UnsentWordsStore _unsentWordsStore;
-  /// The copy of what was last on screen; see [LastSeenCache].
-  late final LastSeenCache lastSeen = LastSeenCache(
-      store: _lastSeenStore, server: baseUrl, owner: () => chatAccountId);
-  /// Account-bound, size-limited cache for small thumbnails only.
-  late final PhotoDiskCache photoDiskCache = PhotoDiskCache(
-      store: _photoDiskStore, server: baseUrl, owner: () => chatAccountId);
-  /// Event answers waiting for signal to return.
-  late final EventRsvpOutbox eventRsvpOutbox = EventRsvpOutbox(
-    store: _eventRsvpOutboxStore,
-    server: baseUrl,
-    currentOwner: () => chatAccountId,
-    send: (item, owner) async {
-      try {
-        await rsvpEvent(
-          item.eventId,
-          item.response,
-          onBehalfOfPersonId: item.onBehalfOfPersonId,
-          seenVersion: item.seenVersion,
-          partySize: item.partySize,
-          clearPartySize: item.clearPartySize,
-        );
-      } on ApiRequestException catch (e) {
-        throw EventRsvpSendFailure(e.statusCode, errorCode: e.errorCode);
+  late final FamilyPlaces familyPlaces = FamilyPlaces(
+      store: _familyPlacesStore, server: baseUrl)
+        ..addListener(_familyChanged);
+  final FamilyPlacesStore _familyPlacesStore;
+  final _phoneData = <String, _FamilyPhoneData>{};
+  final Object _familyZone = Object();
+  final Set<String> _personalChats = {};
+  final _responseChecks = Expando<void Function()>();
+  late final _lastSeenPartitions = FamilyLocalStore(
+      read: _lastSeenStore.read,
+      write: _lastSeenStore.write,
+      clear: _lastSeenStore.clear);
+  late final _rsvpPartitions = FamilyLocalStore(
+      read: _eventRsvpOutboxStore.read,
+      write: _eventRsvpOutboxStore.write,
+      clear: _eventRsvpOutboxStore.clear);
+  late final _articlePartitions = FamilyLocalStore(
+      read: _articleDraftStore.read,
+      write: _articleDraftStore.write,
+      clear: _articleDraftStore.clear);
+  late final _draftPartitions = FamilyLocalStore(
+      read: _familyDraftStore.read,
+      write: _familyDraftStore.write,
+      clear: _familyDraftStore.clear);
+  late final _wordsPartitions = FamilyLocalStore(
+      read: _unsentWordsStore.read,
+      write: _unsentWordsStore.write,
+      clear: _unsentWordsStore.clear);
+  late final _chatPartitions = FamilyLocalStore(
+      read: _chatOutboxStore.read,
+      write: _chatOutboxStore.write,
+      clear: _chatOutboxStore.clear);
+  List<FamilyLocalStore> get _partitions => [
+        _lastSeenPartitions,
+        _rsvpPartitions,
+        _articlePartitions,
+        _draftPartitions,
+        _wordsPartitions,
+        _chatPartitions
+      ];
+
+  String? get _requestFamily {
+    final binding = Zone.current[_familyZone] as _FamilyBinding?;
+    return binding == null ? familyPlaces.chosenFamilyId : binding.familyId;
+  }
+
+  _FamilyPhoneData get _phone {
+    final binding = Zone.current[_familyZone] as _FamilyBinding?;
+    if (binding != null &&
+        (binding.account != chatAccountId ||
+            binding.generation != _sessionGeneration)) {
+      throw StateError('Family operation session changed');
+    }
+    final family = _requestFamily;
+    final slot = familyPlaces.slot(family);
+    return _phoneData.putIfAbsent(
+        '$_sessionGeneration|$chatAccountId|$slot|${familyPlaces.revisionOf(family)}',
+        () => _FamilyPhoneData(this, chatAccountId, family, slot));
+  }
+
+  LastSeenCache get lastSeen => _phone.lastSeen;
+  PhotoDiskCache get photoDiskCache => _phone.photos;
+  EventRsvpOutbox get eventRsvpOutbox => _phone.rsvps;
+  ArticleDrafts get articleDrafts => _phone.articles;
+  FamilyDraft get familyDraft => _phone.draft;
+  UnsentWords get unsentWords => _phone.words;
+
+  /// Capture this before an async operation (pagination, uploads or draft sends).
+  /// Every nested request and local-store lookup keeps that source family.
+  Future<T> withFamily<T>(
+      String familyId, Future<T> Function() work) {
+    final account = chatAccountId;
+    if (!familyPlaces.contains(familyId) || familyPlaces.ended(familyId)) {
+      throw StateError('Family place unavailable');
+    }
+    return runZoned(() async {
+      final result = await work();
+      if (chatAccountId != account || familyPlaces.ended(familyId)) {
+        throw StateError('Family place changed');
       }
-    },
-    onForbidden: (eventId) async {
-      await lastSeen.forget(eventId);
-      await photoDiskCache.forget(eventId);
-    },
-  );
-  /// Articles written on this phone and not sent yet.
-  late final ArticleDrafts articleDrafts = ArticleDrafts(
-      store: _articleDraftStore, server: baseUrl, owner: () => chatAccountId);
-  /// What was typed on "Add my close family" and not sent yet.
-  late final FamilyDraft familyDraft = FamilyDraft(
-      store: _familyDraftStore, server: baseUrl, owner: () => chatAccountId);
-  /// A post or comment being written and not sent yet.
-  late final UnsentWords unsentWords = UnsentWords(
-      store: _unsentWordsStore, server: baseUrl, owner: () => chatAccountId);
+      return result;
+    }, zoneValues: {
+      _familyZone: _FamilyBinding(familyId, account: chatAccountId, generation: _sessionGeneration)
+    });
+  }
+
+  /// Retain this with a page, draft, cursor or pending upload before awaiting.
+  FamilyOperation captureFamily() => FamilyOperation._(
+      this, _requestFamily, chatAccountId, _sessionGeneration);
+
+  /// Retain a scope for one known family without changing the selected family.
+  FamilyOperation captureFamilyFor(String familyId) {
+    if (!familyPlaces.contains(familyId) || familyPlaces.ended(familyId)) {
+      throw StateError('Family place unavailable');
+    }
+    return FamilyOperation._(
+        this, familyId, chatAccountId, _sessionGeneration);
+  }
+  /// Account operations such as personal direct chat have no selected family.
+  Future<T> withAccount<T>(Future<T> Function() work) =>
+      runZoned(work, zoneValues: {
+        _familyZone: _FamilyBinding(null,
+            accountWide: true,
+            account: chatAccountId,
+            generation: _sessionGeneration)
+      });
+
+  void _familyChanged() {
+    if (_disposed) return;
+    for (final data in _phoneData.values) {
+      if (data.familyId != null && (familyPlaces.ended(data.familyId!) || familyPlaces.invalidatedFamilyIds.contains(data.familyId))) {
+        data.chat.stop();
+        data.rsvps.stop();
+      }
+    }
+    for (final family in {...familyPlaces.endedFamilyIds, ...familyPlaces.invalidatedFamilyIds}) {
+      final slot = familyPlaces.slot(family);
+      unawaited(FamilyPhotoStore(_photoDiskStore,
+    slot,
+    () => false).clear() );
+      for (final store in _partitions) {
+        unawaited(store.remove(slot));
+      }
+    }var removedIntent = false;
+    bool endedIntent(Map<String,
+    dynamic>? pending) =>
+        pending != null &&
+        _intentFamily(pending) != null &&
+        (familyPlaces.ended(_intentFamily(pending)!) || familyPlaces.invalidatedFamilyIds.contains(_intentFamily(pending)));
+      if (endedIntent(_pendingCalendarCreate)) {
+      _pendingCalendarCreate = null;
+      removedIntent = true;
+    }
+    if (endedIntent(_pendingProfileClaim)) {
+      _pendingProfileClaim = null;
+      removedIntent = true;
+    }
+    if (endedIntent(_pendingDispute)) {
+      _pendingDispute = null;
+      removedIntent = true;
+    }
+    if (removedIntent && _authToken != null && _refreshToken != null) {
+      unawaited(
+          _persistCalendarCreate(_sessionGeneration).catchError((Object _) {}));
+    }_localDataCleared.value++;
+  }
+
   /// The invitation link this phone was opened with.
   final JoinInvitation joinInvitation;
   /// Where signing in was left.
@@ -146,7 +255,14 @@ class GenealogyApiService {
     SignInDraftStore? signInDraftStore,
     FamilyDraftStore? familyDraftStore,
     UnsentWordsStore? unsentWordsStore,
-  }) : _unsentWordsStore = unsentWordsStore ??
+  FamilyPlacesStore? familyPlacesStore,
+    DateTime Function()? now,
+  }) : _now = now ?? DateTime.now,
+        _familyPlacesStore = familyPlacesStore ??
+            (client == null
+                ? SecureFamilyPlacesStore()
+                : MemoryFamilyPlacesStore()),
+        _unsentWordsStore = unsentWordsStore ??
            (client == null ? SecureUnsentWordsStore() : MemoryUnsentWordsStore()),
        _familyDraftStore = familyDraftStore ??
            (client == null ? SecureFamilyDraftStore() : MemoryFamilyDraftStore()),
@@ -172,6 +288,7 @@ class GenealogyApiService {
     }
   }
 
+  final DateTime Function() _now;
   DateTime? _lastAnswer;
 
   /// Every request has a firm time limit so a missing or stuck connection
@@ -196,8 +313,10 @@ class GenealogyApiService {
 
   int _advanceSessionGeneration() {
     _pendingCalendarCreate = null;
+    _personalChats.clear();
     _pendingProfileClaim = null;
     _pendingDispute = null;
+    _clearCapabilities();
     final generation = ++_sessionGeneration;
     if (!_disposed) { _sessionChanges.value = generation; }
     return generation;
@@ -205,8 +324,12 @@ class GenealogyApiService {
 
   void setAuthToken(String? token) {
     _advanceSessionGeneration();
-    _chatOutbox?.stop();
+    for (final data in _phoneData.values) {
+      data.chat.stop();
+    data.rsvps.stop();
+    }
     _authToken = token;
+    familyPlaces.accountChanged(chatAccountId);
     _refreshToken = null;
     _nextRefreshToken = null;
     _pushRemovalPending = false;
@@ -286,10 +409,14 @@ class GenealogyApiService {
       return value is Map&&value['sub'] is String?value['sub'] as String:null;
     } catch(_){return null;}
   }
-  ChatOutbox get chatOutbox => _chatOutbox ??= ChatOutbox(store:_chatOutboxStore,server:Uri.parse(baseUrl).toString(),
-    currentOwner:()=>chatAccountId,send:(message,owner) async {
+  ChatOutbox get chatOutbox => _phone.chat;
+
+  ChatOutbox _makeChatOutbox(ChatOutboxStore store, String?Function() owner,
+          String?Function() family) =>
+      ChatOutbox(store:store,server:Uri.parse(baseUrl).toString(),
+    currentOwner:owner,send:(message,owner) => _inSourceFamily(family(), () async {
       if(message.attachment?['mimeType']==voiceMimeType){return _sendVoice(message,owner);}
-      final response=await _send('POST',Uri.parse('$baseUrl/chat/conversations/${message.conversationId}/${message.attachment==null?'messages':'attachments'}'),
+      final response=await _send('POST',Uri.parse('$baseUrl/chat/conversations/${message.conversationId}/${message.attachment == null ? 'messages' : 'attachments'}'),
         boundAccountId:owner,body:json.encode({'content':message.content,'clientMessageId':message.id,
           if(message.replyToMessageId!=null)'replyToMessageId':message.replyToMessageId,
           if(message.questionId!=null)'questionId':message.questionId,
@@ -297,7 +424,19 @@ class GenealogyApiService {
       if(response.statusCode<200||response.statusCode>=300){throw ChatSendFailure(response.statusCode);}
       final value=json.decode(response.body);
       if(value is! Map||value['id'] is! String){throw const FormatException('Invalid committed message response');}
-    });
+    }));
+
+  T _inSourceFamilySync<T>(String? family, T Function() work) =>
+      runZoned(work, zoneValues: {
+        _familyZone: _FamilyBinding(family,
+            account: chatAccountId, generation: _sessionGeneration)
+      });
+
+  Future<T> _inSourceFamily<T>(String? family, Future<T> Function() work) =>
+      runZoned(work, zoneValues: {
+        _familyZone: _FamilyBinding(family,
+            account: chatAccountId, generation: _sessionGeneration)
+      });
 
   /// Voice messages use the signed upload intent (ADR-0011): ask, upload the
   /// bytes, then attach. A retry uploads again; the server matches the same file
@@ -315,25 +454,44 @@ class GenealogyApiService {
     final intent = accepted(await _send('POST', Uri.parse('$conversation/attachment-intents'), boundAccountId: owner,
       body: json.encode({'mimeType': voiceMimeType, 'byteSize': bytes.length, 'durationSeconds': int.parse(attachment['durationSeconds']!)})));
     final id = intent['intentId'], target = intent['upload'] is Map ? intent['upload']['url'] : null;
-    if (id is! String || target is! String || !target.startsWith('/') || target.startsWith('//') || target.contains(r'\')) { throw const FormatException('Invalid upload response'); }
-    accepted(await _send('PUT', Uri.parse(baseUrl).resolve(target), boundAccountId: owner,
-      bytes: bytes, headers: {'Content-Type': voiceMimeType}));
-    final sent = accepted(await _send('POST', Uri.parse('$conversation/attachments'), boundAccountId: owner,
-      body: json.encode({'content': message.content, 'clientMessageId': message.id, 'intentId': id,
-        if (message.replyToMessageId != null) 'replyToMessageId': message.replyToMessageId,
-        if (message.questionId != null) 'questionId': message.questionId})));
-    if (sent['id'] is! String) { throw const FormatException('Invalid committed message response'); }
+    if (id is! String || target is! String || !target.startsWith('/') || target.startsWith('//') || target.contains(r'\')) {
+      throw const FormatException('Invalid upload response');
+    }
+    accepted(await _send('PUT', Uri.parse(baseUrl).resolve(target),
+        boundAccountId: owner,
+        bytes: bytes,
+        headers: {'Content-Type': voiceMimeType}));
+    final sent =
+        accepted(await _send('POST', Uri.parse('$conversation/attachments'),
+            boundAccountId: owner,
+            body: json.encode({
+              'content': message.content,
+              'clientMessageId': message.id,
+              'intentId': id,
+              if (message.replyToMessageId != null)
+                'replyToMessageId': message.replyToMessageId,
+              if (message.questionId != null) 'questionId': message.questionId
+            })));
+    if (sent['id'] is! String) {
+      throw const FormatException('Invalid committed message response');
+    }
   }
 
-  Future<void> _acceptSession(Map<String, dynamic> data, {bool replacement = false}) async {
+  Future<void> _acceptSession(Map<String, dynamic> data,
+      {bool replacement = false}) async {
     final generation = _sessionGeneration;
     final access = data['accessToken'];
     final refresh = data['refreshToken'];
-    if (access is! String || access.isEmpty || refresh is! String || refresh.isEmpty) {
+    if (access is! String ||
+        access.isEmpty ||
+        refresh is! String ||
+        refresh.isEmpty) {
       throw const FormatException('Invalid native authentication response');
     }
     await _serializeSessionStorage(() async {
-      if (generation != _sessionGeneration) { throw StateError('Session changed before storage'); }
+      if (generation != _sessionGeneration) {
+        throw StateError('Session changed before storage');
+      }
       // A new sign-in may be another person's.
       if (replacement) _signInEmail = null;
       await _sessionStore.write(json.encode(_storedSession(access, refresh,
@@ -349,6 +507,7 @@ class GenealogyApiService {
         _advanceSessionGeneration(); _pushRemovalPending = false;
       }
       _authToken = access;
+      familyPlaces.accountChanged(chatAccountId);
       _refreshToken = refresh;
       _nextRefreshToken = null;
       // Reading them removes the ones another account left here.
@@ -378,6 +537,7 @@ class GenealogyApiService {
       // Fence work begun during the asynchronous persisted-session read.
       _advanceSessionGeneration();
       _authToken = data['accessToken'] as String;
+      familyPlaces.accountChanged(chatAccountId);
       _refreshToken = data['refreshToken'] as String;
       final next = data['nextRefreshToken'];
       _nextRefreshToken = next is String && RegExp(r'^[a-f0-9]{64}$').hasMatch(next) ? next : null;
@@ -395,7 +555,8 @@ class GenealogyApiService {
       if (data.containsKey('pendingProfileClaim')) {
         final claim = data['pendingProfileClaim'];
         if (claim is! Map<String, dynamic> ||
-            claim.length != 4 ||
+            claim.length != (claim.containsKey('familyId') ? 5 : 4 ) ||
+            (claim.containsKey('familyId') && claim['familyId'] is! String) ||
             !claim.keys.toSet().containsAll({'key', 'owner', 'server', 'body'}) ||
             claim['server'] != baseUrl ||
             claim['owner'] is! String || (claim['owner'] as String).isEmpty ||
@@ -409,7 +570,9 @@ class GenealogyApiService {
       }
       if (data.containsKey('pendingDispute')) {
         final pending = data['pendingDispute'];
-        if (pending is! Map<String,dynamic> || pending.length != 4 ||
+        if (pending is! Map<String,dynamic> || pending.length != (pending.containsKey('familyId') ? 5 : 4 ) ||
+            (pending.containsKey('familyId') &&
+                pending['familyId'] is! String) ||
             !pending.keys.toSet().containsAll({'key','owner','server','body'}) ||
             pending['owner'] is! String || (pending['owner'] as String).isEmpty ||
             pending['owner'] != chatAccountId || pending['server'] != baseUrl ||
@@ -453,6 +616,7 @@ class GenealogyApiService {
     try {
       await _serializeSessionStorage(() => _sessionStore.clear());
       await Future.wait([wiped, swept]);
+      await familyPlaces.clear();
       await draft;
     }
     finally {
@@ -469,13 +633,25 @@ class GenealogyApiService {
     if (!_disposed) {
       _localDataCleared.value++;
     }
+    for (final data in _phoneData.values) {
+      data.chat.stop();
+      data.rsvps.stop();
+    }
     await Future.wait([
-      lastSeen.clear(),
-      photoDiskCache.clear(),
-      eventRsvpOutbox.clear(),
+      for (final data in _phoneData.values) ...[
+        data.lastSeen.clear(),
+      data.photos.clear(),
+      data.rsvps.clear(),
+        data.chat.clear(),
+        data.articles.clear(),
+        data.draft.clear(),
+        data.words.clear()
+      ],
+      for (final store in _partitions) store.clearAll(),
+      _photoDiskStore.clear(),
       sweepTemporaryCopies(),
-      chatOutbox.clear().catchError((Object _) {}),
-    ]);
+      ]);
+    _phoneData.clear();
   }
 
   Future<bool> _refreshSession() async {
@@ -523,10 +699,42 @@ class GenealogyApiService {
     return true;
   }
 
-  Future<http.Response> _send(String method, Uri uri, {String? body, bool authenticated = true, String? boundAccountId, int? boundSessionGeneration, Map<String, String>? headers, List<int>? bytes, bool offUiThread = false}) async {
+  Future<http.Response> _send(String method, Uri uri, {String? body, bool authenticated = true, String? boundAccountId, int? boundSessionGeneration, Map<String, String>? headers, List<int>? bytes, bool offUiThread = false,
+      String? familyId,
+      bool accountWide = false}) async {
     // Rotation preserves this generation; replacement sign-in, restore and
     // clearing do not. Never replay an older user's request in a new session.
-    final requestGeneration = boundSessionGeneration ?? (authenticated ? _sessionGeneration : null);
+    final binding = Zone.current[_familyZone] as _FamilyBinding?;
+    final requestGeneration = boundSessionGeneration ?? (authenticated ? binding?.generation ?? _sessionGeneration : null);
+    final path = uri.path.substring(Uri.parse(baseUrl).path.length);
+    final routeFamily =
+        RegExp(r'^/families/([^/]+)(?:/|$)').firstMatch(path)?.group(1);
+    final namedFamily = routeFamily == 'mine' ? null : routeFamily;
+    final sourceFamily = familyId ??
+        namedFamily ??
+        (binding == null ? familyPlaces.chosenFamilyId : binding.familyId);
+    final familyRequest = authenticated &&
+        !accountWide &&
+        binding?.accountWide != true &&
+        !_accountPath(path);
+    final scoped = familyPlaces.usesScope && familyRequest;
+    final familyEpoch = familyPlaces.epoch;
+    final followsSelection = familyRequest &&
+        familyId == null &&
+        namedFamily == null &&
+        binding == null;
+    final phone = _inSourceFamilySync(sourceFamily, () => _phone);
+    void checkFamily() {
+      if (scoped && (sourceFamily == null || familyPlaces.ended(sourceFamily))) {
+        throw StateError('Family place unavailable');
+      }
+      if (followsSelection &&
+          familyPlaces.usesScope &&
+          familyEpoch != familyPlaces.epoch) {
+        throw StateError('Family changed during request');
+      }
+    }
+
     void checkSession() {
       if (requestGeneration != null && _sessionGeneration != requestGeneration) {
         throw StateError('Session changed during request');
@@ -534,10 +742,14 @@ class GenealogyApiService {
     }
     Future<http.Response> send() async {
       checkSession();
+      checkFamily();
       if(boundAccountId!=null&&chatAccountId!=boundAccountId){throw StateError('Message session changed');}
       final request = http.Request(method, uri);
       request.headers.addAll(authenticated ? _headers : {'Content-Type': 'application/json'});
       if (headers != null) { request.headers.addAll(headers); }
+      if (scoped && sourceFamily != null) {
+        request.headers['x-family-id'] = sourceFamily;
+      }
       if (body != null) { request.body = body; }
       if (bytes != null) { request.bodyBytes = bytes; }
       // A five-minute recording needs longer than a text message on a slow link.
@@ -548,11 +760,36 @@ class GenealogyApiService {
     final tokenUsed = _authToken;
     var response = await send();
     checkSession();
+    checkFamily();
     if(boundAccountId!=null&&chatAccountId!=boundAccountId){throw StateError('Message session changed');}
     if (authenticated && response.statusCode == 401 && _refreshToken != null) {
       if (_authToken != tokenUsed || await _refreshSession()) { response = await send(); }
     }
     checkSession();
+    checkFamily();
+    if (scoped &&
+        (response.statusCode == 403 || response.statusCode == 404) &&
+        const {
+          'FAMILY_NOT_CHOSEN',
+          'FAMILY_CONTEXT_INVALID',
+          'FAMILY_PLACE_ENDED',
+          'FAMILY_MEMBERSHIP_ENDED'
+        }.contains(_errorCode(response.body))) {
+      await familyPlaces.end(sourceFamily!);
+      throw StateError('Family place unavailable');
+    }
+    if (authenticated &&
+        response.statusCode >= 200 &&
+        response.statusCode < 300) {
+      if (path == '/families/mine') {
+        await familyPlaces.acceptDirectory(json.decode(response.body));
+      }
+      final leaving =
+          RegExp(r'^/families/([^/]+)/(leave|unlink)$').firstMatch(path);
+      if (leaving != null && method == 'POST') {
+        await familyPlaces.end(leaving.group(1)!);
+      }
+    }
     if (authenticated && response.statusCode == 401 && _authToken != null) { await _clearSession(endedBecause: 'ENDED'); }
     if (authenticated && response.statusCode == 403) {
       try {
@@ -562,10 +799,46 @@ class GenealogyApiService {
     }
     if (authenticated) {
       final generation = _sessionGeneration;
-      await _remember(method, uri, response, offUiThread);
+      await _inSourceFamily(sourceFamily,
+          () => _remember(method, uri, response, offUiThread, phone));
+      checkFamily();
       if (generation != _sessionGeneration) { throw StateError('Session changed during request'); }
     }
+    _responseChecks[response] = () {
+      checkSession();
+      checkFamily();
+    };
     return response;
+  }
+
+  bool _accountPath(String path) {
+    final conversation =
+        RegExp(r'^/chat/conversations/([^/]+)(/|$)').firstMatch(path)?.group(1);
+    if (conversation != null && _personalChats.contains(conversation)) {
+      return true;
+    }
+    if (path.startsWith('/auth/') || path == '/capabilities') return true;
+    if (RegExp(
+            r'^/me/(home|events|families|preferences|policies|export|sessions|delete|delete-challenge)(/|$)')
+        .hasMatch(path)) {
+      return true;
+    }
+    if (RegExp(
+            r'^/profile/(preferences|policies|sessions|export|delete|delete-challenge)(/|$)')
+        .hasMatch(path)) {
+      return true;
+    }
+    if (path == '/families' || path == '/families/mine') return true;
+    if (RegExp(r'^/families/[^/]+/(leave|unlink|members/[^/]+)$')
+        .hasMatch(path)) {
+      return true;
+    }
+    if (RegExp(r'^/relative-invitations/(open|answer|withdraw|progress)$')
+        .hasMatch(path)) {
+      return true;
+    }
+    return path.startsWith('/family-code-join/') &&
+        !path.startsWith('/family-code-join/admin');
   }
 
   final _gonePosts = StreamController<String>.broadcast(sync: true);
@@ -588,7 +861,10 @@ class GenealogyApiService {
 
   /// Keeps the answers a screen can draw again later, and drops at once what
   /// the server now refuses.
-  Future<void> _remember(String method, Uri uri, http.Response response, bool offUiThread) async {
+  Future<void> _remember(String method, Uri uri, http.Response response, bool offUiThread, _FamilyPhoneData phone) async {
+    final lastSeen = phone.lastSeen;
+    final photoDiskCache = phone.photos;
+    final eventRsvpOutbox = phone.rsvps;
     final full = uri.toString();
     if (!full.startsWith(baseUrl)) { return; }
     // An empty query leaves a bare '?' behind.
@@ -680,7 +956,10 @@ class GenealogyApiService {
     final generation = _sessionGeneration;
     // Signing out by hand: no address is left behind, however this ends.
     _signInEmail = null;
-    _chatOutbox?.stop();
+    for (final data in _phoneData.values) {
+      data.chat.stop();
+    data.rsvps.stop();
+    }
     unawaited(joinInvitation.forget());
     unawaited(articleDrafts.clear());
     unawaited(familyDraft.clear());
@@ -702,10 +981,14 @@ class GenealogyApiService {
     _advanceSessionGeneration(); // Fence requests without notifying unmounting widgets.
     _sessionChanges.dispose();
     _localDataCleared.dispose();
+    capabilitiesChanges.dispose();
     chatReads.dispose();
     joinInvitation.dispose();
-    _chatOutbox?.dispose();
-    eventRsvpOutbox.dispose();
+    for (final data in _phoneData.values) {
+      data.chat.dispose();
+    data.rsvps.dispose();
+    }
+    familyPlaces.dispose();
     _client.close();
   }
 
@@ -927,23 +1210,167 @@ class GenealogyApiService {
   }
 
   Future<Capabilities>? _capabilities;
+  Capabilities? _capabilitiesValue;
+  String? _capabilitiesEtag;
+  DateTime? _capabilitiesFetchedAt;
+  String? _capabilitiesAccountId;
+  String? _capabilitiesFamilyId;
   int _capabilitiesGeneration = -1;
+  bool _capabilitiesRefreshing = false;
+
+  /// Increments when a background refresh produces different capabilities.
+  final ValueNotifier<int> capabilitiesChanges = ValueNotifier<int>(0);
+
+  void _clearCapabilities() {
+    _capabilities = null;
+    _capabilitiesValue = null;
+    _capabilitiesEtag = null;
+    _capabilitiesFetchedAt = null;
+    _capabilitiesAccountId = null;
+    _capabilitiesFamilyId = null;
+    _capabilitiesGeneration = -1;
+    _capabilitiesRefreshing = false;
+  }
+
+  bool _capabilitiesScopeMatches(
+      int generation, String? account, String? family) =>
+      _capabilitiesGeneration == generation &&
+      _capabilitiesAccountId == account &&
+      (_capabilitiesFamilyId == null ||
+          family == null ||
+          _capabilitiesFamilyId == family);
 
   /// Server-driven capabilities for the current session (ADR-0010). Cached per
-  /// session; a failed lookup reports everything off and is retried next time.
+  /// session, signed-in account, and chosen family; a failed initial lookup
+  /// reports everything off and is retried next time.
   Future<Capabilities> capabilities() {
     if (authToken == null) return Future.value(Capabilities.none);
     final generation = _sessionGeneration;
+    final account = chatAccountId;
+    final family = familyPlaces.chosenFamilyId;
     final cached = _capabilities;
-    if (cached != null && _capabilitiesGeneration == generation) return cached;
+    if (cached != null && _capabilitiesScopeMatches(generation, account, family)) {
+      if (_capabilitiesFamilyId == null && family != null) {
+        _capabilitiesFamilyId = family;
+      }
+      return cached;
+    }
+    _clearCapabilities();
     _capabilitiesGeneration = generation;
-    final request = requestJson('/capabilities')
-        .then(Capabilities.fromServer)
-        .catchError((Object _) {
-      if (_capabilitiesGeneration == generation) _capabilities = null;
+    _capabilitiesAccountId = account;
+    _capabilitiesFamilyId = family;
+    final request = () async {
+      final response = await _send('GET', Uri.parse('$baseUrl/capabilities'));
+      _responseChecks[response]?.call();
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw ApiRequestException(
+            response.statusCode, 'Request failed (${response.statusCode})');
+      }
+      final body = response.body.isEmpty ? null : json.decode(response.body);
+      final currentFamily = familyPlaces.chosenFamilyId;
+      final stillMatches = generation == _sessionGeneration &&
+          chatAccountId == account &&
+          (family == null || currentFamily == family);
+      final parsed = Capabilities.fromServer(body);
+      if (stillMatches) {
+        await familyPlaces
+            .capability(body is Map && body['severalFamilies'] == true);
+        if (body is Map) await familyPlaces.acceptVersions(body['places']);
+        if (generation == _sessionGeneration &&
+            chatAccountId == account &&
+            (family == null || familyPlaces.chosenFamilyId == family)) {
+          _capabilitiesEtag = response.headers['etag'];
+          _capabilitiesFetchedAt = _now();
+          _capabilitiesValue = parsed;
+          _capabilitiesFamilyId ??= familyPlaces.chosenFamilyId;
+        }
+      }
+      return parsed;
+    }().catchError((Object _) {
+      if (_capabilitiesGeneration == generation &&
+          _capabilitiesAccountId == account &&
+          (_capabilitiesFamilyId == null || _capabilitiesFamilyId == family)) {
+        _capabilities = null;
+        _capabilitiesValue = null;
+        _capabilitiesEtag = null;
+        _capabilitiesFetchedAt = null;
+      }
       return Capabilities.none;
     });
     return _capabilities = request;
+  }
+
+  /// Revalidates `/capabilities` in the background when the cached answer is
+  /// older than [maxAge] (or belongs to a different chosen family), sending
+  /// `If-None-Match` when available. Never blocks a screen; failures keep the
+  /// previous answer untouched.
+  Future<void> refreshCapabilitiesIfStale({
+    Duration maxAge = const Duration(minutes: 5),
+  }) async {
+    if (authToken == null || _capabilitiesRefreshing) return;
+    final generation = _sessionGeneration;
+    final account = chatAccountId;
+    final family = familyPlaces.chosenFamilyId;
+    final sameScope = _capabilitiesScopeMatches(generation, account, family);
+    final switchedFamily = _capabilitiesGeneration == generation &&
+        _capabilitiesAccountId == account &&
+        _capabilitiesFamilyId != null &&
+        family != null &&
+        _capabilitiesFamilyId != family;
+    if (!switchedFamily) {
+      if (!sameScope || _capabilitiesFetchedAt == null) return;
+      if (_now().difference(_capabilitiesFetchedAt!) <= maxAge) return;
+    }
+    final etag = switchedFamily ? null : _capabilitiesEtag;
+    _capabilitiesRefreshing = true;
+    try {
+      final response = await _send(
+        'GET',
+        Uri.parse('$baseUrl/capabilities'),
+        headers: {
+          if (etag != null && etag.isNotEmpty) 'If-None-Match': etag,
+        },
+      );
+      if (generation != _sessionGeneration ||
+          chatAccountId != account ||
+          (family != null && familyPlaces.chosenFamilyId != family)) {
+        return;
+      }
+      if (response.statusCode == 304) {
+        if (!switchedFamily) {
+          _capabilitiesFetchedAt = _now();
+        }
+        return;
+      }
+      if (response.statusCode != 200) return;
+      final body = response.body.isEmpty ? null : json.decode(response.body);
+      final parsed = Capabilities.fromServer(body);
+      await familyPlaces
+          .capability(body is Map && body['severalFamilies'] == true);
+      if (body is Map) await familyPlaces.acceptVersions(body['places']);
+      if (generation != _sessionGeneration ||
+          chatAccountId != account ||
+          (family != null && familyPlaces.chosenFamilyId != family)) {
+        return;
+      }
+      final previous = switchedFamily ? null : _capabilitiesValue;
+      _capabilitiesGeneration = generation;
+      _capabilitiesAccountId = account;
+      _capabilitiesFamilyId = family ?? familyPlaces.chosenFamilyId;
+      _capabilitiesEtag = response.headers['etag'] ?? (switchedFamily ? null : _capabilitiesEtag);
+      _capabilitiesFetchedAt = _now();
+      _capabilitiesValue = parsed;
+      _capabilities = Future.value(parsed);
+      if (!_disposed && previous != parsed) {
+        capabilitiesChanges.value++;
+      }
+    } catch (_) {
+      // Keep the old capabilities answer on any refresh failure.
+    } finally {
+      if (generation == _sessionGeneration) {
+        _capabilitiesRefreshing = false;
+      }
+    }
   }
 
   Future<dynamic> requestJson(String path, {String method = 'GET', Map<String, dynamic>? data, String? boundAccountId}) async {
@@ -953,15 +1380,41 @@ class GenealogyApiService {
     return _decodeJson(response);
   }
 
+  /// Like [requestJson], forwarding explicit headers such as `x-family-id` on
+  /// aggregate account routes like `/me/events`.
+  Future<dynamic> requestJsonWithHeaders(String path,
+      {String method = 'GET',
+      Map<String, dynamic>? data,
+      String? boundAccountId,
+      Map<String, String>? headers}) async {
+    final response = await _send(method, Uri.parse('$baseUrl$path'),
+        body: data == null ? null : json.encode(data),
+        boundAccountId: boundAccountId,
+        headers: headers);
+    if (boundAccountId != null && chatAccountId != boundAccountId) {
+      throw StateError('Request session changed');
+    }
+    return _decodeJson(response);
+  }
+
   /// Like [requestJson] for GET responses, decoding payloads over 20 KB via
   /// [compute] so large Home answers do not stall the opening animation.
   Future<dynamic> requestJsonLarge(String path, {String? boundAccountId}) async {
+    final epoch = familyPlaces.epoch;
+    final generation = _sessionGeneration;
     final response = await _send('GET', Uri.parse('$baseUrl$path'),
       boundAccountId: boundAccountId, offUiThread: true);
     if (boundAccountId != null && chatAccountId != boundAccountId) {
       throw StateError('Request session changed');
     }
     final decoded = await decodeJsonMaybeCompute(response.body);
+    if (generation != _sessionGeneration ||
+        (!_accountPath(Uri.parse(path).path) &&
+            Zone.current[_familyZone] == null &&
+            familyPlaces.usesScope &&
+            epoch != familyPlaces.epoch)) {
+      throw StateError('Family or session changed during decoding');
+    }
     return _unwrapDecoded(response, decoded);
   }
 
@@ -976,6 +1429,7 @@ class GenealogyApiService {
   }
 
   dynamic _unwrapDecoded(http.Response response, dynamic decoded) {
+    _responseChecks[response]?.call();
     if (response.statusCode < 200 || response.statusCode >= 300) {
       final rawRetry = response.headers['retry-after'];
       final retryAfter = rawRetry == null ? null : int.tryParse(rawRetry.trim());
@@ -996,8 +1450,24 @@ class GenealogyApiService {
         retryAfterSeconds: retryAfter,
       );
     }
+    void rememberPersonal(Object? row) {
+      if (row is Map && row['type'] == 'DIRECT' && row['id'] is String) {
+        _personalChats.add(row['id'] as String);
+      }
+    }
+
+    if (decoded is List) {
+      for (final row in decoded) {
+        rememberPersonal(row);
+      }
+    } else {
+      rememberPersonal(decoded);
+    }
     return decoded;
   }
+
+  String? _intentFamily(Map<String, dynamic> pending) =>
+      pending['familyId'] as String? ?? familyPlaces.legacyFamilyId;
 
   bool get hasPendingCalendarCreate => _pendingCalendarCreate != null;
 
@@ -1022,18 +1492,22 @@ class GenealogyApiService {
         final bytes = List<int>.generate(16, (_) => random.nextInt(256));
         bytes[6] = (bytes[6] & 15) | 64; bytes[8] = (bytes[8] & 63) | 128;
         final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-        final key = '${hex.substring(0,8)}-${hex.substring(8,12)}-${hex.substring(12,16)}-${hex.substring(16,20)}-${hex.substring(20)}';
+        final key = '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
         _pendingCalendarCreate = {'key':key, 'owner':chatAccountId, 'server':baseUrl,
-          'body':json.decode(json.encode(body))};
+          'body':json.decode(json.encode(body)),
+          if (_requestFamily != null) 'familyId': _requestFamily
+        };
       }
       // An unresolved create is immutable. Resolve its outcome before another
       // draft, including after navigation, process restoration or token rotation.
       final pending = _pendingCalendarCreate!;
       await _persistCalendarCreate(generation);
       if (generation != _sessionGeneration) { throw StateError('Session changed'); }
-      final result = await requestJson('/calendar/events', method:'POST', boundAccountId:pending['owner'] as String?, data:{
+      final result = await _inSourceFamily(
+          _intentFamily(pending),
+          () => requestJson('/calendar/events', method:'POST', boundAccountId:pending['owner'] as String?, data:{
         ...(pending['body'] as Map<String,dynamic>), 'creationKey':pending['key'],
-      });
+      }));
       if (generation != _sessionGeneration) { throw StateError('Session changed'); }
       if (result is! Map || result['id'] is! String) { throw const FormatException('Invalid creation acknowledgement'); }
       await _confirmCalendarCreate(pending, generation);
@@ -1062,9 +1536,11 @@ class GenealogyApiService {
     try {
       await _persistCalendarCreate(generation);
       if (generation != _sessionGeneration) { throw StateError('Session changed'); }
-      final result = await requestJson('/calendar/events/creation-resolution', method:'POST', boundAccountId:pending['owner'] as String?, data:{
+      final result = await _inSourceFamily(
+          _intentFamily(pending),
+          () => requestJson('/calendar/events/creation-resolution', method:'POST', boundAccountId:pending['owner'] as String?, data:{
         ...(pending['body'] as Map<String,dynamic>), 'creationKey':pending['key'],
-      });
+      }));
       if (generation != _sessionGeneration) { throw StateError('Session changed'); }
       if (result is! Map || !['CREATED','ABANDONED'].contains(result['outcome']) ||
           (result['outcome'] == 'CREATED' && result['eventId'] is! String)) {
@@ -1143,8 +1619,10 @@ class GenealogyApiService {
     bytes[6] = (bytes[6] & 15) | 64;
     bytes[8] = (bytes[8] & 63) | 128;
     final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-    final key = '${hex.substring(0,8)}-${hex.substring(8,12)}-${hex.substring(12,16)}-${hex.substring(16,20)}-${hex.substring(20)}';
-    _pendingProfileClaim = {'key': key, 'owner': chatAccountId, 'server': baseUrl, 'body': copied};
+    final key = '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+    _pendingProfileClaim = {'key': key, 'owner': chatAccountId, 'server': baseUrl, 'body': copied,
+      if (_requestFamily != null) 'familyId': _requestFamily
+    };
     return retryPendingProfileClaim();
   }
 
@@ -1174,9 +1652,11 @@ class GenealogyApiService {
       });
       if (generation != _sessionGeneration) { throw StateError('Session changed'); }
       final body = pending['body'] as Map<String, dynamic>;
-      final result = await requestJson(resolving ? '/claims/creation-resolution' : '/claims',
+      final result = await _inSourceFamily(
+          _intentFamily(pending),
+          () => requestJson(resolving ? '/claims/creation-resolution' : '/claims',
           method: 'POST', boundAccountId: pending['owner'] as String?,
-          data: {...body, 'creationKey': pending['key']});
+          data: {...body, 'creationKey': pending['key']}));
       if (generation != _sessionGeneration) { throw StateError('Session changed'); }
       if (resolving) {
         if (result is! Map<String,dynamic>) {
@@ -1243,8 +1723,10 @@ class GenealogyApiService {
     final bytes = List<int>.generate(16, (_) => random.nextInt(256));
     bytes[6] = (bytes[6] & 15) | 64; bytes[8] = (bytes[8] & 63) | 128;
     final hex = bytes.map((b) => b.toRadixString(16).padLeft(2,'0')).join();
-    final key = '${hex.substring(0,8)}-${hex.substring(8,12)}-${hex.substring(12,16)}-${hex.substring(16,20)}-${hex.substring(20)}';
-    _pendingDispute = {'key':key,'owner':chatAccountId,'server':baseUrl,'body':copied};
+    final key = '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+    _pendingDispute = {'key':key,'owner':chatAccountId,'server':baseUrl,'body':copied,
+      if (_requestFamily != null) 'familyId': _requestFamily
+    };
     return retryMemberDispute();
   }
 
@@ -1262,9 +1744,11 @@ class GenealogyApiService {
         if (generation != _sessionGeneration) throw StateError('Session changed');
       });
       final body = pending['body'] as Map<String,dynamic>;
-      final result = await requestJson('/claims/people/${body['targetPersonId']}/${resolving?'dispute-resolution':'dispute'}', method:'POST',
+      final result = await _inSourceFamily(
+          _intentFamily(pending),
+          () => requestJson('/claims/people/${body['targetPersonId']}/${resolving ? 'dispute-resolution' : 'dispute'}', method:'POST',
         boundAccountId:pending['owner'] as String, data:{'submissionKey':pending['key'],'reason':body['reason'],
-          if (body.containsKey('evidenceAttachments')) 'evidenceAttachments':body['evidenceAttachments']});
+          if (body.containsKey('evidenceAttachments')) 'evidenceAttachments':body['evidenceAttachments']}));
       if (generation != _sessionGeneration) throw StateError('Session changed');
       final abandoned=resolving&&result is Map&&result.length==1&&result['outcome']=='ABANDONED';
       final saved=resolving&&result is Map?result['dispute']:result;
@@ -1468,6 +1952,7 @@ class GenealogyApiService {
 
     if (response.statusCode == 200) {
       final data = await decodeJsonMaybeCompute(response.body);
+      _responseChecks[response]?.call();
       return PersonDetail.fromJson(data);
     } else {
       throw Exception('Could not load details');
@@ -1492,11 +1977,16 @@ class GenealogyApiService {
   /// smallest tree around them. Offline it is what was last seen.
   Future<Set<String>> recordedChildren(String id) async {
     final path = '/genealogy/people/$id/tree?ancestorGenerations=1&descendantGenerations=1';
+    final phone = _phone;
+    final epoch = familyPlaces.epoch, generation = _sessionGeneration;
     Object? body;
     try {
       body = await requestJson(path);
     } catch (_) {
-      final saved = await lastSeen.get(path);
+      if (epoch != familyPlaces.epoch || generation != _sessionGeneration) {
+        rethrow;
+      }
+      final saved = await phone.lastSeen.get(path);
       if (saved == null) rethrow;
       body = saved.value;
     }
@@ -1749,7 +2239,9 @@ class GenealogyApiService {
   Future<Map<String, dynamic>> getMyProfile() async {
     final response = await _send('GET', Uri.parse('$baseUrl/profile/me'));
     if (response.statusCode != 200) { throw Exception('Profile load failed (${response.statusCode})'); }
-    return await decodeJsonMaybeCompute(response.body) as Map<String, dynamic>;
+    final value = await decodeJsonMaybeCompute(response.body) ;
+    _responseChecks[response]?.call();
+    return value as Map<String, dynamic>;
   }
 
   Future<Map<String, dynamic>> completePersonalProfile({
@@ -1782,6 +2274,18 @@ class GenealogyApiService {
     if(response.statusCode<200||response.statusCode>=300){throw Exception(result is Map?result['message']??'Photo request failed':'Photo request failed');}
     return Map<String,dynamic>.from(result as Map);
   }
+  Future<Uint8List> downloadFamilyPicture(String familyId, String url) =>
+      withFamily(familyId, () async {
+        final uri = Uri.parse('$baseUrl/').resolve(url);
+        final expected = Uri.parse('$baseUrl/families/$familyId/picture');
+        if (uri.origin != expected.origin || uri.path != expected.path) {
+          throw const FormatException('Family picture unavailable');
+        }
+        final response = await captureFamily().run(() => _send('GET', uri, boundAccountId: chatAccountId));
+        if (response.statusCode != 200) throw StateError('Family picture unavailable');
+        return response.bodyBytes;
+      });
+
   Future<http.Response> downloadProfilePhoto(String assetId,String owner) async {
     final response=await _send('GET',Uri.parse('$baseUrl/profile/media/$assetId?variant=thumbnail'),boundAccountId:owner);
     if(response.statusCode!=200){throw Exception('Photo unavailable');}return response;
@@ -1913,4 +2417,109 @@ class TreeLoadFailed implements Exception {
 
   @override
   String toString() => 'Could not load tree';
+}
+class _FamilyBinding {
+  const _FamilyBinding(this.familyId,
+      {required this.account,
+      required this.generation,
+      this.accountWide = false});
+  final String? account;
+  final int generation;
+  final String? familyId;
+  final bool accountWide;
+}
+
+class _FamilyPhoneData {
+  _FamilyPhoneData(this.api, this.account, this._familyId, this.slot)
+      : generation = api._sessionGeneration,
+        revision = api.familyPlaces.revisionOf(_familyId);
+  final int generation, revision;
+  final GenealogyApiService api;
+  final String? account, _familyId;
+  final String slot;
+  String? get familyId => _familyId ?? api.familyPlaces.legacyFamilyId;
+  bool get valid =>
+      api.chatAccountId == account &&
+      (api._sessionGeneration == generation || (api._disposed && api._sessionGeneration == generation + 1)) &&
+      api.familyPlaces.revisionOf(familyId) == revision &&
+      (familyId == null || !api.familyPlaces.ended(familyId!));
+  String? owner() => valid ? account : null;
+  FamilyTextStore partition(FamilyLocalStore store) =>
+      store.partition(slot, valid: () => valid);
+  late final lastSeen = LastSeenCache(
+      store: partition(api._lastSeenPartitions),
+      server: api.baseUrl,
+      owner: owner);
+  late final photos = PhotoDiskCache(
+      store: FamilyPhotoStore(api._photoDiskStore, slot, () => valid),
+      server: api.baseUrl,
+      owner: owner);
+  late final articles = ArticleDrafts(
+      store: partition(api._articlePartitions),
+      server: api.baseUrl,
+      owner: owner);
+  late final draft = FamilyDraft(
+      store: partition(api._draftPartitions),
+      server: api.baseUrl,
+      owner: owner);
+  late final words = UnsentWords(
+      store: partition(api._wordsPartitions),
+      server: api.baseUrl,
+      owner: owner);
+  late final chat = api._makeChatOutbox(
+      partition(api._chatPartitions), owner, () => familyId);
+  late final rsvps = EventRsvpOutbox(
+    store: partition(api._rsvpPartitions),
+    server: api.baseUrl,
+    currentOwner: owner,
+    send: (item, account) => api._inSourceFamily(familyId, () async {
+      try {
+        await api.rsvpEvent(item.eventId, item.response,
+            onBehalfOfPersonId: item.onBehalfOfPersonId,
+            seenVersion: item.seenVersion,
+            partySize: item.partySize,
+            clearPartySize: item.clearPartySize);
+      } on ApiRequestException catch (e) {
+        throw EventRsvpSendFailure(e.statusCode, errorCode: e.errorCode);
+      }
+    }),
+    onForbidden: (id) async {
+      await lastSeen.forget(id);
+      await photos.forget(id);
+    },
+  );
+}
+
+/// A source scope that survives selection changes, but never an account change
+/// or an ended membership. Authorization still belongs to the server.
+class FamilyOperation {
+  FamilyOperation._(this._api, this._family, this._account, this._generation)
+      : _revision = _api.familyPlaces.revisionOf(_family);
+  final int _revision;
+  final GenealogyApiService _api;
+  final String? _family, _account;
+  final int _generation;
+  String? get familyId => _family ?? _api.familyPlaces.legacyFamilyId;
+  bool get _valid =>
+      _api.chatAccountId == _account &&
+      _api._sessionGeneration == _generation &&
+      _api.familyPlaces.revisionOf(familyId) == _revision &&
+      (familyId == null || !_api.familyPlaces.ended(familyId!));
+  bool get available => _valid;
+  bool get isCurrent =>
+      _valid &&
+      (!_api.familyPlaces.usesScope ||
+          familyId == _api.familyPlaces.chosenFamilyId);
+  UnsentWords get unsentWords =>
+      _api._inSourceFamilySync(familyId, () => _api.unsentWords);
+  LastSeenCache get lastSeen =>
+      _api._inSourceFamilySync(familyId, () => _api.lastSeen);
+  EventRsvpOutbox get eventRsvpOutbox =>
+      _api._inSourceFamilySync(familyId, () => _api.eventRsvpOutbox);
+  Future<T> run<T>(Future<T> Function() work) async {
+    if (!_valid) throw StateError('Family operation unavailable');
+    final value = await _api._inSourceFamily(familyId, work);
+    if (!_valid) throw StateError('Family operation changed');
+    return value;
+  }
 }

@@ -7,7 +7,7 @@ import '../../services/family_code_photo.dart';
 import '../../services/friendly_time.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
-import '../../widgets/look/app_logo.dart';
+import '../../widgets/heritage.dart';
 import '../../widgets/look/look_parts.dart';
 import '../../widgets/look/page_header.dart';
 import '../../widgets/qr_camera.dart';
@@ -300,7 +300,9 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
                 compact: true,
                 leading: const HeaderBack(),
                 child: PageTitle(
-                  copy(ne: 'परिवारमा जोडिनुहोस्', en: 'Join your family'),
+                  widget.api.familyPlaces.places.isEmpty
+                    ? copy(ne: 'परिवारमा जोडिनुहोस्', en: 'Join your family')
+                    : copy(ne: 'अर्को परिवारमा जोडिनुहोस्', en: 'Join another family'),
                   subtitle: copy(
                     ne: 'आफन्तले दिनुभएको कोड लेख्नुहोस्',
                     en: 'Type the code a relative gave you',
@@ -317,9 +319,15 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      if (widget.api.familyPlaces.places.isNotEmpty) ...[
+                        SoftCard(child: Padding(padding: const EdgeInsets.all(14), child: Text(
+                          copy(ne: 'तपाईंको हालको परिवार खुलै रहन्छ।', en: 'Your current family stays open.'),
+                          style: Theme.of(context).textTheme.bodyMedium))),
+                        const SizedBox(height: 16),
+                      ],
                       _codeBoxes(context),
                       const SizedBox(height: 10),
-                      Align(
+                      if (preview == null) Align(
                         alignment: Alignment.center,
                         child: TextButton.icon(
                           key: const Key('fcjoin-paste'),
@@ -353,7 +361,7 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
                             context.colors.softPeach.withValues(alpha: 0.65),
                         onPressed: _busy ? null : _scanQr,
                       ),
-                      TextButton.icon(
+                      if (preview == null) TextButton.icon(
                         key: const Key('fcjoin-gallery'),
                         style: TextButton.styleFrom(
                             minimumSize: const Size(48, 48)),
@@ -407,7 +415,7 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
                             padding: const EdgeInsets.all(16),
                             child: Row(
                               children: [
-                                const AppLogo(size: 46),
+                                HeritageAvatar(name: preview.familyName(nepali: nepali).characters.first, size: 44),
                                 const SizedBox(width: 14),
                                 Expanded(
                                   child: Column(
@@ -440,8 +448,8 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
                         FamilyPrimaryButton(
                           buttonKey: const Key('fcjoin-see-tree'),
                           label: copy(
-                            ne: 'वंशवृक्ष हेर्नुहोस्',
-                            en: 'See the family tree',
+                            ne: widget.api.familyPlaces.places.isEmpty ? 'वंशवृक्ष हेर्नुहोस्' : '${preview.familyName(nepali: true)}मा जोडिन अनुरोध गर्नुहोस्',
+                            en: widget.api.familyPlaces.places.isEmpty ? 'See the family tree' : 'Ask to join ${preview.familyName(nepali: false)}',
                           ),
                           onPressed: _busy ? null : _openTree,
                         ),

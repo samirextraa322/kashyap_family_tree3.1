@@ -449,14 +449,17 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
       // outage cannot remove inbox history; the unique key makes replay safe.
       await this.inbox?.record(record,userId,prefs);
 
+      const familyPrefix = familySqlScopeEnabled() && record.family_id && record.family_name?.trim()
+        ? `${record.family_name.trim()}: `
+        : '';
       const payload = {
         action,
         outboxId: record.id,
         entityType: record.entity_type,
         entityId: record.entity_id,
         timestamp: new Date().toISOString(),
-        message: record.family_id ? `${record.family_name ?? ''}: ${this.formatNotificationMessage(action, record)}` : this.formatNotificationMessage(action, record),
-        ...(record.family_id ? {familyId:record.family_id,familyName:record.family_name} : {}),
+        message: `${familyPrefix}${this.formatNotificationMessage(action, record)}`,
+        ...(familySqlScopeEnabled() && record.family_id ? {familyId:record.family_id,familyName:record.family_name} : {}),
       };
 
       const channels: ('PUSH' | 'SMS' | 'EMAIL')[] = [];

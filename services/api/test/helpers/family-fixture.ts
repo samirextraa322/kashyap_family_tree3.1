@@ -1,3 +1,4 @@
+import { APP_CONFIG, AppConfig } from '../../src/platform/config/app-config';
 import { SeveralBackfillService } from '../../src/database/several-backfill.service';
 import { Test, TestingModule } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
@@ -15,6 +16,30 @@ export interface Member {
   personId: string;
 }
 
+/** Runs the real backfill runner to completion on a disposable test database without bypassing product code. */
+export async function completeSeveralBackfills(
+  db: DatabaseService,
+  config: AppConfig,
+  appBackfills: SeveralBackfillService,
+): Promise<void> {
+  const worker = new SeveralBackfillService(db, {
+    ...config,
+    role: 'worker',
+    severalFamilies: { ...config.severalFamilies },
+  });
+  try {
+    for (let step = 0; step < 60; step++) {
+      if (await worker.tick()) {
+        if (await appBackfills.tick()) return;
+        throw new Error('Several-family backfill ledger is not complete');
+      }
+    }
+    throw new Error('Several-family backfills did not complete within 60 turns');
+  } finally {
+    await worker.onModuleDestroy();
+  }
+}
+
 export async function familyFixture(dbName: string) {
   process.env.NODE_ENV = 'test';
   const iso: DisposableDatabase = await createDisposableDatabase(dbName);
@@ -26,9 +51,7 @@ export async function familyFixture(dbName: string) {
   const db = moduleRef.get(DatabaseService);
   await assertDatabaseIsolation(db, iso.dbName);
   // Exercise the real readiness path before tests explicitly enable several families.
-  const backfills = moduleRef.get(SeveralBackfillService);
-  await backfills.tick();
-  await backfills.tick();
+  await completeSeveralBackfills(db, moduleRef.get<AppConfig>(APP_CONFIG), moduleRef.get(SeveralBackfillService));
   const branchId: string = (
     await db.query(
       "INSERT INTO branches (code, name_nepali, name_english) VALUES ('B-FAM1','परीक्षण','Fictional Branch') RETURNING id",

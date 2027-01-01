@@ -38,31 +38,46 @@ Future<void> main() async {
     )))));
     return;
   }
-  unawaited(GenealogyApiService.wakeServer());
-  // Read before the first frame, so a chosen look never flashes the other one.
+  // One batched read before the first frame, so a chosen theme or language
+  // never flashes the other one and the opening plays from the first frame.
   ThemeMode? themeMode;
+  Locale? initialLocale;
   OpeningSession? opening;
-  await Future.wait<void>([
-    (() async {
-      try {
-        themeMode = await _readThemeMode().timeout(const Duration(seconds: 2));
-      } catch (_) {
-        // Follow the phone if local preferences are unavailable.
-      }
-    })(),
-    (() async {
-      opening = await OpeningSession.read();
-    })(),
-  ]);
+  try {
+    final prefs = await SharedPreferencesAsync().getAll(
+      allowList: {
+        _themeKey,
+        _languageKey,
+        PreferencesOpeningStore.key,
+      },
+    ).timeout(const Duration(seconds: 2));
+    final rawTheme = prefs[_themeKey];
+    if (rawTheme is String) {
+      themeMode = _themeModeNamed(rawTheme);
+    }
+    final rawLanguage = prefs[_languageKey];
+    if (rawLanguage == 'en' || rawLanguage == 'ne') {
+      initialLocale = Locale(rawLanguage as String);
+    }
+    final rawOpening = prefs[PreferencesOpeningStore.key];
+    opening = OpeningSession.fromSavedDate(
+      rawOpening is String ? rawOpening : null,
+    );
+  } catch (_) {
+    opening = OpeningSession(kind: OpeningKind.line);
+  }
   runApp(KashyapApp(
       initialThemeMode: themeMode,
+      initialLocale: initialLocale,
       openingPicture: true,
       openingSession: opening));
+  unawaited(GenealogyApiService.wakeServer());
   // Also for a look chosen before the phone was told.
-  if (themeMode != null) unawaited(tellPhoneLook(themeMode!.name));
+  if (themeMode != null) unawaited(tellPhoneLook(themeMode.name));
 }
 
 const _themeKey = 'display_theme';
+const _languageKey = 'display_language';
 
 Future<ThemeMode> _readThemeMode() async =>
     _themeModeNamed(await SharedPreferencesAsync().getString(_themeKey));
@@ -77,6 +92,7 @@ class KashyapApp extends StatefulWidget {
   final Future<String?> Function()? loadSavedLanguage;
   final Future<void> Function(String languageCode)? saveLanguage;
   final ThemeMode? initialThemeMode;
+  final Locale? initialLocale;
   final Future<String?> Function()? loadSavedTheme;
   final Future<void> Function(String themeMode)? saveTheme;
   const KashyapApp({
@@ -87,6 +103,7 @@ class KashyapApp extends StatefulWidget {
     this.loadSavedLanguage,
     this.saveLanguage,
     this.initialThemeMode,
+    this.initialLocale,
     this.loadSavedTheme,
     this.saveTheme,
     this.openingPicture = false,
@@ -108,7 +125,6 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
   bool _loading = true;
   bool _accountDeleted = false;
   int _sessionEpoch = 0;
-  static const _languageKey = 'display_language';
   bool _openingAllowed = true;
   final _openingKey = GlobalKey<OpeningCurtainState>();
   late final _openingSession =
@@ -122,10 +138,12 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    unawaited(_restoreLanguage());
+    _locale = widget.initialLocale;
+    if (_locale == null) { unawaited(_restoreLanguage()); }
     _themeMode = widget.initialThemeMode;
     if (_themeMode == null) { unawaited(_restoreTheme()); }
     _apiService = widget.apiService ?? GenealogyApiService();
+    if (_locale != null) { _apiService.pushLanguage = _locale!.languageCode; }
     _preloader = HomePreloader.of(_apiService);
     final firebaseSource = firebasePushConfigured ? FirebasePushSource() : null;
     if (firebaseSource != null) { _push = NativePushLifecycle(_apiService, firebaseSource); }
@@ -270,6 +288,7 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
       _resumePush();
       if (_apiService.authToken != null) {
         unawaited(_apiService.eventRsvpOutbox.resume());
+        unawaited(_apiService.refreshCapabilitiesIfStale());
         _apiService.chatOutbox.start();
         familyCodeJoinStatusPulse.value++;
       }

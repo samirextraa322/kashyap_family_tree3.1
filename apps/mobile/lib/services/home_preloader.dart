@@ -27,7 +27,7 @@ import '../widgets/look/page_header.dart';
 class HomePreloader {
   HomePreloader._(this._api) {
     _api.sessionChanges.addListener(clear);
-    _api.localDataCleared.addListener(clear);
+    _api.localDataCleared.addListener(_localCleared);
   }
 
   static final _instances = Expando<HomePreloader>();
@@ -36,6 +36,24 @@ class HomePreloader {
       _instances[api] ??= HomePreloader._(api);
 
   final GenealogyApiService _api;
+
+  bool _discovering = false;
+  String? _aggregateMembers;
+  String get _memberSignature => _api.familyPlaces.places
+      .map((p) => '${p.familyId}:${_api.familyPlaces.revisionOf(p.familyId)}').join('|');
+  void _localCleared() {
+    // Accepting the directory is part of this very preload, not a switch away
+    // from its data. Session changes still call clear directly.
+    if (_discovering) return;
+    if (_api.familyPlaces.several && _aggregateMembers == _memberSignature) {
+      // An account feed has no selected-family filter. Discard only the local
+      // family's early answers on a selection change.
+      _futures.removeWhere((key, _) => key != '/me/home?limit=20' &&
+          key != '/profile/me' && key != '/auth/mfa/status' && key != '/families/mine');
+      return;
+    }
+    clear();
+  }
 
   int _epoch = 0;
   String? _owner;
@@ -60,6 +78,13 @@ class HomePreloader {
   /// True once Home's core first view has either settled or does not need
   /// waiting (signed out, MFA required, onboarding incomplete, unlinked, or
   /// half-approved).
+  final ValueNotifier<Map<String, dynamic>?> severalUnread = ValueNotifier(null);
+
+  void publishSeveralUnread(Map home) {
+    final unread = home['unread'];
+    severalUnread.value = unread is Map ? Map<String, dynamic>.from(unread) : null;
+  }
+
   final ValueNotifier<bool> firstViewReady = ValueNotifier<bool>(false);
 
   /// True during the opening animation's still moment or after it ends (and
@@ -90,6 +115,12 @@ class HomePreloader {
   }
 
   bool _firstViewTaken = false;
+  bool _aggregateViewTaken = false;
+  bool takeAggregateView() {
+    final first = !_aggregateViewTaken;
+    _aggregateViewTaken = true;
+    return first;
+  }
 
   /// True for the first Home of this session only; every later one asks anew.
   bool takeFirstView() {
@@ -101,11 +132,19 @@ class HomePreloader {
   /// Discards all early requests and results (sign-out, account switch,
   /// refused token, MFA requirement).
   void clear() {
+    severalUnread.value = null;
+    _aggregateMembers = null;
+    _decisionProfile = null;
+    _severalDecision = null;
+    _aggregateMissing = false;
+    _aggregateFirst = null;
+    _homeDecision = null;
     _epoch++;
     _owner = _api.chatAccountId;
     _generation = _api.pushSessionGeneration;
     _started = false;
     _firstViewTaken = false;
+    _aggregateViewTaken = false;
     _holdEnabled = false;
     _mfaAllowed = null;
     _linked = null;
@@ -181,7 +220,7 @@ class HomePreloader {
         if (epoch != _epoch ||
             _api.chatAccountId != owner ||
             _api.pushSessionGeneration != generation) {
-          _futures.remove(key);
+          if (identical(_futures[key], future)) _futures.remove(key);
         }
       }
     }();
@@ -326,6 +365,13 @@ class HomePreloader {
     _linked = true;
     _personId = id;
 
+    if (await useSeveralHome()) {
+      // Account Home survives a phone-local family selection during loading.
+      if (_api.chatAccountId != owner || _api.pushSessionGeneration != generation) return;
+      _finishReady(_epoch, owner, generation);
+      return;
+    }
+
     // Round 2 (parallel): start every Home request immediately without waiting
     // for getPerson(id) or HomeDashboard mount.
     final coreFutures = <Future<void>>[
@@ -368,6 +414,93 @@ class HomePreloader {
     await Future.wait(coreFutures);
     if (!_isCurrent(epoch, owner, generation)) return;
     _finishReady(epoch, owner, generation);
+  }
+
+  Future<Map<String, dynamic>>? _decisionProfile;
+
+  /// The legacy first view consumes the decision's profile attempt, including
+  /// a refusal, so determining Home's mode never duplicates that request.
+  Future<Map<String, dynamic>>? takeDecisionProfile() {
+    final attempted = _decisionProfile;
+    _decisionProfile = null;
+    return attempted;
+  }
+
+  Future<bool>? _severalDecision;
+  bool _aggregateMissing = false;
+
+  /// Reuses the existing capability and directory requests; no startup probe.
+  Future<bool> severalHome() {
+    _syncAccount();
+    return _severalDecision ??= () async {
+      if (_linked == false) return false;
+      if (_linked != true) {
+        Object? profile;
+        try {
+          profile = await (_decisionProfile = myProfile());
+        } catch (_) {
+          profile = (await _api.withAccount(() => _api.lastSeen.get('/profile/me')))?.value;
+        }
+        if (!isLinkedProfile(profile)) return false;
+      }
+      await _api.capabilities();
+      if (!_api.familyPlaces.supported) return false;
+      if (_api.familyPlaces.several) {
+        _aggregateMembers = _memberSignature;
+        return true;
+      }
+      _discovering = true;
+      try {
+        await myFamilies();
+      } catch (_) {
+        // Offline: the existing directory can identify the saved account feed.
+      } finally { _discovering = false; }
+      if (_api.familyPlaces.several) _aggregateMembers = _memberSignature;
+      return _api.familyPlaces.several;
+    }();
+  }
+
+  Future<dynamic>? _aggregateFirst;
+  Future<bool>? _homeDecision;
+  Future<dynamic> aggregateHome({bool refresh = false}) {
+    if (!refresh && _aggregateFirst != null) return _aggregateFirst!;
+    return _aggregateFirst = _share<dynamic>(
+    '/me/home?limit=20',
+    () async {
+      final session = _api.pushSessionGeneration;
+      final members = _memberSignature;
+      final raw = await _api.withAccount(() => _api.requestJsonLarge(
+        '/me/home?limit=20', boundAccountId: _api.chatAccountId));
+      if (_api.pushSessionGeneration == session && members == _memberSignature && raw is Map) {
+        _aggregateMembers = members;
+        unawaited(waitUntilCanApply().then((_) {
+          if (_api.pushSessionGeneration == session && members == _memberSignature) publishSeveralUnread(raw);
+        }));
+      }
+      return raw;
+    },
+    refresh: refresh,
+  );
+  }
+
+  void aggregateUnavailable() {
+    _aggregateMissing = true;
+    _homeDecision = Future.value(false);
+  }
+
+  Future<bool> useSeveralHome() => _homeDecision ??= _resolveSeveralHome();
+
+  Future<bool> _resolveSeveralHome() async {
+    if (_aggregateMissing || !await severalHome()) return false;
+    try {
+      await aggregateHome();
+    } catch (error) {
+      if (failureStatus(error) == 404) {
+        _aggregateMissing = true;
+        return false;
+      }
+    }
+    return true;
   }
 
   bool _isReadyProfile(Object? profile) {

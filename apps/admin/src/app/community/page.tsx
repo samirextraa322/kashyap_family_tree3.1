@@ -42,6 +42,11 @@ import {
   type Revision,
 } from './post-dialogs';
 import { useAsk } from '../../components/confirm';
+import {
+  adjustPostCommentsCount,
+  applyPostPatch,
+  mergeCreatedPost,
+} from './community-list-state';
 
 interface Comment {
   canRemove?: boolean;
@@ -76,6 +81,9 @@ export default function CommunityPage() {
   const session = useRef(accessToken);
   session.current = accessToken;
   const [posts, setPosts] = useState<CommunityPost[]>([]);
+  const postsRef = useRef<CommunityPost[]>([]);
+  postsRef.current = posts;
+  const loadSeqRef = useRef(0);
   const [loadingList, setLoadingList] = useState(true);
   const [branches, setBranches] = useState<
     Array<{ id: string; nameNepali?: string; nameEnglish?: string; name_nepali?: string; code?: string }>
@@ -148,7 +156,7 @@ export default function CommunityPage() {
       );
       setCaseCursor({ report: reportCursor, escalation });
       setCasePost(p);
-    });
+    }, { reloadOnError: false });
   }
 
   async function downloadImage(postId: string, m: Media, variant = 'display') {
@@ -162,14 +170,17 @@ export default function CommunityPage() {
       a.download = variant === 'original' ? m.fileName : 'community-display.webp';
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-    });
+    }, { reloadOnError: false });
   }
 
   const load = useCallback(async () => {
     if (!accessToken) return;
+    const seq = ++loadSeqRef.current;
     setLoadingList(true);
     try {
       const result = await ApiClient.community<CommunityPost[]>(`/posts?queue=${queue}`, accessToken);
+      if (loadSeqRef.current !== seq) return;
+      postsRef.current = result;
       setPosts(result);
       if (queue) {
         setModCount(result.length);
@@ -178,9 +189,12 @@ export default function CommunityPage() {
       }
       setError('');
     } catch (e) {
+      if (loadSeqRef.current !== seq) return;
       setError((e as Error).message);
     } finally {
-      setLoadingList(false);
+      if (loadSeqRef.current === seq) {
+        setLoadingList(false);
+      }
     }
   }, [accessToken, queue]);
 
@@ -194,15 +208,67 @@ export default function CommunityPage() {
       .catch(() => setBranches([]));
   }, []);
 
-  async function action(work: () => Promise<void>) {
+  /**
+   * Apply a server response to a single post in memory.
+   * Returns false when the server answer has no usable post update and the list should reload.
+   */
+  function applyPostUpdate(postId: string, answer: unknown): boolean {
+    const result = applyPostPatch(postsRef.current, postId, answer, queue, user?.id);
+    if (!result.applied) return false;
+    postsRef.current = result.posts;
+    setPosts(result.posts);
+    if (queue) {
+      setModCount(result.posts.length);
+      if (result.otherCountInvalidated) setFeedCount(null);
+    } else {
+      setFeedCount(result.posts.length);
+      if (result.otherCountInvalidated) setModCount(null);
+    }
+    return true;
+  }
+
+  function removePostFromList(postId: string) {
+    const next = postsRef.current.filter((item) => item.id !== postId);
+    postsRef.current = next;
+    setPosts(next);
+    if (queue) {
+      setModCount(next.length);
+      setFeedCount(null);
+    } else {
+      setFeedCount(next.length);
+      setModCount(null);
+    }
+    if (openCommentsId === postId) {
+      setOpenCommentsId(null);
+      setComments([]);
+      setCommentCursor(null);
+      setReplyTo(null);
+    }
+  }
+
+  function updateCommentsCount(postId: string, delta: number) {
+    const next = adjustPostCommentsCount(postsRef.current, postId, delta);
+    postsRef.current = next;
+    setPosts(next);
+  }
+
+  async function action(
+    work: () => Promise<boolean | void>,
+    options?: { reloadOnError?: boolean },
+  ) {
     setBusy(true);
     setError('');
     setNotice('');
     try {
-      await work();
-      await load();
+      const needsReload = await work();
+      if (needsReload === true) {
+        await load();
+      }
     } catch (e) {
       setError((e as Error).message);
+      if (options?.reloadOnError !== false) {
+        await load();
+      }
     } finally {
       setBusy(false);
     }
@@ -212,7 +278,7 @@ export default function CommunityPage() {
     e.preventDefault();
     if (!accessToken) return;
     await action(async () => {
-      const created = await ApiClient.community<{ moderationStatus?: string }>(
+      const created = await ApiClient.community<Partial<CommunityPost>>(
         '/posts',
         accessToken,
         'POST',
@@ -236,6 +302,22 @@ export default function CommunityPage() {
       } else {
         setNotice('Post saved.');
       }
+      const merged = mergeCreatedPost(postsRef.current, created, queue, user?.id);
+      if (merged.applied) {
+        postsRef.current = merged.posts;
+        setPosts(merged.posts);
+        if (queue) {
+          setModCount(merged.posts.length);
+          if (merged.otherCountInvalidated) setFeedCount(null);
+        } else {
+          setFeedCount(merged.posts.length);
+          if (merged.otherCountInvalidated) setModCount(null);
+        }
+      } else if (merged.otherCountInvalidated) {
+        if (queue) setFeedCount(null);
+        else setModCount(null);
+      }
+      return merged.needsReload;
     });
   }
 
@@ -274,7 +356,7 @@ export default function CommunityPage() {
         setReplyTo(null);
         setComment('');
       }
-    });
+    }, { reloadOnError: false });
   }
 
   if (isLoading) {
@@ -430,13 +512,15 @@ export default function CommunityPage() {
                             const reason = await ask({ title: 'Appeal this decision', confirmLabel: 'Send appeal', reason: { label: 'Why should it be looked at again?', minLength: 5 } });
                             if (reason !== null) {
                               void action(async () => {
-                                await ApiClient.community(
+                                const updated = await ApiClient.community(
                                   `/posts/${p.id}/appeal`,
                                   accessToken,
                                   'POST',
                                   { version: p.version, reason },
                                 );
                                 setNotice('Appeal submitted for independent review.');
+                                if (!queue) setModCount(null);
+                                return !applyPostUpdate(p.id, updated);
                               });
                             }
                           }}
@@ -453,12 +537,13 @@ export default function CommunityPage() {
                             aria-pressed={p.isLiked}
                             onClick={() =>
                               void action(async () => {
-                                await ApiClient.community(
+                                const updated = await ApiClient.community(
                                   `/posts/${p.id}/like`,
                                   accessToken,
                                   'PUT',
                                   { liked: !p.isLiked },
                                 );
+                                return !applyPostUpdate(p.id, updated);
                               })
                             }
                           >
@@ -517,13 +602,14 @@ export default function CommunityPage() {
                             const reason = await ask({ title: 'Send to the central reviewers', confirmLabel: 'Send', reason: { label: 'Why does it need them?', minLength: 5 } });
                             if (reason !== null) {
                               void action(async () => {
-                                await ApiClient.community(
+                                const updated = await ApiClient.community(
                                   `/posts/${p.id}/escalate`,
                                   accessToken,
                                   'POST',
                                   { version: p.version, reason },
                                 );
                                 setNotice('Escalated for independent central review.');
+                                return !applyPostUpdate(p.id, updated);
                               });
                             }
                           }}
@@ -562,7 +648,7 @@ export default function CommunityPage() {
                                 );
                                 setHistoryPage(1);
                                 setHistory(p);
-                              })
+                              }, { reloadOnError: false })
                             }
                           >
                             Revision history
@@ -580,7 +666,7 @@ export default function CommunityPage() {
                                   ),
                                 );
                                 setDecisionPost(p);
-                              })
+                              }, { reloadOnError: false })
                             }
                           >
                             Moderation history
@@ -634,12 +720,13 @@ export default function CommunityPage() {
                               const reason = await ask({ title: 'Remove this image?', confirmLabel: 'Remove image', danger: true, ...(changesAreReviewed(p) ? { reason: { label: 'Why remove it?', minLength: 5 } } : {}) });
                               if (reason !== null) {
                                 void action(async () => {
-                                  await ApiClient.community(
+                                  const updated = await ApiClient.community(
                                     `/posts/${p.id}/media`,
                                     accessToken,
                                     'DELETE',
                                     { version: p.version, ...(reason ? { reason } : {}) },
                                   );
+                                  return !applyPostUpdate(p.id, updated);
                                 });
                               }
                             }}
@@ -691,6 +778,7 @@ export default function CommunityPage() {
                             if ((await ask({ title: 'Remove this post?', confirmLabel: 'Remove post', danger: true })) !== null) {
                               void action(async () => {
                                 await ApiClient.community(`/posts/${p.id}`, accessToken, 'DELETE');
+                                removePostFromList(p.id);
                               });
                             }
                           }}
@@ -705,6 +793,12 @@ export default function CommunityPage() {
                         key={`${accessToken}:${p.id}`}
                         token={accessToken}
                         postId={p.id}
+                        onCommentChanged={(delta) => {
+                          updateCommentsCount(p.id, delta);
+                          if (openCommentsId === p.id) {
+                            void showComments(p);
+                          }
+                        }}
                       />
                     )}
 
@@ -771,7 +865,7 @@ export default function CommunityPage() {
                                       const reason = await ask({ title: 'Remove this comment? Replies remain.', confirmLabel: 'Remove comment', danger: true, reason: { label: 'Why remove it?', minLength: 5 } });
                                       if (reason !== null) {
                                         void action(async () => {
-                                          await ApiClient.community(
+                                          const removed = await ApiClient.community<{ unchanged?: boolean }>(
                                             `/posts/${p.id}/comments/${c.id}`,
                                             accessToken,
                                             'DELETE',
@@ -785,6 +879,9 @@ export default function CommunityPage() {
                                           setComments(page.items);
                                           setCommentCursor(page.nextBefore);
                                           setReplyTo(null);
+                                          if (removed?.unchanged !== true) {
+                                            updateCommentsCount(p.id, -1);
+                                          }
                                           setNotice('Comment removed.');
                                         });
                                       }
@@ -823,7 +920,7 @@ export default function CommunityPage() {
                           onSubmit={(e) => {
                             e.preventDefault();
                             void action(async () => {
-                              await ApiClient.community(
+                              const created = await ApiClient.community<{ alreadyCreated?: boolean }>(
                                 `/posts/${p.id}/comments`,
                                 accessToken,
                                 'POST',
@@ -841,6 +938,9 @@ export default function CommunityPage() {
                               if (session.current !== accessToken) return;
                               setComments(page.items);
                               setCommentCursor(page.nextBefore);
+                              if (created?.alreadyCreated !== true) {
+                                updateCommentsCount(p.id, 1);
+                              }
                             });
                           }}
                         >
@@ -973,9 +1073,13 @@ export default function CommunityPage() {
         setShareContact={setShareContact}
         setSharingReason={setSharingReason}
         onClose={() => setSharingPost(null)}
-        onSuccess={() => {
-          setNotice(sharingPost && !changesAreReviewed(sharingPost) ? 'Sharing changes saved.' : 'Sharing changes sent for review.');
+        onSuccess={(result) => {
+          const post = sharingPost;
+          setNotice(post && !changesAreReviewed(post) ? 'Sharing changes saved.' : 'Sharing changes sent for review.');
           setSharingPost(null);
+          if (!post) return true;
+          if (!queue && changesAreReviewed(post)) setModCount(null);
+          return !applyPostUpdate(post.id, result);
         }}
         runAction={action}
       />
@@ -992,9 +1096,13 @@ export default function CommunityPage() {
         setImageReason={setImageReason}
         setUploadBody={setUploadBody}
         onClose={() => setMediaPost(null)}
-        onSuccess={() => {
-          setNotice(mediaPost && !changesAreReviewed(mediaPost) ? 'Image added.' : 'Image sent for review.');
+        onSuccess={(result) => {
+          const post = mediaPost;
+          setNotice(post && !changesAreReviewed(post) ? 'Image added.' : 'Image sent for review.');
           setMediaPost(null);
+          if (!post) return true;
+          if (!queue && changesAreReviewed(post)) setModCount(null);
+          return !applyPostUpdate(post.id, result);
         }}
         runAction={action}
       />
@@ -1010,9 +1118,12 @@ export default function CommunityPage() {
         setEditContent={setEditContent}
         setEditReason={setEditReason}
         onClose={() => setEditing(null)}
-        onSuccess={() => {
-          setNotice(editing && !changesAreReviewed(editing) ? 'Changes saved.' : 'Changes sent for review.');
+        onSuccess={(result) => {
+          const post = editing;
+          setNotice(post && !changesAreReviewed(post) ? 'Changes saved.' : 'Changes sent for review.');
           setEditing(null);
+          if (!post) return true;
+          return !applyPostUpdate(post.id, result);
         }}
         runAction={action}
       />
@@ -1060,6 +1171,13 @@ export default function CommunityPage() {
         onClose={() => {
           setReview(null);
           setReport(null);
+        }}
+        onResolved={(postId, result, kind) => {
+          if (queue) setFeedCount(null);
+          else setModCount(null);
+          if (kind === 'moderate') return applyPostUpdate(postId, result);
+          setNotice('Report submitted.');
+          return false;
         }}
         runAction={action}
       />

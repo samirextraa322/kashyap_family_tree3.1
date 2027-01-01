@@ -116,6 +116,8 @@ class AddCloseFamilyScreen extends StatefulWidget {
 
 class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
   late final int _session;
+  late final _family = widget.api.captureFamily();
+  late final _draft = widget.api.familyDraft;
   _Step _step = _Step.form;
   bool _loading = true, _failed = false, _outside = false, _sending = false;
   bool _expired = false;
@@ -146,12 +148,15 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
   final Set<String> _settled = {};
 
   bool get _current =>
-      mounted && !_expired && widget.api.pushSessionGeneration == _session;
+      mounted && !_expired && widget.api.pushSessionGeneration == _session&&
+      _family.isCurrent;
 
   @override
   void initState() {
     super.initState();
     _session = widget.api.pushSessionGeneration;
+    _family;
+    _draft;
     _atOnce = widget.countsAtOnce ?? false;
     widget.api.sessionChanges.addListener(_sessionChanged);
     _load();
@@ -204,7 +209,7 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
     });
     // Kick off independent calls in parallel so the form does not wait on a
     // long chain of sequential round trips.
-    final draftWork = _capture(widget.api.familyDraft.read());
+    final draftWork = _capture(_draft.read());
     final waitingWork = _capture(widget.api.myWaitingAdditions());
     final hintedId = widget.personId;
     final hintedMeWork = hintedId != null && hintedId.isNotEmpty
@@ -479,7 +484,7 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
         if (!item.value.empty || item.key.startsWith('c'))
           item.key: item.value.toJson(),
     };
-    return widget.api.familyDraft.write(kept.isEmpty
+    return _draft.write(kept.isEmpty
         ? null
         : {'sendingId': _sendingId, 'entries': kept, 'sent': _sentParents});
   }
@@ -696,7 +701,9 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
     };
   }
 
-  Future<void> _send() async {
+  Future<void> _send() => _family.run(_sendInFamily);
+
+  Future<void> _sendInFamily() async {
     if (!_current || _sending) return;
     final filled = _filled();
     if (filled.isEmpty) return;

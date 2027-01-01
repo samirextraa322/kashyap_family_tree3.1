@@ -19,6 +19,7 @@ import '../start/start_family_screen.dart';
 import 'enter_family_code_screen.dart';
 import 'family_code_chat_screen.dart';
 import 'family_code_tree_view.dart';
+import '../tree_graph.dart' show treeGold;
 
 /// Page 5 (`code-5-waiting.png`): The half-approved app shell with all 5 tabs
 /// (Home, Events, Tree, Community, Profile) strictly read-only to what the
@@ -41,6 +42,7 @@ class HalfApprovedShell extends StatefulWidget {
     this.initialSheetCollapsed = false,
     this.pollInterval = const Duration(seconds: 60),
     this.enablePolling = true,
+    this.preserveExistingFamily = false,
   });
 
   final GenealogyApiService api;
@@ -61,6 +63,10 @@ class HalfApprovedShell extends StatefulWidget {
   final bool initialSheetCollapsed;
   final Duration pollInterval;
   final bool enablePolling;
+
+  /// A second-family request owns only this shell's in-memory preview.
+  /// Ending it must not erase the family's existing drafts or queues.
+  final bool preserveExistingFamily;
 
   @override
   State<HalfApprovedShell> createState() => _HalfApprovedShellState();
@@ -145,7 +151,9 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
     if (_clearedForEnd) return;
     _clearedForEnd = true;
     _pollTimer?.cancel();
-    await widget.api.clearLocalFamilyData();
+    if (!widget.preserveExistingFamily) {
+      await widget.api.clearLocalFamilyData();
+    }
     if (!_current) return;
     setState(() {
       _tree = null;
@@ -322,6 +330,56 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
     }
   }
 
+  bool _previewOpen = false;
+  Widget _secondFamilyWaiting(BuildContext context) {
+    final copy = context.launchText;
+    final family = _request.familyName(nepali: context.usesNepali);
+    final current = widget.api.familyPlaces.places.where((p) => p.familyId == widget.api.familyPlaces.chosenFamilyId).firstOrNull;
+    final currentName = current?.name(context.usesNepali);
+    Widget card(List<Widget> children) => SoftCard(child: Padding(
+      padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children)));
+    return Scaffold(body: Column(children: [
+      PageHeader(compact: true, leading: const HeaderBack(), child: PageTitle(
+        copy(ne: 'स्वीकृतिको पर्खाइमा', en: 'Waiting for approval'),
+        subtitle: copy(ne: '$family' 'मा अनुरोध पठाइयो', en: 'Request sent to $family'), compact: true)),
+      Expanded(child: ListView(padding: const EdgeInsets.all(20), children: [
+        card([
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            HeritageAvatar(name: current?.own(context.usesNepali) ?? _request.requesterDisplayName(nepali: context.usesNepali), size: 64),
+            SizedBox(width: 80, height: 40, child: Stack(alignment: Alignment.center, children: [const DottedHorizontalLine(width: 80), Icon(Icons.schedule_outlined, color: treeGold(context))])),
+            HeritageAvatar(name: family.characters.first, size: 64),
+          ]),
+          const SizedBox(height: 16),
+          Text(copy(ne: 'परिवारका व्यवस्थापकले तपाईंको अनुरोध जाँच्नुहुन्छ', en: 'A family admin checks your request'), textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 8),
+          Text(copy(ne: 'पर्खँदा परिवारले उपलब्ध गराएको वंशवृक्ष, समाचार र कार्यक्रम हेर्न सक्नुहुन्छ।', en: 'While you wait, you can see the tree, news and events the family makes available.'), textAlign: TextAlign.center),
+        ]),
+        const SizedBox(height: 16),
+        if (currentName != null) card([
+          Text(copy(ne: '$currentName खुलै छ', en: '$currentName is still open'), style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 8),
+          Text(copy(ne: 'पर्खँदा आफ्नो परिवार चलाइरहन सक्नुहुन्छ।', en: 'You can keep using your family while you wait.')),
+        ]),
+        const SizedBox(height: 16),
+        card([
+          Text(copy(ne: 'अब के हुन्छ', en: 'What happens next'), style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 8),
+          Text(copy(ne: 'परिवारका व्यवस्थापकले तपाईंको नाम र फोटो जाँच्नुहुन्छ।', en: 'A family admin checks your name and photo.')),
+        ]),
+        const SizedBox(height: 20),
+        FilledButton(onPressed: () => Navigator.maybePop(context), child: Text(copy(ne: currentName == null ? 'आफ्नो परिवारमा फर्कनुहोस्' : '$currentNameमा फर्कनुहोस्', en: currentName == null ? 'Go back to your family' : 'Go back to $currentName'))),
+        const SizedBox(height: 12),
+        TextButton(onPressed: () => setState(() => _previewOpen = true), child: Text(copy(ne: 'परिवार हेर्नुहोस्', en: 'Look around the family'))),
+        const SizedBox(height: 24),
+        TextButton(
+          onPressed: _busy ? null : _withdraw,
+          style: TextButton.styleFrom(foregroundColor: context.colors.muted),
+          child: Text(copy(ne: 'अनुरोध रद्द गर्नुहोस्', en: 'Cancel this request')),
+        ),
+      ])),
+    ]));
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_request.status.isApproved) {
@@ -354,6 +412,7 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
       );
     }
 
+    if (widget.preserveExistingFamily && !_previewOpen) return _secondFamilyWaiting(context);
     return Scaffold(
       extendBody: true,
       bottomNavigationBar: HeritageNavigation(

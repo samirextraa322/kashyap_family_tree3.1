@@ -27,8 +27,7 @@ describe('R5 one target place (fictional families)', () => {
     await f.db.query('INSERT INTO family_memberships(account_id,family_id,person_id) VALUES($1,$2,$3)',[member.userId,a,member.personId]);
     return member;
   };
-  const joinB = (account: string, target: string, fixture=true) => scoped(account,b,()=>identityTransaction(f.db,async tx=>{
-    if (fixture) await tx.query("SET LOCAL kft.several_family_fixture='on'");
+  const joinB = (account: string, target: string) => scoped(account,b,()=>identityTransaction(f.db,async tx=>{
     const {user,person}=await lockAccountAndPerson(tx,account,target);
     if (!user) throw new Error('Missing fictional account');
     assertAccountCanJoin(user); assertPersonAvailable(person);
@@ -83,10 +82,21 @@ describe('R5 one target place (fictional families)', () => {
     const racing=await Promise.allSettled([joinB(unlinked,free),joinB(contender,free)]);
     expect(racing.filter(r=>r.status==='fulfilled')).toHaveLength(1);
   });
-  it('T06: application and database keep second-place creation closed without a fixture opt-in',async()=>{
+  it('T06: switch off refuses with 409, direct SQL stays closed, switch on allows without fixture GUC',async()=>{
     const member=await memberA(), target=await personB();
-    await expect(joinB(member.userId,target,false)).rejects.toThrow('Several family');
+    // Direct SQL without server transaction-local setting stays closed.
+    await expect(f.db.query('UPDATE persons SET claimed_user_id=$1,is_claimed=true WHERE id=$2',[member.userId,target])).rejects.toThrow('Several family');
+    // Switch off: refused with 409 instead of 500.
+    config.severalFamilies.enabled=false;
+    try {
+      await expect(joinB(member.userId,target)).rejects.toMatchObject({status:409});
+    } finally {
+      config.severalFamilies.enabled=true;
+    }
     expect((await f.db.query<{claimed_user_id:string|null}>('SELECT claimed_user_id FROM persons WHERE id=$1',[target])).rows[0].claimed_user_id).toBeNull();
+    // Switch on: product sets transaction-local GUC itself and allows the second place.
+    await joinB(member.userId,target);
+    expect((await f.db.query<{claimed_user_id:string|null}>('SELECT claimed_user_id FROM persons WHERE id=$1',[target])).rows[0].claimed_user_id).toBe(member.userId);
   });
   it('T12: undo B ends only B membership, roles and relatives posts; A pointer, role and posts remain',async()=>{
     const member=await memberA(), target=await personB(); await joinB(member.userId,target);

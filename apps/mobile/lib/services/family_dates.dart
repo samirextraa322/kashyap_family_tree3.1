@@ -61,6 +61,10 @@ class FamilyDateItem {
   /// The birthday person's photo, only when the server lets this member see it.
   final String? photoVersion;
 
+  /// Source family when shown in an aggregate several-family list.
+  final String? familyId;
+  final String? familyName;
+
   const FamilyDateItem({
     required this.kind,
     required this.id,
@@ -79,6 +83,8 @@ class FamilyDateItem {
     this.rawEvent,
     this.photoVersion,
     this.canMessage = true,
+    this.familyId,
+    this.familyName,
   });
 
   /// False when the server says a message could not reach this person.
@@ -128,6 +134,8 @@ class FamilyDateItem {
         rawEvent: rawEvent ?? this.rawEvent,
         photoVersion: photoVersion,
         canMessage: canMessage,
+        familyId: familyId,
+        familyName: familyName,
       );
 
   FamilyDateBucket get bucket {

@@ -22,9 +22,10 @@ const rosterSearchAfter = 15;
 /// Everyone's answer to one event, for its organizer or a manager.
 class EventRosterScreen extends StatefulWidget {
   const EventRosterScreen(
-      {super.key, required this.api, required this.event});
+      {super.key, required this.api, required this.event, this.family});
 
   final GenealogyApiService api;
+  final FamilyOperation? family;
 
   /// The event as the detail page loaded it.
   final Map<String, dynamic> event;
@@ -37,6 +38,11 @@ class _EventRosterScreenState extends State<EventRosterScreen>
     with CalendarSessionGuard<EventRosterScreen> {
   @override
   GenealogyApiService get calendarApi => widget.api;
+
+  Future<T> _inFamily<T>(Future<T> Function() work) {
+    final family = widget.family;
+    return family == null ? work() : family.run(work);
+  }
   EventRoster? _roster;
   bool _busy = false, _failed = false, _cancelled = false;
   RosterGroup? _only;
@@ -77,8 +83,8 @@ class _EventRosterScreenState extends State<EventRosterScreen>
       _failed = false;
     });
     try {
-      final json = await widget.api
-          .getCalendarEventRoster(widget.event['id'] as String);
+      final json = await _inFamily(() => widget.api
+          .getCalendarEventRoster(widget.event['id'] as String));
       if (!mounted || !checkCalendarSession() || epoch != _epoch) return;
       setState(() {
         _roster = EventRoster.fromJson(json);
@@ -113,11 +119,11 @@ class _EventRosterScreenState extends State<EventRosterScreen>
     }
     setState(() => _savingPersonIds.add(personId));
     try {
-      await widget.api.rsvpEvent(
+      await _inFamily(() => widget.api.rsvpEvent(
         widget.event['id'] as String,
         response,
         onBehalfOfPersonId: personId,
-      );
+      ));
       if (!mounted || !checkCalendarSession()) return;
       _say(context.launchText(ne: 'सुरक्षित भयो', en: 'Saved'));
       await _load();
@@ -146,7 +152,7 @@ class _EventRosterScreenState extends State<EventRosterScreen>
         en: 'List copied. You can now paste it in a chat.');
     await Clipboard.setData(ClipboardData(
         text: rosterShareText(context, roster,
-            title: widget.event['title'] as String,
+            title: (widget.event['title'] as String? ?? context.launchText(ne: 'परिवारको कार्यक्रम', en: 'Family event')),
             dateLine: calendarEventDateLine(context, widget.event),
             over: _over)));
     if (mounted && checkCalendarSession()) _say(done);
@@ -182,6 +188,7 @@ class _EventRosterScreenState extends State<EventRosterScreen>
       ExcludeSemantics(
         child: person.photoVersion != null && person.personId != null
             ? PersonAvatar(
+                family: widget.family,
                 api: widget.api,
                 personId: person.personId!,
                 name: shownName,
@@ -214,14 +221,15 @@ class _EventRosterScreenState extends State<EventRosterScreen>
         return InkWell(
           key: ValueKey('roster-chat-$personId'),
           borderRadius: BorderRadius.circular(12),
-          onTap: () => openDirectChatWithPerson(
+          onTap: () => _inFamily(() => openDirectChatWithPerson(
             context: context,
             api: widget.api,
             personId: personId,
-            isCurrent: () => mounted && calendarSessionCurrent,
+            isCurrent: () => mounted && calendarSessionCurrent &&
+                (widget.family?.available ?? true),
             initialDraft: rosterChatLine(context, widget.event,
                 waiting: person.group == RosterGroup.awaiting && !_over),
-          ),
+          )).ignore(),
           child: Semantics(
             button: true,
             hint: copy(ne: 'सन्देश पठाउनुहोस्', en: 'Send a message'),
@@ -301,7 +309,7 @@ class _EventRosterScreenState extends State<EventRosterScreen>
           onSelected: (_) => setState(() => _only = group),
         );
     return [
-      Text(widget.event['title'] as String, style: theme.textTheme.titleLarge),
+      Text((widget.event['title'] as String? ?? context.launchText(ne: 'परिवारको कार्यक्रम', en: 'Family event')), style: theme.textTheme.titleLarge),
       Text(calendarEventDateLine(context, widget.event),
           style: theme.textTheme.bodySmall),
       const SizedBox(height: 8),
@@ -337,6 +345,7 @@ class _EventRosterScreenState extends State<EventRosterScreen>
             roster.of(RosterGroup.awaiting).any((person) => person.hasApp)) ...[
           const SizedBox(height: 8),
           RosterRemindButton(
+              family: widget.family,
               api: widget.api,
               eventId: widget.event['id'] as String,
               waiting: roster
