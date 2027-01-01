@@ -274,6 +274,10 @@ class _SignInScreenState extends State<SignInScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      if (!_qrOffered) _askQr();
+      if (!_linkOffered) _askLinks();
+    }
     if (state == AppLifecycleState.inactive &&
         _step != _SignInStep.choosePassword) {
       _remember();

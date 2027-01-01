@@ -17,9 +17,9 @@ Paths are under `apps/mobile/lib`. Effort: S is under half a day, M is about a d
 | 7 | On a private branch, Nepali said it opens after an admin approves; English said only its members can see inside. | `screens/family_code_join/find_yourself_screen.dart:126` | Make the Nepali say what the English says. | S | Built |
 | 8 | "I do not know my birth date." Sign-up cannot be finished without a full year, month and day, and many elders are not sure of theirs. | `screens/personal_profile_onboarding.dart:598` | Allow "I do not know" or a year only. Needs a server rule, and a decision on how under-18 protection works without a date. | M | **Owner decides** |
 | 9 | "You said I could use my link." The first choice promises a link, a family code or a QR code. With family codes on, the next page has only the code button, with no box for a link and no QR button. | `widgets/newcomer_question.dart:133` | Either add the link box and QR scan there, or promise only the code. This changes the settled join pages. | S | **Owner decides** |
-| 10 | With no internet as sign-in opens, "I have an invitation link" and "Scan a code" do not appear, even after the internet returns. | `screens/sign_in_screen.dart:208` | Ask again when the app comes back to the front. | S | Not built |
-| 11 | On "Join your family" the eight boxes are pale in the light look and the keyboard stays shut, so it is not plain where to type. | `screens/family_code_join/enter_family_code_screen.dart:269` | Open the keyboard, or add "Tap the boxes to type". An open keyboard would hide "Scan" and "Paste". | S | Not built |
-| 12 | While the server wakes, checking a family code shows only a small "Checking code…", and looks stuck. | `screens/family_code_join/enter_family_code_screen.dart:411` | After 6 seconds, say it can take up to a minute, as sign-in does. | S | Not built |
+| 10 | With no internet as sign-in opens, "I have an invitation link" and "Scan a code" do not appear, even after the internet returns. | `screens/sign_in_screen.dart:208` | Ask again when the app comes back to the front. | S | Built; manager verification pending |
+| 11 | On "Join your family" the eight boxes are pale in the light look and the keyboard stays shut, so it is not plain where to type. | `screens/family_code_join/enter_family_code_screen.dart:269` | Open the keyboard, or add "Tap the boxes to type". An open keyboard would hide "Scan" and "Paste". | S | Built; manager verification pending |
+| 12 | While the server wakes, checking a family code shows only a small "Checking code…", and looks stuck. | `screens/family_code_join/enter_family_code_screen.dart:411` | After 6 seconds, say it can take up to a minute, as sign-in does. | S | Built; manager verification pending |
 
 ## Walked and found in order (no change proposed)
 
@@ -34,3 +34,18 @@ Paths are under `apps/mobile/lib`. Effort: S is under half a day, M is about a d
 Adding the first relative and inviting somebody from a linked account were not re-walked in pictures.
 
 Tests: `apps/mobile/test/first_minutes_59_test.dart`.
+
+## Review of a6d095cf (FIRST-59, no commit)
+
+Implemented #10–#12 in both languages: retry unavailable invitation options on resume, a typing hint without opening the keyboard, and a six-second slow-server message. The startup invitation probes remain the same two requests; resume alone retries unavailable options. Ordinary linked members still bypass the waiting lookup.
+
+Additional defects corrected:
+- An unlinked profile could build Home before the asynchronous waiting lookup returned. Keep the existing loading page until that lookup finishes; a saved waiting request can still display immediately. Regression: `FIRST-59 waiting lookup never flashes Home`.
+- Replacing a complete code during a pending check could display the previous family's preview, or replacing an already checked complete code could keep its preview. Discard mismatched responses and check the current complete code. Regression: `FIRST-59 changed code cannot show the previous family`.
+- Code, tree and waiting screens guarded asynchronous responses but did not rebuild to hide existing family details on account replacement. Subscribe to session changes and show the existing neutral sign-in-changed message. Regressions: `FIRST-59 account change hides ... family` for each screen.
+
+Code review: LastSeenCache binds copies to account/server and expires them after 14 days; family partitions also reject invalid sessions. Gate callbacks check the session before applying results. The existing offline-waiting test covers restoration and removal after a successful empty response. Waiting-page retries reload failed sections; invalid-code responses require editing the code. The private-branch message and new copy have matching meanings in English and Nepali. No API, dependencies, feature switches or ordinary-member actions changed.
+
+Validation: `git diff --check` passed. Existing 320 px / 200% pictures were inspected for tree, confirmation, offline waiting and sign-in copy. New hint/slow tests cover both languages and themes and include picture capture. Flutter commands were queued, then cancelled before execution; the manager's script must run analysis, all caller suites, guards and language preference. No passing test result or executed old-code failure is claimed. The added assertions target missing hints/messages/resume behavior, stale previews, visible old-account details and premature Home on HEAD and are expected to fail there.
+
+Caller suites were located with `rg` for SignInScreen, EnterFamilyCodeScreen, FindYourselfScreen, HalfApprovedShell and PersonalProfileGate under `apps/mobile/test`; these include first-minutes, family-code, onboarding, email/password, invitation, several-family, last-seen and picture suites. Also run every `*_guard_test.dart` and `language_preference_test.dart`. New runtime checks, old-code failure proof, refreshed pictures and final analysis remain for the manager.

@@ -54,6 +54,7 @@ class _FindYourselfScreenState extends State<FindYourselfScreen> {
   void initState() {
     super.initState();
     _session = widget.api.pushSessionGeneration;
+    widget.api.sessionChanges.addListener(_sessionChanged);
     _selectedId = widget.initialSelectedId;
     if (widget.initialTree != null) {
       _tree = widget.initialTree;
@@ -61,6 +62,16 @@ class _FindYourselfScreenState extends State<FindYourselfScreen> {
     } else {
       _load();
     }
+  }
+
+  void _sessionChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    widget.api.sessionChanges.removeListener(_sessionChanged);
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -190,6 +201,11 @@ class _FindYourselfScreenState extends State<FindYourselfScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_current) {
+      return Scaffold(body: Center(child: Text(context.launchText(
+        ne: 'तपाईंको साइन इन बदलियो', en: 'Your sign-in changed'))));
+    }
+
     final copy = context.launchText;
     final nepali = context.usesNepali;
     final tree = _tree;

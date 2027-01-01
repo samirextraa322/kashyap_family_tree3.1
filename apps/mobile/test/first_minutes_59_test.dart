@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -137,6 +138,56 @@ void main() {
       await _end(tester);
     });
 
+    testWidgets('FIRST-59-11 typing hint (${look.name})', (tester) async {
+      final api = _api((_) async => jsonResponse({}, 404));
+      await pumpSmall(tester, EnterFamilyCodeScreen(api: api), language: look.language, dark: look.dark);
+      expect(find.text(ne ? 'कोड लेख्न बाकसहरू थिच्नुहोस्' : 'Tap the boxes to type'), findsOneWidget);
+      await picture(tester, '11-typing-${look.name}');
+      await _end(tester);
+    });
+
+    testWidgets('FIRST-59-12 slow check (${look.name})', (tester) async {
+      final reply = Completer<http.Response>();
+      final api = _api((_) => reply.future);
+      await pumpSmall(tester, EnterFamilyCodeScreen(api: api), language: look.language, dark: look.dark);
+      await tester.enterText(find.byKey(const Key('fcjoin-code-input')), 'ABCD2345');
+      await tester.pump(const Duration(seconds: 6));
+      final slow = find.textContaining(ne ? 'एक मिनेटसम्म' : 'up to a minute');
+      expect(slow, findsOneWidget);
+      await tester.ensureVisible(slow);
+      await tester.pump();
+      await picture(tester, '12-slow-${look.name}');
+      reply.complete(jsonResponse({'errorCode': 'FAMILY_CODE_INVALID'}, 404));
+      await _settle(tester);
+      expect(slow, findsNothing);
+      await _end(tester);
+    });
+
+    testWidgets('FIRST-59-10 resume restores invitation choices (${look.name})', (tester) async {
+      var online = false;
+      var calls = 0;
+      final api = GenealogyApiService(client: MockClient((request) async {
+        calls++;
+        if (!online) throw http.ClientException('offline');
+        return request.url.path.endsWith('/qr-join') ? jsonResponse({'on': true}, 200) : jsonResponse({}, 401);
+      }), sessionStore: MemorySessionStore(), chatOutboxStore: MemoryChatOutboxStore());
+      addTearDown(api.dispose);
+      await pumpSmall(tester, SignInScreen(apiService: api, onSignedIn: () {}, passwordSignIn: true), language: look.language, dark: look.dark);
+      await _settle(tester);
+      expect(calls, 2);
+      online = true;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await _settle(tester);
+      expect(find.byKey(const Key('sign-in-have-link')), findsOneWidget);
+      expect(calls, 4);
+      await _end(tester);
+    });
+
     testWidgets('waiting page says it could not load (${look.name})',
         (tester) async {
       var online = false;
@@ -255,6 +306,83 @@ void main() {
       await _end(tester);
     });
   }
+
+  testWidgets('FIRST-59 changed code cannot show the previous family', (tester) async {
+    final old = Completer<http.Response>();
+    final next = Completer<http.Response>();
+    var checks = 0;
+    final api = _api((_) => ++checks == 1 ? old.future : next.future);
+    await pumpSmall(tester, EnterFamilyCodeScreen(api: api), language: 'en', dark: false);
+    final input = find.byKey(const Key('fcjoin-code-input'));
+    await tester.enterText(input, 'ABCD2345');
+    await tester.enterText(input, 'EFGH6789');
+    old.complete(jsonResponse({'familyId': 'old', 'familyNameEnglish': 'Old family', 'peopleCount': 1}, 200));
+    await _settle(tester);
+    expect(find.text('Old family'), findsNothing);
+    expect(checks, 2);
+    next.complete(jsonResponse({'errorCode': 'FAMILY_CODE_INVALID'}, 404));
+    await _settle(tester);
+    await _end(tester);
+  });
+
+  testWidgets('FIRST-59 waiting lookup never flashes Home', (tester) async {
+    final requests = Completer<http.Response>();
+    final api = _api((request) async {
+      if (request.url.path.endsWith('/profile/me')) {
+        return jsonResponse({'onboarding': {'required': true, 'completed': true, 'familyStatus': 'UNLINKED'}}, 200);
+      }
+      if (request.url.path.endsWith('/capabilities')) return jsonResponse({'familyCodeJoin': true}, 200);
+      if (request.url.path.endsWith('/family-code-join/me')) return requests.future;
+      return jsonResponse({}, 404);
+    });
+    await pumpSmall(tester, PersonalProfileGate(api: api, onSignOut: () async {},
+      content: (_, __) => const Scaffold(body: Text('HOME'))), language: 'en', dark: false);
+    await _settle(tester);
+    expect(find.text('HOME'), findsNothing);
+    requests.complete(jsonResponse({'items': [_waiting()]}, 200));
+    await _settle(tester);
+    expect(find.byType(HalfApprovedShell), findsOneWidget);
+    await _end(tester);
+  });
+
+  for (final page in ['waiting', 'tree', 'code']) {
+    testWidgets('FIRST-59 account change hides $page family', (tester) async {
+      final api = _api((_) async => jsonResponse({'items': []}, 200));
+      final Widget screen = switch (page) {
+        'waiting' => HalfApprovedShell(api: api, initialRequest: FamilyCodeJoinRequest.fromJson(_waiting()),
+          initialTree: _tree, initialPosts: const [], initialEvents: const [], enablePolling: false,
+          onApproved: () {}, onEnded: (_) {}, onSignOut: () async {}),
+        'tree' => FindYourselfScreen(api: api, familyId: 'fam-1', initialTree: _tree),
+        _ => EnterFamilyCodeScreen(api: api, initialPreview: FamilyCodePreview.fromJson({
+          'familyId': 'fam-1', 'familyNameEnglish': 'Gurung family', 'peopleCount': 3})),
+      };
+      await pumpSmall(tester, screen, language: 'en', dark: false);
+      await _settle(tester);
+      expect(find.textContaining('Gurung'), findsWidgets);
+      api.setAuthToken('h.${base64Url.encode(utf8.encode(jsonEncode({'sub': 'u-other'})))}.s');
+      await _settle(tester);
+      expect(find.textContaining('Gurung'), findsNothing);
+      expect(find.text('Your sign-in changed'), findsOneWidget);
+      await _end(tester);
+    });
+  }
+
+  testWidgets('FIRST-59 ordinary members add no waiting startup requests', (tester) async {
+    var optionalRequests = 0;
+    final api = _api((request) async {
+      if (request.url.path.endsWith('/profile/me')) {
+        return jsonResponse({'onboarding': {'required': true, 'completed': true, 'familyStatus': 'LINKED'}}, 200);
+      }
+      optionalRequests++;
+      return jsonResponse({}, 404);
+    });
+    await pumpSmall(tester, PersonalProfileGate(api: api, onSignOut: () async {},
+      content: (_, __) => const Scaffold(body: Text('HOME'))), language: 'en', dark: false);
+    await _settle(tester);
+    expect(find.text('HOME'), findsOneWidget);
+    expect(optionalRequests, 0);
+    await _end(tester);
+  });
 
   testWidgets('a screen reader finds the family code box', (tester) async {
     final semantics = tester.ensureSemantics();

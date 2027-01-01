@@ -54,6 +54,7 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
   bool _leftStepForLink = false;
   bool _findMyself = false;
   FamilyCodeJoinRequest? _waitingCodeJoin;
+  bool _checkingWaiting = false;
 
   /// What comes before the family step for a newcomer, when starting a family
   /// is on: asked, then offered. Null is the family step as it always was.
@@ -170,6 +171,10 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
   void _use(Map<String, dynamic> profile) {
     final onboarding = profile['onboarding'];
     setState(() {
+      if (!_ready || (!_canFindFamily && onboarding is Map &&
+          onboarding['familyStatus'] == 'UNLINKED')) {
+        _checkingWaiting = true;
+      }
       _profile = profile;
       _ready = _done(onboarding);
       _canFindFamily = onboarding is Map &&
@@ -180,6 +185,7 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
     if (_canFindFamily) {
       _checkWaitingCodeJoin();
     } else {
+      _checkingWaiting = false;
       if (_ready) widget.api.lastSeen.remove(_waitingKey);
       if (_waitingCodeJoin != null) setState(() => _waitingCodeJoin = null);
     }
@@ -240,6 +246,8 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
       }
     } catch (_) {
       // Never break startup if the optional route fails or is absent.
+    } finally {
+      if (_current) setState(() => _checkingWaiting = false);
     }
   }
 
@@ -294,6 +302,9 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
           body: Center(
               child: Text(context.launchText(
                   ne: 'तपाईंको साइन इन बदलियो', en: 'Your sign-in changed'))));
+    }
+    if (_checkingWaiting && _waitingCodeJoin == null && _canFindFamily) {
+      return const StartPage();
     }
     // Somebody holding an invitation is never led away from it.
     if (_showFamilyStep &&

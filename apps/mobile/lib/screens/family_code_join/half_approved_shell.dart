@@ -100,6 +100,7 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _session = widget.api.pushSessionGeneration;
+    widget.api.sessionChanges.addListener(_sessionChanged);
     _request = widget.initialRequest;
     _tab = widget.initialTab;
     _sheetCollapsed = widget.initialSheetCollapsed;
@@ -134,8 +135,13 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
     }
   }
 
+  void _sessionChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
+    widget.api.sessionChanges.removeListener(_sessionChanged);
     _pollTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     familyCodeJoinStatusPulse.removeListener(_checkStatus);
@@ -425,6 +431,11 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
 
   @override
   Widget build(BuildContext context) {
+    if (!_current) {
+      return Scaffold(body: Center(child: Text(context.launchText(
+        ne: 'तपाईंको साइन इन बदलियो', en: 'Your sign-in changed'))));
+    }
+
     if (_request.status.isApproved) {
       return _ApprovedOutcomeScreen(
         request: _request,
