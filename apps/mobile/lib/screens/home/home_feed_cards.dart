@@ -212,9 +212,14 @@ class _NeedsReplyRow extends StatelessWidget {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    leading,
-                    const SizedBox(height: 8),
-                    textColumn,
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        leading,
+                        const SizedBox(width: 12),
+                        Expanded(child: textColumn),
+                      ],
+                    ),
                     const SizedBox(height: 10),
                     actionButton,
                   ],

@@ -540,6 +540,14 @@ class CommunityPostCard extends StatelessWidget {
                   Semantics(
                     button: true,
                     toggled: liked,
+                    enabled: !busy,
+                    excludeSemantics: true,
+                    onTap: busy
+                        ? null
+                        : () {
+                            HapticFeedback.lightImpact();
+                            onLike();
+                          },
                     label: copy(
                       ne: 'मन पर्‍यो, $likesText',
                       en: 'Like, $likesText',
@@ -572,6 +580,8 @@ class CommunityPostCard extends StatelessWidget {
                   if (post['commentsEnabled'] != false)
                     Semantics(
                       button: true,
+                      excludeSemantics: true,
+                      onTap: onComments,
                       label: copy(
                         ne: 'टिप्पणी, $commentsText',
                         en: 'Comments, $commentsText',

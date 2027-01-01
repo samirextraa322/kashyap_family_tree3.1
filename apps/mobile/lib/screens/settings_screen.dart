@@ -93,15 +93,23 @@ class SettingsScreen extends StatelessWidget {
     final copy = context.launchText;
     void open(Widget page) => Navigator.push(
         context, MaterialPageRoute<void>(builder: (_) => page));
-    Widget choice(String title, Widget child) => Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-          child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(title, style: Theme.of(context).textTheme.bodyLarge),
-                const SizedBox(height: 8),
-                child,
-              ]),
+    Widget choice(String title, Widget child) => Semantics(
+          container: true,
+          explicitChildNodes: true,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Semantics(
+                    header: true,
+                    child: Text(title,
+                        style: Theme.of(context).textTheme.bodyLarge),
+                  ),
+                  const SizedBox(height: 8),
+                  child,
+                ]),
+          ),
         );
     final select = onLanguageSelected;
     final appearance = AppearanceScope.maybeOf(context);

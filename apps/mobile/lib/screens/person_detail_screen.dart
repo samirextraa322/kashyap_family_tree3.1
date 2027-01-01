@@ -386,15 +386,22 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
       if (_hasText(p.gotra))
         p.fromConnectedFamily
             ? _infoRow(copy(ne: 'गोत्र', en: 'Gotra'), p.gotra!.trim())
-            : InkWell(
-                key: const Key('person-gotra'),
+            : Semantics(
+                button: true,
+                label: '${copy(ne: 'गोत्र', en: 'Gotra')}: ${p.gotra!.trim()}',
                 onTap: () => OurRootsScreen.open(context, widget.apiService),
-                child: Row(children: [
-                  Expanded(
-                      child: _infoRow(
-                          copy(ne: 'गोत्र', en: 'Gotra'), p.gotra!.trim())),
-                  AppIcon(AppGlyph.next, size: 20, color: context.colors.muted),
-                ]),
+                excludeSemantics: true,
+                child: InkWell(
+                  key: const Key('person-gotra'),
+                  onTap: () => OurRootsScreen.open(context, widget.apiService),
+                  child: Row(children: [
+                    Expanded(
+                        child: _infoRow(
+                            copy(ne: 'गोत्र', en: 'Gotra'), p.gotra!.trim())),
+                    AppIcon(AppGlyph.next,
+                        size: 20, color: context.colors.muted),
+                  ]),
+                ),
               ),
       if (_hasText(p.currentAddress))
         _infoRow(

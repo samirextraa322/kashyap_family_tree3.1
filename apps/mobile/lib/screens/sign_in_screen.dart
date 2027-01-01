@@ -687,8 +687,12 @@ class _SignInScreenState extends State<SignInScreen>
 
   Widget _buildEmailField(BuildContext context, {required bool isPasswordStep}) {
     final copy = context.launchText;
-    return TextFormField(
-      key: Key(_email ? 'sign-in-email' : 'sign-in-phone'),
+    return Semantics(
+      label: _email
+          ? copy(ne: 'इमेल ठेगाना', en: 'Email address')
+          : copy(ne: 'फोन नम्बर', en: 'Phone number'),
+      child: TextFormField(
+        key: Key(_email ? 'sign-in-email' : 'sign-in-phone'),
       controller: _destination,
       enabled: !_busy,
       // Alone on its page: the keyboard opens by itself.
@@ -723,6 +727,7 @@ class _SignInScreenState extends State<SignInScreen>
                   ne: 'मान्य मोबाइल नम्बर लेख्नुहोस्।',
                   en: 'Enter a valid mobile number.',
                 ),
+      ),
     );
   }
 
@@ -842,6 +847,9 @@ class _SignInScreenState extends State<SignInScreen>
         );
     final emailField = _buildEmailField(context, isPasswordStep: isPasswordStep);
 
+    final media = MediaQuery.of(context);
+    final largeShort =
+        media.textScaler.scale(10) >= 15 && media.size.height < 700;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -864,28 +872,32 @@ class _SignInScreenState extends State<SignInScreen>
                       ne: 'परिवारको कुनै दिन नछुटाउनुहोस्',
                       en: 'Never miss a family day',
                     ),
-          style: Theme.of(context).textTheme.headlineLarge,
+          style: largeShort
+              ? Theme.of(context).textTheme.headlineSmall
+              : Theme.of(context).textTheme.headlineLarge,
         ),
-        const SizedBox(height: 6),
-        Text(
-          widget.linkEmail
-              ? copy(
-                  ne: 'यो इमेलमा पुष्टि कोड पठाउँछौँ।',
-                  en: 'We’ll send a code to this email.',
-                )
-              : _usePasswordMode && _step == _SignInStep.codeRequest
-                  ? copy(
-                      ne: 'हामी यो इमेलमा छ अङ्कको पुष्टि कोड पठाउँछौँ।',
-                      en: 'We’ll send a six-digit code to this email.',
-                    )
-                  : copy(
-                      ne: 'तपाईंको परिवारको वृक्ष, जन्मदिन र कार्यक्रम एउटै निजी ठाउँमा।',
-                      en: 'Your family tree, birthdays and events in one private place.',
-                    ),
-          style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                color: context.colors.muted,
-              ),
-        ),
+        if (!largeShort) ...[
+          const SizedBox(height: 6),
+          Text(
+            widget.linkEmail
+                ? copy(
+                    ne: 'यो इमेलमा पुष्टि कोड पठाउँछौँ।',
+                    en: 'We’ll send a code to this email.',
+                  )
+                : _usePasswordMode && _step == _SignInStep.codeRequest
+                    ? copy(
+                        ne: 'हामी यो इमेलमा छ अङ्कको पुष्टि कोड पठाउँछौँ।',
+                        en: 'We’ll send a six-digit code to this email.',
+                      )
+                    : copy(
+                        ne: 'तपाईंको परिवारको वृक्ष, जन्मदिन र कार्यक्रम एउटै निजी ठाउँमा।',
+                        en: 'Your family tree, birthdays and events in one private place.',
+                      ),
+            style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                  color: context.colors.muted,
+                ),
+          ),
+        ],
         if (kDebugMode &&
             const bool.fromEnvironment('ENABLE_DEV_PREVIEW') &&
             widget.onDevelopmentPreview != null)
@@ -974,7 +986,9 @@ class _SignInScreenState extends State<SignInScreen>
                   style: fieldLabelStyle,
                 ),
                 const SizedBox(height: 6),
-                TextFormField(
+                Semantics(
+                  label: copy(ne: 'पासवर्ड', en: 'Password'),
+                  child: TextFormField(
                   key: const Key('sign-in-password'),
                   controller: _password,
                   enabled: !_busy,
@@ -1010,6 +1024,7 @@ class _SignInScreenState extends State<SignInScreen>
                               en: 'Enter your password.',
                             )
                           : null,
+                ),
                 ),
               ],
             ),
@@ -1174,9 +1189,11 @@ class _SignInScreenState extends State<SignInScreen>
     final showWelcomeChrome = !widget.linkEmail &&
         (_step == _SignInStep.password || _step == _SignInStep.codeRequest);
     final availableHeight = media.size.height - media.viewInsets.bottom;
+    final largeShort =
+        media.textScaler.scale(10) >= 15 && availableHeight < 700;
     final photoHeight = !showWelcomeChrome
         ? 0.0
-        : keyboardOpen || availableHeight < 520
+        : keyboardOpen || availableHeight < 520 || largeShort
             ? 0.0
             : (media.size.height -
                     (_step == _SignInStep.password ? 610 : 500))

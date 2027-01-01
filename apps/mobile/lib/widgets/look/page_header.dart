@@ -85,14 +85,20 @@ class PageHeader extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
                 if (back != null || buttons.isNotEmpty)
-                  Wrap(
-                    alignment: WrapAlignment.end,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 0,
-                    runSpacing: 6,
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       if (back != null) back,
-                      ...buttons,
+                      if (buttons.isNotEmpty)
+                        Expanded(
+                          child: Wrap(
+                            alignment: WrapAlignment.end,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 0,
+                            runSpacing: 6,
+                            children: buttons,
+                          ),
+                        ),
                     ],
                   ),
                 child,

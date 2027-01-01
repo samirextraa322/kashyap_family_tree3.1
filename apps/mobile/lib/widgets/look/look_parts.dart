@@ -225,14 +225,18 @@ class RowsCard extends StatelessWidget {
                   child: Text(title!,
                       style: Theme.of(context).textTheme.titleLarge)),
             ),
-          SoftCard(
-              margin: EdgeInsets.zero,
-              clipBehavior: Clip.antiAlias,
-              child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: children))),
+          Semantics(
+            container: true,
+            explicitChildNodes: true,
+            child: SoftCard(
+                margin: EdgeInsets.zero,
+                clipBehavior: Clip.antiAlias,
+                child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: children))),
+          ),
         ]),
       );
 }

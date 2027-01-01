@@ -2970,11 +2970,9 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
 
   String _semanticsLabel(BuildContext context, TreeNode node, bool focus) {
     final name = _nodeName(context, node);
-    final other = context.usesNepali ? node.nameEnglish : node.nameNepali;
     final generation = _generationText(context, node);
     return [
       name,
-      if (other != null && other.trim().isNotEmpty && other != name) other,
       if (generation != null) generation,
       if (!node.nameOnly) _statusText(context, node),
       if (_isMe(node)) _you(context),
