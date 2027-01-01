@@ -29,6 +29,8 @@ Future<void> showAddRelative(
   // 'MALE' or 'FEMALE' when the tree already says father or mother.
   String? relativeGender,
   bool isMe = false,
+  // A name already typed in a search, put in the form's name field.
+  String? newName,
 }) async {
   if (_activeAddRelative[context] == true ||
       ModalRoute.of(context)?.isCurrent == false) {
@@ -61,7 +63,10 @@ Future<void> showAddRelative(
         await _showSiblingOnAppDialog(context, api);
       } else {
         await _openAddSibling(context,
-            api: api, personId: personId, personName: personName);
+            api: api,
+            personId: personId,
+            personName: personName,
+            newName: newName);
       }
       return;
     }
@@ -74,6 +79,7 @@ Future<void> showAddRelative(
               initialType: relative,
               waitsForId: waitsForId,
               parentGender: relative == 'ADD_PARENT' ? relativeGender : null,
+              newName: newName,
               apiService: api));
       return;
     }
@@ -182,6 +188,7 @@ Future<void> _openAddSibling(
   required GenealogyApiService api,
   required String personId,
   required String personName,
+  String? newName,
 }) async {
   final PersonDetail person;
   try {
@@ -305,6 +312,7 @@ Future<void> _openAddSibling(
           personName: _parentLabel(context, chosen),
           initialType: 'ADD_CHILD',
           siblingOfName: personName,
+          newName: newName,
           apiService: api));
 }
 

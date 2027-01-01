@@ -27,6 +27,8 @@ import '../theme/app_theme.dart';
 import 'person_detail_screen.dart';
 import 'read_only_tree_screen.dart';
 import 'claim_profile_screen.dart';
+import 'choose_person_screen.dart';
+import '../widgets/add_relative.dart';
 import 'calendar_events_screen.dart';
 import 'community_screen.dart';
 import 'cultural_content_screen.dart';
@@ -416,7 +418,11 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
         }
       });
       // A code may have been used elsewhere since this was last asked.
-      if (items.isEmpty && normalized.isNotEmpty) unawaited(_loadNeedsCode());
+      if (items.isEmpty && normalized.isNotEmpty) {
+        unawaited(_loadNeedsCode());
+        // Only somebody who is in the tree is offered to add a relative.
+        if (_currentMyPersonId == null) unawaited(_loadMyPersonIdForTree());
+      }
       if (items.isNotEmpty && widget.apiService.authToken != null) {
         final ownIds =
             items.where((p) => !p.fromConnectedFamily).map((p) => p.id);
@@ -883,6 +889,40 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     }
   }
 
+  Widget _addThroughRelativeButton() => Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: FilledButton.tonalIcon(
+          key: const Key('family-search-add'),
+          onPressed: _addThroughRelative,
+          icon: const AppIcon(AppGlyph.addPerson),
+          label: Text(
+              context.launchText(
+                  ne: 'आफन्तमार्फत उहाँलाई थप्नुहोस्',
+                  en: 'Add them through a relative'),
+              textAlign: TextAlign.center)));
+
+  /// Somebody already in the tree is chosen, then the usual "Add relative".
+  void _addThroughRelative() {
+    final typed = _searchController.text.trim();
+    final own = _currentMyPersonId;
+    final api = widget.apiService;
+    Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+            builder: (page) => ChoosePersonScreen(
+                api: api,
+                title: page.launchText(ne: 'नातेदार थप्नुहोस्', en: 'Add relative'),
+                question: page.launchText(
+                    ne: '“$typed” कसका नातेदार हुनुहुन्छ? वंशवृक्षमा भएका ती व्यक्तिलाई छान्नुहोस्।',
+                    en: 'Whose relative is “$typed”? Choose that person, who is already in the tree.'),
+                onChosen: (chooser, person) => showAddRelative(chooser,
+                    api: api,
+                    personId: person.id,
+                    personName: person.displayName(chooser.usesNepali),
+                    isMe: person.id == own,
+                    newName: typed))));
+  }
+
   /// Kept by the server as one request; sending again changes it.
   Widget _askToBeAddedButton() => OutlinedButton.icon(
       key: const Key('family-search-ask'),
@@ -1008,9 +1048,14 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                       padding: const EdgeInsets.only(top: 12),
                       child: _askToBeAddedButton())
                   : widget.apiService.authToken != null && !_canFindFamily
-                      ? FamilyCodeButton(
-                          api: widget.apiService,
-                          onRedeemed: () => _askForLink(codeAccepted: true))
+                      ? Column(children: [
+                          if (hasQuery && _currentMyPersonId != null)
+                            _addThroughRelativeButton(),
+                          FamilyCodeButton(
+                              api: widget.apiService,
+                              onRedeemed: () =>
+                                  _askForLink(codeAccepted: true)),
+                        ])
                       : null),
         // Several matches and none of them is them.
         if (discovery && _results.isNotEmpty && _needsCode != true)
