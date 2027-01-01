@@ -11,3 +11,12 @@ export function plainError(error: unknown, fallback = 'That did not work. Please
   if (!text || ['TypeError', 'ReferenceError', 'SyntaxError', 'RangeError'].includes(kind)) return fallback;
   return text;
 }
+
+/**
+ * True when the server answered and said no. Anything else that goes wrong while saving (a lost reply,
+ * a fault on the server) leaves it unknown whether the change was made.
+ */
+export function isRefusal(error: unknown): boolean {
+  const status = error && typeof error === 'object' && 'status' in error ? Number(error.status) : 0;
+  return status >= 400 && status < 500;
+}

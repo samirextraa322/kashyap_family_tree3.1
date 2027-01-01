@@ -10,6 +10,7 @@ import { formatDateOnly } from '../../lib/format';
 import { useAsk } from '../../components/confirm';
 import { PersonPicker } from '../../components/PersonPicker';
 import { useReveal } from '../../components/useReveal';
+import { isRefusal } from '../../lib/plain-error';
 import {
   Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, ErrorState,
   PageContainer, PageHeader, Skeleton,
@@ -54,6 +55,10 @@ export default function RemovalRequestsPage() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const detailsRef = useReveal(selected);
+  const messageRef = useReveal(message?.text);
+  // The name of the record the first approver chose. The second approver must see it before erasing anything.
+  const [chosen, setChosen] = useState<{ id: string; name: string | null } | null>(null);
+  const [chosenTick, setChosenTick] = useState(0);
 
   const load = useCallback(async () => {
     if (!accessToken || !allowed) return;
@@ -77,10 +82,35 @@ export default function RemovalRequestsPage() {
 
   const request = items?.find((item) => item.id === selected);
 
+  const chosenId = request?.status === 'first_approved' ? request.personId : null;
+  const chosenName = chosen && chosen.id === chosenId ? chosen.name : null;
+  const chosenFailed = !!chosen && chosen.id === chosenId && chosen.name === null;
+
+  useEffect(() => {
+    if (!chosenId || !accessToken) return undefined;
+    let current = true;
+    setChosen(null);
+    ApiClient.getPerson(chosenId, accessToken)
+      .then((found) => current && setChosen({
+        id: chosenId, name: found.primaryNameEnglish || found.primaryNameNepali || null,
+      }))
+      .catch(() => current && setChosen({ id: chosenId, name: null }));
+    return () => {
+      current = false;
+    };
+  }, [chosenId, accessToken, chosenTick]);
+
   async function decide(action: 'first-approval' | 'grant' | 'decline') {
     if (!request || !accessToken) return;
     const personLabel =
-      person?.primaryNameEnglish || person?.primaryNameNepali || request.requesterName;
+      chosenName || person?.primaryNameEnglish || person?.primaryNameNepali || 'the chosen person';
+    const requester = request.requesterName;
+    const unsent = 'The app does not send them a message, so tell them yourself.';
+    const done = {
+      'first-approval': `First approval saved for ${personLabel}. Nothing is removed yet: a different Super Admin has to agree. The app does not send ${requester} a message.`,
+      grant: `The details of ${personLabel} are removed. The app does not send ${requester} a message, so tell them yourself.`,
+      decline: `The request from ${requester} was declined. Nothing was removed. ${unsent}`,
+    }[action];
     const words = {
       'first-approval': {
         title: `Give the first approval for ${personLabel}?`,
@@ -95,7 +125,7 @@ export default function RemovalRequestsPage() {
       },
       decline: {
         title: `Decline the request from ${request.requesterName}?`,
-        message: 'Nothing is removed.',
+        message: `Nothing is removed. This cannot be taken back. ${unsent}`,
         confirmLabel: 'Decline request',
       },
     }[action];
@@ -106,11 +136,17 @@ export default function RemovalRequestsPage() {
     try {
       await ApiClient.json(`/admin/removal-requests/${request.id}/${action}`, accessToken, 'POST',
         action === 'first-approval' ? { personId: person?.id, reason } : { reason });
-      setMessage({ type: 'success', text: 'Saved.' });
+      setMessage({ type: 'success', text: done });
       setPerson(null);
       await load();
     } catch (error) {
-      setMessage({ type: 'error', text: plainError(error) });
+      setMessage({
+        type: 'error',
+        text: isRefusal(error)
+          ? plainError(error)
+          : 'We did not get an answer, so we cannot tell whether this was saved. Check the status of this request before pressing again.',
+      });
+      await load();
     } finally {
       setBusy(false);
     }
@@ -134,7 +170,6 @@ export default function RemovalRequestsPage() {
         description="Living people who are not members can ask for their details to be removed. Two different administrators must agree: the first finds the person, then a Super Admin who is someone else removes the details."
       />
       {loadError && <ErrorState title="Requests could not load" message={loadError} onRetry={() => void load()} />}
-      {message && <Alert variant={message.type}>{message.text}</Alert>}
       {!items && !loadError && <Skeleton className="h-64 w-full rounded-xl" />}
       {items && items.length === 0 && (
         <EmptyState icon={UserMinus} title="No removal requests" description="Requests from the public form appear here." />
@@ -170,7 +205,12 @@ export default function RemovalRequestsPage() {
             </div>
           </Card>
 
-          <div ref={detailsRef} className="min-w-0 scroll-mt-20">
+          <div ref={detailsRef} className="min-w-0 scroll-mt-20 space-y-3">
+            {message && (
+              <div ref={messageRef} className="scroll-mt-20">
+                <Alert variant={message.type}>{message.text}</Alert>
+              </div>
+            )}
             {!request ? (
               <EmptyState icon={UserMinus} title="Select a request" description="Choose one to read it and decide." />
             ) : (
@@ -201,7 +241,7 @@ export default function RemovalRequestsPage() {
 
                   {request.status === 'received' && accessToken && (
                     <div className="space-y-3 border-t border-slate-200 pt-4">
-                      <PersonPicker id="removal-person" label="Which family record is this?" token={accessToken}
+                      <PersonPicker key={request.id} id="removal-person" label="Which family record is this?" token={accessToken}
                         value={person} onChange={setPerson} />
                       <div className="flex flex-wrap gap-2">
                         <Button variant="primary" disabled={busy || !person} onClick={() => void decide('first-approval')}>
@@ -213,6 +253,16 @@ export default function RemovalRequestsPage() {
                   )}
                   {request.status === 'first_approved' && (
                     <div className="space-y-3 border-t border-slate-200 pt-4">
+                      {chosenName ? (
+                        <p className="break-words"><strong>Record to be erased:</strong> {chosenName}</p>
+                      ) : chosenFailed ? (
+                        <div className="space-y-2">
+                          <Alert variant="error">The name of the chosen record could not be loaded, so nothing can be erased yet.</Alert>
+                          <Button onClick={() => setChosenTick((n) => n + 1)}>Try the name again</Button>
+                        </div>
+                      ) : (
+                        <p className="text-slate-600">Loading the name of the chosen record…</p>
+                      )}
                       {request.firstApproverId === user?.id ? (
                         <Alert variant="info">You gave the first approval. A different Super Admin has to finish this.</Alert>
                       ) : !hasRole(Role.SUPER_ADMIN) ? (
@@ -220,7 +270,7 @@ export default function RemovalRequestsPage() {
                       ) : null}
                       <div className="flex flex-wrap gap-2">
                         {request.firstApproverId !== user?.id && hasRole(Role.SUPER_ADMIN) && (
-                          <Button variant="danger" disabled={busy} onClick={() => void decide('grant')}>
+                          <Button variant="danger" disabled={busy || !chosenName} onClick={() => void decide('grant')}>
                             Approve and remove details
                           </Button>
                         )}
