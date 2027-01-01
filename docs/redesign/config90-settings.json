@@ -1,0 +1,878 @@
+{
+  "ACCESS_INVITE_HASH_KEY": {
+    "invalid": "Required when enforced; optional deployed length check",
+    "missing": "Empty; invitation enforcement rejects"
+  },
+  "ADMIN_API_ORIGIN": {
+    "invalid": "Next configuration/Docker validates HTTPS origin; invalid values fail build; no provider connectivity check",
+    "missing": "No proxy; /backend builds refuse missing destination"
+  },
+  "ADMIN_PORT": {
+    "invalid": "Workflow supplies explicit ports; test launcher interprets strings, no production config or boot validation",
+    "missing": "3002 in browser test launcher"
+  },
+  "ALLOW_IN_MEMORY_AUTH_FALLBACK": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false"
+  },
+  "ALLOW_SIMULATED_NOTIFICATIONS": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false"
+  },
+  "ANALYTICS_ENABLED": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false"
+  },
+  "ANALYTICS_HASH_KEY": {
+    "invalid": "Required 32+ chars when enabled",
+    "missing": "Empty"
+  },
+  "ANALYTICS_RETENTION_DAYS": {
+    "invalid": "1\u20133650 checked",
+    "missing": "395 days"
+  },
+  "ANDROID_HOME": {
+    "invalid": "Builder fails if SDK absent/unusable; CI preflight checks tools before native builds",
+    "missing": "ANDROID_HOME preferred then ANDROID_SDK_ROOT; standard local SDK discovery in preflight"
+  },
+  "ANDROID_SDK_ROOT": {
+    "invalid": "Builder fails if SDK absent/unusable; CI preflight checks tools before native builds",
+    "missing": "ANDROID_HOME preferred then ANDROID_SDK_ROOT; standard local SDK discovery in preflight"
+  },
+  "ANDROID_USER_HOME": {
+    "invalid": "CI supplies isolated directory; filesystem failures on use; no API check",
+    "missing": "Android tool default user directory"
+  },
+  "API_BASE": {
+    "invalid": "URL used by fixture request; no startup validation; workflow supplies same loopback origin",
+    "missing": "http://127.0.0.1:3010 in synthetic fixture seeder"
+  },
+  "API_BASE_URL": {
+    "invalid": "Runtime client creation rejects invalid endpoint; release requires usable HTTPS; placeholder CI compile is not runtime acceptance",
+    "missing": "http://10.0.2.2:3000 on mobile; CI explicitly supplies reserved placeholder"
+  },
+  "API_DOCS_ENABLED": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "always on in development/test; off elsewhere"
+  },
+  "API_IMAGE": {
+    "invalid": "deploy.sh demands immutable digest",
+    "missing": "None"
+  },
+  "API_PORT": {
+    "invalid": "Workflow supplies explicit ports; test launcher interprets strings, no production config or boot validation",
+    "missing": "3000 in browser test launcher"
+  },
+  "AUTH_ACCESS_INVITES_ENFORCED": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false"
+  },
+  "AUTH_ADMIN_MFA_ENFORCED": {
+    "invalid": "Boolean boot check; false prohibited by real-family gate; missing staging setting does not require unenrolled admins to enroll",
+    "missing": "true; privilege enforcement requires production or enrolled factor"
+  },
+  "AUTH_DEV_LOGIN_ENABLED": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false"
+  },
+  "AUTH_EMAIL_PILOT_ALLOWLIST": {
+    "invalid": "No boot syntax validation; ignored while OPEN=true",
+    "missing": "Empty list; existing identities still handled by policy"
+  },
+  "AUTH_EMAIL_PILOT_ENABLED": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false"
+  },
+  "AUTH_EMAIL_PILOT_OPEN": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false"
+  },
+  "AWS_ACCESS_KEY_ID": {
+    "invalid": "SDK resolves on use; no app boot schema",
+    "missing": "SDK credential chain"
+  },
+  "AWS_SECRET_ACCESS_KEY": {
+    "invalid": "SDK resolves on use; no app boot schema",
+    "missing": "SDK credential chain"
+  },
+  "AWS_SESSION_TOKEN": {
+    "invalid": "SDK resolves on use",
+    "missing": "No session token"
+  },
+  "BIRTHDAY_NOTIFICATIONS_ENABLED": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false"
+  },
+  "CALENDAR_REMINDER_EDGES_ENABLED": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false"
+  },
+  "CHAT_AUTH_RECHECK_SECONDS": {
+    "invalid": "5\u201360 checked",
+    "missing": "10 seconds"
+  },
+  "CHAT_BREAK_GLASS_ENABLED": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false"
+  },
+  "CHAT_CALLS_ENABLED": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false"
+  },
+  "CHAT_CALL_PARTICIPANT_LIMIT": {
+    "invalid": "No boot validation; use-time integer range 2\u201350 checked; default 6 unchanged",
+    "missing": "6"
+  },
+  "CHAT_DEGRADED_POLL_SECONDS": {
+    "invalid": "2\u201330 checked",
+    "missing": "5 seconds"
+  },
+  "CHAT_INLINE_ATTACHMENTS_ENABLED": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "true"
+  },
+  "CHAT_LIVEKIT_API_KEY": {
+    "invalid": "Validated on use",
+    "missing": "Media unavailable"
+  },
+  "CHAT_LIVEKIT_API_SECRET": {
+    "invalid": "32+ characters on use",
+    "missing": "Media unavailable"
+  },
+  "CHAT_LIVEKIT_URL": {
+    "invalid": "Validated on media/revocation use, not startup",
+    "missing": "Media unavailable"
+  },
+  "CHAT_MEDIA_ENABLED": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false"
+  },
+  "CHAT_RESYNC_SECONDS": {
+    "invalid": "15\u2013600 checked",
+    "missing": "60 seconds"
+  },
+  "CHAT_SOCKET_MAX_CONNECTIONS": {
+    "invalid": "No boot validation",
+    "missing": "500; invalid values silently fall back"
+  },
+  "CLAMAV_HOST": {
+    "invalid": "Not required at boot",
+    "missing": "No daemon; uploads fail closed except allowed heuristic/test path"
+  },
+  "CLAMAV_IMAGE": {
+    "invalid": "Required digest",
+    "missing": "None"
+  },
+  "CLAMAV_PORT": {
+    "invalid": "CONFIG-90: boot rejects nonempty nondecimal or values outside 1\u201365535; valid default unchanged",
+    "missing": "3310; empty also uses 3310"
+  },
+  "COMMUNITY_POSTS_AUTO_PUBLISH": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false"
+  },
+  "COMMUNITY_REACTION_COUNTS_PUBLIC": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false"
+  },
+  "COMMUNITY_REACTION_TYPE": {
+    "invalid": "Known enum checked",
+    "missing": "like"
+  },
+  "COMMUNITY_REELS_ENABLED": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false"
+  },
+  "CONFIGURATION": {
+    "invalid": "Prefix before hyphen is mode; unknown non-debug values run strict preview rejection, not an enum check",
+    "missing": "release for iOS preview guard when FLUTTER_BUILD_MODE absent"
+  },
+  "CORS_ORIGINS": {
+    "invalid": "Malformed origin syntax rejected; missing accepted",
+    "missing": "No deployed browser origins; local defaults otherwise"
+  },
+  "DART_DEFINES": {
+    "invalid": "Native preview guard checks target and decoded defines; malformed base64 rejected in non-debug; missing target left to Flutter",
+    "missing": "Empty"
+  },
+  "DATABASE_URL": {
+    "invalid": "Scheme checked; connectivity/TLS checked during database init",
+    "missing": "Use discrete DB fields"
+  },
+  "DB_HOST": {
+    "invalid": "Required as part of deployed discrete configuration",
+    "missing": "127.0.0.1; Windows may discover WSL address"
+  },
+  "DB_NAME": {
+    "invalid": "Required for discrete deployed DB; URL database overrides it for SQL but not chat/rate-limit namespaces",
+    "missing": "DB: kashyap_db; chat: URL path then kashyap_db; rate limits: URL path then kashyap-<NODE_ENV>"
+  },
+  "DB_PASSWORD": {
+    "invalid": "Required as part of deployed discrete configuration",
+    "missing": "Development fixture password (not reproduced)"
+  },
+  "DB_POOL_MAX": {
+    "invalid": "2\u2013100 checked; empty accepted",
+    "missing": "20, plus lazy journal up to 2"
+  },
+  "DB_PORT": {
+    "invalid": "API boot rejects nonempty nondecimal/out-of-range value (1\u201365535); fixture scripts use Number on supplied value; URL port overrides discrete SQL connection field",
+    "missing": "API 5434 (also empty); workflow fixture/seeder scripts 5432; Compose explicitly 5432"
+  },
+  "DB_SSL_CA_FILE": {
+    "invalid": "Checked at DB initialization; required by REAL_PRODUCTION",
+    "missing": "No explicit verified TLS option"
+  },
+  "DB_USER": {
+    "invalid": "Required as part of deployed discrete configuration",
+    "missing": "Development fixture role"
+  },
+  "EMAIL_API_KEY": {
+    "invalid": "Provider checks on send",
+    "missing": "Brevo operations unavailable"
+  },
+  "EMAIL_GATEWAY_URL": {
+    "invalid": "Checked on dispatch, not globally at boot",
+    "missing": "No gateway; unavailable unless simulated locally"
+  },
+  "EMAIL_OTP_HASH_KEY": {
+    "invalid": "Optional length checked deployed; email service checks when enabled",
+    "missing": "Empty; email service rejects inadequate key"
+  },
+  "EMAIL_PROVIDER": {
+    "invalid": "NEW: unknown selector rejected at boot; capture deployed still selects Brevo",
+    "missing": "brevo; empty also Brevo"
+  },
+  "EMAIL_SENDER": {
+    "invalid": "Provider mailbox validation on send (Resend); Brevo checks presence",
+    "missing": "Provider unavailable"
+  },
+  "ENABLE_CHAT_CALL_SIGNALING": {
+    "invalid": "Build permits require server capability too; Dart invalid boolean falls back default; preview builder uses exact false for reels opt-out",
+    "missing": "App compile defaults true; internal preview calls false, reels true unless opt-out"
+  },
+  "ENABLE_COMMUNITY_REELS": {
+    "invalid": "Build permits require server capability too; Dart invalid boolean falls back default; preview builder uses exact false for reels opt-out",
+    "missing": "App compile defaults true; internal preview calls false, reels true unless opt-out"
+  },
+  "ENABLE_DEV_FULL_STACK": {
+    "invalid": "Native non-debug builds reject enabled or valueless guarded defines; malformed base64 rejected; debug-only preview UI",
+    "missing": "false / no full-stack runtime reader; both reserved preview guard names"
+  },
+  "ENABLE_DEV_PREVIEW": {
+    "invalid": "Native non-debug builds reject enabled or valueless guarded defines; malformed base64 rejected; debug-only preview UI",
+    "missing": "false / no full-stack runtime reader; both reserved preview guard names"
+  },
+  "ENABLE_EMAIL_PILOT": {
+    "invalid": "Dart compile-time boolean: malformed/missing falls back false; no server startup check",
+    "missing": "false; internal preview explicitly true"
+  },
+  "FAMILIES_CONNECT_ENABLED": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false"
+  },
+  "FAMILIES_START_ENABLED": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false"
+  },
+  "FAMILY_BRANCHES_ENABLED": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false"
+  },
+  "FAMILY_CODE_JOIN_ENABLED": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false"
+  },
+  "FAMILY_CODE_TREE_HIDE_MINORS": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false"
+  },
+  "FAMILY_DISTANT_JOIN_ENABLED": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false"
+  },
+  "FAMILY_SEVERAL_ENABLED": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false"
+  },
+  "FCM_SERVICE_ACCOUNT_JSON": {
+    "invalid": "Provider parses on delivery; not checked at boot",
+    "missing": "Provider unconfigured"
+  },
+  "FIREBASE_API_KEY": {
+    "invalid": "Missing/incomplete setup unavailable on use; preview builder validates all four together and Android app/sender shape",
+    "missing": "Empty; no usable mobile Firebase setup"
+  },
+  "FIREBASE_APP_ID": {
+    "invalid": "Missing/incomplete setup unavailable on use; preview builder validates all four together and Android app/sender shape",
+    "missing": "Empty; no usable mobile Firebase setup"
+  },
+  "FIREBASE_MESSAGING_SENDER_ID": {
+    "invalid": "Missing/incomplete setup unavailable on use; preview builder validates all four together and Android app/sender shape",
+    "missing": "Empty; no usable mobile Firebase setup"
+  },
+  "FIREBASE_PROJECT_ID": {
+    "invalid": "Missing/incomplete setup unavailable on use; preview builder validates all four together and Android app/sender shape",
+    "missing": "Empty; no usable mobile Firebase setup"
+  },
+  "FLUTTER_BUILD_MODE": {
+    "invalid": "Only debug skips preview rejection; no enum validation",
+    "missing": "CONFIGURATION prefix, then release"
+  },
+  "FLUTTER_RESULT": {
+    "invalid": "CI result aggregator accepts success/skipped as coded; absent/failure rejects final result; no application reader",
+    "missing": "Empty"
+  },
+  "FLUTTER_TARGET": {
+    "invalid": "Native preview guard checks target and decoded defines; malformed base64 rejected in non-debug; missing target left to Flutter",
+    "missing": "Empty"
+  },
+  "GITHUB_ACTIONS": {
+    "invalid": "Provenance tools check missing/stale checkout and event data; no API startup check; only exact true means CI in preflight",
+    "missing": "Runner supplies run ID, SHA, event path and true; local fallbacks vary by evidence/planner tool"
+  },
+  "GITHUB_ENV": {
+    "invalid": "Missing path fails shell write; malformed file fails runner consumption; no API startup check",
+    "missing": "Runner supplies environment/output command-file path"
+  },
+  "GITHUB_EVENT_PATH": {
+    "invalid": "Provenance tools check missing/stale checkout and event data; no API startup check; only exact true means CI in preflight",
+    "missing": "Runner supplies run ID, SHA, event path and true; local fallbacks vary by evidence/planner tool"
+  },
+  "GITHUB_OUTPUT": {
+    "invalid": "Missing path fails shell write; malformed file fails runner consumption; no API startup check",
+    "missing": "Runner supplies environment/output command-file path"
+  },
+  "GITHUB_RUN_ID": {
+    "invalid": "Provenance tools check missing/stale checkout and event data; no API startup check; only exact true means CI in preflight",
+    "missing": "Runner supplies run ID, SHA, event path and true; local fallbacks vary by evidence/planner tool"
+  },
+  "GITHUB_RUN_NUMBER": {
+    "invalid": "Converted/used by build; invalid value fails build, no API validation",
+    "missing": "1 for internal preview version code"
+  },
+  "GITHUB_SHA": {
+    "invalid": "Provenance tools check missing/stale checkout and event data; no API startup check; only exact true means CI in preflight",
+    "missing": "Runner supplies run ID, SHA, event path and true; local fallbacks vary by evidence/planner tool"
+  },
+  "GITHUB_WORKSPACE": {
+    "invalid": "Used for build outputs/tool homes; absent or invalid may fail filesystem/command, no API validation",
+    "missing": "Runner/OS supplies checkout, temporary and home directory"
+  },
+  "GRADLE_OPTS": {
+    "invalid": "CI explicitly supplies runner settings; malformed JVM options fail Gradle, no API check",
+    "missing": "JVM/Gradle defaults plus committed project properties"
+  },
+  "HOME": {
+    "invalid": "Used for build outputs/tool homes; absent or invalid may fail filesystem/command, no API validation",
+    "missing": "Runner/OS supplies checkout, temporary and home directory"
+  },
+  "IMPORT_CONTACTS_ENCRYPTION_ACTIVE_KEY_ID": {
+    "invalid": "Checked on contact use",
+    "missing": "Unavailable when ring selected without matching active ID"
+  },
+  "IMPORT_CONTACTS_ENCRYPTION_KEY": {
+    "invalid": "Canonical base64 key on use; cannot equal MFA key",
+    "missing": "Contact operations unavailable"
+  },
+  "IMPORT_CONTACTS_ENCRYPTION_KEYS_JSON": {
+    "invalid": "Parsed and checked on contact use",
+    "missing": "Use legacy key path"
+  },
+  "IMPORT_PROMOTION_ENABLED": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false"
+  },
+  "INVITE_DOWNLOAD_URL": {
+    "invalid": "URI filtering on use; no release build refusal for absence",
+    "missing": "Empty; download link unavailable"
+  },
+  "JOIN_LINK_HOST": {
+    "invalid": "API host-pattern validation at boot; real gate refuses test/reserved host; Android does not validate hostname",
+    "missing": "API and Android: kashyap-staging-admin.vercel.app"
+  },
+  "JWT_SECRET": {
+    "invalid": "Required 32+ characters deployed",
+    "missing": "Known local-only fallback outside production; deployed boot requires secret"
+  },
+  "KASHYAP_ANDROID_APPLICATION_ID": {
+    "invalid": "Release task refuses missing/invalid/example ID; preview additionally requires .preview suffix",
+    "missing": "Environment then ignored local signing properties; debug uses development ID"
+  },
+  "KASHYAP_ANDROID_KEY_ALIAS": {
+    "invalid": "Release task refuses incomplete inputs/debug identity; preview verifies absolute existing keystore and approved certificate; passwords fail signing on use",
+    "missing": "Environment then ignored local signing properties; none otherwise"
+  },
+  "KASHYAP_ANDROID_KEY_PASSWORD": {
+    "invalid": "Release task refuses incomplete inputs/debug identity; preview verifies absolute existing keystore and approved certificate; passwords fail signing on use",
+    "missing": "Environment then ignored local signing properties; none otherwise"
+  },
+  "KASHYAP_ANDROID_STORE_FILE": {
+    "invalid": "Release task refuses incomplete inputs/debug identity; preview verifies absolute existing keystore and approved certificate; passwords fail signing on use",
+    "missing": "Environment then ignored local signing properties; none otherwise"
+  },
+  "KASHYAP_ANDROID_STORE_PASSWORD": {
+    "invalid": "Release task refuses incomplete inputs/debug identity; preview verifies absolute existing keystore and approved certificate; passwords fail signing on use",
+    "missing": "Environment then ignored local signing properties; none otherwise"
+  },
+  "KASHYAP_DEV_PREVIEW": {
+    "invalid": "Gradle enables only exact true; release guards reject debug preview/USB use; no API involvement",
+    "missing": "false"
+  },
+  "KASHYAP_DISPOSABLE_RESTORE": {
+    "invalid": "Explicit true required by destructive synthetic acceptance tooling; absence/malformed refuses tool, never API startup",
+    "missing": "false"
+  },
+  "KASHYAP_DISPOSABLE_SEARCH_SCALE": {
+    "invalid": "Explicit true required by destructive synthetic acceptance tooling; absence/malformed refuses tool, never API startup",
+    "missing": "false"
+  },
+  "KASHYAP_INTERNAL_PREVIEW": {
+    "invalid": "Gradle enables only exact true; release guards reject debug preview/USB use; no API involvement",
+    "missing": "false"
+  },
+  "KASHYAP_PREVIEW_APPROVED": {
+    "invalid": "Internal preview validate requires exact true; missing/typo/malformed refuses build",
+    "missing": "No approval"
+  },
+  "KASHYAP_PREVIEW_CERT_SHA256": {
+    "invalid": "Build requires 64 hex characters and signing certificate equality; fails before publishing artifact",
+    "missing": "Empty"
+  },
+  "KASHYAP_PREVIEW_EMAIL_ONLY": {
+    "invalid": "Internal preview validate requires exact true; missing/typo/malformed refuses build",
+    "missing": "No approval"
+  },
+  "KASHYAP_PREVIEW_FIREBASE_ANDROID_APP_ID": {
+    "invalid": "Any supplied requires complete whitespace-free set; sender numeric and app ID must match; provider/project truth checked only on device",
+    "missing": "Empty; all absent accepted unless push required"
+  },
+  "KASHYAP_PREVIEW_FIREBASE_API_KEY": {
+    "invalid": "Any supplied requires complete whitespace-free set; sender numeric and app ID must match; provider/project truth checked only on device",
+    "missing": "Empty; all absent accepted unless push required"
+  },
+  "KASHYAP_PREVIEW_FIREBASE_MESSAGING_SENDER_ID": {
+    "invalid": "Any supplied requires complete whitespace-free set; sender numeric and app ID must match; provider/project truth checked only on device",
+    "missing": "Empty; all absent accepted unless push required"
+  },
+  "KASHYAP_PREVIEW_FIREBASE_PROJECT_ID": {
+    "invalid": "Any supplied requires complete whitespace-free set; sender numeric and app ID must match; provider/project truth checked only on device",
+    "missing": "Empty; all absent accepted unless push required"
+  },
+  "KASHYAP_PREVIEW_PUSH_REQUIRED": {
+    "invalid": "Only exact true requires Firebase variables; malformed/misspelled value can skip push acceptance; propose enum validation",
+    "missing": "false"
+  },
+  "KASHYAP_PREVIEW_REELS_ENABLED": {
+    "invalid": "Malformed values permit by default; server reels flag remains off; propose enum validation, keep default",
+    "missing": "true permit unless explicitly false"
+  },
+  "KASHYAP_RESTORE_CONTAINER": {
+    "invalid": "CI supplies disposable named restore target; verification script requires its disposable guard; no API startup check",
+    "missing": "No supplied container"
+  },
+  "KASHYAP_SOURCE_HEAD_SHA": {
+    "invalid": "Checkout/evidence/preflight scripts validate source provenance; not a runtime safety switch",
+    "missing": "Unset; some evidence tools permit empty locally, CI supplies selected source SHA"
+  },
+  "KASHYAP_STAGING_API_URL": {
+    "invalid": "Preview validate refuses absent/insecure/reserved/malformed/non-origin address, then checks readiness with 90-second timeout",
+    "missing": "Empty"
+  },
+  "KASHYAP_USB_TEST": {
+    "invalid": "Gradle enables only exact true; release guards reject debug preview/USB use; no API involvement",
+    "missing": "false"
+  },
+  "KASHYAP_USB_TEST_PERSON": {
+    "invalid": "If nonempty requires 2\u201312 lowercase letters at Gradle configuration; debug identity only",
+    "missing": "Empty"
+  },
+  "MALWARE_SCAN_DEV_HEURISTIC_ONLY": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false"
+  },
+  "MEDIA_ACCESS_KEY": {
+    "invalid": "Setup service requires both",
+    "missing": "None"
+  },
+  "MEDIA_HMAC_SECRET": {
+    "invalid": "Optional length checked; production media secret consumer validates",
+    "missing": "Local/staging fixture fallback; production missing throws"
+  },
+  "MEDIA_LEGACY_LOCATION_PREFIX": {
+    "invalid": "Rejected without legacy root on storage init",
+    "missing": "Legacy root when root configured"
+  },
+  "MEDIA_LEGACY_STORAGE_PATH": {
+    "invalid": "Mount and absolute-prefix rules checked by storage init",
+    "missing": "No legacy source"
+  },
+  "MEDIA_REQUIRE_BUCKET_VERSIONING": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false"
+  },
+  "MEDIA_S3_BUCKET": {
+    "invalid": "Required by S3 backend on init",
+    "missing": "Missing; S3 initialization fails"
+  },
+  "MEDIA_S3_ENDPOINT": {
+    "invalid": "Custom HTTPS required deployed; checked on init",
+    "missing": "AWS SDK default endpoint"
+  },
+  "MEDIA_S3_FORCE_PATH_STYLE": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false"
+  },
+  "MEDIA_S3_REGION": {
+    "invalid": "No boot region validation",
+    "missing": "us-east-1"
+  },
+  "MEDIA_SECRET_KEY": {
+    "invalid": "Setup service requires both",
+    "missing": "None"
+  },
+  "MEDIA_STORAGE_BACKEND": {
+    "invalid": "Initializer rejects unknown selectors and deployed non-S3; corrects stale CONFIG-65 description",
+    "missing": "local; staging/production refuse local"
+  },
+  "MFA_ENCRYPTION_KEY": {
+    "invalid": "Generic length at boot; canonical base64 checked on use",
+    "missing": "Known development key outside production; production use fails"
+  },
+  "MINIO_IMAGE": {
+    "invalid": "Required digests",
+    "missing": "None"
+  },
+  "MINIO_MC_IMAGE": {
+    "invalid": "Required digests",
+    "missing": "None"
+  },
+  "MINIO_ROOT_PASSWORD": {
+    "invalid": "Compose requires both",
+    "missing": "None"
+  },
+  "MINIO_ROOT_USER": {
+    "invalid": "Compose requires both",
+    "missing": "None"
+  },
+  "MIN_AGE_ENFORCEMENT_ENABLED": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false"
+  },
+  "MIN_AGE_YEARS": {
+    "invalid": "13\u201321 checked",
+    "missing": "16"
+  },
+  "MIN_APP_VERSION": {
+    "invalid": "Bad semantic version rejected",
+    "missing": "0.0.0, no forced update"
+  },
+  "NEXT_PUBLIC_API_URL": {
+    "invalid": "Next rejects /backend without ADMIN_API_ORIGIN; Docker rejects insecure direct hosted URL; other Next direct values are not uniformly validated",
+    "missing": "http://127.0.0.1:3000; Docker default /backend"
+  },
+  "NEXT_PUBLIC_E2E_HOOKS": {
+    "invalid": "Only exact true enables outside development; no build refusal",
+    "missing": "false; helper also exposed in development"
+  },
+  "NEXT_PUBLIC_ENABLE_EMAIL_PILOT": {
+    "invalid": "Only exact true enables UI; malformed value silently disables; no API boot check",
+    "missing": "false in compiled admin login"
+  },
+  "NEXT_PUBLIC_SOCKET_ORIGIN": {
+    "invalid": "No required build check; CSP filters unparsable origins, connection fails on use",
+    "missing": "HTTP API base; with /backend this is not a usable socket origin"
+  },
+  "NODE_ENV": {
+    "invalid": "API boot enum development/test/staging/production; no single global default across readers",
+    "missing": "API typed config development; raw readers see absent; Next assigns its own build/runtime mode; API Docker production"
+  },
+  "NODE_EXTRA_CA_CERTS": {
+    "invalid": "Node loads at process launch, not app schema",
+    "missing": "Node built-in roots"
+  },
+  "NOTIFICATION_BACKLOG_INTERVAL_MS": {
+    "invalid": "0\u20135000 checked",
+    "missing": "250 ms"
+  },
+  "NOTIFICATION_IDLE_INTERVAL_MS": {
+    "invalid": "1000\u201360000 checked",
+    "missing": "5000 ms"
+  },
+  "PLAN_RESULT": {
+    "invalid": "CI result aggregator accepts success/skipped as coded; absent/failure rejects final result; no application reader",
+    "missing": "Empty"
+  },
+  "PORT": {
+    "invalid": "Bad value rejected",
+    "missing": "3000"
+  },
+  "POSTGRES_DB": {
+    "invalid": "Postgres image checks required credentials on initial database creation; not API startup validation",
+    "missing": "Compose/CI supply fixture DB/user and managed or fictional password; image defaults otherwise"
+  },
+  "POSTGRES_IMAGE": {
+    "invalid": "Required digest",
+    "missing": "None"
+  },
+  "POSTGRES_PASSWORD": {
+    "invalid": "Postgres image checks required credentials on initial database creation; not API startup validation",
+    "missing": "Compose/CI supply fixture DB/user and managed or fictional password; image defaults otherwise"
+  },
+  "POSTGRES_USER": {
+    "invalid": "Postgres image checks required credentials on initial database creation; not API startup validation",
+    "missing": "Compose/CI supply fixture DB/user and managed or fictional password; image defaults otherwise"
+  },
+  "PREVIEW_KEYSTORE_BASE64": {
+    "invalid": "Workflow requires nonempty input before decoding into ephemeral signing file; invalid encoding/signature fails build; never read here",
+    "missing": "Empty GitHub secret expansion"
+  },
+  "PREVIEW_KEY_ALIAS": {
+    "invalid": "Mapped to KASHYAP_ANDROID_*; missing rejected by build, wrong credentials by signing; no API startup check",
+    "missing": "Empty GitHub secret expansion"
+  },
+  "PREVIEW_KEY_PASSWORD": {
+    "invalid": "Mapped to KASHYAP_ANDROID_*; missing rejected by build, wrong credentials by signing; no API startup check",
+    "missing": "Empty GitHub secret expansion"
+  },
+  "PREVIEW_STORE_PASSWORD": {
+    "invalid": "Mapped to KASHYAP_ANDROID_*; missing rejected by build, wrong credentials by signing; no API startup check",
+    "missing": "Empty GitHub secret expansion"
+  },
+  "PUBLIC_HELP_EMAIL": {
+    "invalid": "API boot rejects invalid nonempty mailbox; admin separately filters invalid mailbox, no build refusal",
+    "missing": "API null; admin public pages show unavailable contact"
+  },
+  "PUSH_BATCH_SIZE": {
+    "invalid": "1\u2013500 checked",
+    "missing": "500"
+  },
+  "PUSH_GATEWAY_URL": {
+    "invalid": "Checked on dispatch; deployed legacy push rejected",
+    "missing": "No gateway; unavailable unless simulated locally"
+  },
+  "PUSH_MAX_PARALLEL_BATCHES": {
+    "invalid": "1\u201316 checked",
+    "missing": "1 when pool max \u22644, otherwise 4"
+  },
+  "PUSH_PROVIDER": {
+    "invalid": "CONFIG-90: boot accepts only unset/empty, fcm or gateway; deployed gateway still refuses sends on use",
+    "missing": "No FCM; legacy development path; deployed delivery fails"
+  },
+  "PUSH_TOKEN_ACTIVE_KEY_ID": {
+    "invalid": "Validated only on token operations",
+    "missing": "Token protection unavailable"
+  },
+  "PUSH_TOKEN_KEYS_JSON": {
+    "invalid": "Validated only on token operations",
+    "missing": "Empty keyring; token operations fail"
+  },
+  "QR_JOIN_ENABLED": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "true in explicit development/test, otherwise false; invitations must also be on"
+  },
+  "R15_RULES_ONLY": {
+    "invalid": "Only true suppresses webServer; test tooling, no app startup validation",
+    "missing": "false; Playwright starts admin web server"
+  },
+  "REAL_PRODUCTION": {
+    "invalid": "Boot rejects malformed boolean; true applies complete GUARD-70 settings checks, not provider connectivity",
+    "missing": "false; pilot policy with deployed warning"
+  },
+  "REDIS_HOST": {
+    "invalid": "No host syntax or remote-TLS check for discrete path",
+    "missing": "127.0.0.1"
+  },
+  "REDIS_IMAGE": {
+    "invalid": "Required digest",
+    "missing": "None"
+  },
+  "REDIS_KEY_PREFIX": {
+    "invalid": "Boot checks supplied 1\u201364 character syntax; real gate requires explicit non-test prefix; does not namespace legacy chat/OTP keys",
+    "missing": "DB_NAME, URL path, then kashyap-<NODE_ENV>"
+  },
+  "REDIS_PASSWORD": {
+    "invalid": "No secret-strength check; connection checked on init",
+    "missing": "No password"
+  },
+  "REDIS_PORT": {
+    "invalid": "NEW: nonempty value 1\u201365535 checked",
+    "missing": "6379; empty also uses default"
+  },
+  "REDIS_URL": {
+    "invalid": "URL scheme and remote deployed TLS checked",
+    "missing": "Use host/port/password"
+  },
+  "RELATIVE_INVITES_ENABLED": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false"
+  },
+  "RENDER_SERVICE_NAME": {
+    "invalid": "Compared to one fixed test name",
+    "missing": "No exception"
+  },
+  "REPORT_QUOTA_PER_HOUR": {
+    "invalid": "No boot validation",
+    "missing": "20; invalid values silently fall back"
+  },
+  "RESEND_API_KEY": {
+    "invalid": "Provider checks on send",
+    "missing": "Resend operations unavailable"
+  },
+  "RETENTION_PURGE_ENABLED": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false"
+  },
+  "RL_CHAT_GROUPS_LIMIT": {
+    "invalid": "Integer range checked at boot; missing accepted",
+    "missing": "20"
+  },
+  "RL_CHAT_GROUPS_WINDOW_SECONDS": {
+    "invalid": "Integer range checked at boot; missing accepted",
+    "missing": "3600"
+  },
+  "RL_CHAT_MESSAGES_LIMIT": {
+    "invalid": "Integer range checked at boot; missing accepted",
+    "missing": "60"
+  },
+  "RL_CHAT_MESSAGES_WINDOW_SECONDS": {
+    "invalid": "Integer range checked at boot; missing accepted",
+    "missing": "60"
+  },
+  "RL_CHAT_SIGNALS_LIMIT": {
+    "invalid": "Integer range checked at boot; missing accepted",
+    "missing": "3600"
+  },
+  "RL_CHAT_SIGNALS_WINDOW_SECONDS": {
+    "invalid": "Integer range checked at boot; missing accepted",
+    "missing": "60"
+  },
+  "RL_CHAT_SOCKETS_LIMIT": {
+    "invalid": "1\u2013500 checked at boot",
+    "missing": "50"
+  },
+  "RL_COMMENTS_LIMIT": {
+    "invalid": "Integer range checked at boot; missing accepted",
+    "missing": "120"
+  },
+  "RL_COMMENTS_WINDOW_SECONDS": {
+    "invalid": "Integer range checked at boot; missing accepted",
+    "missing": "3600"
+  },
+  "RL_INVITES_LIMIT": {
+    "invalid": "Integer range checked at boot; missing accepted",
+    "missing": "400"
+  },
+  "RL_INVITES_WINDOW_SECONDS": {
+    "invalid": "Integer range checked at boot; missing accepted",
+    "missing": "3600"
+  },
+  "RL_POSTS_LIMIT": {
+    "invalid": "Integer range checked at boot; missing accepted",
+    "missing": "120"
+  },
+  "RL_POSTS_WINDOW_SECONDS": {
+    "invalid": "Integer range checked at boot; missing accepted",
+    "missing": "3600"
+  },
+  "RL_UPLOADS_LIMIT": {
+    "invalid": "Integer range checked at boot; missing accepted",
+    "missing": "600"
+  },
+  "RL_UPLOADS_WINDOW_SECONDS": {
+    "invalid": "Integer range checked at boot; missing accepted",
+    "missing": "3600"
+  },
+  "ROLE": {
+    "invalid": "Enum checked",
+    "missing": "all; worker entrypoint supplies worker"
+  },
+  "RUNNER_TEMP": {
+    "invalid": "Used for build outputs/tool homes; absent or invalid may fail filesystem/command, no API validation",
+    "missing": "Runner/OS supplies checkout, temporary and home directory"
+  },
+  "RUN_IMAGE_WORKER": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false in tests; workers run outside tests when ROLE permits"
+  },
+  "RUN_LEGACY_MEDIA_WORKER": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false in tests; workers run outside tests when ROLE permits"
+  },
+  "RUN_ORPHAN_WORKER": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false in tests; workers run outside tests when ROLE permits"
+  },
+  "RUN_S3_ACCEPTANCE": {
+    "invalid": "Exact true enables synthetic integration lane; no application source reader; workflow-only test gate",
+    "missing": "false in integration test harness"
+  },
+  "SEED_ADMINS": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false"
+  },
+  "SEED_REFERENCE_BRANCHES": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "off deployed; on locally when seeding admins or the database has no branches/people"
+  },
+  "SHRADDHA_REMINDERS_ENABLED": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false"
+  },
+  "SIMULATE_SCANNER_FAILURE": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false"
+  },
+  "SPARROW_SMS_IDENTITY": {
+    "invalid": "No boot validation",
+    "missing": "Kashyap"
+  },
+  "SPARROW_SMS_TOKEN": {
+    "invalid": "Required by deployed SMS adapter unless email pilot selects bypass",
+    "missing": "Real SMS unavailable"
+  },
+  "STAGING_ADMIN_URL": {
+    "invalid": "Compose requires it",
+    "missing": "None"
+  },
+  "STAGING_DATA_ROOT": {
+    "invalid": "Compose requires it; backup script bounds it to its approved path",
+    "missing": "None"
+  },
+  "STAGING_SECRET_ROOT": {
+    "invalid": "Compose requires it",
+    "missing": "None"
+  },
+  "STORAGE_PATH": {
+    "invalid": "Local backend initialization",
+    "missing": "storage/uploads under working directory"
+  },
+  "THROTTLE_LIMIT": {
+    "invalid": "1\u20131000000 checked",
+    "missing": "300; 1000000 in test"
+  },
+  "THROTTLE_TTL_MS": {
+    "invalid": "1000\u20133600000 checked",
+    "missing": "60000 ms"
+  },
+  "TRUST_PROXY": {
+    "invalid": "Bad value rejected",
+    "missing": "false"
+  },
+  "TYPESCRIPT_RESULT": {
+    "invalid": "CI result aggregator accepts success/skipped as coded; absent/failure rejects final result; no application reader",
+    "missing": "Empty"
+  },
+  "USE_PG_MEM": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false"
+  },
+  "USE_REAL_POSTGRES": {
+    "invalid": "Boolean boot check; makes a missing migration folder fatal outside production; production already refuses, staging otherwise only warns",
+    "missing": "false; does not select the database engine"
+  },
+  "USE_SPARROW_SMS": {
+    "invalid": "Missing accepted; malformed true/false rejected at boot; key-name typos ignored",
+    "missing": "false"
+  }
+}

@@ -53,7 +53,10 @@ const schema = z.object({
   // Legacy readers use their existing defaults for an absent or empty port.
   DB_PORT: z.union([z.literal(''), int(1, 65535)]).optional(),
   REDIS_PORT: z.union([z.literal(''), int(1, 65535)]).optional(),
+  CLAMAV_PORT: z.union([z.literal(''), int(1, 65535)]).optional(),
   EMAIL_PROVIDER: z.enum(['', 'brevo', 'resend', 'capture']).optional(),
+  // Unset/empty and gateway retain the legacy development delivery path.
+  PUSH_PROVIDER: z.enum(['', 'fcm', 'gateway']).optional(),
   TRUST_PROXY: z.string().optional().refine(v => v === undefined || v === 'false' || /^[0-5]$/.test(v),
     'must be false or a hop count from 0 to 5'),
   CORS_ORIGINS: z.string().optional().refine(v => v === undefined || v.split(',').map(s => s.trim()).filter(Boolean)

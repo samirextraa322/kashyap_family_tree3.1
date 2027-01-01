@@ -93,8 +93,10 @@ describe('GUARD-70 real-family settings', () => {
   it.each(rules)('refuses to start on a bad %s (%j)', (name, change) => {
     const env = changed(change);
     expect(problems(env).join('\n')).toContain(name);
-    // The same server without the switch is judged as before: none of these are new refusals.
-    if (name !== 'MIN_APP_VERSION') expect(problems({ ...env, REAL_PRODUCTION: 'false' })).toEqual([]);
+    // CONFIG-90 validates supplied scanner ports even while the real-family gate is off.
+    const pilotProblems = problems({ ...env, REAL_PRODUCTION: 'false' });
+    if (name === 'CLAMAV_PORT') expect(pilotProblems.join('\n')).toContain('CLAMAV_PORT');
+    else if (name !== 'MIN_APP_VERSION') expect(pilotProblems).toEqual([]);
   });
 
   it('refuses the open test sign-up and the scanner that accepts without checking', () => {
