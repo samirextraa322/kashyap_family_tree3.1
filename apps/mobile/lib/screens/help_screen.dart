@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
+import '../services/review_features.dart';
 import '../theme/app_theme.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
@@ -649,6 +650,29 @@ class _HelpScreenState extends State<HelpScreen> {
   final TextEditingController _search = TextEditingController();
   final Set<String> _openIds = <String>{};
 
+  /// The help address the server gives; nothing is shown while there is none.
+  String? _email;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadEmail();
+  }
+
+  Future<void> _loadEmail() async {
+    try {
+      // Somebody who cannot sign in needs the address most.
+      final caps = _signedIn
+          ? await widget.api.capabilities()
+          : Capabilities.fromServer(
+              await widget.api.requestJson('/capabilities'));
+      final email = caps.publicHelpEmail;
+      if (mounted) setState(() => _email = email);
+    } catch (_) {
+      // The answers above stand on their own.
+    }
+  }
+
   @override
   void dispose() {
     _search.dispose();
@@ -801,6 +825,22 @@ class _HelpScreenState extends State<HelpScreen> {
           else
             for (final (group, items) in visibleGroups)
               _buildGroup(context, group, items, nepali: nepali),
+          if (_email case final email?)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  copy(
+                      ne: 'मद्दतका लागि यो इमेलमा लेख्नुहोस्:',
+                      en: 'For help, write to this email:'),
+                  style: theme.textTheme.bodyLarge,
+                ),
+                const SizedBox(height: 4),
+                SelectableText(email,
+                    key: const ValueKey('help-email'),
+                    style: theme.textTheme.bodyLarge),
+              ],
+            ),
         ],
       ),
     );

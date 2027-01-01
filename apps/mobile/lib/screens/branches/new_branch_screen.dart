@@ -8,6 +8,7 @@ import '../../services/friendly_error.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/heritage.dart';
+import '../../widgets/label_above.dart';
 import '../../widgets/look/app_icon.dart';
 import '../../widgets/look/look_parts.dart';
 import '../../widgets/look/quiet_loading.dart';
@@ -384,6 +385,8 @@ class _NewBranchScreenState extends State<NewBranchScreen> {
                                 ),
                               PersonFinder(
                                 api: widget.api,
+                                labelAbove: true,
+                                hint: copy(ne: 'नाम लेख्नुहोस्', en: 'Type a name'),
                                 label: copy(
                                   ne: 'पुर्खाको नाम लेख्नुहोस्',
                                   en: 'Type ancestor name',
@@ -451,34 +454,36 @@ class _NewBranchScreenState extends State<NewBranchScreen> {
                         ),
                       ),
                       const SizedBox(height: 10),
-                      TextField(
-                        key: const Key('new-branch-name-ne'),
-                        controller: _nameNe,
-                        enabled: !_busy,
-                        maxLength: familyBranchNameLimit,
-                        textInputAction: TextInputAction.next,
-                        decoration: InputDecoration(
-                          labelText: copy(
-                            ne: 'नाम (नेपालीमा)',
-                            en: 'Name in Nepali',
+                      LabelAbove(
+                        label: copy(ne: 'नाम (नेपालीमा)', en: 'Name in Nepali'),
+                        field: TextField(
+                          key: const Key('new-branch-name-ne'),
+                          controller: _nameNe,
+                          enabled: !_busy,
+                          maxLength: familyBranchNameLimit,
+                          textInputAction: TextInputAction.next,
+                          decoration: InputDecoration(
+                            hintText: copy(ne: 'नाम लेख्नुहोस्', en: 'Type the name'),
+                            hintMaxLines: 3,
+                            counterText: '',
                           ),
-                          counterText: '',
                         ),
                       ),
                       const SizedBox(height: 12),
-                      TextField(
-                        key: const Key('new-branch-name-en'),
-                        controller: _nameEn,
-                        enabled: !_busy,
-                        maxLength: familyBranchNameLimit,
-                        textInputAction: TextInputAction.done,
-                        textCapitalization: TextCapitalization.words,
-                        decoration: InputDecoration(
-                          labelText: copy(
-                            ne: 'नाम (अंग्रेजीमा)',
-                            en: 'Name in English',
+                      LabelAbove(
+                        label: copy(ne: 'नाम (अंग्रेजीमा)', en: 'Name in English'),
+                        field: TextField(
+                          key: const Key('new-branch-name-en'),
+                          controller: _nameEn,
+                          enabled: !_busy,
+                          maxLength: familyBranchNameLimit,
+                          textInputAction: TextInputAction.done,
+                          textCapitalization: TextCapitalization.words,
+                          decoration: InputDecoration(
+                            hintText: copy(ne: 'नाम लेख्नुहोस्', en: 'Type the name'),
+                            hintMaxLines: 3,
+                            counterText: '',
                           ),
-                          counterText: '',
                         ),
                       ),
                       if (_nameError != null) ...[
@@ -643,6 +648,8 @@ class _NewBranchScreenState extends State<NewBranchScreen> {
                     PersonFinder(
                       key: const Key('new-branch-admin-finder'),
                       api: widget.api,
+                      labelAbove: true,
+                      hint: copy(ne: 'नाम लेख्नुहोस्', en: 'Type a name'),
                       label: copy(
                         ne: 'व्यवस्थापकको नाम खोज्नुहोस्',
                         en: 'Search admin name',

@@ -7,6 +7,7 @@ import '../../services/friendly_error.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/heritage.dart';
+import '../../widgets/label_above.dart';
 import '../../widgets/look/app_icon.dart';
 import '../../widgets/look/look_parts.dart';
 import '../../widgets/look/quiet_loading.dart';
@@ -724,6 +725,8 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
                   PersonFinder(
                     key: const Key('branch-admin-finder'),
                     api: widget.api,
+                    labelAbove: true,
+                    hint: copy(ne: 'नाम लेख्नुहोस्', en: 'Type a name'),
                     label: copy(
                       ne: 'नयाँ व्यवस्थापक खोज्नुहोस्',
                       en: 'Search for an admin',
@@ -1000,24 +1003,32 @@ class _RenameDialogState extends State<_RenameDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          TextField(
-            key: const Key('branch-rename-ne'),
-            controller: _ne,
-            maxLength: familyBranchNameLimit,
-            decoration: InputDecoration(
-              labelText: copy(ne: 'नाम (नेपालीमा)', en: 'Name in Nepali'),
-              counterText: '',
+          LabelAbove(
+            label: copy(ne: 'नाम (नेपालीमा)', en: 'Name in Nepali'),
+            field: TextField(
+              key: const Key('branch-rename-ne'),
+              controller: _ne,
+              maxLength: familyBranchNameLimit,
+              decoration: InputDecoration(
+                hintText: copy(ne: 'नाम लेख्नुहोस्', en: 'Type the name'),
+                hintMaxLines: 3,
+                counterText: '',
+              ),
             ),
           ),
           const SizedBox(height: 12),
-          TextField(
-            key: const Key('branch-rename-en'),
-            controller: _en,
-            maxLength: familyBranchNameLimit,
-            textCapitalization: TextCapitalization.words,
-            decoration: InputDecoration(
-              labelText: copy(ne: 'नाम (अंग्रेजीमा)', en: 'Name in English'),
-              counterText: '',
+          LabelAbove(
+            label: copy(ne: 'नाम (अंग्रेजीमा)', en: 'Name in English'),
+            field: TextField(
+              key: const Key('branch-rename-en'),
+              controller: _en,
+              maxLength: familyBranchNameLimit,
+              textCapitalization: TextCapitalization.words,
+              decoration: InputDecoration(
+                hintText: copy(ne: 'नाम लेख्नुहोस्', en: 'Type the name'),
+                hintMaxLines: 3,
+                counterText: '',
+              ),
             ),
           ),
           if (_error != null) ...[

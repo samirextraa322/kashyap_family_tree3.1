@@ -6,6 +6,7 @@ import '../localization/launch_copy.dart';
 import '../models/person.dart';
 import '../services/friendly_error.dart';
 import '../services/genealogy_api_service.dart';
+import 'label_above.dart';
 import 'person_avatar.dart';
 import 'look/quiet_loading.dart';
 import 'look/app_icon.dart';
@@ -21,6 +22,8 @@ class PersonFinder extends StatefulWidget {
     this.enabled = true,
     this.note,
     this.clearOnTap = false,
+    this.labelAbove = false,
+    this.hint,
   });
 
   final GenealogyApiService api;
@@ -34,6 +37,10 @@ class PersonFinder extends StatefulWidget {
 
   /// Empties the box after a choice, ready for the next name.
   final bool clearOnTap;
+
+  /// Puts [label] on its own line above the box, with [hint] inside it.
+  final bool labelAbove;
+  final String? hint;
 
   @override
   State<PersonFinder> createState() => _PersonFinderState();
@@ -102,6 +109,21 @@ class _PersonFinderState extends State<PersonFinder> {
     _search();
   }
 
+  Widget _box() => TextField(
+        key: const Key('person-finder'),
+        controller: _query,
+        enabled: widget.enabled,
+        textInputAction: TextInputAction.search,
+        onChanged: _changed,
+        onSubmitted: (_) => _search(),
+        decoration: InputDecoration(
+          labelText: widget.labelAbove ? null : widget.label,
+          hintText: widget.hint,
+          hintMaxLines: widget.hint == null ? null : 3,
+          prefixIcon: const AppIcon(AppGlyph.search),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final copy = context.launchText;
@@ -110,18 +132,10 @@ class _PersonFinderState extends State<PersonFinder> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TextField(
-          key: const Key('person-finder'),
-          controller: _query,
-          enabled: widget.enabled,
-          textInputAction: TextInputAction.search,
-          onChanged: _changed,
-          onSubmitted: (_) => _search(),
-          decoration: InputDecoration(
-            labelText: widget.label,
-            prefixIcon: const AppIcon(AppGlyph.search),
-          ),
-        ),
+        if (widget.labelAbove)
+          LabelAbove(label: widget.label, field: _box())
+        else
+          _box(),
         if (_searching)
           const Padding(
             padding: EdgeInsets.only(top: 8),
