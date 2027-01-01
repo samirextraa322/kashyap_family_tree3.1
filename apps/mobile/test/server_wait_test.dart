@@ -26,6 +26,198 @@ http.Response hostPage(int status) => http.Response('<html><body>Waking up</body
     headers: {'content-type': 'text/html; charset=utf-8'});
 
 void main() {
+  for (final routing in ['no-deploy', 'no-deploy; sleeping', 'hibernate', 'hibernate-start']) {
+    for (final status in [502, 503, 504]) {
+      testWidgets('WAKE-62 write replays unchanged after $status $routing', (tester) async {
+        final requests = <http.Request>[];
+        final api = apiWith((request) async {
+          requests.add(request);
+          return requests.length <= 3
+              ? http.Response('gateway', status, headers: {'x-render-routing': routing})
+              : jsonResponse({'ready': true});
+        });
+        addTearDown(api.dispose);
+        final pending = api.requestJsonWithHeaders('/fictional-write', method: 'POST',
+            data: {'text': 'Fictional message'}, headers: {'x-fictional': 'unchanged'});
+        await tester.pump();
+        expect(requests, hasLength(1));
+        await tester.pump(const Duration(seconds: 2));
+        expect(requests, hasLength(1));
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump(const Duration(seconds: 3));
+        expect(api.serverWait.slow.value, isTrue);
+        await tester.pump(const Duration(seconds: 3));
+        expect(await pending, {'ready': true});
+        expect(requests, hasLength(4));
+        for (final request in requests.skip(1)) {
+          expect(request.bodyBytes, requests.first.bodyBytes);
+          expect(request.headers, requests.first.headers);
+          expect(request.url, requests.first.url);
+          expect(request.method, 'POST');
+        }
+      });
+    }
+  }
+
+  for (final routing in <String?>[null, '', 'other', 'prefix-no-deploy', 'NO-DEPLOY']) {
+    for (final status in [502, 503, 504, 200, 400]) {
+      testWidgets('WAKE-62 write stops at $status routing=$routing', (tester) async {
+        var calls = 0;
+        final api = apiWith((_) async {
+          calls++;
+          return http.Response('{}', status, headers: {
+            'content-type': 'text/html',
+            if (routing != null) 'x-render-routing': routing,
+          });
+        });
+        addTearDown(api.dispose);
+        final pending = api.requestJson('/fictional-write', method: 'POST');
+        if (status == 200) {
+          await pending;
+        } else {
+          await expectLater(pending, throwsA(anything));
+        }
+        await tester.pump(const Duration(seconds: 90));
+        expect(calls, 1);
+      });
+    }
+  }
+
+  for (final error in <Exception>[
+    TimeoutException('Fictional timeout'),
+    http.ClientException('Fictional lost connection'),
+    const SocketException('Fictional reset'),
+  ]) {
+    testWidgets('WAKE-62 write never replays after $error following routing proof', (tester) async {
+      var calls = 0;
+      final api = apiWith((_) async {
+        if (++calls == 1) return http.Response('', 502, headers: {'x-render-routing': 'no-deploy'});
+        throw error;
+      });
+      addTearDown(api.dispose);
+      final pending = expectLater(api.requestJson('/fictional-write', method: 'POST'), throwsA(same(error)));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 3));
+      await pending;
+      await tester.pump(const Duration(seconds: 90));
+      expect(calls, 2);
+    });
+  }
+
+  for (final status in [200, 400, 401, 500]) {
+    testWidgets('WAKE-62 routing prefix on server answer $status cannot replay a write', (tester) async {
+      final wait = ServerWait();
+      addTearDown(wait.dispose);
+      var calls = 0;
+      final response = await wait.run(() async {
+        calls++;
+        return http.Response('{}', status, headers: {'x-render-routing': 'no-deploy'});
+      }, replayUnreceived: true);
+      expect(response.statusCode, status);
+      await tester.pump(const Duration(seconds: 90));
+      expect(calls, 1);
+    });
+  }
+
+  for (final multipart in [false, true]) {
+    testWidgets('WAKE-62 non-replayable upload stays single-send multipart=$multipart', (tester) async {
+      final wait = ServerWait();
+      addTearDown(wait.dispose);
+      final http.BaseRequest request;
+      final uri = Uri.parse('https://fictional.invalid/upload');
+      if (multipart) {
+        request = http.MultipartRequest('POST', uri)
+          ..files.add(http.MultipartFile.fromBytes('photo', [1, 2, 3], filename: 'fictional.jpg'));
+      } else {
+        final streamed = http.StreamedRequest('PUT', uri);
+        streamed.sink.add([1, 2, 3]);
+        unawaited(streamed.sink.close().then<void>((_) {}));
+        request = streamed;
+      }
+      var calls = 0;
+      final client = MockClient.streaming((_, body) async {
+        calls++;
+        expect(await body.toBytes(), isNotEmpty);
+        return http.StreamedResponse(Stream.value(<int>[]), 502,
+            headers: {'x-render-routing': 'no-deploy'});
+      });
+      addTearDown(client.close);
+      final response = await wait.run(() async => http.Response.fromStream(await client.send(request)));
+      expect(response.statusCode, 502);
+      await tester.pump(const Duration(seconds: 90));
+      expect(calls, 1);
+    });
+  }
+
+  testWidgets('WAKE-62 write headers can hang over 30 seconds without a second send', (tester) async {
+    var calls = 0;
+    final reply = Completer<http.Response>();
+    final api = apiWith((_) {
+      calls++;
+      return reply.future;
+    });
+    addTearDown(api.dispose);
+    final pending = expectLater(api.requestJson('/fictional-write', method: 'POST'), throwsA(isA<TimeoutException>()));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 31));
+    expect(calls, 1);
+    expect(api.serverWait.slow.value, isTrue);
+    await tester.pump(const Duration(seconds: 49));
+    await pending;
+    reply.complete(http.Response('', 502, headers: {'x-render-routing': 'no-deploy'}));
+    await tester.pump(const Duration(seconds: 90));
+    expect(calls, 1);
+  });
+
+  testWidgets('WAKE-62 write routing retries share one 80 second deadline', (tester) async {
+    var calls = 0;
+    final api = apiWith((_) async {
+      calls++;
+      return http.Response('', 502, headers: {'x-render-routing': 'no-deploy'});
+    });
+    addTearDown(api.dispose);
+    final pending = expectLater(api.requestJson('/fictional-write', method: 'POST'), throwsA(isA<TimeoutException>()));
+    await tester.pump();
+    for (var i = 0; i < 26; i++) {
+      await tester.pump(const Duration(seconds: 3));
+    }
+    expect(calls, 27);
+    await tester.pump(const Duration(seconds: 2));
+    await pending;
+    await tester.pump(const Duration(seconds: 90));
+    expect(calls, 27);
+  });
+
+  testWidgets('WAKE-62 password sign-in succeeds after three no-deploy answers', (tester) async {
+    final bodies = <String>[];
+    final api = apiWith((request) async {
+      if (request.method != 'POST') return jsonResponse({});
+      bodies.add(request.body);
+      if (bodies.length <= 3) return http.Response('', 502, headers: {'x-render-routing': 'no-deploy'});
+      return jsonResponse({'accessToken': 'fictional-access', 'refreshToken': 'fictional-refresh'});
+    });
+    addTearDown(api.dispose);
+    var signedIn = false;
+    await tester.pumpWidget(MaterialApp(theme: AppTheme.light,
+      home: ServerWaitNotice(wait: api.serverWait, child: SignInScreen(
+        apiService: api, passwordSignIn: true, onSignedIn: () => signedIn = true))));
+    await tester.enterText(find.byKey(const Key('sign-in-email')), 'relative@example.invalid');
+    await tester.enterText(find.byKey(const Key('sign-in-password')), 'fictional password');
+    await tester.ensureVisible(find.byKey(const Key('sign-in-submit')));
+    await tester.tap(find.byKey(const Key('sign-in-submit')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('sign-in-submit')));
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(seconds: 3));
+    expect(find.text('Taking a little longer. Still trying.'), findsOneWidget);
+    expect(signedIn, isFalse);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    expect(signedIn, isTrue);
+    expect(bodies, hasLength(4));
+    expect(bodies.toSet(), hasLength(1));
+  });
+
   testWidgets('WAKE-62 reads pause after gateways until second 45', (tester) async {
     var calls = 0;
     final api = apiWith((_) async {
@@ -280,12 +472,11 @@ void main() {
   }
 
   testWidgets('WAKE-62 sign-in Back leaves a busy code request and cannot send twice', (tester) async {
-    final reply = Completer<http.Response>();
     var calls = 0;
     final api = apiWith((request) {
       if (request.method == 'POST') {
         calls++;
-        return reply.future;
+        return Future.value(http.Response('', 502, headers: {'x-render-routing': 'no-deploy'}));
       }
       return Future.value(jsonResponse({}));
     });
@@ -306,12 +497,31 @@ void main() {
     await tester.tap(find.byKey(const Key('sign-in-submit')));
     await tester.pump();
     await tester.tap(find.byKey(const Key('sign-in-submit')));
-    await tester.pump(const Duration(seconds: 10));
     expect(calls, 1);
+    await tester.pump(const Duration(seconds: 3));
+    expect(calls, 2);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.text('Previous page'), findsOneWidget);
-    reply.complete(jsonResponse({}, 503));
-    await tester.pump();
+    final stopped = calls;
+    await tester.pump(const Duration(seconds: 90));
+    expect(calls, stopped);
+    expect(api.serverWait.slow.value, isFalse);
+  });
+
+  testWidgets('WAKE-62 what a sign-in starts for later outlives its page', (tester) async {
+    var calls = 0;
+    final api = apiWith((_) async { calls++; return jsonResponse({}); });
+    addTearDown(api.dispose);
+    var pageOpen = true;
+    final later = Completer<void>();
+    late Future<void> home;
+    await api.whileRequestActive(() => pageOpen, () async {
+      home = later.future.then((_) => api.requestJson('/profile/me'));
+    });
+    pageOpen = false;
+    later.complete();
+    await home;
+    expect(calls, 1);
   });
 }

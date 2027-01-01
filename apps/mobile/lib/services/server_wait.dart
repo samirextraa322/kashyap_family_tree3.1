@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 /// One bounded wait, including pauses between safe gateway retries.
-/// Writes opt in only with a server-backed deduplication contract.
+/// Writes replay only when the gateway proves they never reached the server.
 class ServerWait {
   static const limit = Duration(seconds: 80);
   static const pause = Duration(seconds: 3);
@@ -16,7 +16,7 @@ class ServerWait {
   bool _disposed = false;
 
   Future<http.Response> run(Future<http.Response> Function() send,
-      {bool replay = false, Duration timeout = limit}) async {
+      {bool replay = false, bool replayUnreceived = false, Duration timeout = limit}) async {
     if (_disposed) throw StateError('Request wait ended');
     final key = Object();
     final result = Completer<http.Response>();
@@ -52,7 +52,8 @@ class ServerWait {
       try {
         final response = await send();
         if (result.isCompleted) return;
-        if (!replay || !_stillWaking(response)) {
+        if (!(replay && _stillWaking(response)) &&
+            !(replayUnreceived && _neverReceived(response))) {
           result.complete(response);
           return;
         }
@@ -89,6 +90,12 @@ class ServerWait {
       const {502, 503, 504}.contains(response.statusCode) &&
       (response.headers.containsKey('x-render-routing') ||
           (response.headers['content-type'] ?? '').contains('text/html'));
+
+  static bool _neverReceived(http.Response response) {
+    final routing = response.headers['x-render-routing'] ?? '';
+    return const {502, 503, 504}.contains(response.statusCode) &&
+        (routing.startsWith('no-deploy') || routing.startsWith('hibernate'));
+  }
 
   void dispose() {
     if (_disposed) return;

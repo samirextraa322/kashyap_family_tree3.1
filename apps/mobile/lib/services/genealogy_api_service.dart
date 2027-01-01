@@ -703,6 +703,21 @@ class GenealogyApiService {
     return true;
   }
 
+  static final _requestLifetime = Object();
+
+  /// Keep page-owned retries from sending again after that page leaves. Only
+  /// while [action] runs: what it starts for later, such as Home after a
+  /// sign-in, outlives the page and is never held back.
+  Future<T> whileRequestActive<T>(bool Function() active, Future<T> Function() action) async {
+    var running = true;
+    bool mayAsk() => !running || active();
+    try {
+      return await runZoned(action, zoneValues: {_requestLifetime: mayAsk});
+    } finally {
+      running = false;
+    }
+  }
+
   Future<http.Response> _send(String method, Uri uri, {String? body, bool authenticated = true, String? boundAccountId, int? boundSessionGeneration, Map<String, String>? headers, List<int>? bytes, bool offUiThread = false,
       String? familyId,
       bool accountWide = false}) async {
@@ -744,16 +759,14 @@ class GenealogyApiService {
         throw StateError('Session changed during request');
       }
     }
-    Future<http.Response> send() async {
+    final active = Zone.current[_requestLifetime] as bool Function()?;
+    Future<http.Response> send(Map<String, String> requestHeaders) async {
+      if (active != null && !active()) throw StateError('Request page ended');
       checkSession();
       checkFamily();
       if(boundAccountId!=null&&chatAccountId!=boundAccountId){throw StateError('Message session changed');}
       final request = http.Request(method, uri);
-      request.headers.addAll(authenticated ? _headers : {'Content-Type': 'application/json'});
-      if (headers != null) { request.headers.addAll(headers); }
-      if (scoped && sourceFamily != null) {
-        request.headers['x-family-id'] = sourceFamily;
-      }
+      request.headers.addAll(requestHeaders);
       if (body != null) { request.body = body; }
       if (bytes != null) { request.bodyBytes = bytes; }
       // A five-minute recording needs longer than a text message on a slow link.
@@ -763,10 +776,20 @@ class GenealogyApiService {
           timeout: const Duration(seconds: 20));
     }
     final tokenUsed = _authToken;
-    // Only reads are replayed here. Chat's durable outbox owns its write retries.
-    Future<http.Response> waitForSend() => serverWait.run(send,
-        replay: method == 'GET' || method == 'HEAD',
-        timeout: bytes == null ? _patience : const Duration(seconds: 90));
+    // A routing proof permits unchanged text writes; binary uploads stay single-send.
+    Future<http.Response> waitForSend() {
+      // Freeze each attempt group; a successful 401 rotation starts a new group
+      // with the fresh token, while gateway retries keep identical headers.
+      final requestHeaders = <String, String>{
+        ...(authenticated ? _headers : {'Content-Type': 'application/json'}),
+        ...?headers,
+        if (scoped && sourceFamily != null) 'x-family-id': sourceFamily,
+      };
+      return serverWait.run(() => send(requestHeaders),
+          replay: method == 'GET' || method == 'HEAD',
+          replayUnreceived: bytes == null,
+          timeout: bytes == null ? _patience : const Duration(seconds: 90));
+    }
     var response = await waitForSend();
     checkSession();
     checkFamily();

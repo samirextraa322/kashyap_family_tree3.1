@@ -377,7 +377,10 @@ class _SignInScreenState extends State<SignInScreen>
     }
   }
 
-  Future<void> _submit({bool resend = false}) async {
+  Future<void> _submit({bool resend = false}) => widget.apiService
+      .whileRequestActive(() => mounted, () => _submitInPage(resend: resend));
+
+  Future<void> _submitInPage({bool resend = false}) async {
     if (_busy || (!resend && !_form.currentState!.validate())) {
       return;
     }
