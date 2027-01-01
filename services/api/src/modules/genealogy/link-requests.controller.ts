@@ -45,8 +45,8 @@ export class LinkRequestsController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<LinkRequestDto> {
     try {
-      await this.rateLimiter?.consume('invitesAndJoins', user.id);
-      return await this.linkService.propose(user, body, extractIdempotencyKey(req));
+      const work = () => this.linkService.propose(user, body, extractIdempotencyKey(req));
+      return await (this.rateLimiter ? this.rateLimiter.run('invitesAndJoins', user.id, work) : work());
     } catch (error) {
       if (error instanceof LinkRequestRateLimitException) {
         res.setHeader('Retry-After', String(error.retryAfterSeconds));

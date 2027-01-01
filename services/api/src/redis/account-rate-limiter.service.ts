@@ -115,8 +115,30 @@ if remaining < 0 then
   redis.call('PEXPIRE', KEYS[1], ARGV[1])
   remaining = tonumber(ARGV[1])
 end
-return {count, remaining}
+local now = redis.call('TIME')
+local expiresAt = tonumber(now[1]) * 1000 + math.floor(tonumber(now[2]) / 1000) + remaining
+return {count, remaining, expiresAt}
 `;
+
+// Compare the original absolute expiry using Redis's clock, across API servers. PTTL and TIME can
+// each round by a millisecond or so; windows last a minute or more, so 250 ms cannot mix two up.
+// DECR preserves TTL; missing, expired, replaced, and zero counters are untouched.
+const REFUND_LUA = `
+local remaining = redis.call('PTTL', KEYS[1])
+if remaining < 0 then return 0 end
+local now = redis.call('TIME')
+local expiresAt = tonumber(now[1]) * 1000 + math.floor(tonumber(now[2]) / 1000) + remaining
+if math.abs(expiresAt - tonumber(ARGV[1])) > 250 then return 0 end
+local count = tonumber(redis.call('GET', KEYS[1]))
+if count and count > 0 then return redis.call('DECR', KEYS[1]) end
+return 0
+`;
+
+interface CountedAttempt {
+  count: number;
+  retryAfterSeconds: number;
+  refund?: () => Promise<void>;
+}
 
 const SOCKET_ACQUIRE_LUA = `
 redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', ARGV[1])
@@ -174,6 +196,24 @@ export class AccountRateLimiterService {
 
   /** Throws AccountRateLimitException (429) if the account exceeded the bucket window. */
   async consume(bucket: AccountRateLimitBucket, accountId: string): Promise<void> {
+    await this.charge(bucket, accountId);
+  }
+
+  /** Count before work; return only refused (4xx) attempts to their original window. */
+  async run<T>(bucket: AccountRateLimitBucket, accountId: string, work: () => Promise<T>): Promise<T> {
+    const attempt = await this.charge(bucket, accountId);
+    try {
+      return await work();
+    } catch (error: unknown) {
+      if (error instanceof HttpException && error.getStatus() >= 400 && error.getStatus() <= 499) {
+        // Refund failures must never replace the service's original refusal.
+        try { await attempt.refund?.(); } catch { this.warnFallback(); }
+      }
+      throw error;
+    }
+  }
+
+  private async charge(bucket: AccountRateLimitBucket, accountId: string): Promise<CountedAttempt> {
     const rule = this.getLimits()[bucket];
     const windowMs = Math.max(1000, rule.windowSeconds * 1000);
     const key = `${this.getPrefix()}:rl:${bucket}:${this.digest(accountId)}`;
@@ -181,6 +221,7 @@ export class AccountRateLimiterService {
     if (result.count > rule.limit) {
       throw new AccountRateLimitException(bucket, result.retryAfterSeconds);
     }
+    return result;
   }
 
   /** Acquires one simultaneous chat socket slot for an account across servers. */
@@ -277,19 +318,23 @@ export class AccountRateLimiterService {
     };
   }
 
-  private async incrementShared(key: string, windowMs: number): Promise<{ count: number; retryAfterSeconds: number }> {
+  private async incrementShared(key: string, windowMs: number): Promise<CountedAttempt> {
     const raw = await this.tryEval(FIXED_WINDOW_LUA, 1, key, windowMs);
     if (
       Array.isArray(raw) &&
-      raw.length === 2 &&
+      raw.length === 3 &&
       typeof raw[0] === 'number' &&
       typeof raw[1] === 'number' &&
       Number.isFinite(raw[0]) &&
       Number.isFinite(raw[1]) &&
       raw[0] >= 1 &&
-      raw[1] >= 0
+      raw[1] >= 0 &&
+      typeof raw[2] === 'number' &&
+      Number.isSafeInteger(raw[2]) &&
+      raw[2] > 0
     ) {
       return {
+        refund: async () => { await this.tryEval(REFUND_LUA, 1, key, raw[2]); },
         count: raw[0],
         retryAfterSeconds: Math.max(1, Math.ceil(raw[1] / 1000)),
       };
@@ -298,7 +343,7 @@ export class AccountRateLimiterService {
     return this.incrementLocal(key, windowMs);
   }
 
-  private incrementLocal(key: string, windowMs: number): { count: number; retryAfterSeconds: number } {
+  private incrementLocal(key: string, windowMs: number): CountedAttempt {
     const now = Date.now();
     if (!this.localCounters.has(key) && this.localCounters.size >= MAX_LOCAL_COUNTERS) {
       for (const [k, entry] of this.localCounters) {
@@ -311,12 +356,21 @@ export class AccountRateLimiterService {
     }
     const existing = this.localCounters.get(key);
     if (!existing || existing.expiresAt <= now) {
-      this.localCounters.set(key, { count: 1, expiresAt: now + windowMs });
-      return { count: 1, retryAfterSeconds: Math.max(1, Math.ceil(windowMs / 1000)) };
+      const entry = { count: 1, expiresAt: now + windowMs };
+      this.localCounters.set(key, entry);
+      return { count: 1, retryAfterSeconds: Math.max(1, Math.ceil(windowMs / 1000)), refund: this.localRefund(key, entry) };
     }
     existing.count += 1;
     const remainingMs = Math.max(0, existing.expiresAt - now);
-    return { count: existing.count, retryAfterSeconds: Math.max(1, Math.ceil(remainingMs / 1000)) };
+    return { count: existing.count, retryAfterSeconds: Math.max(1, Math.ceil(remainingMs / 1000)), refund: this.localRefund(key, existing) };
+  }
+
+  private localRefund(key: string, entry: LocalEntry): () => Promise<void> {
+    return async () => {
+      if (this.localCounters.get(key) === entry && entry.expiresAt > Date.now()) {
+        entry.count = Math.max(0, entry.count - 1);
+      }
+    };
   }
 
   private async tryEval(script: string, numKeys: number, ...args: (string | number)[]): Promise<unknown> {

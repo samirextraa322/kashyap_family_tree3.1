@@ -73,8 +73,8 @@ export class FamilyCodeJoinController {
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'Pick a free person or add yourself next to a relative (Stage 1)' })
   async submitRequest(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
-    await this.rateLimiter?.consume('invitesAndJoins', user.id);
-    return this.service.submitRequest(user, body);
+    const work = () => this.service.submitRequest(user, body);
+    return (this.rateLimiter ? this.rateLimiter.run('invitesAndJoins', user.id, work) : work());
   }
 
   @Get('me')

@@ -51,8 +51,8 @@ export class ClaimsController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: SubmitClaimDto,
   ): Promise<ClaimDetailDto> {
-    await this.rateLimiter?.consume('invitesAndJoins', user.id);
-    return this.claimsService.submitClaim(user.id, dto);
+    const work = () => this.claimsService.submitClaim(user.id, dto);
+    return (this.rateLimiter ? this.rateLimiter.run('invitesAndJoins', user.id, work) : work());
   }
 
   @Post('creation-resolution')

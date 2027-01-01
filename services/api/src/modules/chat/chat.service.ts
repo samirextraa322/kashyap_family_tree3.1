@@ -147,7 +147,7 @@ export class ChatService {
   const branch=uuid(body.branchId,'branch');branchAccess(user,branch);
   if(!canModerate(user,branch))throw new ForbiddenException('Branch administrator authority required');
   const title=textField(body.title,'Title',150);
-  await this.rateLimiter?.consume('chatGroups',user.id);
+  const work = async () => {
   return this.db.transaction(async client=>{
    await lockContentActor(client);
    const row=(await client.query(`INSERT INTO chat_conversations(conversation_type,branch_id,is_group,created_by,title${chatSourceColumnsSql()})
@@ -162,6 +162,8 @@ export class ChatService {
    else await this.audit.recordAuditIntent({action:'CHAT_CONVERSATION_CREATED',entityType:'chat_conversation',entityId:row.id,actorId:user.id},client);
    return {id:row.id,type:'FAMILY_BRANCH',title:row.title,isParticipant:true,version:row.version};
   });
+  };
+  return this.rateLimiter ? this.rateLimiter.run('chatGroups', user.id, work) : work();
  }
 
  /** What the person page may offer: a message, my own birth date first, an invitation, or nothing. It never says why, and never anything about the other person's age. */
@@ -245,7 +247,7 @@ export class ChatService {
   member(user);
   const id = uuid(eventId, 'event');
   allowedFields(body ?? {}, []);
-  await this.rateLimiter?.consume('chatGroups', user.id);
+  const work = async () => {
 
   const { response, created } = await this.db.transaction(async client => {
    const eventRow = (
@@ -512,6 +514,8 @@ export class ChatService {
    this.analytics?.record(AnalyticsEventName.CHAT_FROM_EVENT, user.id, { action: 'group_created' });
   }
   return response;
+  };
+  return this.rateLimiter ? this.rateLimiter.run('chatGroups', user.id, work) : work();
  }
  async join(id:string,user:AuthenticatedUser) {
   member(user);uuid(id);
@@ -761,7 +765,7 @@ export class ChatService {
   const ids=body.messageIds;
   if(!Array.isArray(ids)||ids.length<1||ids.length>100||new Set(ids).size!==ids.length)throw new BadRequestException('Acknowledge 1 to 100 distinct messages');
   ids.forEach(value=>uuid(value,'message'));
-  await this.rateLimiter?.consume('chatSignals',user.id);
+  const work = async () => {
   return this.tx(id,'receipt',async client=>{
    await this.access(id,user,client);
    const visible=(await client.query(`SELECT m.id FROM chat_messages m JOIN chat_participants p ON p.conversation_id=m.conversation_id AND p.user_id=$2
@@ -771,10 +775,12 @@ export class ChatService {
     ON CONFLICT(message_id,user_id) DO NOTHING`,[ids,user.id]);
    return {success:true};
   });
+  };
+  return this.rateLimiter ? this.rateLimiter.run('chatSignals', user.id, work) : work();
  }
  async read(id:string,user:AuthenticatedUser,sequence:number){
   if(!Number.isSafeInteger(sequence)||sequence<0)throw new BadRequestException('Invalid read cursor');
-  await this.rateLimiter?.consume('chatSignals',user.id);
+  const work = async () => {
   return this.tx(id,'receipt',async client=>{
    await this.access(id,user,client);
    if(sequence===0)return {success:true};
@@ -793,6 +799,8 @@ export class ChatService {
     AND chat_message_id IN (SELECT id FROM chat_messages WHERE conversation_id=$1 AND sequence<=$3)`,[id,user.id,sequence]);
    return {success:true};
   });
+  };
+  return this.rateLimiter ? this.rateLimiter.run('chatSignals', user.id, work) : work();
  }
  async removeMessage(id:string,messageId:string,user:AuthenticatedUser){
   uuid(messageId);return this.tx(id,'message',async client=>{
@@ -967,7 +975,7 @@ export class ChatService {
   const description=body.description===undefined?'':textField(body.description,'Description',1000,0);
   const ids=body.memberPersonIds;
   if(!Array.isArray(ids)||ids.length<1||ids.length>49||new Set(ids).size!==ids.length)throw new BadRequestException('Select 1 to 49 distinct other members');
-  await this.rateLimiter?.consume('chatGroups',user.id);
+  const work = async () => {
   ids.forEach(id=>uuid(id,'person'));
   return this.db.transaction(async client=>{
    await lockContentActor(client);
@@ -992,6 +1000,8 @@ export class ChatService {
     newValue:{memberUserIds:members,version:1}},client);
    return {id:row.id,type:'GROUP',title:row.title,description:row.description,isParticipant:true,myRole:'OWNER',version:1};
   });
+  };
+  return this.rateLimiter ? this.rateLimiter.run('chatGroups', user.id, work) : work();
  }
  async info(id:string,user:AuthenticatedUser){
   const row=await this.access(id,user);

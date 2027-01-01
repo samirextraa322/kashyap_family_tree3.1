@@ -28,8 +28,8 @@ export class DistantJoinController {
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'Issue an invite for a distant relative already in the tree' })
   async issueInvite(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
-    await this.rateLimiter?.consume('invitesAndJoins', user.id);
-    return this.service.issueDistantInvite(user, body);
+    const work = () => this.service.issueDistantInvite(user, body);
+    return (this.rateLimiter ? this.rateLimiter.run('invitesAndJoins', user.id, work) : work());
   }
 
   @Post('invites/accept')
@@ -90,8 +90,8 @@ export class DistantJoinController {
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Header('Cache-Control', 'private, no-store')
   async issueUnplacedInvite(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
-    await this.rateLimiter?.consume('invitesAndJoins', user.id);
-    return this.service.issueUnplacedInvite(user, body);
+    const work = () => this.service.issueUnplacedInvite(user, body);
+    return (this.rateLimiter ? this.rateLimiter.run('invitesAndJoins', user.id, work) : work());
   }
 
   @Post('unplaced/accept')
@@ -179,8 +179,8 @@ export class DistantJoinController {
   @Throttle({ default: { limit: 30, ttl: 60000 } })
   @Header('Cache-Control', 'private, no-store')
   async inviteUnplacedToPost(@CurrentUser() user: AuthenticatedUser, @Param('postId') postId: string, @Body() body: unknown) {
-    await this.rateLimiter?.consume('invitesAndJoins', user.id);
-    return this.service.inviteUnplacedToPost(user, postId, body);
+    const work = () => this.service.inviteUnplacedToPost(user, postId, body);
+    return (this.rateLimiter ? this.rateLimiter.run('invitesAndJoins', user.id, work) : work());
   }
 
   @Get('families/:familyId/unplaced')

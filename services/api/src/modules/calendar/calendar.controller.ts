@@ -175,8 +175,8 @@ export class CalendarController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: unknown,
   ) {
-    await this.rateLimiter?.consume('uploads', user.id);
-    return this.eventPhotos.upload(id, user, body);
+    const work = () => this.eventPhotos.upload(id, user, body);
+    return (this.rateLimiter ? this.rateLimiter.run('uploads', user.id, work) : work());
   }
 
   @Get('events/:id/photos/:photoId')

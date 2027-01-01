@@ -85,8 +85,8 @@ export class ProfileController {
   @Header('Cache-Control','private, no-store')
   @UseGuards(JwtAuthGuard)
   async uploadClaimEvidence(@CurrentUser() user:AuthenticatedUser,@Body() body:any){
-    await this.rateLimiter?.consume('uploads', user.id);
-    return this.profileService.uploadClaimEvidence(user.id,body);
+    const work = () => this.profileService.uploadClaimEvidence(user.id,body);
+    return (this.rateLimiter ? this.rateLimiter.run('uploads', user.id, work) : work());
   }
 
   @Post('photo')
@@ -96,8 +96,8 @@ export class ProfileController {
     @Body() body: { mimeType: string; dataBase64: string; crop?: unknown },
   ) {
     allowedFields(body,['mimeType','dataBase64','crop']);
-    await this.rateLimiter?.consume('uploads', user.id);
-    return this.profileService.uploadPhoto(user.id, body.mimeType, body.dataBase64, body.crop);
+    const work = () => this.profileService.uploadPhoto(user.id, body.mimeType, body.dataBase64, body.crop);
+    return (this.rateLimiter ? this.rateLimiter.run('uploads', user.id, work) : work());
   }
 
   @Get('media/:assetId/processing')

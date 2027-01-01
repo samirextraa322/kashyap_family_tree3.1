@@ -112,8 +112,8 @@ export class QrJoinMemberController {
   @Header('Cache-Control', 'private, no-store')
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   async open(@CurrentUser() actor: AuthenticatedUser, @Body() body: unknown) {
-    await this.rateLimiter?.consume('invitesAndJoins', actor.id);
-    return this.qr.previewForMember(actor, body);
+    const work = () => this.qr.previewForMember(actor, body);
+    return (this.rateLimiter ? this.rateLimiter.run('invitesAndJoins', actor.id, work) : work());
   }
 
   @Post('member/ask')
@@ -148,8 +148,8 @@ export class QrJoinMemberController {
   @Header('Cache-Control', 'private, no-store')
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   async show(@CurrentUser() actor: AuthenticatedUser, @Body() body: unknown) {
-    await this.rateLimiter?.consume('invitesAndJoins', actor.id);
-    return this.qr.show(actor, body);
+    const work = () => this.qr.show(actor, body);
+    return (this.rateLimiter ? this.rateLimiter.run('invitesAndJoins', actor.id, work) : work());
   }
 
   @Get('codes/:id')

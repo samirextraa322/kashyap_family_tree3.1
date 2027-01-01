@@ -27,8 +27,8 @@ export class AccessInvitesController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<AccessInviteReceiptDto> {
     try {
-      await this.rateLimiter?.consume('invitesAndJoins', actor.id);
-      return await this.invites.issue(actor, body);
+      const work = () => this.invites.issue(actor, body);
+      return await (this.rateLimiter ? this.rateLimiter.run('invitesAndJoins', actor.id, work) : work());
     } catch (error) {
       if (error instanceof InviteQuotaExceededException) {
         res.setHeader('Retry-After', String(error.retryAfterSeconds));

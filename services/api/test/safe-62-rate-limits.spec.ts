@@ -65,10 +65,11 @@ function createFakeRedis() {
     const existing = counters.get(key);
     if (!existing || existing.expiresAt <= now) {
       counters.set(key, { count: 1, expiresAt: now + ttlMs });
-      return [1, ttlMs];
+      return script.includes("redis.call('TIME')") ? [1, ttlMs, now + ttlMs] : [1, ttlMs];
     }
     existing.count += 1;
-    return [existing.count, Math.max(0, existing.expiresAt - now)];
+    const result = [existing.count, Math.max(0, existing.expiresAt - now)];
+    return script.includes("redis.call('TIME')") ? [...result, existing.expiresAt] : result;
   });
 
   const client = {
@@ -239,6 +240,8 @@ describe('SAFE-62 calm per-account rate limits', () => {
       limiter,
     );
 
+    jest.spyOn(chat, 'access').mockResolvedValue({} as never);
+
     // 1) HTTP read uses slot 1
     await chat.read('66666666-6666-4666-8666-666666666666', user, 0).catch(() => undefined);
     // 2) WebSocket typing uses slot 2
@@ -332,7 +335,7 @@ describe('SAFE-62 calm per-account rate limits', () => {
       await limiter.consume('posts', 'fictional-second');
       expect(evalFn).toHaveBeenCalledTimes(1);
       await jest.advanceTimersByTimeAsync(5000);
-      evalFn.mockImplementation(async () => [1, 1000]);
+      evalFn.mockImplementation(async () => [1, 1000, Date.now() + 1000]);
       await limiter.consume('posts', 'fictional-third');
       expect(evalFn).toHaveBeenCalledTimes(2);
     } finally { jest.useRealTimers(); }

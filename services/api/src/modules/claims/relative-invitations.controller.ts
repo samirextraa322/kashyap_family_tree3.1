@@ -32,8 +32,8 @@ export class RelativeInvitationsController {
   @Throttle({ default: { limit: 20, ttl: 60000 } })
   async issue(@CurrentUser() actor: AuthenticatedUser, @Body() body: unknown, @Res({ passthrough: true }) res: Response) {
     try {
-      await this.rateLimiter?.consume('invitesAndJoins', actor.id);
-      return await this.invitations.issue(actor, body);
+      const work = () => this.invitations.issue(actor, body);
+      return await (this.rateLimiter ? this.rateLimiter.run('invitesAndJoins', actor.id, work) : work());
     } catch (error) {
       if (error instanceof RelativeInviteDailyLimit) res.setHeader('Retry-After', String(error.retryAfterSeconds));
       throw error;

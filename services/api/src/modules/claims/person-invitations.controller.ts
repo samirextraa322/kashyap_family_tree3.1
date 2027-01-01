@@ -27,8 +27,8 @@ export class PersonInvitationsController {
   @Header('Cache-Control', 'private, no-store')
   @Throttle({ default: { limit: 30, ttl: 60000 } })
   async issue(@CurrentUser() user: AuthenticatedUser, @Body() body: IssuePersonInvitationDto) {
-    await this.rateLimiter?.consume('invitesAndJoins', user.id);
-    return this.invitations.issue(user, body);
+    const work = () => this.invitations.issue(user, body);
+    return (this.rateLimiter ? this.rateLimiter.run('invitesAndJoins', user.id, work) : work());
   }
   @Post('redeem')
   @Header('Cache-Control', 'private, no-store')

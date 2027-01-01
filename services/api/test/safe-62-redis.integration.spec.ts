@@ -1,3 +1,4 @@
+import { ForbiddenException } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { RedisService } from '../src/redis/redis.service';
 import { AccountRateLimiterService, AccountRateLimitException } from '../src/redis/account-rate-limiter.service';
@@ -60,5 +61,17 @@ describe('SAFE-62 real Redis per-account limits', () => {
     expect(s4.allowed).toBe(true);
     await s2.release();
     await s4.release();
+  });
+
+  it('gives every refused attempt back on a real clock, and keeps counting the successful ones', async () => {
+    const accountId = randomUUID();
+    for (let i = 0; i < 30; i += 1) {
+      await expect((i % 2 ? one : two).run('chatMessages', accountId, async () => {
+        await new Promise((done) => setTimeout(done, i % 7));
+        throw new ForbiddenException('refused');
+      })).rejects.toBeInstanceOf(ForbiddenException);
+    }
+    for (let i = 0; i < 3; i += 1) await one.run('chatMessages', accountId, async () => 'sent');
+    await expect(two.run('chatMessages', accountId, async () => 'sent')).rejects.toBeInstanceOf(AccountRateLimitException);
   });
 });

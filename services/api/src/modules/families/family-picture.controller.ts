@@ -12,8 +12,8 @@ export class FamilyPictureController {
   @Post()
   @Header('Cache-Control','private, no-store')
   async upload(@CurrentUser() user:AuthenticatedUser,@Param('familyId') id:string,@Body() body:unknown) {
-    await this.rateLimiter?.consume('uploads', user.id);
-    return this.profile.uploadFamilyPicture(user.id,id,body);
+    const work = () => this.profile.uploadFamilyPicture(user.id,id,body);
+    return (this.rateLimiter ? this.rateLimiter.run('uploads', user.id, work) : work());
   }
   @Delete()
   @Header('Cache-Control','private, no-store')

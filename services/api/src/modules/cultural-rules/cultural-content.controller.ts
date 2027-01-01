@@ -39,7 +39,8 @@ export class CulturalContentController {
   }
   @Post('documents') create(@CurrentUser() u: AuthenticatedUser, @Body() b: Fields) { return this.service.create(u, b); }
   @Post('documents/prepared') addPrepared(@CurrentUser() u: AuthenticatedUser) { return this.service.addPrepared(u); }
-  @Post('documents/prepared/picture') async addPreparedPicture(@CurrentUser() u: AuthenticatedUser, @Body() b: Fields) { await this.rateLimiter?.consume('uploads', u.id); return this.service.addPreparedPicture(u, b); }
+  @Post('documents/prepared/picture') async addPreparedPicture(@CurrentUser() u: AuthenticatedUser, @Body() b: Fields) { const work = () => this.service.addPreparedPicture(u, b);
+    return (this.rateLimiter ? this.rateLimiter.run('uploads', u.id, work) : work()); }
   @Get('mine') @Header('Cache-Control', PRIVATE) mine(@CurrentUser() u: AuthenticatedUser) { return this.service.mine(u); }
   @Get('documents/:id') @Header('Cache-Control', PRIVATE) detail(@Param('id') id: string, @CurrentUser() u: AuthenticatedUser) { return this.service.detail(id, u); }
   @Post('documents/:id/revisions') revise(@Param('id') id: string, @CurrentUser() u: AuthenticatedUser, @Body() b: Fields) { return this.service.revise(id, u, b); }
@@ -51,7 +52,8 @@ export class CulturalContentController {
   @Get('documents/:id/events') @Header('Cache-Control', PRIVATE) events(@Param('id') id: string, @CurrentUser() u: AuthenticatedUser, @Query('before') before?: string) {
     return this.service.events(id, u, before);
   }
-  @Post('pictures') async upload(@CurrentUser() u: AuthenticatedUser, @Body() b: Fields) { await this.rateLimiter?.consume('uploads', u.id); return this.pictures.upload(u, b); }
+  @Post('pictures') async upload(@CurrentUser() u: AuthenticatedUser, @Body() b: Fields) { const work = () => this.pictures.upload(u, b);
+    return (this.rateLimiter ? this.rateLimiter.run('uploads', u.id, work) : work()); }
   @Get('documents/:id/picture') async draftPicture(@Param('id') id: string, @CurrentUser() u: AuthenticatedUser, @Query('variant') variant: string, @Res() res: Response) {
     send(res, await this.pictures.draftPicture(id, u, variant));
   }
