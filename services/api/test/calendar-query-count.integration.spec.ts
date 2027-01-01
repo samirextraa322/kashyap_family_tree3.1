@@ -5,6 +5,7 @@ import { EventAudienceScope, Role } from '@kashyap/contracts';
 import { randomUUID } from 'crypto';
 import { AppModule } from '../src/app.module';
 import { DatabaseService } from '../src/database/database.service';
+import { SeveralBackfillService } from '../src/database/several-backfill.service';
 import { UserRepository } from '../src/database/repositories/user.repository';
 import { CalendarService } from '../src/modules/calendar/calendar.service';
 import { CalendarAudienceService } from '../src/modules/calendar/calendar-audience.service';
@@ -27,6 +28,8 @@ describe('Calendar create and RSVP SQL query counts (real PostgreSQL)', () => {
     const module = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = module.createNestApplication();
     await app.init();
+    // It wakes every ten seconds, and its statements would be counted with the calendar's own.
+    await app.get(SeveralBackfillService).onModuleDestroy();
     db = module.get(DatabaseService);
     users = module.get(UserRepository);
     calendar = module.get(CalendarService);

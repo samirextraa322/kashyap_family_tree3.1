@@ -2009,6 +2009,20 @@ class GenealogyApiService {
     }
   }
 
+  /// "These two may be the same person": only the reviewers are told. Returns
+  /// `SENT`, `ALREADY_WAITING` or `ALREADY_CHECKED`.
+  Future<String> reportSamePerson(String first, String second,
+      {String note = ''}) async {
+    final response = await _send(
+        'POST', Uri.parse('$baseUrl/genealogy/duplicates/reports'),
+        body: json.encode({
+          'personAId': first,
+          'personBId': second,
+          if (note.isNotEmpty) 'note': note,
+        }));
+    return (_decodeJson(response) as Map<String, dynamic>)['outcome'] as String;
+  }
+
   // Get Interactive tree
   Future<TreeNode> getTree(String id, {int ancestors = 2, int descendants = 2}) async {
     final uri = Uri.parse(

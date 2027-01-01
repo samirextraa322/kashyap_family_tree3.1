@@ -230,6 +230,7 @@ export class DuplicateService {
           reviewedBy: rec.reviewed_by,
           reviewedAt: rec.reviewed_at,
           createdAt: rec.created_at,
+          ...(rec.reported_at ? { memberReport: { at: rec.reported_at, note: rec.report_note || undefined } } : {}),
         };
         return candidateDto;
       }),

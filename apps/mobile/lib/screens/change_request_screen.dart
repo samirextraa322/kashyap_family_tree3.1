@@ -46,7 +46,11 @@ class ChangeRequestScreen extends StatefulWidget {
     this.waitsForId,
     this.siblingOfName,
     this.parentGender,
+    this.newName,
   });
+
+  /// A name already searched for, for the new relative's name field.
+  final String? newName;
 
   /// Already chosen when the tree said "Add mother" or "Add father".
   final String? parentGender;
@@ -171,6 +175,15 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
     _api.sessionChanges.addListener(_sessionChanged);
     _parentSelection.existing = widget.existingRelative;
     _spouseSelection.existing = widget.existingRelative;
+    if (widget.newName?.trim() case final typed? when typed.isNotEmpty) {
+      // Each name goes in the box of its own script.
+      final nepali = RegExp(r'[\u0900-\u097F]').hasMatch(typed);
+      for (final field in nepali
+          ? [_nepaliName, _spouseNepaliName, _parentNepaliName]
+          : [_englishName, _spouseEnglishName, _parentEnglishName]) {
+        field.text = typed;
+      }
+    }
     final birth = widget.recordedBirth;
     if (birth != null) {
       _editCalendar = birth.bs ? 'BS' : 'AD';

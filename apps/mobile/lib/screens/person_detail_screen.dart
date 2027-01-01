@@ -19,6 +19,8 @@ import '../widgets/look/look_parts.dart';
 import 'access_invite_screen.dart';
 import 'change_request_screen.dart';
 import 'chat_screen.dart';
+import 'choose_person_screen.dart';
+import 'same_person_screen.dart';
 import 'kinship_path_sheet.dart';
 import 'link_requests_screen.dart';
 import 'member_disputes_screen.dart';
@@ -434,6 +436,20 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
                 }
               },
             ),
+          if (_maySayDuplicate(p))
+            PopupMenuButton<void>(
+              key: const Key('person-menu'),
+              tooltip: copy(ne: 'थप', en: 'More'),
+              itemBuilder: (_) => [
+                PopupMenuItem<void>(
+                  key: const Key('person-same-as'),
+                  onTap: () => _sayDuplicate(p),
+                  child: Text(copy(
+                      ne: 'यो र अर्को एउटै व्यक्ति हुन सक्छ…',
+                      en: 'May be the same person as…')),
+                ),
+              ],
+            ),
         ],
       ),
       body: _watchName(SingleChildScrollView(
@@ -464,6 +480,37 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
         ),
       )),
     );
+  }
+
+  /// Signed in, on a page of the family they are in now: the search for the
+  /// other person looks there. The server decides who may report.
+  bool _maySayDuplicate(PersonDetail p) =>
+      _api.authToken != null &&
+      !p.fromConnectedFamily &&
+      (widget.familyId == null ||
+          widget.familyId == _api.familyPlaces.chosenFamilyId);
+
+  void _sayDuplicate(PersonDetail p) {
+    if (!_current) return;
+    final api = _api;
+    Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+            builder: (page) => ChoosePersonScreen(
+                api: api,
+                excludeId: p.id,
+                title: page.launchText(ne: 'अर्को व्यक्ति', en: 'The other person'),
+                question: page.launchText(
+                    ne: '${p.displayName(true)} र कुन व्यक्ति एउटै हुन सक्छन्?',
+                    en: 'Who may be the same person as ${p.displayName(false)}?'),
+                onChosen: (chooser, other) async {
+                  final done = await Navigator.push<bool>(
+                      chooser,
+                      MaterialPageRoute<bool>(
+                          builder: (_) => SamePersonScreen(
+                              api: api, first: p, secondId: other.id)));
+                  if (done == true && chooser.mounted) Navigator.pop(chooser);
+                })));
   }
 
   Widget _barTitle(String name) => ValueListenableBuilder(

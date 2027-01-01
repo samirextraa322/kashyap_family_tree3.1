@@ -1,6 +1,7 @@
 import { requestPlace } from '../../common/family/request-place';
 import { allowedFields } from '../../common/validation/request-fields';
 import {
+  HttpCode,
   BadRequestException,
   Controller,
   Get,
@@ -23,6 +24,8 @@ import type { Request, Response } from 'express';
 import { GenealogyService, ActorContext } from './genealogy.service';
 import { SearchService } from './search.service';
 import { DuplicateService } from './duplicate.service';
+import { MemberDuplicateReportService } from './member-duplicate-report.service';
+import { AccountRateLimiterService } from '../../redis/redis.module';
 import {
   FamilySuggestionsRateLimitException,
   FamilySuggestionsService,
@@ -53,6 +56,8 @@ import {
   ResolveDuplicateCandidateDto,
   MergePersonsDto,
   MergeResultDto,
+  MemberDuplicateReportDto,
+  MemberDuplicateReportResultDto,
   GenealogyExportQueryDto,
   GenealogyExportDto,
   FamilySuggestionsResponseDto,
@@ -105,6 +110,8 @@ export class GenealogyController {
     @Optional() private readonly familySuggestionsService?: FamilySuggestionsService,
     @Optional() private readonly kinshipPathService?: KinshipPathService,
     @Optional() private readonly personPhotoService?: PersonPhotoService,
+    @Optional() private readonly memberReports?: MemberDuplicateReportService,
+    @Optional() private readonly rateLimiter?: AccountRateLimiterService,
   ) {}
 
   private extractViewer(user?: AuthenticatedUser): ViewerContext | undefined {
@@ -311,6 +318,19 @@ export class GenealogyController {
   ): Promise<Array<{ person: PersonSummaryDto; score: number; signals: any }>> {
     if (!dto || !Array.isArray(dto.names)) throw new BadRequestException('A name is required to look for matches');
     return this.duplicateService.evaluateProposedPerson(dto, this.extractViewer(user));
+  }
+
+  @Post('duplicates/reports')
+  @HttpCode(200)
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'A member says two records may be the same person; an admin decides (LEFT-70)' })
+  async reportDuplicate(
+    @Body() dto: MemberDuplicateReportDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<MemberDuplicateReportResultDto> {
+    const work = () => this.memberReports!.report(user, dto);
+    return this.rateLimiter ? this.rateLimiter.run('invitesAndJoins', user.id, work) : work();
   }
 
   @Get('duplicates/candidates')

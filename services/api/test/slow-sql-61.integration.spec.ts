@@ -319,6 +319,8 @@ describe('SLOW-SQL-61 parity and relative speed', () => {
     db = module.get(DatabaseService);
     // Otherwise the safety check closes the switch again a few seconds after the start.
     await completeSeveralBackfills(db, app.get<AppConfig>(APP_CONFIG), app.get(SeveralBackfillService));
+    // It wakes every ten seconds, and its seven statements would be counted with the page's own.
+    await app.get(SeveralBackfillService).onModuleDestroy();
     inbox = module.get(NotificationInboxService);
     circles = module.get(FamilyCirclesService);
     await assertDatabaseIsolation(db, iso.dbName);

@@ -1,11 +1,12 @@
 import { z } from 'zod';
 import { resolveRedisTarget } from '../../redis/redis-connection';
-import { databasePoolMax } from '../../database/pool-config';
+import { databasePoolMax, databaseSsl } from '../../database/pool-config';
 import { devLoginEnabled } from '../../modules/auth/dev/dev-login.policy';
 import { devHeuristicOnlyScan } from '../../modules/profile/malware-scan.policy';
 import { communityReactionConfig, COMMUNITY_REACTION_TYPES, CommunityReactionConfig } from './community-reactions';
 import { JOIN_LINK_HOST_PATTERN } from './relative-invites';
 import { ProcessRole, processRole } from '../runtime/process-role';
+import { realFamilyProblems } from './real-family';
 
 /**
  * Typed, validated application config (backlog E0-2, review A-6).
@@ -242,6 +243,9 @@ export function loadAppConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   if (env.REAL_PRODUCTION === 'true') {
     if (nodeEnv !== 'production') problems.push('REAL_PRODUCTION=true requires NODE_ENV=production');
     if (!env.DB_SSL_CA_FILE?.trim()) problems.push('REAL_PRODUCTION=true requires DB_SSL_CA_FILE');
+    // The same certificate check the database connection makes, so its problems are listed with the rest.
+    else try { databaseSsl(env); } catch (e) { problems.push((e as Error).message); }
+    problems.push(...realFamilyProblems(env));
   }
 
   // Reuse the existing single-purpose validators so the rules live in one place.
