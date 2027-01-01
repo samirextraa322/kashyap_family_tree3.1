@@ -19,6 +19,7 @@ import {
   Skeleton,
 } from '../../components/ui';
 import { plainError } from '../../lib/plain-error';
+import { ReportedPhoto } from './ReportedPhoto';
 
 interface ContentReportItem {
   id: string;
@@ -41,6 +42,7 @@ export default function ContentReportsPage() {
   const [items, setItems] = useState<ContentReportItem[] | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [notDone, setNotDone] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const mountedRef = useRef(true);
   const loadSeqRef = useRef(0);
@@ -97,18 +99,19 @@ export default function ContentReportsPage() {
       if (sure === null) return;
     }
     setBusyId(id);
-    setError('');
+    setNotDone('');
     setNotice('');
     try {
       await ApiClient.json(`/calendar/content-reports/${id}/resolve`, accessToken, 'POST', {
         decision,
       });
+      if (!mountedRef.current) return;
       setNotice(decision === 'ACTIONED' ? 'Report handled.' : 'Report dismissed.');
       await load();
     } catch (e: unknown) {
-      setError(plainError(e, 'Could not update report'));
+      if (mountedRef.current) setNotDone(plainError(e, 'The report could not be updated. Refresh the list before you try again.'));
     } finally {
-      setBusyId(null);
+      if (mountedRef.current) setBusyId(null);
     }
   }
 
@@ -132,6 +135,7 @@ export default function ContentReportsPage() {
         <Button
           variant={status === 'OPEN' ? 'primary' : 'secondary'}
           size="sm"
+          aria-pressed={status === 'OPEN'}
           onClick={() => setStatus('OPEN')}
         >
           Open
@@ -139,6 +143,7 @@ export default function ContentReportsPage() {
         <Button
           variant={status === 'ALL' ? 'primary' : 'secondary'}
           size="sm"
+          aria-pressed={status === 'ALL'}
           onClick={() => setStatus('ALL')}
         >
           All
@@ -146,6 +151,7 @@ export default function ContentReportsPage() {
       </div>
 
       {notice && <Alert variant="success">{notice}</Alert>}
+      {notDone && <Alert variant="error">{notDone}</Alert>}
       {error && <ErrorState title="Could not load reports" message={error} onRetry={() => void load()} />}
 
       {!items && !error && <Skeleton className="h-40 w-full rounded-xl" />}
@@ -179,6 +185,9 @@ export default function ContentReportsPage() {
                   <p className="break-words rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-800">
                     {item.reason}
                   </p>
+                  {item.status === 'OPEN' && item.targetType === 'EVENT_PHOTO' && (
+                    <ReportedPhoto eventId={item.eventId} photoId={item.targetId} token={accessToken} />
+                  )}
                   {item.reviewedAt && (
                     <p className="text-xs text-slate-600">
                       Reviewed {formatDateTimeNepal(item.reviewedAt)}
@@ -194,7 +203,7 @@ export default function ContentReportsPage() {
                     <div className="flex flex-wrap gap-2 pt-1">
                       <Button
                         size="sm"
-                        disabled={busyId === item.id}
+                        disabled={busyId !== null}
                         onClick={() => void resolve(item, 'ACTIONED')}
                       >
                         {item.targetType === 'EVENT_PHOTO' ? 'Remove photo' : 'Mark handled'}
@@ -202,7 +211,7 @@ export default function ContentReportsPage() {
                       <Button
                         variant="secondary"
                         size="sm"
-                        disabled={busyId === item.id}
+                        disabled={busyId !== null}
                         onClick={() => void resolve(item, 'DISMISSED')}
                       >
                         Dismiss

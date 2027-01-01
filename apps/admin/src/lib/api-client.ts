@@ -182,6 +182,17 @@ export class ApiClient {
     return response.blob();
   }
 
+  /** Null when this account may not open the event, or the photo is already gone. */
+  static async eventPhoto(eventId: string, photoId: string, token: string, signal?: AbortSignal): Promise<Blob | null> {
+    const response = await apiFetch(
+      `${API_BASE}/calendar/events/${encodeURIComponent(eventId)}/photos/${encodeURIComponent(photoId)}`,
+      { headers: this.getHeaders(token), credentials: 'include', cache: 'no-store', signal },
+    );
+    if (response.status === 403 || response.status === 404) return null;
+    if (!response.ok) throw new Error('The photo could not be loaded');
+    return response.blob();
+  }
+
   private static getHeaders(token?: string): HeadersInit {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (token) {

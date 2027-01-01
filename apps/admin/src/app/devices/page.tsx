@@ -29,6 +29,9 @@ type Device = {
   isCurrent: boolean;
 };
 
+const KIND: Record<string, string> = { android: 'Android phone', ios: 'iPhone', web: 'Browser' };
+const kindOf = (platform: string) => KIND[platform?.toLowerCase()] ?? 'Device';
+
 export default function DevicesPage() {
   const { accessToken, isLoading } = useAuth();
   const [items, setItems] = useState<Device[]>([]);
@@ -47,8 +50,10 @@ export default function DevicesPage() {
       const abort = new AbortController();
       controller.current = abort;
       const epoch = ++generation.current;
-      setItems([]);
-      setNext(null);
+      if (!cursor) {
+        setItems([]);
+        setNext(null);
+      }
       setSelected(null);
       setBusy(true);
       setMessage('');
@@ -61,13 +66,16 @@ export default function DevicesPage() {
         const data = await response.json();
         if (!Array.isArray(data.items)) throw Error();
         if (epoch === generation.current) {
-          setItems(data.items);
+          // Older devices join the list: the ones already shown stay in sight.
+          setItems((shown) => cursor
+            ? [...shown, ...data.items.filter((d: Device) => !shown.some((s) => s.id === d.id))]
+            : data.items);
           setNext(data.nextCursor);
           setLoadedToken(accessToken);
         }
       } catch {
         if (epoch === generation.current && !abort.signal.aborted) {
-          setMessage('Device list unavailable. Refresh to retry.');
+          setMessage(cursor ? 'The older devices could not be loaded.' : 'The list of devices could not be loaded.');
         }
       } finally {
         if (epoch === generation.current) setBusy(false);
@@ -124,7 +132,7 @@ export default function DevicesPage() {
         <PageHeader
         eyebrow="Account"
         title="My devices"
-        description="Review recorded sessions and sign out another device. Device labels are supplied by the client and do not prove device identity."
+        description="Phones and browsers where your account is signed in. If you do not know one, sign it out and change your password. The name comes from the device itself, so it can be wrong."
         actions={
           <Button
             size="sm"
@@ -157,7 +165,7 @@ export default function DevicesPage() {
       {!busy && accessToken && !message && items.length === 0 && (
         <EmptyState
           icon={Laptop}
-          title="No active sessions found"
+          title="No signed-in devices found"
           description="Signed-in browsers and devices for your account will appear here."
         />
       )}
@@ -167,18 +175,18 @@ export default function DevicesPage() {
           <Card key={device.id}>
             <CardContent>
               <article
-                aria-label={`${device.platform} ${device.label || ''}`}
+                aria-label={`${kindOf(device.platform)} ${device.label || ''}`}
                 className="flex flex-wrap items-start justify-between gap-3"
               >
                 <div className="min-w-0 space-y-1 text-sm">
                   <h2 className="break-words font-semibold text-slate-900">
-                    {device.platform} — {device.label || 'Device'}
+                    {device.label ? `${kindOf(device.platform)} — ${device.label}` : kindOf(device.platform)}
                   </h2>
                   <p className="text-xs text-slate-600">
-                    Created: {formatDateTimeNepal(device.createdAt)}
+                    Signed in: {formatDateTimeNepal(device.createdAt)}
                   </p>
                   <p className="text-xs text-slate-600">
-                    Expires: {formatDateTimeNepal(device.expiresAt)}
+                    Stays signed in until: {formatDateTimeNepal(device.expiresAt)}
                   </p>
                 </div>
                 {device.isCurrent ? (
@@ -201,7 +209,7 @@ export default function DevicesPage() {
 
       {next && loadedToken === accessToken && (
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void load(next)}>
-          Next devices
+          Show more devices
         </Button>
       )}
 
@@ -209,7 +217,7 @@ export default function DevicesPage() {
         open={Boolean(selected && loadedToken === accessToken)}
         onClose={() => setSelected(null)}
         title="Sign out this device?"
-        description="The selected other device will need to sign in again."
+        description="Whoever uses it will have to sign in again."
         variant="dialog"
         size="sm"
         footer={
@@ -224,7 +232,7 @@ export default function DevicesPage() {
         }
       >
         <Alert variant="warning">
-          This ends the selected session immediately and requires signing in again on that device.
+          The device is signed out at once. Your account and your family records stay as they are.
         </Alert>
       </Dialog>
       </section>
