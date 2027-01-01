@@ -255,8 +255,8 @@ class _BranchDoneScreenState extends State<BranchDoneScreen> {
                         key: const Key('branch-done-undo-later'),
                         icon: Icons.undo,
                         text: copy(
-                          ne: 'केही गल्ती भए शाखाको इतिहासबाट ७ दिनभित्र पूर्ववत् गर्न सक्नुहुन्छ।',
-                          en: 'If something looks wrong, you can undo from branch history within 7 days.',
+                          ne: 'गल्ती भए ७ दिनभित्र शाखाको इतिहासबाट फिर्ता लिन सक्नुहुन्छ, त्यसबीच शाखा नफेरिएको भए।',
+                          en: 'If something is wrong, undo it in branch history within 7 days, unless the branch has changed since.',
                         ),
                       ),
                     if (_undoError != null) ...[

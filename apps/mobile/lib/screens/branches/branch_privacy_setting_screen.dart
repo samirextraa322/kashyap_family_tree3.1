@@ -37,6 +37,7 @@ class _BranchPrivacySettingScreenState
   bool _busy = false;
   bool _saved = false;
   bool _tooSoon = false;
+  bool _needsCheck = false;
   String? _problem;
 
   bool get _current => mounted && widget.api.pushSessionGeneration == _session;
@@ -68,6 +69,7 @@ class _BranchPrivacySettingScreenState
   Future<void> _save() async {
     if (!_current ||
         _busy ||
+        _needsCheck ||
         !_branch.isAdmin ||
         _wantedPrivate == _branch.isPrivate) {
       return;
@@ -117,13 +119,33 @@ class _BranchPrivacySettingScreenState
       final code = error is ApiRequestException ? error.errorCode : null;
       setState(() {
         _tooSoon = code == 'BRANCH_PRIVACY_TOO_SOON';
-        _problem = isConnectionProblem(error)
+        _needsCheck = isConnectionProblem(error);
+        _problem = _needsCheck
             ? copy(
-                ne: 'सेटिङ सुरक्षित भएन। $name पहिलेकै अवस्थामा छ। इन्टरनेट जाँचेर फेरि प्रयास गर्नुहोस्।',
-                en: 'Setting not saved. $name stays as before. Check the internet and try again.',
+                ne: 'जवाफ आएन। सुरक्षित भयो कि भएन फेरि जाँच गर्नुहोस्।',
+                en: 'No reply. Check whether the setting was saved.',
               )
             : familyBranchError(error, nepali: context.usesNepali);
       });
+    } finally {
+      if (_current) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _checkSaved() async {
+    if (!_current || _busy) return;
+    setState(() => _busy = true);
+    try {
+      final after = await loadFamilyBranch(widget.api, _branch.branchId);
+      if (!_current) return;
+      setState(() {
+        _branch = after;
+        _saved = after.isPrivate == _wantedPrivate;
+        _needsCheck = false;
+        _problem = null;
+      });
+    } catch (_) {
+      // Keep the unknown state and the choice; the same read can be retried.
     } finally {
       if (_current) setState(() => _busy = false);
     }
@@ -141,6 +163,7 @@ class _BranchPrivacySettingScreenState
     final canSave = !_busy &&
         _branch.isAdmin &&
         !_tooSoon &&
+        !_needsCheck &&
         _wantedPrivate != _branch.isPrivate;
 
     return PopScope(
@@ -226,6 +249,7 @@ class _BranchPrivacySettingScreenState
                           ),
                         ),
                         const SizedBox(height: 14),
+                        if (_wantedPrivate) ...[
                         SoftCard(
                           margin: EdgeInsets.zero,
                           child: Padding(
@@ -393,8 +417,8 @@ class _BranchPrivacySettingScreenState
                                 const SizedBox(height: 10),
                                 Text(
                                   copy(
-                                    ne: 'नजिकका नातेदार र विवाहबाट जोडिएका घरपरिवार एकअर्कालाई देख्न, कुरा गर्न र कार्यक्रममा निम्ता पठाउन सक्छन्। ती घरपरिवार मात्र जोडिइरहन्छन्।',
-                                    en: 'Close relatives and married-in households keep seeing each other, chatting, and inviting each other to events. Only those households stay connected.',
+                                    ne: 'नजिकका नातेदार र विवाहबाट जोडिएका घरपरिवार एकअर्कालाई देख्न, कुरा गर्न र कार्यक्रममा निम्ता पठाउन सक्छन्।',
+                                    en: 'Close relatives and married-in households keep seeing each other, chatting, and inviting each other to events.',
                                   ),
                                   style: theme.textTheme.bodySmall?.copyWith(
                                     color: colors.text,
@@ -404,6 +428,11 @@ class _BranchPrivacySettingScreenState
                             ),
                           ),
                         ),
+                        ] else
+                          FamilyInfoNote(
+                            icon: Icons.visibility_outlined,
+                            text: copy(ne: 'परिवारका अरू शाखाले यस शाखाका मानिस हेर्न सक्नुहुन्छ।', en: 'Other branches of the family can see the people of this branch.'),
+                          ),
                         const SizedBox(height: 14),
                         FamilyInfoNote(
                           glyph: AppGlyph.clock,
@@ -451,23 +480,42 @@ class _BranchPrivacySettingScreenState
                         ],
                         if (_problem != null) ...[
                           const SizedBox(height: 14),
-                          FamilyErrorCard(
-                            key: const Key('branch-privacy-error'),
-                            message: _problem!,
-                            busy: _busy,
-                            retryKey: _tooSoon
-                                ? null
-                                : const Key('branch-privacy-retry'),
-                            onRetry: _tooSoon || !canSave ? null : _save,
-                          ),
+                          if (_needsCheck)
+                            SoftCard(
+                              key: const Key('branch-privacy-error'),
+                              margin: EdgeInsets.zero,
+                              color: colors.softPeach,
+                              child: Padding(
+                                padding: const EdgeInsets.all(18),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    Text(_problem!),
+                                    const SizedBox(height: 14),
+                                    FamilySecondaryButton(
+                                      buttonKey: const Key('branch-privacy-retry'),
+                                      label: copy(ne: 'फेरि जाँच गर्नुहोस्', en: 'Check again'),
+                                      onPressed: _busy ? null : _checkSaved,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            )
+                          else
+                            FamilyErrorCard(
+                              key: const Key('branch-privacy-error'),
+                              message: _problem!,
+                              busy: _busy,
+                              retryKey: _tooSoon ? null : const Key('branch-privacy-retry'),
+                              onRetry: _tooSoon || !canSave ? null : _save,
+                            ),
                         ],
                         const SizedBox(height: 24),
                         FamilyPrimaryButton(
                           buttonKey: const Key('branch-privacy-save'),
-                          label: copy(
-                            ne: 'गोपनीयता सेटिङ सुरक्षित गर्नुहोस्',
-                            en: 'Save privacy setting',
-                          ),
+                          label: _wantedPrivate
+                              ? copy(ne: 'निजी बनाउनुहोस्', en: 'Make private')
+                              : copy(ne: 'खुला गर्नुहोस्', en: 'Make open'),
                           onPressed: canSave ? _save : null,
                         ),
                       ],
@@ -487,14 +535,18 @@ class _BranchPrivacySettingScreenState
     final copy = context.launchText;
     final colors = context.colors;
     final theme = Theme.of(context);
-    final subtitle = _wantedPrivate
+    final subtitle = _wantedPrivate == _branch.isPrivate
+        ? (_branch.isPrivate
+            ? copy(ne: '$branchName अहिले निजी छ।', en: '$branchName is private now.')
+            : copy(ne: '$branchName अहिले खुला छ।', en: '$branchName is open now.'))
+        : _wantedPrivate
         ? copy(
-            ne: '$branchName छुट्टै राखिएको छ',
-            en: '$branchName is separate',
+            ne: 'सुरक्षित गरेपछि $branchName निजी हुन्छ।',
+            en: '$branchName will be private after saving.',
           )
         : copy(
-            ne: '$branchName अरू शाखाका लागि खुला छ',
-            en: '$branchName is open to other branches',
+            ne: 'सुरक्षित गरेपछि $branchName खुला हुन्छ।',
+            en: '$branchName will be open after saving.',
           );
     final icon = FamilyIconCircle(
       background: colors.raised,
@@ -503,7 +555,7 @@ class _BranchPrivacySettingScreenState
     final sw = Switch(
       key: const Key('branch-privacy-switch'),
       value: _wantedPrivate,
-      onChanged: _busy
+      onChanged: _busy || _needsCheck
           ? null
           : (value) => setState(() {
                 _wantedPrivate = value;

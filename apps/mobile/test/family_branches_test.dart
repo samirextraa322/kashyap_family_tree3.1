@@ -493,7 +493,9 @@ void main() {
       expect(createCalls, 1);
       expect(sentBody?['nameEnglish'], 'Pokhara branch');
       expect(sentBody?.containsKey('nameNepali'), isFalse);
-      expect(created?.createChange?.changeId, 'ch-1');
+      // The history response cannot identify this creation safely by name.
+      expect(created, isNotNull);
+      expect(created?.createChange, isNull);
       expect(tester.takeException(), isNull);
     });
 
@@ -799,8 +801,8 @@ void main() {
         scale: 1,
       );
       await tester.pumpAndSettle();
-      expect(find.text('What other branches will see'), findsOneWidget);
-      expect(find.text('What other branches will not see'), findsOneWidget);
+      // The two lists belong to a private branch: shown once it is chosen.
+      expect(find.text('What other branches will see'), findsNothing);
       expect(find.textContaining('24 hours'), findsOneWidget);
 
       // Disabled until toggled.
@@ -808,6 +810,8 @@ void main() {
           tester.widget<FilledButton>(key('branch-privacy-save')).onPressed,
           isNull);
       await press(tester, key('branch-privacy-switch'));
+      expect(find.text('What other branches will see'), findsOneWidget);
+      expect(find.text('What other branches will not see'), findsOneWidget);
       await press(tester, key('branch-privacy-save'));
       await press(tester, key('branch-privacy-confirm-yes'));
       expect(key('branch-privacy-error'), findsOneWidget);

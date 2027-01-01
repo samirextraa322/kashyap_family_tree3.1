@@ -51,6 +51,7 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
   bool _pickingAdmin = false;
   bool _offered = false;
   String? _problem;
+  PersonSummary? _retryAdmin;
 
   bool get _current => mounted && widget.api.pushSessionGeneration == _session;
 
@@ -71,6 +72,7 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
   void _changed() {
     if (mounted && !_current) {
       setState(() {
+        _retryAdmin = null;
         _detail = null;
         _changes = null;
         _changesError = null;
@@ -87,6 +89,7 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
     setState(() {
       _loading = true;
       _problem = null;
+      _retryAdmin = null;
     });
     try {
       final detail = await loadFamilyBranch(widget.api, widget.branchId);
@@ -152,6 +155,7 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
     setState(() {
       _busy = true;
       _problem = null;
+      _retryAdmin = null;
     });
     try {
       final after = await renameFamilyBranch(
@@ -182,8 +186,8 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
       context,
       title: copy(ne: 'व्यवस्थापक बनाउने?', en: 'Make branch admin?'),
       body: copy(
-        ne: '$nameले यस शाखाको हेरचाह र गोपनीयता सेटिङ बदल्न सक्नुहुनेछ।',
-        en: '$name will be able to look after this branch and change its privacy setting.',
+        ne: '$name तुरुन्तै व्यवस्थापक बन्नुहुन्छ र शाखाको गोपनीयता बदल्न सक्नुहुन्छ। उहाँको स्वीकृति पर्खिँदैन। परिवार प्रमुख बदलिँदैन।',
+        en: '$name becomes an admin now and can change branch privacy. No acceptance is asked. The family owner stays the same.',
       ),
       yesLabel: copy(ne: 'बनाउनुहोस्', en: 'Make admin'),
       yesKey: const Key('branch-add-admin-yes'),
@@ -193,6 +197,7 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
       _busy = true;
       _problem = null;
       _pickingAdmin = false;
+      _retryAdmin = person;
     });
     try {
       final after = await addFamilyBranchAdmin(
@@ -201,7 +206,10 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
         personId: person.id,
       );
       if (!_current) return;
-      setState(() => _detail = after);
+      setState(() {
+        _detail = after;
+        _retryAdmin = null;
+      });
     } catch (error) {
       if (!mounted || !_current) return;
       setState(() {
@@ -241,6 +249,7 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
     setState(() {
       _busy = true;
       _problem = null;
+      _retryAdmin = null;
     });
     try {
       final after = await removeFamilyBranchAdmin(
@@ -279,6 +288,7 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
     setState(() {
       _busy = true;
       _problem = null;
+      _retryAdmin = null;
     });
     try {
       await undoFamilyBranchChange(widget.api, change.changeId);
@@ -395,6 +405,7 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
     final copy = context.launchText;
     final nepali = context.usesNepali;
     final detail = _detail;
+    final retryAdmin = _retryAdmin;
     final title = detail?.name(nepali) ??
         widget.initial?.name(nepali) ??
         copy(ne: 'शाखा', en: 'Branch');
@@ -428,11 +439,12 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
                         FamilyErrorCard(
                           key: const Key('branch-detail-problem'),
                           message: _problem!,
-                          busy: _loading,
+                          busy: _loading || _busy,
                           retryKey: detail == null
                               ? const Key('branch-detail-retry')
-                              : null,
-                          onRetry: detail == null ? _load : null,
+                              : retryAdmin != null ? const Key('branch-admin-retry') : null,
+                          onRetry: detail == null ? _load
+                              : retryAdmin != null ? () => _addAdmin(retryAdmin) : null,
                         ),
                         const SizedBox(height: 14),
                       ],

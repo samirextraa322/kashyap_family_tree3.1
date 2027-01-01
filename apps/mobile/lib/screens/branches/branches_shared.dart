@@ -11,17 +11,20 @@ import '../../widgets/look/app_icon.dart';
 import '../../widgets/look/look_parts.dart';
 import '../new_family/family_page_parts.dart';
 
-/// Formats a server UTC ISO instant using BS dates in Nepali and AD dates in
-/// English, on Nepal wall clock. Returns null if unavailable.
+/// Pairs recorded BS and AD dates on Nepal wall clock, chosen language first.
+/// Returns null for an unavailable instant; never guesses a BS conversion.
 String? branchDateText(BuildContext context, String? iso, {bool withTime = false}) {
   if (iso == null || iso.trim().isEmpty) return null;
   final instant = DateTime.tryParse(iso);
   if (instant == null) return null;
   final wall = instant.isUtc ? nepalWallClock(instant) : instant;
-  final bs = context.usesNepali ? BsDay.fromAd(wall) : null;
-  final date = bs != null
-      ? context.bsDate(bs)
-      : friendlyDate(wall, nepali: context.usesNepali);
+  final bs = BsDay.fromAd(wall);
+  final ad = friendlyDate(wall, nepali: context.usesNepali);
+  final bsText = bs == null
+      ? context.launchText(ne: 'वि.सं. उपलब्ध छैन', en: 'BS unavailable')
+      : context.bsDate(bs);
+  final adText = context.launchText(ne: '$ad ई.सं.', en: '$ad AD');
+  final date = context.usesNepali ? '$bsText\n$adText' : '$adText\n$bsText';
   if (!withTime) return date;
   final clock = friendlyClock(wall, nepali: context.usesNepali);
   final zone = context.launchText(ne: 'नेपाल समय', en: 'Nepal time');
@@ -220,42 +223,26 @@ Future<bool> showBranchConfirmDialog(
   final said = await showDialog<bool>(
     context: context,
     builder: (dialog) => AlertDialog(
-      scrollable: true,
-      title: Text(title),
-      contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 20),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(body),
-          const SizedBox(height: 20),
-          OverflowBar(
-            alignment: MainAxisAlignment.end,
-            spacing: 8,
-            overflowSpacing: 8,
-            children: [
-              TextButton(
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(48, 48),
-                ),
-                onPressed: () => Navigator.pop(dialog, false),
-                child: Text(
-                  noLabel ??
-                      dialog.launchText(ne: 'रद्द गर्नुहोस्', en: 'Cancel'),
-                ),
-              ),
-              FilledButton(
-                key: yesKey,
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(48, 48),
-                ),
-                onPressed: () => Navigator.pop(dialog, true),
-                child: Text(yesLabel, textAlign: TextAlign.center),
-              ),
-            ],
-          ),
-        ],
-      ),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      title: Text(title, textScaler: MediaQuery.textScalerOf(dialog).clamp(maxScaleFactor: 1.3)),
+      content: SingleChildScrollView(child: Text(body)),
+      actions: [
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            FamilyPrimaryButton(
+              buttonKey: yesKey,
+              label: yesLabel,
+              onPressed: () => Navigator.pop(dialog, true),
+            ),
+            const SizedBox(height: 8),
+            FamilyTertiaryButton(
+              label: noLabel ?? dialog.launchText(ne: 'रद्द गर्नुहोस्', en: 'Cancel'),
+              onPressed: () => Navigator.pop(dialog, false),
+            ),
+          ],
+        ),
+      ],
     ),
   );
   return said == true;

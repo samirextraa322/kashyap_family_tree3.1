@@ -224,24 +224,8 @@ class _NewBranchScreenState extends State<NewBranchScreen> {
         adminPersonIds: _admins.map((p) => p.id).toList(),
       );
       if (!_current) return;
-      FamilyBranchChange? createChange;
-      try {
-        final changes = await loadFamilyBranchChanges(widget.api, widget.family.id);
-        if (_current) {
-          for (final c in changes) {
-            if (c.kind == FamilyBranchChangeKind.create &&
-                c.branchNameNepali == created.nameNepali &&
-                c.branchNameEnglish == created.nameEnglish) {
-              createChange = c;
-              break;
-            }
-          }
-        }
-      } catch (_) {
-        // Done screen still opens honestly without the immediate undo button.
-      }
       if (!mounted || !_current) return;
-      final result = NewBranchResult(branch: created, createChange: createChange);
+      final result = NewBranchResult(branch: created);
       if (widget.onCreated != null) {
         await widget.onCreated!(result);
       } else {
@@ -322,8 +306,8 @@ class _NewBranchScreenState extends State<NewBranchScreen> {
                     const SizedBox(height: 8),
                     Text(
                       copy(
-                        ne: 'यस शाखाको पहिलो व्यक्ति छान्नुहोस्। कुनै कोड चाहिँदैन।',
-                        en: 'Pick the first person of this branch. No code is needed.',
+                        ne: 'शाखा यही परिवारभित्रको समूह हो। सुरुमा परिवारका अरू सदस्यले पनि हेर्न सक्नुहुन्छ।',
+                        en: 'A branch is a group within this family. It starts open to other family members.',
                       ),
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: colors.muted,
@@ -506,8 +490,8 @@ class _NewBranchScreenState extends State<NewBranchScreen> {
                         FamilyInfoNote(
                           icon: Icons.undo,
                           text: copy(
-                            ne: 'केही गल्ती देखिए ७ दिनभित्र पूर्ववत् गर्न सकिन्छ।',
-                            en: 'You can undo this move for 7 days if something looks wrong.',
+                            ne: 'त्यसपछि केही नफेरिए परिवार प्रमुखले इतिहासबाट ७ दिनभित्र फिर्ता लिन सक्नुहुन्छ।',
+                            en: 'The family owner can undo in History within 7 days if nothing changes afterwards.',
                           ),
                         ),
                       ],
@@ -574,8 +558,8 @@ class _NewBranchScreenState extends State<NewBranchScreen> {
         const SizedBox(height: 6),
         Text(
           copy(
-            ne: 'आफ्नै खाताबाट जोडिएका वयस्क सदस्यलाई व्यवस्थापक बनाउन सकिन्छ। पछि पनि थप्न सकिन्छ।',
-            en: 'Adults who joined with their own account can look after the branch. You can also add them later.',
+            ne: 'शाखा बनाएपछि छानिएका वयस्क सदस्य व्यवस्थापक बन्नुहुन्छ। उहाँको स्वीकृति पर्खिँदैन। आफ्नै खाता चाहिन्छ।',
+            en: 'Making the branch appoints the chosen adults as admins. No acceptance is asked. They need their own account.',
           ),
           style: theme.textTheme.bodySmall,
         ),
@@ -960,8 +944,8 @@ class _MoveSummaryCard extends StatelessWidget {
           children: [
             Text(
               copy(
-                ne: '$ancestorNameभन्दा तलका सबै जना $branchName हुन्।',
-                en: 'Everyone below $ancestorName is $branchName.',
+                ne: '$ancestorNameबाट $branchName सुरु हुन्छ।',
+                en: '$branchName starts from $ancestorName.',
               ),
               style: theme.textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.w700,
@@ -998,8 +982,8 @@ class _MoveSummaryCard extends StatelessWidget {
             const SizedBox(height: 12),
             Text(
               copy(
-                ne: '$ancestorNameभन्दा तल पछि थपिने सन्तान आफैँ यही शाखामा जोडिन्छन्।',
-                en: 'Children added later below $ancestorName join this branch by themselves.',
+                ne: 'सबै जना परिवारमै रहनुहुन्छ। पछि थपिने सन्तान आफैँ यही शाखामा जोडिन्छन्।',
+                en: 'Everyone stays in the family. Children added later join this branch by themselves.',
               ),
               style: theme.textTheme.bodySmall?.copyWith(color: colors.text),
             ),
