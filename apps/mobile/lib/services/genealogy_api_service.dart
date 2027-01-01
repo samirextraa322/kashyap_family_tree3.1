@@ -726,6 +726,9 @@ class GenealogyApiService {
     final binding = Zone.current[_familyZone] as _FamilyBinding?;
     final requestGeneration = boundSessionGeneration ?? (authenticated ? binding?.generation ?? _sessionGeneration : null);
     final path = uri.path.substring(Uri.parse(baseUrl).path.length);
+    // Undo is a person-confirmed action: even a gateway refusal never replays it.
+    final branchUndo = method == 'POST' &&
+        RegExp(r'^/family-branch-changes/[^/]+/undo$').hasMatch(path);
     final routeFamily =
         RegExp(r'^/families/([^/]+)(?:/|$)').firstMatch(path)?.group(1);
     final namedFamily = routeFamily == 'mine' ? null : routeFamily;
@@ -787,7 +790,7 @@ class GenealogyApiService {
       };
       return serverWait.run(() => send(requestHeaders),
           replay: method == 'GET' || method == 'HEAD',
-          replayUnreceived: bytes == null,
+          replayUnreceived: bytes == null && !branchUndo,
           timeout: bytes == null ? _patience : const Duration(seconds: 90));
     }
     var response = await waitForSend();

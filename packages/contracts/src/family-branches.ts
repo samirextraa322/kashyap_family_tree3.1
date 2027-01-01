@@ -51,6 +51,8 @@ export interface FamilyBranchesDto {
 }
 
 export interface FamilyBranchDetailDto extends FamilyBranchDto {
+  /** Present on creation: the exact committed change, for permission-checked undo. */
+  changeId?: string;
   /** The people of the branch the caller may see. Empty for somebody outside a private branch. */
   members: FamilyBranchPersonDto[];
 }
@@ -95,6 +97,7 @@ export interface FamilyBranchPrivacyRequest {
 export type FamilyBranchChangeKind = 'CREATE' | 'MOVE' | 'JOIN' | 'ARCHIVE' | 'MADE_PRIVATE' | 'MADE_OPEN';
 
 export interface FamilyBranchChangeDto {
+  branchId?: string;
   changeId: string;
   kind: FamilyBranchChangeKind;
   /** Null when details are private: the branch is private and the caller is not one of its people. */

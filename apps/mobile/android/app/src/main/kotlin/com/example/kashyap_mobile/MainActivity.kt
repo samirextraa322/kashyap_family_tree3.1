@@ -49,6 +49,9 @@ class MainActivity : FlutterActivity() {
     // Only photos the person just chose may be read, and each one only once.
     private val chosenPhotos = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private var saveBytes: ByteArray? = null
+    private var saveTag: String? = null
+    private var saveRequest: Int? = null
+    private var nextSaveRequest = 4500
     private var profilePick = false
     private var reelPick = false
     private var reelDialog: Dialog? = null
@@ -464,6 +467,17 @@ class MainActivity : FlutterActivity() {
                 reelDialog?.dismiss()
                 result.success(null)
             }
+            else if (call.method == "cancelSave") {
+                val tag = call.argument<String>("saveTag")
+                if (tag != null && tag == saveTag) {
+                    saveBytes?.fill(0); saveBytes = null; saveTag = null
+                    val saving = pending; pending = null
+                    val closing = saveRequest; saveRequest = null
+                    if (closing != null) finishActivity(closing)
+                    saving?.success(null)
+                }
+                result.success(null)
+            }
             else if (call.method == "save") {
                 if (pending != null) { result.error("BUSY", "File dialog already open", null) }
                 else {
@@ -472,13 +486,16 @@ class MainActivity : FlutterActivity() {
                         if (encoded.length > 6990508) throw IllegalArgumentException()
                         val bytes = Base64.decode(encoded, Base64.DEFAULT)
                         if (bytes.size > 5 * 1024 * 1024) throw IllegalArgumentException()
-                        saveBytes = bytes; pending = result
+                        saveBytes = bytes; saveTag = call.argument<String>("saveTag"); pending = result
+                        val request = nextSaveRequest
+                        nextSaveRequest = if (request >= 65000) 4500 else request + 1
+                        saveRequest = request
                         startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                             addCategory(Intent.CATEGORY_OPENABLE)
                             type = call.argument<String>("mimeType") ?: "application/octet-stream"
                             putExtra(Intent.EXTRA_TITLE, call.argument<String>("fileName") ?: "attachment")
-                        }, 4403)
-                    } catch (error: Exception) { pending = null; saveBytes = null; result.error("SAVE", "Attachment save unavailable", null) }
+                        }, request)
+                    } catch (error: Exception) { pending = null; saveBytes = null; saveTag = null; saveRequest = null; result.error("SAVE", "Attachment save unavailable", null) }
                 }
             }
             else if (call.method == "readPhoto") {
@@ -519,7 +536,10 @@ class MainActivity : FlutterActivity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (familyBook?.onActivityResult(requestCode, resultCode, data) == true) return
         if (phoneGuard?.onActivityResult(requestCode, resultCode) == true) return
-        if (requestCode != 4402 && requestCode != 4403) return
+        // A cancelled save may answer after another picker has opened. Never consume its result.
+        val saving = requestCode == saveRequest
+        if (requestCode != 4402 && !saving) return
+        if (saving) saveRequest = null
         val result = pending ?: return
         pending = null
         val photo = photoPick
@@ -538,9 +558,9 @@ class MainActivity : FlutterActivity() {
             return
         }
         val uri = data?.data
-        if (resultCode != Activity.RESULT_OK || uri == null) { saveBytes = null; result.success(null); return }
-        if (requestCode == 4403) {
-            val bytes = saveBytes; saveBytes = null
+        if (resultCode != Activity.RESULT_OK || uri == null) { saveBytes = null; saveTag = null; result.success(null); return }
+        if (saving) {
+            val bytes = saveBytes; saveBytes = null; saveTag = null
             Thread {
                 try {
                     if (bytes == null) throw IllegalArgumentException()

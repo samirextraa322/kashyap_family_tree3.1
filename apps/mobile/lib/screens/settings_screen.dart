@@ -19,6 +19,7 @@ import 'sign_in_screen.dart';
 import '../widgets/look/look_parts.dart';
 import '../services/friendly_time.dart';
 import '../services/phone_guard.dart';
+import 'account_copy_screen.dart';
 import '../services/qr_join.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -205,6 +206,12 @@ class SettingsScreen extends StatelessWidget {
                 arrow: false,
                 onTap: () => _logOut(context),
               ),
+            LinkRow(
+              key: const Key('settings-account-copy'),
+              icon: Icons.download_outlined,
+              title: copy(ne: 'मेरो विवरणको प्रति', en: 'A copy of my information'),
+              onTap: () => open(AccountCopyScreen(api: api)),
+            ),
           ]),
           // Apart from the rest and in words, so nobody presses it by mistake.
           TextButton(

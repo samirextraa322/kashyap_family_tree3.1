@@ -122,7 +122,7 @@ export class FamilyBranchesService {
     return preview!;
   }
 
-  async create(accountId: string, familyId: string, body: unknown): Promise<FamilyBranchDetailDto> {
+  async create(accountId: string, familyId: string, body: unknown): Promise<FamilyBranchDetailDto & { changeId: string }> {
     const id = uuid(familyId, 'family');
     allowedFields(body, ['personId', 'nameNepali', 'nameEnglish', 'adminPersonIds']);
     const input = body as Record<string, unknown>;
@@ -137,7 +137,7 @@ export class FamilyBranchesService {
         for (const admin of admins) await this.appoint(tx, me, branchId, admin);
         await tx.query('UPDATE family_branch_changes SET after = $2 WHERE id = $1', [changeId, JSON.stringify(await this.snapshot(tx, ids))]);
       }
-      return this.detail(tx, me, branchId);
+      return { ...await this.detail(tx, me, branchId), changeId };
     });
   }
 
@@ -419,7 +419,7 @@ export class FamilyBranchesService {
         const privacyChange = row.kind === 'MADE_PRIVATE' || row.kind === 'MADE_OPEN';
         const until = new Date(new Date(row.made_at).getTime() + (privacyChange ? 0 : UNDO_MS));
         changes.push({
-          changeId: row.id, kind: row.kind, branchNameNepali: row.ne, branchNameEnglish: row.en,
+          changeId: row.id, branchId: row.branch_id, kind: row.kind, branchNameNepali: row.ne, branchNameEnglish: row.en,
           otherBranchNameNepali: row.other_ne, otherBranchNameEnglish: row.other_en, peopleCount: privacyChange || private_ ? null : row.moved,
           byNameNepali: row.actor_person ? names.get(row.actor_person)!.ne : null,
           byNameEnglish: row.actor_person ? names.get(row.actor_person)!.en : null,

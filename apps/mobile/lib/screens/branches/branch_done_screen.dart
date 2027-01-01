@@ -66,7 +66,7 @@ class _BranchDoneScreenState extends State<BranchDoneScreen> {
 
   Future<void> _undo() async {
     final change = widget.createChange;
-    if (!_current || _busy || _undone || change == null || !change.canUndo) {
+    if (!_current || _busy || _undone || _lostAnswer || change == null || !change.canUndo) {
       return;
     }
     final copy = context.launchText;
@@ -74,7 +74,7 @@ class _BranchDoneScreenState extends State<BranchDoneScreen> {
     final name = widget.branch.name(nepali);
     final sure = await showBranchConfirmDialog(
       context,
-      title: copy(ne: 'सार्ने काम फिर्ता लिने?', en: 'Undo this move?'),
+      title: copy(ne: 'शाखा बनाउने काम फिर्ता लिने?', en: 'Undo making this branch?'),
       body: copy(
         ne: '$name बनाउने काम फिर्ता लिँदा सबै सदस्य पुरानै ठाउँमा फर्कनुहुन्छ।',
         en: 'Undoing $name returns everyone to their previous place.',
@@ -95,15 +95,23 @@ class _BranchDoneScreenState extends State<BranchDoneScreen> {
     } catch (error) {
       if (!mounted || !_current) return;
       setState(() {
-        _lostAnswer = isConnectionProblem(error);
-        _undoError = isConnectionProblem(error)
+        _lostAnswer = isConnectionProblem(error) ||
+            (failureStatus(error) ?? 0) >= 500 || error is FormatException;
+        _undoError = _lostAnswer
             ? copy(
-                ne: 'जवाफ आएन। कुनै विवरण हराएको छैन; शाखाको सूची हेरेर फेरि प्रयास गर्नुहोस्।',
-                en: 'No answer came. No changes were lost; check the branches list before trying again.',
+                ne: 'फिर्ता भयो कि भएन पुष्टि भएन।',
+                en: 'Undo is not confirmed.',
               )
             : familyBranchError(error, nepali: nepali);
       });
     } finally {
+      if (_current && (_undone || _lostAnswer)) {
+        try {
+          await loadFamilyBranches(widget.api, widget.branch.familyId);
+        } catch (_) {
+          // The undo result above stands; a failed read cannot confirm it.
+        }
+      }
       if (_current) setState(() => _busy = false);
     }
   }
@@ -114,6 +122,21 @@ class _BranchDoneScreenState extends State<BranchDoneScreen> {
     final nepali = context.usesNepali;
     final colors = context.colors;
     final theme = Theme.of(context);
+    if (_undone) {
+      return Scaffold(body: SafeArea(child: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          FamilyPageTopBar(title: copy(ne: 'फिर्ता लिइयो', en: 'Undone'),
+            onBack: () => Navigator.maybePop(context), backKey: const Key('branch-done-back')),
+          if (_busy) const BusyLine(),
+          Semantics(liveRegion: true, child: Text(
+            copy(ne: 'यो शाखा बनाउने काम फिर्ता लिइयो।', en: 'Making this branch was undone.'),
+            key: const Key('branch-done-undone'))),
+          TextButton(onPressed: widget.onViewAllBranches ?? () => Navigator.maybePop(context),
+            child: Text(copy(ne: 'सबै शाखा हेर्नुहोस्', en: 'View all branches'))),
+        ],
+      )));
+    }
     final branch = widget.branch;
     final name = branch.name(nepali);
     final ancestorName = branch.firstAncestor?.name(nepali);

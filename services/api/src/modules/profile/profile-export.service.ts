@@ -42,6 +42,7 @@ export interface AccountDataExport {
   distantJoins: Row[];
   familyCodeJoinRequests: Row[];
   aloneDecisions: Row[];
+  reports: Row[];
   notificationPreferences: Row | null;
   truncated: string[];
   notes: string[];
@@ -193,6 +194,7 @@ export class ProfileExportService {
               family_events_enabled AS "familyEventsEnabled", community_posts_enabled AS "communityPostsEnabled"
          FROM notification_preferences WHERE user_id = $1`, [userId])).rows[0] ?? null;
 
+    const reports = capped('reports', await this.ownReports(tx, userId));
     const result: AccountDataExport = {
       format: 'kashyap-account-export',
       version: 1,
@@ -213,6 +215,7 @@ export class ProfileExportService {
       familyCodeJoinRequests: capped('familyCodeJoinRequests', familyCodeJoinRequests),
       aloneDecisions: capped('aloneDecisions', aloneDecisions),
       notificationPreferences,
+      reports,
       truncated,
       notes: [
         'Contains only data about you or written by you. Other members\' details are not included.',
@@ -235,6 +238,7 @@ export class ProfileExportService {
           distantJoins: result.distantJoins.length,
           familyCodeJoinRequests: result.familyCodeJoinRequests.length,
           aloneDecisions: result.aloneDecisions.length,
+          reports: result.reports.length,
         },
         truncated,
       },
@@ -294,7 +298,7 @@ export class ProfileExportService {
         FROM relation_path_drafts WHERE author_user_id=$1 AND family_id=$2 ORDER BY id LIMIT $3`,params);
       const distantJoins=await rows(familyId+':distantJoins',`SELECT id,way,status,created_at AS "createdAt" FROM distant_relative_joins
         WHERE opened_by=$1 AND family_id=$2 ORDER BY id LIMIT $3`,params);
-      const familyCodeJoinRequests=await rows(familyId+':familyCodeJoinRequests',`SELECT id,kind,status,note,proposed_name AS "proposedName",
+      const familyCodeJoinRequests=await rows(familyId+':familyCodeJoinRequests',`SELECT id,kind,status,note,relation_to_relative AS "relationToRelative",proposed_name_language AS "proposedNameLanguage",proposed_name AS "proposedName",
         created_at AS "createdAt" FROM family_code_join_requests WHERE account_id=$1 AND family_id=$2 ORDER BY id LIMIT $3`,params);
       const aloneDecisions=await rows(familyId+':aloneDecisions',`SELECT id,decided_at AS "decidedAt",undone_at AS "undoneAt" FROM sole_admin_decisions
         WHERE account_id=$1 AND family_id=$2 ORDER BY id LIMIT $3`,params);
@@ -308,13 +312,31 @@ export class ProfileExportService {
       FROM media_assets WHERE uploader_user_id=$1 ORDER BY id LIMIT $2`,[userId,DATA_EXPORT_SECTION_CAP+1]);
     const notificationPreferences=(await tx.query(`SELECT push_enabled AS "pushEnabled",sms_enabled AS "smsEnabled"
       FROM notification_preferences WHERE user_id=$1`,[userId])).rows[0]??null;
+    const reports=await rows('reports',this.reportsSql(),[userId,DATA_EXPORT_SECTION_CAP+1]);
     const result:AccountDataExport={format:'kashyap-account-export',version:2,generatedAt:now.toISOString(),account,families,
       person:null,personNames:[],claims:[],rsvps:[],messages,communityPosts:[],communityComments:[],familyTexts:[],mediaUploads,
-      unplacedMemberships:[],relationPathDrafts:[],distantJoins:[],familyCodeJoinRequests:[],aloneDecisions:[],notificationPreferences,truncated,
+      unplacedMemberships:[],relationPathDrafts:[],distantJoins:[],familyCodeJoinRequests:[],aloneDecisions:[],notificationPreferences,reports,truncated,
       notes:['Family records are grouped by source. Only your own records and writing are included; event details and other people are omitted.']};
     await this.auditOutboxRepo.recordAuditIntent({action:DATA_EXPORT_AUDIT_ACTION,entityType:'USER_ACCOUNT',entityId:userId,
       actorId:userId,actorRole:'MEMBER',newValue:{familyCount:families.length,truncated}},tx);
     return result;
+  }
+
+  // Account-scoped even after family access ends. No target identity or moderator text.
+  private reportsSql(): string {
+    return `SELECT * FROM (
+      SELECT id::text, 'CHAT' AS kind, reason AS text, status, created_at AS "createdAt"
+        FROM chat_message_reports WHERE reporter_id=$1
+      UNION ALL SELECT id::text,'POST',reason,status,created_at FROM community_reports WHERE reporter_user_id=$1
+      UNION ALL SELECT sequence::text,'COMMENT',reason,status,created_at FROM community_comment_reports WHERE reporter_user_id=$1
+      UNION ALL SELECT id::text,'EVENT',reason,status,created_at FROM content_reports WHERE reporter_user_id=$1
+      UNION ALL SELECT id::text,'CLAIM',reason,status,created_at FROM claim_disputes WHERE disputant_user_id=$1
+      UNION ALL SELECT id::text,'DUPLICATE',report_note,status,reported_at FROM duplicate_candidates WHERE reported_by=$1
+    ) own_reports ORDER BY "createdAt",kind,id LIMIT $2`;
+  }
+
+  private async ownReports(tx: PoolClient, userId: string): Promise<Row[]> {
+    return (await tx.query(this.reportsSql(), [userId, DATA_EXPORT_SECTION_CAP + 1])).rows;
   }
 
 }

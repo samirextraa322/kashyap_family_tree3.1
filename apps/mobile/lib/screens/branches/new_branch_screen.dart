@@ -225,7 +225,25 @@ class _NewBranchScreenState extends State<NewBranchScreen> {
       );
       if (!_current) return;
       if (!mounted || !_current) return;
-      final result = NewBranchResult(branch: created);
+      FamilyBranchChange? createChange;
+      if (created.changeId != null && created.canManage) {
+        try {
+          final changes = await loadFamilyBranchChanges(widget.api, created.familyId);
+          if (!_current) return;
+          for (final change in changes) {
+            if (change.changeId == created.changeId &&
+                change.branchId == created.branchId &&
+                change.kind == FamilyBranchChangeKind.create && change.canUndo) {
+              createChange = change;
+              break;
+            }
+          }
+        } catch (_) {
+          // Creation succeeded; History can be checked later.
+        }
+      }
+      if (!mounted || !_current) return;
+      final result = NewBranchResult(branch: created, createChange: createChange);
       if (widget.onCreated != null) {
         await widget.onCreated!(result);
       } else {

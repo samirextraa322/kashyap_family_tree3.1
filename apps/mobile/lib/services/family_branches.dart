@@ -173,11 +173,13 @@ class FamilyBranchDetail extends FamilyBranch {
     required super.canManage,
     required super.version,
     this.members = const [],
+    this.changeId,
   });
 
   factory FamilyBranchDetail.fromJson(Map<dynamic, dynamic> json) {
     final base = FamilyBranch.fromJson(json);
     return FamilyBranchDetail(
+      changeId: json['changeId'] as String?,
       branchId: base.branchId,
       familyId: base.familyId,
       nameNepali: base.nameNepali,
@@ -200,6 +202,7 @@ class FamilyBranchDetail extends FamilyBranch {
   }
 
   final List<FamilyBranchPerson> members;
+  final String? changeId;
 }
 
 class FamilyBranchPreviewChild extends FamilyBranchPerson {
@@ -263,6 +266,7 @@ enum FamilyBranchChangeKind {
 class FamilyBranchChange {
   const FamilyBranchChange({
     required this.changeId,
+    this.branchId,
     required this.kind,
     this.branchNameNepali,
     this.branchNameEnglish,
@@ -280,6 +284,7 @@ class FamilyBranchChange {
   factory FamilyBranchChange.fromJson(Map<dynamic, dynamic> json) =>
       FamilyBranchChange(
         changeId: '${json['changeId']}',
+        branchId: json['branchId'] as String?,
         kind: FamilyBranchChangeKind.parse(json['kind']),
         branchNameNepali: json['branchNameNepali'] as String?,
         branchNameEnglish: json['branchNameEnglish'] as String?,
@@ -295,6 +300,7 @@ class FamilyBranchChange {
       );
 
   final String changeId;
+  final String? branchId;
   final FamilyBranchChangeKind kind;
   final String? branchNameNepali;
   final String? branchNameEnglish;

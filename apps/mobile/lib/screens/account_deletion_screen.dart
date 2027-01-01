@@ -8,6 +8,7 @@ import '../services/phone_guard.dart';
 import '../services/qr_join.dart';
 import '../theme/app_theme.dart';
 import '../widgets/look/quiet_loading.dart';
+import 'account_copy_screen.dart';
 import '../widgets/look/look_parts.dart';
 
 class AccountDeletionScreen extends StatefulWidget {
@@ -220,6 +221,12 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
               child: Text(labels['delete']!)),
           ],
         ],
+        if (_current) TextButton(
+          key: const Key('deletion-copy-first'),
+          onPressed: _busy ? null : () => Navigator.push<void>(context,
+            MaterialPageRoute<void>(builder: (_) => AccountCopyScreen(api: _api))),
+          child: Text(context.launchText(ne: 'पहिले एउटा प्रति राख्नुहोस्', en: 'Keep a copy first')),
+        ),
         ]),
       ),
     );

@@ -41,6 +41,10 @@ describe('Self-service account data export (PostgreSQL/HTTP)', () => {
     sita = await fixture('+9779847666601', 'Sita');
     gopal = await fixture('+9779847666602', 'Gopal');
 
+    await db.query(`INSERT INTO duplicate_candidates(person_a_id,person_b_id,confidence_score,detection_signals,status,reported_by,reported_at,report_note)
+      VALUES($1,$2,0.5,'{}','DETECTED',$3,now(),'Fictional own duplicate note')`, [sita.personId,gopal.personId,sita.id]);
+    const ownPost = (await db.query("INSERT INTO community_posts(author_user_id,content,title,status) VALUES($1,'Report target','Target','PUBLISHED') RETURNING id",[gopal.id])).rows[0].id;
+    await db.query("INSERT INTO community_reports(post_id,reporter_user_id,reason) VALUES($1,$2,'Fictional own report'),($1,$3,'Fictional other report')",[ownPost,sita.id,gopal.id]);
     const conv = (await db.query('INSERT INTO chat_conversations(is_group,created_by) VALUES(false,$1) RETURNING id', [gopal.id])).rows[0].id;
     await db.query("INSERT INTO chat_messages(conversation_id,sender_id,message_text) VALUES($1,$2,'Fictional note from Sita'),($1,$3,'Fictional reply from Gopal')", [conv, sita.id, gopal.id]);
     await db.query("INSERT INTO chat_messages(conversation_id,sender_id,message_text,deleted_at) VALUES($1,$2,'Fictional deleted note',now())", [conv, sita.id]);
@@ -69,11 +73,17 @@ describe('Self-service account data export (PostgreSQL/HTTP)', () => {
     expect(body.personNames.map((n: { fullName: string }) => n.fullName)).toEqual(['Sita Fictional']);
     expect(body.messages.map((m: { text: string }) => m.text)).toEqual(['Fictional note from Sita']);
     expect(body.communityPosts.map((p: { content: string }) => p.content)).toEqual(['Fictional post by Sita']);
+    expect(body.reports).toEqual(expect.arrayContaining([
+      expect.objectContaining({kind:'DUPLICATE',text:'Fictional own duplicate note',status:'DETECTED'}),
+      expect.objectContaining({kind:'POST',text:'Fictional own report',status:'OPEN'}),
+    ]));
+    expect(body.reports).toHaveLength(2);
+    expect(JSON.stringify(body.reports)).not.toMatch(/review|personId|postId|reporter/i);
     expect(body.claims).toHaveLength(1);
     expect(body.aloneDecisions).toEqual([{ id: expect.any(String), decidedAt: expect.any(String), undoneAt: null }]);
     expect(body.claims[0]).not.toHaveProperty('reviewNotes');
     const text = JSON.stringify(body);
-    for (const leak of [gopal.id, gopal.personId, 'Gopal', 'Fictional reviewer note', 'Fictional deleted note', 'refresh', 'storage'])
+    for (const leak of [gopal.id, gopal.personId, 'Gopal', 'Fictional reviewer note', 'Fictional other report', 'Fictional deleted note', 'refresh', 'storage'])
       expect(text).not.toContain(leak);
   });
 
