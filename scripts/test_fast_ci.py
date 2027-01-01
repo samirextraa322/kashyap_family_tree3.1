@@ -174,9 +174,9 @@ class AndroidCompileWorkflowTests(unittest.TestCase):
         job = source.split('  android-compile:\n', 1)[1].split('\n  database:', 1)[0]
         for required in [
             'runs-on: ubuntu-latest', 'timeout-minutes: 30',
-            'working-directory: apps/mobile', 'uses: actions/checkout@v4',
-            'uses: actions/setup-java@v4', 'distribution: temurin',
-            "java-version: '17'", 'uses: subosito/flutter-action@v2',
+            'working-directory: apps/mobile', 'uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262',
+            'uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3', 'distribution: temurin',
+            "java-version: '17'", 'uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc',
             'channel: stable', "flutter-version: '3.47.5'", 'cache: true',
             'flutter pub get --enforce-lockfile',
             'flutter build apk --debug --no-pub --dart-define=API_BASE_URL=https://api.invalid',

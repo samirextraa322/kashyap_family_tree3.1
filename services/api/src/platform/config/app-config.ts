@@ -28,7 +28,7 @@ const BOOLEAN_FLAGS = [
   'COMMUNITY_REACTION_COUNTS_PUBLIC', 'CHAT_BREAK_GLASS_ENABLED',
   'COMMUNITY_POSTS_AUTO_PUBLISH', 'SHRADDHA_REMINDERS_ENABLED', 'RELATIVE_INVITES_ENABLED', 'QR_JOIN_ENABLED', 'FAMILIES_START_ENABLED',
   'FAMILIES_CONNECT_ENABLED', 'FAMILY_SEVERAL_ENABLED',
-  'FAMILY_BRANCHES_ENABLED', 'FAMILY_CODE_JOIN_ENABLED', 'FAMILY_CODE_TREE_HIDE_MINORS',
+  'REAL_PRODUCTION', 'FAMILY_BRANCHES_ENABLED', 'FAMILY_CODE_JOIN_ENABLED', 'FAMILY_CODE_TREE_HIDE_MINORS',
   'FAMILY_DISTANT_JOIN_ENABLED', 'API_DOCS_ENABLED', 'SEED_REFERENCE_BRANCHES',
 ] as const;
 
@@ -83,6 +83,7 @@ const schema = z.object({
 }).passthrough();
 
 export interface AppConfig {
+  realProduction?: boolean;
   severalFamilies: { enabled: boolean; backfillsReady?: boolean };
   nodeEnv: NodeEnv;
   /** staging or production: real users or real-like data; strictest rules apply. */
@@ -174,6 +175,11 @@ export function loadAppConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     }
   }
 
+  if (env.REAL_PRODUCTION === 'true') {
+    if (nodeEnv !== 'production') problems.push('REAL_PRODUCTION=true requires NODE_ENV=production');
+    if (!env.DB_SSL_CA_FILE?.trim()) problems.push('REAL_PRODUCTION=true requires DB_SSL_CA_FILE');
+  }
+
   // Reuse the existing single-purpose validators so the rules live in one place.
   const check = <T>(fn: () => T, fallback: T): T => { try { return fn(); } catch (e) { problems.push((e as Error).message); return fallback; } };
   check(() => resolveRedisTarget(env), undefined);
@@ -186,6 +192,7 @@ export function loadAppConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 
   const data = parsed.success ? parsed.data : ({} as z.infer<typeof schema>);
   return Object.freeze({
+    realProduction: env.REAL_PRODUCTION === 'true',
     severalFamilies: { enabled: env.FAMILY_SEVERAL_ENABLED === 'true', backfillsReady: false },
     nodeEnv,
     deployed,

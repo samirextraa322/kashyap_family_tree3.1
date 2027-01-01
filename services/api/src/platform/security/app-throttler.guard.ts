@@ -9,6 +9,14 @@ import { ThrottlerGuard } from '@nestjs/throttler';
  */
 @Injectable()
 export class AppThrottlerGuard extends ThrottlerGuard {
+  protected override generateKey(context: ExecutionContext, suffix: string, name: string): string {
+    const key = super.generateKey(context, suffix, name);
+    const controller = context.getClass().name;
+    const method = context.getHandler().name;
+    return controller === 'QrJoinController' || (controller === 'FamilyCodeJoinController' && method === 'preview')
+      ? `guess:${key}` : key;
+  }
+
   protected override async shouldSkip(context: ExecutionContext): Promise<boolean> {
     return context.getType() !== 'http' || super.shouldSkip(context);
   }

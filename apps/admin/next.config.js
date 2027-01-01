@@ -11,6 +11,7 @@ if (apiOrigin && !/^https:\/\/[^/\s@?#]+$/.test(apiOrigin)) {
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  poweredByHeader: false,
   transpilePackages: ['@kashyap/contracts', '@kashyap/localization', '@kashyap/design-tokens'],
   async headers() {
     // Never shown inside another site's frame, no content-type guessing, no full page addresses sent elsewhere,
@@ -20,7 +21,7 @@ const nextConfig = {
       headers: [
         { key: 'X-Frame-Options', value: 'DENY' },
         { key: 'X-Content-Type-Options', value: 'nosniff' },
-        { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+        { key: 'Referrer-Policy', value: 'no-referrer' },
         { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()' },
       ],
     };

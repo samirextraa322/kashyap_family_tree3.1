@@ -45,7 +45,7 @@ describe('HTTP security baseline (E0-2)', () => {
   it('sends helmet security headers and hides the framework', async () => {
     const res = await request(app.getHttpServer()).get('/probe');
     expect(res.headers['x-content-type-options']).toBe('nosniff');
-    expect(res.headers['x-frame-options']).toBe('SAMEORIGIN');
+    expect(res.headers['x-frame-options']).toBe('DENY');
     expect(res.headers['x-powered-by']).toBeUndefined();
     expect(res.headers['strict-transport-security']).toBeUndefined(); // HSTS only when deployed
   });

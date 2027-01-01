@@ -80,7 +80,7 @@ export function middleware(request: NextRequest) {
   response.headers.set('Content-Security-Policy', csp);
   response.headers.set('X-Frame-Options', 'DENY');
   response.headers.set('X-Content-Type-Options', 'nosniff');
-  response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  response.headers.set('Referrer-Policy', 'no-referrer');
   response.headers.set('Permissions-Policy', PERMISSIONS_POLICY);
   return response;
 }

@@ -12,7 +12,7 @@ import { AppConfig, APP_CONFIG, validateEnvironment } from './platform/config/ap
 import { AppConfigModule } from './platform/config/app-config.module';
 import { AppThrottlerGuard } from './platform/security/app-throttler.guard';
 import { DatabaseModule } from './database/database.module';
-import { RedisModule } from './redis/redis.module';
+import { RedisModule, RedisService, GuessThrottlerStorage } from './redis/redis.module';
 import { HealthModule } from './health/health.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { GenealogyModule } from './modules/genealogy/genealogy.module';
@@ -46,8 +46,12 @@ import { PrivacyRequestsModule } from './modules/privacy-requests';
     }),
     AppConfigModule,
     ThrottlerModule.forRootAsync({
-      inject: [APP_CONFIG],
-      useFactory: (config: AppConfig) => [{ ttl: config.throttle.ttlMs, limit: config.throttle.limit }],
+      imports: [RedisModule],
+      inject: [APP_CONFIG, RedisService],
+      useFactory: (config: AppConfig, redis: RedisService) => ({
+        throttlers: [{ ttl: config.throttle.ttlMs, limit: config.throttle.limit }],
+        storage: new GuessThrottlerStorage(redis),
+      }),
     }),
     DatabaseModule,
     AnalyticsModule,

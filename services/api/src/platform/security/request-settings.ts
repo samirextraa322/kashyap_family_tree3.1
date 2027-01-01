@@ -1,4 +1,4 @@
-import { PayloadTooLargeException } from '@nestjs/common';
+import { BadRequestException, PayloadTooLargeException } from '@nestjs/common';
 import type { Request, Response, NextFunction } from 'express';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { AppConfig } from '../config/app-config';
@@ -31,6 +31,7 @@ export function applyRequestParsers(app: NestExpressApplication): void {
   app.useBodyParser('urlencoded', {extended: true, limit: '256kb'});
   app.use((error: unknown, _req: Request, _res: Response, next: NextFunction) => {
     if ((error as {type?: string} | undefined)?.type === 'entity.too.large') return next(new PayloadTooLargeException());
+    if ((error as {type?: string} | undefined)?.type === 'entity.parse.failed') return next(new BadRequestException('Request body is not valid JSON'));
     next(error);
   });
 }

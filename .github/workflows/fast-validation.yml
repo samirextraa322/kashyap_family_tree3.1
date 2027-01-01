@@ -4,14 +4,15 @@ on:
   push:
     branches-ignore: [main, develop, 'agent/pictures*']
 
-permissions:
-  contents: read
+permissions: {}
 
 env:
   KASHYAP_SOURCE_HEAD_SHA: ${{ github.sha }}
 
 jobs:
   plan-and-validate:
+    permissions:
+      contents: read
     name: Source-bound plan and frozen release validators
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -20,7 +21,7 @@ jobs:
       admin: ${{ steps.plan.outputs.admin }}
       mobile: ${{ steps.plan.outputs.mobile }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
@@ -41,7 +42,7 @@ jobs:
         run: |
           python3 scripts/validate_genealogy_workbook_mapping.py
           python3 scripts/test_genealogy_workbook_mapping.py
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: fast-ci-plan-${{ github.run_id }}
@@ -50,21 +51,23 @@ jobs:
           retention-days: 14
 
   typescript:
+    permissions:
+      contents: read
     name: Affected TypeScript and backend unit checks
     needs: plan-and-validate
     if: needs.plan-and-validate.outputs.backend == 'true' || needs.plan-and-validate.outputs.admin == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}
       - name: Verify checked out source
         run: python3 scripts/verify_ci_checkout.py
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 20
-      - uses: pnpm/action-setup@v3
+      - uses: pnpm/action-setup@a3252b78c470c02df07e9d59298aecedc3ccdd6d # v3.0.0
         with:
           version: 9.15.9
       - run: pnpm install --frozen-lockfile
@@ -87,18 +90,20 @@ jobs:
         run: pnpm --filter @kashyap/admin run typecheck
 
   flutter:
+    permissions:
+      contents: read
     name: Affected Flutter analysis and widget checks
     needs: plan-and-validate
     if: needs.plan-and-validate.outputs.mobile == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}
       - name: Verify checked out source
         run: python3 scripts/verify_ci_checkout.py
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
           flutter-version: '3.47.5'
@@ -113,6 +118,7 @@ jobs:
         working-directory: apps/mobile
 
   fast-result:
+    permissions: {}
     name: Fast developer validation result
     if: always()
     needs: [plan-and-validate, typescript, flutter]

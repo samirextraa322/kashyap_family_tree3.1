@@ -7,3 +7,6 @@ import { RedisService } from './redis.service';
   exports: [RedisService],
 })
 export class RedisModule {}
+
+export { RedisService } from './redis.service';
+export { GuessThrottlerStorage } from './guess-throttler.storage';

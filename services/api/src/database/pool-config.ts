@@ -12,10 +12,19 @@ export function databaseSsl(env: NodeJS.ProcessEnv = process.env,
   read: (path: string) => string = p => readFileSync(p, 'utf8')): ConnectionOptions | undefined {
   const caFile = env.DB_SSL_CA_FILE?.trim();
   if (!caFile) return undefined;
-  if (env.DATABASE_URL && /[?&]sslmode=/i.test(env.DATABASE_URL)) {
-    throw new Error('Remove sslmode from DATABASE_URL when DB_SSL_CA_FILE is set');
+  if (env.DATABASE_URL) {
+    let options: string[];
+    try { options = [...new URL(env.DATABASE_URL).searchParams.keys()].map(key => key.toLowerCase()); }
+    catch { throw new Error('DATABASE_URL is not valid'); }
+    if (options.includes('sslmode')) throw new Error('Remove sslmode from DATABASE_URL when DB_SSL_CA_FILE is set');
+    if (options.some(key => ['ssl', 'sslcert', 'sslkey', 'sslrootcert', 'sslnegotiation', 'uselibpqcompat'].includes(key))) {
+      throw new Error('Remove TLS query options from DATABASE_URL when DB_SSL_CA_FILE is set');
+    }
   }
-  const ca = read(caFile);
+  let ca: string;
+  try { ca = read(caFile); } catch (error) {
+    throw new Error((error as { code?: unknown })?.code === 'ENOENT' ? 'DB_SSL_CA_FILE not found' : 'DB_SSL_CA_FILE cannot be read');
+  }
   if (!ca.includes('BEGIN CERTIFICATE')) throw new Error('DB_SSL_CA_FILE must contain a PEM certificate');
   return { ca, rejectUnauthorized: true };
 }

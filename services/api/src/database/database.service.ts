@@ -71,9 +71,10 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       ssl = databaseSsl();
     } catch (err) {
       // Names the TLS setting at fault (never a secret): sslmode clash, unreadable or non-PEM CA file.
-      this.logger.error(`DATABASE_SSL_CONFIG_INVALID ${(err as NodeJS.ErrnoException).code === 'ENOENT' ? 'DB_SSL_CA_FILE not found' : (err as Error).message}`);
+      this.logger.error(`DATABASE_SSL_CONFIG_INVALID ${(err as Error).message}`);
       throw new Error('DATABASE_SSL_CONFIG_INVALID');
     }
+    if (ssl?.rejectUnauthorized !== true) this.logger.warn('DATABASE_TLS_UNVERIFIED: certificate verification is not explicitly configured; set DB_SSL_CA_FILE before real production');
     this.logger.log('DATABASE_CONNECTING');
     this.pool = new Pool({
       connectionString: dbUrl,

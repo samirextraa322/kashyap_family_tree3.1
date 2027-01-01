@@ -17,6 +17,8 @@ export function applyHttpSecurity(app: INestApplication, config: AppConfig): voi
   server.headersTimeout = 125_000;
   app.use(helmet({
     contentSecurityPolicy: false,
+    frameguard: { action: 'deny' },
+    referrerPolicy: { policy: 'no-referrer' },
     crossOriginEmbedderPolicy: false,
     crossOriginResourcePolicy: { policy: 'cross-origin' },
     hsts: config.deployed ? { maxAge: 15552000, includeSubDomains: true } : false,
