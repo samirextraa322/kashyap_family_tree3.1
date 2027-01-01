@@ -27,7 +27,7 @@ export class GuessThrottlerStorage implements ThrottlerStorage {
       if (!Array.isArray(raw) || raw.length !== 2 || !raw.every(value => typeof value === 'number' && Number.isFinite(value)) || raw[0] < 1 || raw[1] < 0) throw new Error('unavailable');
       const [totalHits, remaining] = raw as [number, number];
       const isBlocked = totalHits > limit;
-      const timeToExpire = Math.ceil(remaining / 1000);
+      const timeToExpire = Math.max(1, Math.ceil(remaining / 1000));
       return { totalHits, timeToExpire, isBlocked, timeToBlockExpire: isBlocked ? timeToExpire : 0 };
     } catch {
       // No unbounded local fallback: each extra API process must not grant a fresh guessing budget.
