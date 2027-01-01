@@ -1,4 +1,5 @@
-import { accountPersonSql, selectedFamilySql } from '../../common/family/request-place';
+import { pureRequestRead, requestPrivateBranches, requestRead } from '../request-query-budget';
+import { accountPersonSql, selectedFamilySql, requestPlace } from '../../common/family/request-place';
 import { Role } from '@kashyap/contracts';
 import { accountsOfPersonsSql, blockedBetweenSql, connectedPeople } from './family-door';
 
@@ -147,6 +148,8 @@ const NOTHING: BranchHidden = { persons: [], accounts: [] };
 
 /** Is any branch private? While none is, nothing below does anything and every answer is as before. */
 export async function anyPrivateBranch(db: Queryable): Promise<boolean> {
+  const known = requestPrivateBranches();
+  if (known !== undefined) return known;
   const found = (await db.query("SELECT EXISTS(SELECT 1 FROM family_branches WHERE is_private) AS found")) as { rows?: Array<{ found: boolean }> };
   return found.rows?.[0]?.found === true;
 }
@@ -156,14 +159,18 @@ export async function anyPrivateBranch(db: Queryable): Promise<boolean> {
  * anyPrivateBranch when this same request has just asked it, so that it is not a second trip to the database.
  */
 export async function branchHidden(db: Queryable, accountId: string | null | undefined, anyPrivate?: boolean): Promise<BranchHidden> {
+  return requestRead(`branchHidden:${accountId ?? ''}:${requestPlace()?.familyId ?? ''}`, () => readBranchHidden(db, accountId, anyPrivate));
+}
+
+async function readBranchHidden(db: Queryable, accountId: string | null | undefined, anyPrivate?: boolean): Promise<BranchHidden> {
   if (!(anyPrivate ?? (await anyPrivateBranch(db)))) return NOTHING;
-  const found = (await db.query(
+  const found = (await pureRequestRead(() => db.query(
     `WITH gone AS MATERIALIZED (${hiddenPersonsSql('$1::uuid')})
      SELECT person_id AS id, FALSE AS account FROM gone
      UNION SELECT account_id, TRUE FROM family_memberships WHERE person_id IN (SELECT person_id FROM gone)
      UNION SELECT u.id, TRUE FROM user_accounts u WHERE ${accountPersonSql('u')} IN (SELECT person_id FROM gone)`,
     [accountId || null],
-  )) as { rows: Array<{ id: string; account: boolean }> };
+  ))) as { rows: Array<{ id: string; account: boolean }> };
   if (!found.rows.length) return NOTHING;
   // The connected households of two families stay open through the wall too (family-door.ts).
   const open = new Set((await connectedPeople(db, accountId)).keys());

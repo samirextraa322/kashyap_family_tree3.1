@@ -22,6 +22,12 @@ describe('SETTINGS 1 server-side request query timeout (real PostgreSQL)',()=>{
     expect((await client.query('SHOW statement_timeout')).rows[0].statement_timeout).toBe('15s');
    });
   });
+  await run('/health/ready',async()=>{
+   const client=await db.getClient();await client.query("SET statement_timeout='1s'");client.release();
+   expect(await setting()).toBe('15s');
+  });
+  const longClient=await db.getClient();await longClient.query('RESET statement_timeout');
+  expect((await longClient.query('SHOW statement_timeout')).rows[0].statement_timeout).toBe(baseline);longClient.release();
   for(const path of ['/admin/genealogy-imports/a/promote','/admin/retention','/media-operations/inventories','/me/export']) {
    await run(path,async()=>{expect(await setting()).toBe(baseline);});
   }

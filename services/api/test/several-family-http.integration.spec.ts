@@ -6,7 +6,7 @@ describe('R3 ordinary HTTP query budget and disabled compatibility', () => {
   let f: FamilyFixture;
   beforeAll(async () => { f = await familyFixture('several_http'); },180000);
   afterAll(async () => { await f?.close(); });
-  it('T15: same ordinary response with switch off/on and exactly one additional database statement', async () => {
+  it('T15: same ordinary response with switch off/on and no additional database statement', async () => {
     const me = await f.member('Fictional Reader');
     await f.db.query(`INSERT INTO family_memberships(account_id,family_id,person_id)
       SELECT $1,family_id,id FROM persons WHERE id=$2`,[me.userId,me.personId]);
@@ -26,7 +26,8 @@ describe('R3 ordinary HTTP query budget and disabled compatibility', () => {
       expect(before.status).toBe(200);
       expect(after.status).toBe(200);
       expect(after.text).toBe(before.text);
-      expect(enabled-baseline).toBe(1);
+      // SPEED-59 reads the family places inside the one sign-in statement.
+      expect(enabled-baseline).toBe(0);
       process.stdout.write(`Several-family HTTP statements: disabled=${baseline}, enabled=${enabled}, delta=${enabled-baseline}\n`);
     } finally {
       config.severalFamilies.enabled = false;

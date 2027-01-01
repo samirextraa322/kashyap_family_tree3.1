@@ -1,3 +1,4 @@
+import type { INestApplication } from '@nestjs/common';
 import {SeveralBackfillService} from '../../src/database/several-backfill.service';
 import {completeSeveralBackfills} from '../helpers/family-fixture';
 import {Test} from '@nestjs/testing';
@@ -13,7 +14,7 @@ import {applyHttpSecurity} from '../../src/platform/security/http-security';
 import {assertDatabaseIsolation,createDisposableDatabase} from '../helpers/disposable-db';
 
 /** The real module graph and production validation/security middleware, on a disposable database. */
-export async function privacyApp(name:string) {
+export async function privacyApp(name:string, configure?: (app: INestApplication) => void) {
  process.env.NODE_ENV='test';
  const isolation=await createDisposableDatabase(name);
  await assertDatabaseIsolation(isolation.client,isolation.dbName);
@@ -22,6 +23,7 @@ export async function privacyApp(name:string) {
  const app=moduleRef.createNestApplication();
  applyHttpSecurity(app,moduleRef.get<AppConfig>(APP_CONFIG));
  app.useGlobalPipes(new ValidationPipe({whitelist:true,transform:true,forbidNonWhitelisted:true}));
+ configure?.(app);
  await app.init();
  const db=moduleRef.get(DatabaseService);
  await assertDatabaseIsolation(db,isolation.dbName);

@@ -1,3 +1,4 @@
+import { requestSignin } from '../auth';
 import { PolicyAcknowledgementService } from './policy-acknowledgement.service';
 import { HttpCode, Header } from '@nestjs/common';
 import { allowedFields } from '../../common/validation/request-fields';
@@ -50,7 +51,7 @@ export class ProfileController {
   @Header('Cache-Control', 'private, no-store')
   @UseGuards(JwtAuthGuard)
   async getMe(@CurrentUser() user: AuthenticatedUser): Promise<UserProfileDetailDto> {
-    return this.profileService.getMe(user.id);
+    return this.profileService.getMe(user.id, undefined, requestSignin(user));
   }
 
   /** R1-1 self-service export of the member's own data (doc 19 §3). */

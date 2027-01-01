@@ -8,7 +8,7 @@ describe('Database operational metadata privacy', () => {
   afterEach(() => { process.env = { ...originalEnv }; jest.restoreAllMocks(); jest.clearAllMocks(); });
   function setup(query = jest.fn()) {
     const db = new DatabaseService();
-    (db as any).pool = { query };
+    (db as any).pool = { connect: jest.fn().mockResolvedValue({ query, release: jest.fn() }) };
     const error = jest.spyOn((db as any).logger, 'error').mockImplementation(() => undefined);
     const warn = jest.spyOn((db as any).logger, 'warn').mockImplementation(() => undefined);
     const log = jest.spyOn((db as any).logger, 'log').mockImplementation(() => undefined);
