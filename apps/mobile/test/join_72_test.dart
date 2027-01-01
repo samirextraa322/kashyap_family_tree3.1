@@ -401,7 +401,7 @@ void main() {
       });
 
       testWidgets(
-          'JOIN-72-06 admin decisions name their effect without promising undo $suffix',
+          'JOIN-72-06 admin decisions explain access and where undo lives $suffix',
           (tester) async {
         final value = server();
         await open(tester, admin(value));
@@ -417,8 +417,8 @@ void main() {
             findsNothing);
         expect(
             find.text(ne
-                ? 'स्वीकृत अनुरोध ७ दिनसम्म “मेरो परिवार” बाट फिर्ता लिन सकिन्छ।'
-                : 'Undo an approved join in My family within 7 days.'),
+                ? 'आफ्नो जवाफ ७ दिनसम्म “मेरो परिवार” बाट फिर्ता लिन सकिन्छ।'
+                : 'You can undo your answer in My family within 7 days.'),
             findsOneWidget);
         await tap(tester, key('fcjoin-admin-decline'));
         expect(
@@ -460,6 +460,9 @@ void main() {
         await tap(tester, key('fcjoin-admin-decline-confirm'));
         expect(value.writes.last.$2,
             containsPair('reason', 'Please check with your relative.'));
+        // The admin's page stays open after a refusal, so it can be undone.
+        expect(key('fcjoin-admin-already-answered'), findsOneWidget);
+        await close(tester);
         await show(
             tester,
             HalfApprovedShell(

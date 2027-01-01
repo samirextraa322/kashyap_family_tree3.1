@@ -73,6 +73,7 @@ import {
   FCJOIN_NOTICE_APPROVED,
   FCJOIN_NOTICE_CHAT_MESSAGE,
   FCJOIN_NOTICE_DECLINED,
+  FCJOIN_NOTICE_DECLINE_UNDONE,
   FCJOIN_NOTICE_ENDED,
   FCJOIN_NOTICE_WAITING,
   FCJOIN_REASON_MAX_LENGTH,
@@ -585,7 +586,7 @@ export class FamilyCodeJoinService {
     return this.db.transaction((tx) => this.loadRequestDto(tx, requestId));
   }
 
-  async remindAdmin(actor: AuthenticatedUser, rawRequestId: string): Promise<{ reminded: true }> {
+  async remindAdmin(actor: AuthenticatedUser, rawRequestId: string): Promise<{ reminded: true; adminsTold: number }> {
     const requestId = uuid(rawRequestId, 'requestId').toLowerCase();
     return this.db.transaction(async (tx) => {
       const row = await this.requireActiveWaitingRequest(tx, actor.id, requestId, true);
@@ -618,7 +619,7 @@ export class FamilyCodeJoinService {
           tx,
         );
       }
-      return { reminded: true as const };
+      return { reminded: true as const, adminsTold: new Set(admins).size };
     });
   }
 
@@ -954,15 +955,17 @@ export class FamilyCodeJoinService {
 
   // --- Admin review & decision ---
 
-  async adminList(actor: AuthenticatedUser, rawFamilyId: string): Promise<{ items: FamilyCodeJoinRequestDto[] }> {
+  /** People waiting; with `refused`, those refused in the last seven days, whose refusal can be undone. */
+  async adminList(actor: AuthenticatedUser, rawFamilyId: string, refused = false): Promise<{ items: FamilyCodeJoinRequestDto[] }> {
     const familyId = uuid(rawFamilyId, 'familyId').toLowerCase();
     return this.db.transaction(async (tx) => {
       await assertAccountActive(tx, actor.id);
       const famAdmin = await isFamilyAdmin(tx, actor.id, familyId);
       const rows = (await tx.query<JoinRequestRow>(
         `SELECT * FROM family_code_join_requests
-          WHERE family_id = $1 AND status = 'WAITING'
-          ORDER BY created_at ASC, id ASC`,
+          WHERE family_id = $1 AND ${refused
+            ? "status = 'DECLINED' AND undo_until > CURRENT_TIMESTAMP ORDER BY decided_at DESC, id ASC LIMIT 20"
+            : "status = 'WAITING' ORDER BY created_at ASC, id ASC"}`,
         [familyId],
       )).rows;
 
@@ -975,7 +978,7 @@ export class FamilyCodeJoinService {
               targetPersonId: anchor,
               excludeAccountId: row.account_id,
             });
-        const parentSecond = !allowed && !!row.first_approval_by &&
+        const parentSecond = !refused && !allowed && !!row.first_approval_by &&
           (await childConfirmers(tx, row, row.first_approval_target_person_id ?? row.target_person_id)).includes(actor.id);
         if (!allowed && !parentSecond) continue;
         items.push(await this.loadRequestDto(tx, row.id, actor.id));
@@ -1015,6 +1018,82 @@ export class FamilyCodeJoinService {
       if (!allowed && !(row.first_approval_by && (await childConfirmers(tx, row, row.first_approval_target_person_id ?? row.target_person_id)).includes(actor.id))) throw requestNotFound();
       return this.loadRequestDto(tx, row.id, actor.id);
     });
+  }
+
+  async adminUndoDecline(actor: AuthenticatedUser, rawRequestId: string): Promise<FamilyCodeJoinRequestDto> {
+    const requestId = uuid(rawRequestId, 'requestId').toLowerCase();
+    await identityTransaction(this.db, async (tx) => {
+      await assertAccountActive(tx, actor.id, true);
+      const family = (await tx.query<{ family_id: string }>(
+        'SELECT family_id FROM family_code_join_requests WHERE id = $1', [requestId],
+      )).rows[0];
+      if (!family) throw requestNotFound();
+      await holdFamilyAdmins(tx, family.family_id);
+      // Code before request, as in adminDecide; exclusive for reopening the use.
+      await tx.query(
+        `SELECT c.id FROM family_codes c
+         JOIN family_code_join_requests r ON r.code_id = c.id WHERE r.id = $1 FOR UPDATE OF c`, [requestId],
+      );
+      const req = (await tx.query<JoinRequestRow>(
+        'SELECT * FROM family_code_join_requests WHERE id = $1 FOR UPDATE', [requestId],
+      )).rows[0];
+      if (!req) throw requestNotFound();
+      const anchor = req.kind === 'CLAIM_EXISTING' ? req.target_person_id : req.relative_person_id;
+      if (!(await canAdministerJoinRequest(tx, actor.id, req.family_id, {
+        targetPersonId: anchor, excludeAccountId: req.account_id,
+      }))) throw requestNotFound();
+      const fail = (errorCode: string): never => { throw new ConflictException({ errorCode }); };
+      if (req.status !== 'DECLINED') fail('REQUEST_NOT_DECLINED');
+      const timely = (await tx.query<{ ok: boolean }>(
+        'SELECT $1::timestamptz > CURRENT_TIMESTAMP AS ok', [req.undo_until],
+      )).rows[0]?.ok;
+      if (!timely) fail('UNDO_EXPIRED');
+      if (!anchor) throw requestNotFound();
+      const { user, person } = await lockAccountAndPerson(tx, req.account_id, anchor);
+      await assertAccountActive(tx, req.account_id);
+      if (!person || person.family_id !== req.family_id || person.is_archived) fail('PLACE_TAKEN');
+      if (req.kind === 'CLAIM_EXISTING' &&
+          (person?.is_claimed || person?.claimed_user_id || person?.living_status !== 'LIVING')) fail('PLACE_TAKEN');
+      await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('fcjoin:family:' || $1, 0))", [req.family_id]);
+      const other = (await tx.query<{ ok: boolean }>(
+        `SELECT EXISTS (SELECT 1 FROM family_code_join_requests WHERE account_id = $1 AND status = 'WAITING')
+          OR EXISTS (SELECT 1 FROM family_memberships WHERE account_id = $1 AND family_id = $2 AND status = 'ACTIVE') AS ok`,
+        [req.account_id, req.family_id],
+      )).rows[0]?.ok;
+      if (!user || other) fail('HAS_OTHER_REQUEST');
+      if (req.kind === 'CLAIM_EXISTING' && (await tx.query(
+        "SELECT id FROM family_code_join_requests WHERE target_person_id = $1 AND kind = 'CLAIM_EXISTING' AND status = 'WAITING'",
+        [req.target_person_id],
+      )).rows.length) fail('PLACE_TAKEN');
+      const waiting = (await tx.query<{ count: number }>(
+        "SELECT count(*)::int AS count FROM family_code_join_requests WHERE family_id = $1 AND status = 'WAITING'", [req.family_id],
+      )).rows[0].count;
+      if (waiting >= FCJOIN_MAX_WAITING_PER_FAMILY) fail('FAMILY_WAITING_LIMIT');
+      // This person's use was counted when the code was entered, so a full code
+      // is no obstacle: nobody new comes in by it.
+      const use = await tx.query(
+        `UPDATE family_code_uses SET ended_at = NULL WHERE code_id = $1 AND account_id = $2 RETURNING code_id`,
+        [req.code_id, req.account_id],
+      );
+      // Reuse joining's issuer, sharing, active-family, expiry and revocation checks.
+      // Any failure rolls back the reopened use as well.
+      if (!use.rowCount || !(await findActiveCodeUse(tx, req.account_id, req.family_id, req.code_id))) fail('CODE_CLOSED');
+      await tx.query(
+        `UPDATE family_code_join_requests SET status = 'WAITING', decided_by = NULL, decided_at = NULL,
+          ended_at = NULL, undo_until = NULL, decision_reason = NULL, first_approval_by = NULL,
+          first_approval_at = NULL, first_approval_key = NULL, first_approval_target_person_id = NULL,
+          first_approval_relative_person_id = NULL, first_approval_details = NULL, updated_at = CURRENT_TIMESTAMP
+         WHERE id = $1`, [req.id],
+      );
+      await this.audit.recordAuditIntent({
+        action: 'FAMILY_CODE_JOIN_DECLINE_UNDO_AUDIT', entityType: 'FAMILY_CODE_JOIN', entityId: req.id,
+        actorId: actor.id, actorRole: 'ADMIN',
+        oldValue: { status: 'DECLINED', decidedBy: req.decided_by, hadReason: Boolean(req.decision_reason) },
+        newValue: { status: 'WAITING', undoneBy: actor.id, hadReason: Boolean(req.decision_reason) },
+      }, tx);
+      await this.emitSimpleNotice(tx, FCJOIN_NOTICE_DECLINE_UNDONE, req.id, actor.id, [req.account_id]);
+    });
+    return this.db.transaction((tx) => this.loadRequestDto(tx, requestId, actor.id));
   }
 
   async adminDecide(

@@ -1113,4 +1113,124 @@ describe('CODE-50 family code join + half-approved stage (integration)', () => {
     });
   });
 
+  describe('REFUSE-73 undo refusal', () => {
+    const refused = async (kind = 'CLAIM_EXISTING', child = false) => {
+      const applicant = await newUnlinkedAccount('UndoMadeup');
+      const target = await bf.person(`Undo${randomUUID().replace(/-/g, '')}`, 'MALE', 'LIVING', child ? '2020-01-01' : '1990-01-01');
+      const code = await makeReviewCode();
+      expect((await bf.call(applicant, 'post', '/family-code-join/preview', { code: code.code })).status).toBe(200);
+      const sent = await bf.call(applicant, 'post', '/family-code-join/requests', kind === 'CLAIM_EXISTING'
+        ? { kind, targetPersonId: target }
+        : { kind, relativePersonId: bf.who.Poksis.personId, relationToRelative: 'SIBLING', proposedName: 'Undo Madeup', proposedNameLanguage: 'en' });
+      expect(sent.status).toBe(201);
+      const id = sent.body.id as string;
+      const decide = `/family-code-join/admin/requests/${id}/decide`;
+      if (child) {
+        await bf.db.query("INSERT INTO parent_links(parent_id,child_id,parent_type,confidence,family_id) VALUES($1,$2,'BIOLOGICAL','VERIFIED',$3)", [bf.who.Poksis.personId, target, bf.family]);
+        const first = await bf.call(bf.who.Pokowner, 'post', decide, { decision: 'APPROVE' });
+        expect(first.body.reviewState).toBe('ONE_MORE_ADMIN_NEEDED');
+      }
+      expect((await bf.call(bf.who.Pokowner, 'post', decide, { decision: 'DECLINE', reason: 'Fictional private refusal' })).status).toBe(200);
+      return { applicant, target, code, id, decide, undo: `/family-code-join/admin/requests/${id}/undo-decline` };
+    };
+
+    it.each(['CLAIM_EXISTING', 'ADD_SELF'])('returns %s to waiting, reopens use, clears decision and audits without reason text', async (kind) => {
+      const r = await refused(kind);
+      const before = (await bf.db.query('SELECT * FROM family_code_uses WHERE code_id=$1 AND account_id=$2', [r.code.id, r.applicant.userId])).rows[0];
+      expect(before.ended_at).not.toBeNull();
+      const response = await bf.call(bf.who.Pokowner, 'post', r.undo);
+      expect(response.status).toBe(200);
+      expect(response.body).toMatchObject({ status: 'WAITING', decisionReason: null, undoUntil: null });
+      const saved = (await bf.db.query('SELECT * FROM family_code_join_requests WHERE id=$1', [r.id])).rows[0];
+      for (const field of ['decided_by', 'decided_at', 'ended_at', 'undo_until', 'decision_reason', 'first_approval_by', 'first_approval_details']) expect(saved[field]).toBeNull();
+      expect((await bf.db.query('SELECT ended_at FROM family_code_uses WHERE code_id=$1 AND account_id=$2', [r.code.id, r.applicant.userId])).rows[0].ended_at).toBeNull();
+      expect((await bf.db.query("SELECT 1 FROM family_memberships WHERE account_id=$1 AND family_id=$2 AND status='ACTIVE'", [r.applicant.userId, bf.family])).rows).toHaveLength(0);
+      const audits = (await bf.db.query("SELECT * FROM audit_outbox WHERE entity_id=$1 AND action='FAMILY_CODE_JOIN_DECLINE_UNDO_AUDIT'", [r.id])).rows;
+      expect(audits).toHaveLength(1);
+      expect(audits[0].new_value).toMatchObject({ undoneBy: bf.who.Pokowner.userId, hadReason: true });
+      expect(JSON.stringify(audits)).not.toContain('Fictional private refusal');
+      expect((await bf.db.query("SELECT 1 FROM audit_outbox WHERE entity_id=$1 AND action='FAMILY_CODE_JOIN_DECLINE_UNDONE'", [r.id])).rows).toHaveLength(1);
+      // Ended sessions remain ended; a fresh sign-in can read waiting again.
+      expect((await bf.call(r.applicant, 'get', '/family-code-join/me')).status).toBe(401);
+      const fresh = { token: await bf.f.token(r.applicant.userId) };
+      expect((await bf.call(fresh, 'get', '/family-code-join/me')).body.items.some((item: { id: string; status: string }) => item.id === r.id && item.status === 'WAITING')).toBe(true);
+    });
+
+    it.each(['UNDO_EXPIRED', 'REQUEST_NOT_DECLINED', 'CODE_CLOSED', 'PLACE_TAKEN', 'HAS_OTHER_REQUEST'])('refuses %s without reopening use', async (errorCode) => {
+      const r = await refused();
+      if (errorCode === 'UNDO_EXPIRED') await bf.db.query("UPDATE family_code_join_requests SET undo_until=NOW()-INTERVAL '1 second' WHERE id=$1", [r.id]);
+      if (errorCode === 'REQUEST_NOT_DECLINED') await bf.db.query("UPDATE family_code_join_requests SET status='WITHDRAWN' WHERE id=$1", [r.id]);
+      if (errorCode === 'CODE_CLOSED') await bf.db.query('UPDATE family_codes SET revoked_at=NOW() WHERE id=$1', [r.code.id]);
+      if (errorCode === 'PLACE_TAKEN') {
+        const other = await newUnlinkedAccount('OtherMadeup');
+        await bf.db.transaction(async (tx) => {
+          await lockAccountAndPerson(tx, other.userId, r.target);
+          await joinAccountToPerson(tx, users, other.userId, { id: r.target, branch_id: bf.branch }, bf.who.Pokowner.userId);
+        });
+      }
+      if (errorCode === 'HAS_OTHER_REQUEST') await bf.db.query(
+        `INSERT INTO family_code_join_requests(family_id,code_id,account_id,kind,status,relative_person_id,relation_to_relative,proposed_name,proposed_name_language)
+         VALUES($1,$2,$3,'ADD_SELF','WAITING',$4,'SIBLING','Other Madeup','en')`,
+        [bf.family, r.code.id, r.applicant.userId, bf.who.Poksis.personId]);
+      const response = await bf.call(bf.who.Pokowner, 'post', r.undo);
+      expect(response.status).toBe(409); expect(response.body.errorCode).toBe(errorCode);
+      expect((await bf.db.query('SELECT ended_at FROM family_code_uses WHERE code_id=$1 AND account_id=$2', [r.code.id, r.applicant.userId])).rows[0].ended_at).not.toBeNull();
+    });
+
+    it('lists a refusal for the admin only while it can be undone', async () => {
+      const r = await refused();
+      const list = async (who: { token: string }, query = '') =>
+        (await bf.call(who, 'get', `/family-code-join/admin/families/${bf.family}/requests${query}`)).body.items.map((item: { id: string }) => item.id);
+      expect(await list(bf.who.Pokowner)).not.toContain(r.id);
+      expect(await list(bf.who.Pokowner, '?refused=true')).toContain(r.id);
+      await bf.db.query("UPDATE family_code_join_requests SET undo_until=NOW()-INTERVAL '1 second' WHERE id=$1", [r.id]);
+      expect(await list(bf.who.Pokowner, '?refused=true')).not.toContain(r.id);
+    });
+
+    it('a code that others filled meanwhile is no obstacle: this use was counted already', async () => {
+      const r = await refused();
+      await bf.db.query('UPDATE family_codes SET use_count=max_uses WHERE id=$1', [r.code.id]);
+      expect((await bf.call(bf.who.Pokowner, 'post', r.undo)).status).toBe(200);
+    });
+
+    it('refuses an expired code', async () => {
+      const r = await refused();
+      await bf.db.query("UPDATE family_codes SET expires_at=NOW()-INTERVAL '1 second' WHERE id=$1", [r.code.id]);
+      expect((await bf.call(bf.who.Pokowner, 'post', r.undo)).body.errorCode).toBe('CODE_CLOSED');
+    });
+
+    it('another family admin gets not found', async () => {
+      const r = await refused();
+      const outsiderId = await bf.f.account({}, Role.CENTRAL_ADMIN);
+      const outsider = { token: await bf.f.token(outsiderId) };
+      expect((await bf.call(outsider, 'post', r.undo)).status).toBe(404);
+    });
+
+    it('refuses an account that joined the family meanwhile', async () => {
+      const r = await refused('ADD_SELF');
+      const place = await bf.person(`Other${randomUUID().replace(/-/g, '')}`);
+      await bf.db.transaction(async (tx) => {
+        await lockAccountAndPerson(tx, r.applicant.userId, place);
+        await joinAccountToPerson(tx, users, r.applicant.userId, { id: place, branch_id: bf.branch }, bf.who.Pokowner.userId);
+      });
+      expect((await bf.call(bf.who.Pokowner, 'post', r.undo)).body.errorCode).toBe('HAS_OTHER_REQUEST');
+    });
+
+    it('two undos: one wins and the other is no longer declined', async () => {
+      const r = await refused();
+      const results = await Promise.all([bf.call(bf.who.Pokowner, 'post', r.undo), bf.call(bf.who.Pokowner, 'post', r.undo)]);
+      expect(results.map((result) => result.status).sort()).toEqual([200, 409]);
+      expect(results.find((result) => result.status === 409)?.body.errorCode).toBe('REQUEST_NOT_DECLINED');
+    });
+
+    it('a child needs both yeses again', async () => {
+      const r = await refused('CLAIM_EXISTING', true);
+      expect((await bf.call(bf.who.Pokowner, 'post', r.undo)).status).toBe(200);
+      // The admin's earlier yes is forgotten: it counts as a first yes once more.
+      const first = await bf.call(bf.who.Pokowner, 'post', r.decide, { decision: 'APPROVE' });
+      expect(first.body).toMatchObject({ status: 'WAITING', reviewState: 'ONE_MORE_ADMIN_NEEDED' });
+      expect((await bf.call(bf.who.Poksis, 'post', r.decide, { decision: 'APPROVE' })).body.status).toBe('APPROVED');
+    });
+  });
+
 });

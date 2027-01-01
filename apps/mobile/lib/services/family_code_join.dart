@@ -730,16 +730,18 @@ Future<FamilyCodeJoinRequest> withdrawFamilyCodeJoinRequest(
   return FamilyCodeJoinRequest.fromJson(raw);
 }
 
-Future<void> remindFamilyCodeJoinAdmin(
+Future<int?> remindFamilyCodeJoinAdmin(
   GenealogyApiService api,
   String requestId,
 ) async {
-  await api.requestJson(
+  final raw = await api.requestJson(
     '/family-code-join/requests/${Uri.encodeComponent(requestId)}/remind',
     method: 'POST',
     data: const {},
     boundAccountId: api.chatAccountId,
   );
+  return raw is Map && raw['adminsTold'] is num
+      ? (raw['adminsTold'] as num).toInt() : null;
 }
 
 Future<({List<FamilyCodeJoinFeedPost> items, int total})>
@@ -867,11 +869,12 @@ Future<void> reportFamilyCodeJoinMessage(
 
 Future<List<FamilyCodeJoinRequest>> loadAdminFamilyCodeJoinRequests(
   GenealogyApiService api,
-  String familyId,
-) async {
+  String familyId, {
+  bool refused = false,
+}) async {
   try {
     final raw = await api.requestJson(
-      '/family-code-join/admin/families/${Uri.encodeComponent(familyId)}/requests',
+      '/family-code-join/admin/families/${Uri.encodeComponent(familyId)}/requests${refused ? '?refused=true' : ''}',
       boundAccountId: api.chatAccountId,
     );
     if (raw is! Map || raw['items'] is! List) return const [];
@@ -894,6 +897,17 @@ Future<FamilyCodeJoinRequest> loadAdminFamilyCodeJoinDetail(
     boundAccountId: api.chatAccountId,
   );
   if (raw is! Map) throw const FormatException('Unexpected detail response');
+  return FamilyCodeJoinRequest.fromJson(raw);
+}
+
+Future<FamilyCodeJoinRequest> undoAdminFamilyCodeJoinDecline(
+  GenealogyApiService api, String requestId,
+) async {
+  final raw = await api.requestJson(
+    '/family-code-join/admin/requests/${Uri.encodeComponent(requestId)}/undo-decline',
+    method: 'POST', data: const {}, boundAccountId: api.chatAccountId,
+  );
+  if (raw is! Map) throw const FormatException('Unexpected undo response');
   return FamilyCodeJoinRequest.fromJson(raw);
 }
 
@@ -1015,6 +1029,21 @@ String familyCodeJoinErrorText(Object error, {required bool nepali}) {
       return retryWaitText(error.retryAfterSeconds, nepali: nepali);
     }
     return switch (error.errorCode) {
+      'UNDO_EXPIRED' => nepali
+          ? 'अस्वीकार फिर्ता लिने सात दिनको समय सकियो।'
+          : 'The seven days to undo this refusal have passed.',
+      'REQUEST_NOT_DECLINED' => nepali
+          ? 'यो अनुरोध अहिले अस्वीकार गरिएको अवस्थामा छैन।'
+          : 'This request is no longer declined.',
+      'CODE_CLOSED' => nepali
+          ? 'पुरानो कोड अब चल्दैन। उहाँले नयाँ कोडबाट अनुरोध गर्नुपर्छ।'
+          : 'The old code is no longer available. They need to ask again with a new code.',
+      'PLACE_TAKEN' => nepali
+          ? 'वृक्षको यो ठाउँ अब उपलब्ध छैन।'
+          : 'This place in the tree is no longer available.',
+      'HAS_OTHER_REQUEST' => nepali
+          ? 'यो खाताको अर्को अनुरोध पर्खाइमा छ वा परिवारमा जोडिसकिएको छ।'
+          : 'This account has another waiting request or has already joined this family.',
       'FAMILY_CODE_INVALID' => nepali
           ? 'यो पारिवारिक कोड चलेन। अक्षर जाँच्नुहोस्, वा आफन्तसँग नयाँ कोड माग्नुहोस्।'
           : 'This family code did not work. Check the letters, or ask your relative for a new one.',
@@ -1073,6 +1102,22 @@ String faceInitials(String name) {
   final first = String.fromCharCodes(parts.first.runes.take(1));
   final last = String.fromCharCodes(parts.last.runes.take(1));
   return '$first$last'.toUpperCase();
+}
+
+/// The people refused in the last seven days, whose refusal can be undone.
+/// An older server answers with the people waiting, who are left out here.
+Future<List<FamilyCodeJoinRequest>> loadRefusedCodeJoins(
+    GenealogyApiService api, String familyId) async {
+  try {
+    if (!(await api.capabilities()).familyCodeJoin) return const [];
+    return [
+      for (final item in await loadAdminFamilyCodeJoinRequests(api, familyId,
+          refused: true))
+        if (item.status == FamilyCodeJoinStatus.declined) item
+    ];
+  } catch (_) {
+    return const [];
+  }
 }
 
 /// The people waiting after using a family code. Empty when this server has no

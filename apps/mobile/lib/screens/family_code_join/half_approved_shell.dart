@@ -90,6 +90,7 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
   bool _busy = false;
   bool _clearedForEnd = false;
   bool _remindedToday = false;
+  bool _noAdminTold = false;
   bool _sheetCollapsed = false;
   Timer? _pollTimer;
 
@@ -126,7 +127,7 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
     }
 
     if (_request.status.isEnded) {
-      _wipeLocalCopies();
+      _wipeLocalCopies().then((_) => _checkStatus());
     } else if (_request.status.isWaiting) {
       _checkStatus();
       if (widget.enablePolling) {
@@ -171,7 +172,12 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
   }
 
   Future<void> _checkStatus() async {
-    if (!_current || _request.status.isEnded) return;
+    // Only a refusal can be taken back; any other end is final.
+    if (!_current ||
+        (_request.status.isEnded &&
+            _request.status != FamilyCodeJoinStatus.declined)) {
+      return;
+    }
     try {
       final items = await loadMyFamilyCodeJoinRequests(widget.api);
       if (!_current) return;
@@ -183,6 +189,15 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
         setState(() => _request = latest);
         if (latest.status.isApproved) {
           _pollTimer?.cancel();
+        } else if (latest.status.isWaiting) {
+          _clearedForEnd = false;
+          _remindedToday = false;
+          _loadTree();
+          _loadFeed();
+          _loadEvents();
+          if (widget.enablePolling && !(_pollTimer?.isActive ?? false)) {
+            _pollTimer = Timer.periodic(widget.pollInterval, (_) => _checkStatus());
+          }
         } else if (latest.status.isEnded) {
           await _wipeLocalCopies();
         }
@@ -286,18 +301,19 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
     final copy = context.launchText;
     setState(() => _busy = true);
     try {
-      await remindFamilyCodeJoinAdmin(widget.api, _request.id);
+      final adminsTold = await remindFamilyCodeJoinAdmin(widget.api, _request.id);
       if (!_current || !mounted) return;
       setState(() {
         _busy = false;
         _remindedToday = true;
+        _noAdminTold = adminsTold == 0;
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             copy(
-              ne: 'व्यवस्थापकलाई सम्झना पठाइयो।',
-              en: 'We reminded an admin for you.',
+              ne: adminsTold == 0 ? 'अहिले कुनै व्यवस्थापकलाई खबर गर्न सकिएन। च्याटमा कुरा गर्नुहोस्।' : 'व्यवस्थापकलाई सम्झना पठाइयो।',
+              en: adminsTold == 0 ? 'No admin could be told now. Please use the chat to go on.' : 'We reminded an admin for you.',
             ),
           ),
         ),
@@ -443,27 +459,30 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
       );
     }
     if (_request.status.isEnded) {
-      return _EndedOutcomeScreen(
-        api: widget.api,
-        status: _request.status,
-        reason: _request.decisionReason,
-        familyName: _request.familyName(nepali: context.usesNepali),
-        onSignOut: widget.onSignOut,
-        onNewRequest: (next) {
-          if (!_current) return;
-          setState(() {
-            _request = next;
-            _clearedForEnd = false;
-            _loadingTree = true;
-            _loadingFeed = true;
-            _loadingEvents = true;
-            _tab = AppTab.tree;
-          });
-          _loadTree();
-          _loadFeed();
-          _loadEvents();
-        },
-        onNext: () => widget.onEnded(_request.status),
+      return RefreshIndicator(
+        onRefresh: _checkStatus,
+        child: _EndedOutcomeScreen(
+          api: widget.api,
+          status: _request.status,
+          reason: _request.decisionReason,
+          familyName: _request.familyName(nepali: context.usesNepali),
+          onSignOut: widget.onSignOut,
+          onNewRequest: (next) {
+            if (!_current) return;
+            setState(() {
+              _request = next;
+              _clearedForEnd = false;
+              _loadingTree = true;
+              _loadingFeed = true;
+              _loadingEvents = true;
+              _tab = AppTab.tree;
+            });
+            _loadTree();
+            _loadFeed();
+            _loadEvents();
+          },
+          onNext: () => widget.onEnded(_request.status),
+        ),
       );
     }
 
@@ -750,8 +769,8 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
                                         foreground: colors.text,
                                         label: _remindedToday
                                             ? copy(
-                                                ne: 'आज सम्झना पठाइयो',
-                                                en: 'Reminded today',
+                                                ne: _noAdminTold ? 'आज प्रयास गरियो' : 'आज सम्झना पठाइयो',
+                                                en: _noAdminTold ? 'Tried today' : 'Reminded today',
                                               )
                                             : copy(
                                                 ne: 'सम्झाउनुहोस्',
@@ -897,8 +916,8 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
                           background: colors.softPeach.withValues(alpha: 0.65),
                           label: _remindedToday
                               ? copy(
-                                  ne: 'आज सम्झना पठाइयो',
-                                  en: 'Admin reminded today',
+                                  ne: _noAdminTold ? 'आज प्रयास गरियो' : 'आज सम्झना पठाइयो',
+                                  en: _noAdminTold ? 'Tried today' : 'Admin reminded today',
                                 )
                               : copy(
                                   ne: 'व्यवस्थापकलाई सम्झाउनुहोस्',
@@ -1546,6 +1565,7 @@ class _EndedOutcomeScreen extends StatelessWidget {
           body: SafeArea(
             child: Center(
               child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.all(24),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,

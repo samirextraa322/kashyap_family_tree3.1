@@ -212,14 +212,26 @@ export class FamilyCodeJoinController {
 
   @Get('admin/families/:familyId/requests')
   @Header('Cache-Control', 'private, no-store')
-  adminList(@CurrentUser() user: AuthenticatedUser, @Param('familyId') familyId: string) {
-    return this.service.adminList(user, familyId);
+  adminList(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('familyId') familyId: string,
+    @Query('refused') refused?: string,
+  ) {
+    return this.service.adminList(user, familyId, refused === 'true');
   }
 
   @Get('admin/requests/:id')
   @Header('Cache-Control', 'private, no-store')
   adminDetail(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.service.adminDetail(user, id);
+  }
+
+  @Post('admin/requests/:id/undo-decline')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
+  @Header('Cache-Control', 'private, no-store')
+  adminUndoDecline(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.service.adminUndoDecline(user, id);
   }
 
   @Post('admin/requests/:id/decide')

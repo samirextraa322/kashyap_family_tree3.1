@@ -34,6 +34,7 @@ class _ReviewSectionState extends State<ReviewSection>
   List<ReviewItem> _items = const [];
   List<DistantJoinRequestItem> _secondYes = const [];
   List<FamilyCodeJoinRequest> _codeJoins = const [];
+  List<FamilyCodeJoinRequest> _refused = const [];
   List<AloneDecision> _decided = const [];
 
   /// The one card being answered; nothing else can be pressed meanwhile.
@@ -70,6 +71,7 @@ class _ReviewSectionState extends State<ReviewSection>
         _items = const [];
         _secondYes = const [];
         _codeJoins = const [];
+        _refused = const [];
         _decided = const [];
         _unsure.clear();
         _said = _loadProblem = _busy = null;
@@ -93,25 +95,27 @@ class _ReviewSectionState extends State<ReviewSection>
     try {
       // All at once: one after the other left the page without its cards for
       // several seconds.
-      // Only the queue itself can fail; the other three answer with nothing.
+      // Only the queue itself can fail; the other four answer with nothing.
       final joins = loadWaitingCodeJoins(widget.api, widget.familyId);
       final asked = (
         _loadSecondYes(),
         joins,
         loadAloneDecisions(widget.api, widget.familyId),
+        loadRefusedCodeJoins(widget.api, widget.familyId),
       ).wait;
       // People waiting to join are drawn as soon as they are known.
       unawaited(joins.then((found) {
         if (_current && found.isNotEmpty) setState(() => _codeJoins = found);
       }));
       final items = await loadReviewQueue(widget.api, widget.familyId);
-      final (secondYes, codeJoins, decided) = await asked;
+      final (secondYes, codeJoins, decided, refused) = await asked;
       if (!_current) return;
       setState(() {
         _decided = decided;
         _items = items;
         _secondYes = secondYes;
         _codeJoins = codeJoins;
+        _refused = refused;
         _loadProblem = null;
         _unsure.removeWhere((key, _) => !items.any((i) => i.key == key));
       });
@@ -258,6 +262,21 @@ class _ReviewSectionState extends State<ReviewSection>
     };
   }
 
+  Future<void> _openJoin(FamilyCodeJoinRequest join) async {
+    await Navigator.push<bool>(
+      context,
+      MaterialPageRoute<bool>(
+        builder: (_) => AdminJoinReviewScreen(
+          api: widget.api,
+          requestId: join.id,
+          initialRequest: join,
+        ),
+      ),
+    );
+    // Asked again however the page was left: an answer may have been given.
+    if (_current) _load();
+  }
+
   Future<void> _undo(AloneDecision decided) async {
     if (_busy != null || !_current) return;
     final nepali = context.usesNepali;
@@ -369,6 +388,7 @@ class _ReviewSectionState extends State<ReviewSection>
         (_items.isEmpty &&
             _secondYes.isEmpty &&
             _codeJoins.isEmpty &&
+            _refused.isEmpty &&
             _decided.isEmpty &&
             _said == null &&
             _loadProblem == null)) {
@@ -438,21 +458,32 @@ class _ReviewSectionState extends State<ReviewSection>
                         ),
                   style: theme.bodySmall,
                 ),
-                onTap: () async {
-                  final changed = await Navigator.push<bool>(
-                    context,
-                    MaterialPageRoute<bool>(
-                      builder: (_) => AdminJoinReviewScreen(
-                        api: widget.api,
-                        requestId: join.id,
-                        initialRequest: join,
-                      ),
-                    ),
-                  );
-                  if (changed == true && _current) {
-                    _load();
-                  }
-                },
+                onTap: () => _openJoin(join),
+              ),
+            ),
+          ],
+          for (final join in _refused) ...[
+            const SizedBox(height: 10),
+            SoftCard(
+              key: Key('review-fcjoin-refused-${join.id}'),
+              margin: EdgeInsets.zero,
+              child: ListTile(
+                minTileHeight: 64,
+                title: Text(
+                  copy(
+                    ne: '${join.requesterFirstName(nepali: true)}को अनुरोध अस्वीकार गरियो',
+                    en: '${join.requesterFirstName(nepali: false)}’s request was declined',
+                  ),
+                  style: theme.bodyLarge,
+                ),
+                subtitle: Text(
+                  copy(
+                    ne: 'गल्तीले हो भने फिर्ता लिन सकिन्छ',
+                    en: 'Can be undone if it was a mistake',
+                  ),
+                  style: theme.bodySmall,
+                ),
+                onTap: () => _openJoin(join),
               ),
             ),
           ],

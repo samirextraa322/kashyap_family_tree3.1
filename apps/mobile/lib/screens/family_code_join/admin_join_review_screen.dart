@@ -160,7 +160,11 @@ class _AdminJoinReviewScreenState extends State<AdminJoinReviewScreen> {
           ),
         ),
       );
-      Navigator.pop(context, true);
+      if (decision == 'DECLINE') {
+        setState(() => _alreadyAnswered = true);
+      } else {
+        Navigator.pop(context, true);
+      }
     } catch (error) {
       if (!_current) return;
       final isRace = error is ApiRequestException &&
@@ -191,6 +195,28 @@ class _AdminJoinReviewScreenState extends State<AdminJoinReviewScreen> {
           SnackBar(content: Text(message)),
         );
       }
+    }
+  }
+
+  Future<void> _undoDecline() async {
+    if (_busy || !_current) return;
+    setState(() => _busy = true);
+    try {
+      final updated = await undoAdminFamilyCodeJoinDecline(widget.api, widget.requestId);
+      if (!_current) return;
+      setState(() {
+        _request = updated;
+        _busy = false;
+        _alreadyAnswered = false;
+        _savedFirstApproval = false;
+        _declineReason.clear();
+      });
+    } catch (error) {
+      if (!_current || !mounted) return;
+      setState(() => _busy = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(familyCodeJoinErrorText(error, nepali: context.usesNepali)),
+      ));
     }
   }
 
@@ -457,6 +483,8 @@ class _AdminJoinReviewScreenState extends State<AdminJoinReviewScreen> {
       );
     }
 
+    final canUndoDecline = req.status == FamilyCodeJoinStatus.declined &&
+        (DateTime.tryParse(req.undoUntil ?? '')?.isAfter(DateTime.now()) ?? false);
     if (_alreadyAnswered) {
       return Theme(
         data: AppTheme.tabLook(Theme.of(context)),
@@ -464,7 +492,7 @@ class _AdminJoinReviewScreenState extends State<AdminJoinReviewScreen> {
           builder: (context) => Scaffold(
             key: const Key('fcjoin-admin-already-answered'),
             backgroundColor: context.colors.background,
-            body: Column(
+            body: SingleChildScrollView(child: Column(
               children: [
                 PageHeader(
                   compact: true,
@@ -498,12 +526,25 @@ class _AdminJoinReviewScreenState extends State<AdminJoinReviewScreen> {
                           const SizedBox(height: 8),
                           Text(
                             copy(
-                              ne: 'अर्को व्यवस्थापकले निर्णय गरिसक्नुभयो। तपाईंले केही गर्नु पर्दैन।',
-                              en: 'Another admin already decided this. You do not need to do anything.',
+                              ne: canUndoDecline ? 'गल्तीले हो भने फिर्ता लिनुहोस्। उहाँ फेरि जवाफको पर्खाइमा रहनुहुन्छ।' : 'तपाईंले केही गर्नु पर्दैन।',
+                              en: canUndoDecline ? 'If it was a mistake, undo it: they will wait for an answer again.' : 'You do not need to do anything.',
                             ),
                             textAlign: TextAlign.center,
                             style: theme.textTheme.bodySmall,
                           ),
+                          if (canUndoDecline) ...[
+                            const SizedBox(height: 12),
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                  minimumSize: const Size.fromHeight(48)),
+                              key: const Key('fcjoin-admin-undo-decline'),
+                              onPressed: _busy ? null : _undoDecline,
+                              child: Text(
+                                copy(ne: 'अस्वीकार फिर्ता लिनुहोस्', en: 'Undo this refusal'),
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                          ],
                           const SizedBox(height: 18),
                           FamilyPrimaryButton(
                             label: copy(ne: 'फर्कनुहोस्', en: 'Go back'),
@@ -515,7 +556,7 @@ class _AdminJoinReviewScreenState extends State<AdminJoinReviewScreen> {
                   ),
                 ),
               ],
-            ),
+            )),
           ),
         ),
       );
@@ -765,8 +806,8 @@ class _AdminJoinReviewScreenState extends State<AdminJoinReviewScreen> {
                   const SizedBox(height: 14),
                   Text(
                     copy(
-                      ne: 'स्वीकृत अनुरोध ७ दिनसम्म “मेरो परिवार” बाट फिर्ता लिन सकिन्छ।',
-                      en: 'Undo an approved join in My family within 7 days.',
+                      ne: 'आफ्नो जवाफ ७ दिनसम्म “मेरो परिवार” बाट फिर्ता लिन सकिन्छ।',
+                      en: 'You can undo your answer in My family within 7 days.',
                     ),
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodySmall,
