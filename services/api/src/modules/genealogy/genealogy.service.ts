@@ -1,3 +1,4 @@
+import { accountOwnsPersonSql } from '../../common/family/request-place';
 import { hiddenIds } from '../auth';
 import { inFamilySql } from '../../database/repositories/families';
 import { branchHidden } from '../../database/repositories/branch-wall';
@@ -9,6 +10,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Logger,
   Optional,
@@ -395,7 +397,16 @@ export class GenealogyService {
           this.checkDualBranchAuthority(actor, p1.branch_id, p2.branch_id);
         }
 
+        const previous = (await client.query<{ status: SpouseStatus | null; marriage_date_bs: string | null }>(
+          `SELECT status, marriage_date_bs FROM spouse_links
+           WHERE (person_id = $1 AND spouse_id = $2) OR (person_id = $2 AND spouse_id = $1)
+           ORDER BY (person_id = $1) DESC LIMIT 1`,
+          [personId, spouseId],
+        )).rows[0];
         await this.linkRepo!.addSpouseLink(personId, spouseId, status, marriageDateBs, client, actor?.id);
+        const saved = (await client.query<{ marriage_date_bs: string | null }>(
+          'SELECT marriage_date_bs FROM spouse_links WHERE person_id = $1 AND spouse_id = $2', [personId, spouseId],
+        )).rows[0];
 
         if (this.auditOutboxRepo && actor) {
           await this.auditOutboxRepo.recordAuditIntent(
@@ -407,8 +418,8 @@ export class GenealogyService {
               action: 'GENEALOGY_ADD_SPOUSE_LINK',
               entityType: 'spouse_link',
               entityId: `${personId}_${spouseId}`,
-              oldValue: null,
-              newValue: { personId, spouseId, status, marriageDateBs },
+              oldValue: previous ? { personId, spouseId, status: previous.status, marriageDateBs: previous.marriage_date_bs } : null,
+              newValue: { personId, spouseId, status, marriageDateBs: saved?.marriage_date_bs ?? null },
             },
             client,
           );
@@ -918,15 +929,9 @@ export class GenealogyService {
 
     if (this.isDatabaseAvailable) {
       return this.db!.transaction(async (client: PoolClient) => {
-        const existing = await this.personRepo!.findById(id, false, client);
-        if (!existing) {
-          throw new NotFoundException({
-            errorCode: ErrorCode.PERSON_NOT_FOUND,
-            message: `Person with ID ${id} not found`,
-          });
-        }
-
-        this.checkBranchAuthority(actor, existing.branch_id);
+        await this.linkRepo!.acquireGraphMutationLock(client);
+        const existing = await this.lockArchiveRecord(id, actor, client);
+        if (existing.is_archived) throw new ConflictException('This person is already archived');
 
         await this.personRepo!.archivePerson(id, dto.reason, client);
 
@@ -951,6 +956,63 @@ export class GenealogyService {
 
     const mem = this.persons.get(id);
     if (mem) mem.isArchived = true;
+  }
+
+  /** Archive and restore serialize state checks, and never expose a foreign/hidden record. */
+  private async lockArchiveRecord(id: string, actor: ActorContext, client: PoolClient) {
+    if (!actor.roles.some(role => role === Role.SUPER_ADMIN || role === Role.CENTRAL_ADMIN)) {
+      throw new ForbiddenException('Only a central administrator or super administrator may archive or bring back a person');
+    }
+    const row = (await client.query<{
+      is_archived: boolean; archive_reason: string | null; branch_id: string;
+      privacy_redacted_at: Date | null; is_claimed: boolean; claimed_user_id: string | null; version: number;
+    }>(`SELECT p.* FROM persons p WHERE p.id = $1 AND ${inFamilySql('$2::uuid', 'p.family_id')} FOR UPDATE OF p`, [id, actor.id])).rows[0];
+    if (!row || (await branchHidden(client, actor.id)).persons.includes(id)) throw this.personNotFound();
+    this.checkBranchAuthority(actor, row.branch_id);
+    return row;
+  }
+
+  async restorePerson(id: string, dto: AdminArchivePersonDto, actor: ActorContext): Promise<void> {
+    if (typeof dto.reason !== 'string' || !dto.reason.trim()) throw new BadRequestException({ errorCode: ErrorCode.JUSTIFICATION_REQUIRED, message: 'A reason is mandatory for bringing back a person record' });
+    if (!this.isDatabaseAvailable) throw new BadRequestException('Restore requires the database');
+    await this.db!.transaction(async (client: PoolClient) => {
+      await this.linkRepo!.acquireGraphMutationLock(client);
+      const existing = await this.lockArchiveRecord(id, actor, client);
+      if (!existing.is_archived) throw new ConflictException('This person is not archived');
+      if (existing.archive_reason?.startsWith('MERGED_INTO:')) throw new ConflictException('Merged records cannot be brought back');
+      if (existing.privacy_redacted_at) throw new ConflictException('Erased records cannot be brought back');
+      // Archiving never touches the account, so a person whose account still matches comes back with it.
+      // Where the two no longer match, or a personal-data removal is under way, somebody has to look first.
+      const state = (await client.query<{ owners: string[]; removal: boolean }>(
+        `SELECT ARRAY(SELECT a.id FROM user_accounts a WHERE ${accountOwnsPersonSql('a', '$1::uuid')}) AS owners,
+          EXISTS(SELECT 1 FROM person_removal_requests WHERE person_id = $1 AND status IN ('received', 'first_approved', 'granted')) AS removal`, [id])).rows[0];
+      if (state.removal) throw new ConflictException('Someone has asked to erase this person. Decide that request first');
+      const claimed = existing.is_claimed || Boolean(existing.claimed_user_id);
+      if (claimed ? !state.owners.includes(existing.claimed_user_id ?? '') : state.owners.length > 0) {
+        throw new ConflictException('This person and their account no longer match. Ask the technical team to check before bringing them back');
+      }
+      await client.query('UPDATE persons SET is_archived = FALSE, archive_reason = NULL, version = version + 1, updated_at = NOW() WHERE id = $1', [id]);
+      // 085 handles only false -> true. A restored node may be absent from the latest basis,
+      // so conservatively re-resolve every active, still relevant ceremony in this family.
+      await client.query('UPDATE graph_state SET graph_version = graph_version + 1, updated_at = clock_timestamp() WHERE id = TRUE');
+      await client.query(`WITH affected AS (
+        SELECT e.id FROM calendar_events e JOIN persons p ON p.id = $1
+        WHERE e.family_id = p.family_id AND e.lifecycle_state = 'ACTIVE' AND e.audience_preview_id IS NOT NULL
+          AND (e.starts_at IS NULL OR (e.starts_at AT TIME ZONE 'Asia/Kathmandu')::date >= (clock_timestamp() AT TIME ZONE 'Asia/Kathmandu')::date
+            OR EXISTS (SELECT 1 FROM calendar_recurrence_rules rr WHERE rr.state = 'APPROVED' AND (rr.id = e.recurrence_rule_id OR rr.source_event_id = e.id)))
+        ORDER BY e.id FOR UPDATE OF e
+      ), marked AS (
+        UPDATE calendar_events e SET audience_stale_since = COALESCE(e.audience_stale_since, clock_timestamp())
+        FROM affected a WHERE e.id = a.id RETURNING e.id
+      ) INSERT INTO calendar_audience_reresolve_jobs(event_id) SELECT id FROM marked ON CONFLICT (event_id) DO NOTHING`, [id]);
+      await this.auditOutboxRepo!.recordAuditIntent({
+        actorId: actor.id, actorRole: highestRole(actor.roles, Role.CENTRAL_ADMIN),
+        ipAddress: actor.ipAddress || '127.0.0.1', userAgent: actor.userAgent || 'system',
+        action: 'GENEALOGY_RESTORE_PERSON', entityType: 'person', entityId: id,
+        oldValue: { is_archived: true, archive_reason: existing.archive_reason, version: existing.version },
+        newValue: { is_archived: false, archive_reason: null, version: existing.version + 1, reason: dto.reason.trim() },
+      }, client);
+    });
   }
 
   /** The viewer with their family circles, read once per request. Without the service nobody is seen through the family. */

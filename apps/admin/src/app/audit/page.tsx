@@ -85,7 +85,7 @@ export default function AuditPage() {
       try {
         const q = new URLSearchParams({
           // The server matches the exact action name; the list shows it in ordinary words.
-          ...(action.trim() ? { action: action.trim().replace(/\s+/g, '_').toUpperCase() } : {}),
+          ...(action.trim() ? { action: action.trim().toLowerCase() === 'person brought back' ? 'GENEALOGY_RESTORE_PERSON' : action.trim().replace(/\s+/g, '_').toUpperCase() } : {}),
           ...(entity ? { entityId: entity } : {}),
           ...(from ? { from: new Date(from).toISOString() } : {}),
           ...(to ? { to: new Date(to).toISOString() } : {}),

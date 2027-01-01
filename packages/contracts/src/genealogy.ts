@@ -247,6 +247,8 @@ export interface PersonSearchQueryDto {
 }
 
 export interface PersonSearchItemDto {
+  /** Present on permitted administrative search results. */
+  isArchived?: boolean;
   childOf?: { nameNepali: string; nameEnglish: string };
   id: string;
   primaryNameNepali: string;

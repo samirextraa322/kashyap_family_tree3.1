@@ -101,6 +101,12 @@ export default function PersonProfilePage() {
   const [editError, setEditError] = useState<string | null>(null);
 
   const [correction, setCorrection] = useState<{kind: 'parent' | 'spouse'; otherId: string} | null>(null);
+  const [showRestore, setShowRestore] = useState(false);
+  const [restoreReason, setRestoreReason] = useState('');
+  const [restoreBusy, setRestoreBusy] = useState(false);
+  const [restoreUncertain, setRestoreUncertain] = useState(false);
+  const [restoreDone, setRestoreDone] = useState(false);
+  const [restoreMessage, setRestoreMessage] = useState<string | null>(null);
   const [archiveUncertain, setArchiveUncertain] = useState(false);
   const [addingRelative, setAddingRelative] = useState<RelativeKind | null>(null);
   const [archiveError, setArchiveError] = useState<string | null>(null);
@@ -716,7 +722,7 @@ export default function PersonProfilePage() {
       {correction && token && <LinkCorrectionDialog key={`${id}:${correction.otherId}`} person={person} token={token} {...correction} onClose={() => { setCorrection(null); void fetchPerson(); }} />}
       {!canArchive && <p className="text-sm text-slate-600">An entry made by mistake can be archived only by a central administrator or super administrator. Ask one of them to review {person.primaryNameEnglish || person.primaryNameNepali}.</p>}
       {/* Destructive actions grouped at the bottom */}
-      {canArchive && (
+      {canArchive && !person.isArchived && (
         <Card className="border-red-200 bg-red-50/40">
           <CardHeader className="border-red-100">
             <div className="flex items-center gap-2 text-red-900">
@@ -738,6 +744,41 @@ export default function PersonProfilePage() {
           </CardContent>
         </Card>
       )}
+
+      {canArchive && person.isArchived && <Card><CardContent className="space-y-3">
+        <p>This person is archived.</p>
+        <Button onClick={() => { setShowRestore(true); setRestoreDone(false); setRestoreMessage(null); }}>Bring back</Button>
+      </CardContent></Card>}
+      {canArchive && <Dialog open={showRestore} onClose={() => { if (!restoreBusy) { setShowRestore(false); if (restoreDone) void fetchPerson(); } }}
+        title={`Bring back ${person.primaryNameEnglish || person.primaryNameNepali}?`}
+        description="The person appears again in the tree, search and lists, with the family links they had. Their posts and account stay as they are. Nobody gets a message. A merged or erased person cannot be brought back."
+        isDirty={Boolean(restoreReason.trim())}>
+        {restoreMessage && <p role="status" className="mb-3 text-sm">{restoreMessage}</p>}
+        <Field label="Reason for bringing back" htmlFor="restore-reason" required>
+          <Textarea id="restore-reason" value={restoreReason} onChange={e => setRestoreReason(e.target.value)} disabled={restoreBusy || restoreDone} />
+        </Field>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <Button variant="outline" disabled={restoreBusy} onClick={() => { setShowRestore(false); if (restoreDone) void fetchPerson(); }}>{restoreDone ? 'Done' : 'Cancel'}</Button>
+          {!restoreDone && <Button disabled={restoreBusy || (!restoreUncertain && !restoreReason.trim())} onClick={async () => {
+            if (!token || restoreBusy) return;
+            setRestoreBusy(true);
+            try {
+              if (restoreUncertain) {
+                const current = await ApiClient.getPerson(id, token);
+                if (!current.isArchived) { setRestoreDone(true); setRestoreMessage('Checked: this person is back.'); }
+                else { setRestoreUncertain(false); setRestoreMessage('Checked: this person is still archived. You may try again.'); }
+              } else {
+                await ApiClient.restorePerson(id, { reason: restoreReason.trim() }, token);
+                setRestoreDone(true); setRestoreMessage('This person is back.');
+              }
+            } catch (err: unknown) {
+              if (restoreUncertain) setRestoreMessage('We could not read this record. Check again before trying another write.');
+              else if (isRefusal(err)) setRestoreMessage(plainError(err, 'Bringing back was refused'));
+              else { setRestoreUncertain(true); setRestoreMessage('The reply did not arrive. Check the record before trying again.'); }
+            } finally { setRestoreBusy(false); }
+          }}>{restoreBusy ? 'Please wait...' : restoreUncertain ? 'Check record' : 'Bring back'}</Button>}
+        </div>
+      </Dialog>}
 
       {/* Edit Person Side Panel */}
       <Dialog
@@ -898,7 +939,7 @@ export default function PersonProfilePage() {
           open={showArchiveModal}
           onClose={() => { if (!archiving) setShowArchiveModal(false); }}
           title={`Archive ${person.primaryNameEnglish || person.primaryNameNepali}?`}
-          description="The person no longer appears in the tree, search or lists. Their family links, posts and account stay. This portal cannot bring an archived person back. Nobody gets a message."
+          description="The person no longer appears in the tree, search or lists. Their family links, posts and account stay. You can bring them back later: open People and tick Include archived people. Nobody gets a message."
           variant="dialog"
           size="sm"
           isDirty={Boolean(archiveReason.trim())}

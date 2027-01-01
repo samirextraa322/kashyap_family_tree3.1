@@ -149,14 +149,14 @@ for (const width of [320, 1280]) {
       await expect(page.getByRole('button', { name: 'Save changes' })).toBeEnabled();
     });
 
-    test('LINKS-84-05 archive names the person and explains retained records and no restore', async ({ page }) => {
+    test('LINKS-84-05 archive names the person and explains retained records and restore', async ({ page }) => {
       await page.goto(`/people/${personId}`);
       await page.getByRole('button', { name: 'Archive', exact: true }).click();
       const dialog = page.getByRole('dialog');
       await expect(dialog).toContainText('Archive Fictional Child?');
       await expect(dialog).toContainText('family links, posts and account stay');
       await snap(page, 'archive');
-      await expect(dialog).toContainText('cannot bring an archived person back');
+      await expect(dialog).toContainText('You can bring them back later');
     });
 
     test('LINKS-84-06 lost archive reply must be checked before retry', async ({ page }) => {

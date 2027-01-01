@@ -29,7 +29,7 @@ The controllers already serve these route groups. **New endpoints go into the ma
 | `auth/mfa` | `status`, `enroll`, `confirm`, `verify`, `recover`, `replace/*`, `recovery-codes/renew` | Admin TOTP |
 | `auth/sessions` | list, `:id/revoke` | IAM-03 |
 | `me` = `profile` | `onboarding`, `privacy`, `preferences`, `photo`, `media/*`, `sessions`, `policies`, `policies/acknowledgements`, `delete-challenge`, `delete`, `retention/review`, `claim-evidence` | PRF-*, PRIV-01, PRF-09 |
-| `genealogy` | `search`, `people/:id`, `people/:id/tree`, `branches`, `people` (create), `people/:id/parents`, `people/:id/spouses`, `people/:id/archive`, `duplicates/*`, `export` | GEN-*, SRCH-01, GEN-13 |
+| `genealogy` | `search`, `people/:id`, `people/:id/tree`, `branches`, `people` (create), `people/:id/parents`, `people/:id/spouses`, `people/:id/archive`, `people/:id/restore`, `duplicates/*`, `export` | GEN-*, SRCH-01, GEN-13 |
 | `person-invitations` | create, `redeem`, `:id/revoke`, `person/:personId` | GEN-05 |
 | `claims` | create, `mine`, `:id`, `correction-request`, `resubmit`, `tier1-review`, `tier2-review`, `escalate`, `withdraw`, `dispute*` | GEN-07 claims |
 | `change-requests` | create, list, `:id`, `evidence`, `correction-request`, `resubmit`, `escalate`, `review` | GEN-07 changes |

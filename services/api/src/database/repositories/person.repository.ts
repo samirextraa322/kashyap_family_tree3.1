@@ -453,6 +453,7 @@ export class PersonRepository {
         p.death_year_bs,
         p.mool_ghar,
         p.is_claimed,
+        p.is_archived,
         p.version,
         ${familyOnlySql} as family_only,
         COALESCE(ne.full_name, en.full_name, 'अज्ञात') as primary_name_nepali,
@@ -490,6 +491,7 @@ export class PersonRepository {
       deathYearBs: r.death_year_bs ? Number(r.death_year_bs) : undefined,
       moolGhar: r.mool_ghar,
       isClaimed: r.is_claimed,
+      isArchived: r.is_archived,
       similarityScore: r.similarity_score ? Number(r.similarity_score) : undefined,
       version: r.version || 1,
     }));

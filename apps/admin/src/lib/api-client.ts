@@ -295,6 +295,7 @@ export class ApiClient {
     if (query.livingStatus) params.append('livingStatus', query.livingStatus);
     if (query.gender) params.append('gender', query.gender);
     if (query.moolGhar) params.append('moolGhar', query.moolGhar);
+    if (query.includeArchived) params.append('includeArchived', 'true');
     if (query.page) params.append('page', String(query.page));
     if (query.limit) params.append('limit', String(query.limit));
 
@@ -376,6 +377,17 @@ export class ApiClient {
     });
     const data = await res.json();
     if (!res.ok) throw new ApiError(res.status, data.errorCode, data.message || data.messageNepali || 'Failed to archive person');
+  }
+
+  static async restorePerson(id: string, dto: AdminArchivePersonDto, token: string): Promise<void> {
+    const res = await apiFetch(`${API_BASE}/genealogy/people/${id}/restore`, {
+      method: 'POST',
+      headers: this.getHeaders(token),
+      credentials: 'include',
+      body: JSON.stringify(dto),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new ApiError(res.status, data.errorCode, data.message || data.messageNepali || 'Failed to bring back person');
   }
 
   static async addParentLink(

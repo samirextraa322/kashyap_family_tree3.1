@@ -21,7 +21,7 @@ export interface FamilyAccess {
 /** Roles that always see the full admin portal, regardless of family membership. */
 export const GLOBAL_NON_FAMILY_ROLES: readonly Role[] = [Role.SUPER_ADMIN, Role.CENTRAL_ADMIN];
 
-/** Roles allowed by the server to archive a person record (POST /genealogy/people/:id/archive). */
+/** Roles allowed by the server to archive or bring back a person record (POST /genealogy/people/:id/archive and /restore). */
 export const ARCHIVE_PERSON_ROLES: readonly Role[] = [Role.SUPER_ADMIN, Role.CENTRAL_ADMIN];
 
 /** Roles allowed by the server to moderate chat reports without family-admin status. */

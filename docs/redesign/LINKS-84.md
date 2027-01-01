@@ -58,3 +58,7 @@ Manager: run `e2e/links84.spec.ts` against old and changed production; neighbour
 - The long paragraphs became short lines; the main button is the red one.
 - Archived people are left out of the tree by the server's tree reader (read in the code).
 - Run on the laptop: `links84.spec.ts` 22 of 22 (320 and 1280 px); portal81, portal50, person-invitations, family-admin-portal and admin-real pass; tsc and the build pass. The old page was not run against the new tests. Not tried on a phone or against the real server.
+
+## UNDO-86 follow-up
+
+The archive question now says: “A central administrator or super administrator can bring an archived person back after safety checks.” The earlier statements about no restore describe the LINKS-84 baseline. UNDO-86 adds the guarded restore route, archived directory option, Bring back review/reason and lost-reply checks. See [UNDO-86.md](UNDO-86.md) for current server behavior, refusal rules and verification limits.

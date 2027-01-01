@@ -570,6 +570,7 @@ export class PrivacyEngineService {
       deathYearBs: item.deathYearBs,
       moolGhar: isMinor && !isAdmin ? undefined : item.moolGhar,
       isClaimed: item.isClaimed,
+      ...(isAdmin ? { isArchived: item.isArchived } : {}),
       similarityScore: item.similarityScore,
       version: item.version,
     };

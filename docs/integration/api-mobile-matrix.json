@@ -7679,6 +7679,51 @@
       "runtimeEvidence": "Not established per endpoint by this static inventory; see audit findings and retained CI logs"
     },
     {
+      "verb": "POST",
+      "route": "/genealogy/people/:id/restore",
+      "feature": "GenealogyController.restorePerson",
+      "controller": "services/api/src/modules/genealogy/genealogy.controller.ts:446",
+      "request": [
+        {
+          "name": "id",
+          "type": "string",
+          "binding": "Param('id')"
+        },
+        {
+          "name": "dto",
+          "type": "AdminArchivePersonDto",
+          "binding": "Body()"
+        },
+        {
+          "name": "user",
+          "type": "AuthenticatedUser",
+          "binding": "CurrentUser()"
+        },
+        {
+          "name": "req",
+          "type": "Request",
+          "binding": "Req()"
+        }
+      ],
+      "response": "Promise<{ success: true }>",
+      "authorization": "UseGuards(JwtAuthGuard, RolesGuard, BranchGuard); Roles(Role.SUPER_ADMIN, Role.CENTRAL_ADMIN); ApiBearerAuth()",
+      "serviceCalls": [
+        "this.genealogyService.restorePerson"
+      ],
+      "flutterApiMethods": [],
+      "flutterCandidates": [],
+      "screens": [],
+      "tests": [
+        "services/api/test/undo-86.spec.ts",
+        "services/api/test/undo-86.integration.spec.ts",
+        "e2e/undo86.spec.ts"
+      ],
+      "status": "unverified",
+      "scope": "authorized administration; existing web portal rather than automatic member parity",
+      "requiredAction": "Verify authorized web/API journey, MFA, branch and recusal policy; native administration is not automatically required",
+      "runtimeEvidence": "Not established per endpoint by this static inventory; see audit findings and retained CI logs"
+    },
+    {
       "verb": "DELETE",
       "route": "/genealogy/people/:id/parents/:parentId",
       "feature": "GenealogyController.removeParent",

@@ -6,6 +6,7 @@ export function cn(...inputs: ClassValue[]): string {
 }
 
 const ENUM_LABELS: Record<string, string> = {
+  GENEALOGY_RESTORE_PERSON: 'Person brought back',
   // Roles
   SUPER_ADMIN: 'Super Admin',
   CENTRAL_ADMIN: 'Central Admin',

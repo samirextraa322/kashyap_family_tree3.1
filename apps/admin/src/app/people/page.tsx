@@ -37,13 +37,16 @@ import {
   LivingStatus,
   PrivacyVisibility,
 } from '@kashyap/contracts';
+import { canArchivePeople } from '../../lib/family-admin';
 import { plainError } from '../../lib/plain-error';
 
 
 export default function PeoplePage() {
-  const { accessToken, isLoading: sessionLoading } = useAuth();
+  const { accessToken, user, isLoading: sessionLoading } = useAuth();
   const token = accessToken;
 
+  const canRestore = canArchivePeople(user?.roles ?? []);
+  const [includeArchived, setIncludeArchived] = useState(false);
   const [query, setQuery] = useState('');
   const [branchId, setBranchId] = useState('');
   const [generation, setGeneration] = useState<string>('');
@@ -127,6 +130,7 @@ export default function PeoplePage() {
       const res = await ApiClient.searchPersons(
         {
           query: query.trim() || undefined,
+          includeArchived: canRestore && includeArchived,
           branchId: branchId || undefined,
           generation: generation ? parseInt(generation, 10) : undefined,
           livingStatus: (livingStatus as LivingStatus) || undefined,
@@ -151,7 +155,7 @@ export default function PeoplePage() {
     } finally {
       if (isCurrent()) setLoading(false);
     }
-  }, [query, branchId, generation, livingStatus, gender, page, limit, token, sessionLoading]);
+  }, [query, branchId, generation, livingStatus, gender, page, limit, token, sessionLoading, canRestore, includeArchived]);
 
   useEffect(() => {
     void fetchPersons();
@@ -485,6 +489,10 @@ export default function PeoplePage() {
             </div>
           </div>
 
+          {canRestore && <label className="flex min-h-[44px] items-center gap-2 text-sm">
+            <input type="checkbox" checked={includeArchived} onChange={e => { setIncludeArchived(e.target.checked); setPage(1); }} />
+            Include archived people
+          </label>}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <Field label="Branch" htmlFor="people-branch">
               <Select
@@ -617,7 +625,7 @@ export default function PeoplePage() {
                     <Badge
                       variant={person.livingStatus === LivingStatus.LIVING ? 'success' : 'neutral'}
                     >
-                      {formatEnumLabel(person.livingStatus)}
+                      {person.isArchived ? 'Archived' : formatEnumLabel(person.livingStatus)}
                     </Badge>
                   </div>
                   <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
@@ -694,7 +702,7 @@ export default function PeoplePage() {
                       <Badge
                         variant={person.livingStatus === LivingStatus.LIVING ? 'success' : 'neutral'}
                       >
-                        {formatEnumLabel(person.livingStatus)}
+                        {person.isArchived ? 'Archived' : formatEnumLabel(person.livingStatus)}
                       </Badge>
                     </TableCell>
                     <TableCell className="space-x-2 whitespace-nowrap text-right">

@@ -34,7 +34,12 @@ export class BranchGuard implements CanActivate {
 
     // CASE 1: Existing-record operation targeting a person
     if (personId) {
-      const primaryPerson = await this.personRepo.findById(personId);
+      // Only the archive/restore routes opt in. Other mutations still require active people.
+      const handler = context.getHandler?.();
+      const includeArchived = !!handler && Reflect.getMetadata('genealogy:allowArchived', handler) === true;
+      const primaryPerson = includeArchived
+        ? await this.personRepo.findById(personId, true)
+        : await this.personRepo.findById(personId);
       if (!primaryPerson) {
         throw new NotFoundException({
           errorCode: ErrorCode.PERSON_NOT_FOUND,

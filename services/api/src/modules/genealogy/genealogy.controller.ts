@@ -2,6 +2,7 @@ import { requestPlace } from '../../common/family/request-place';
 import { allowedFields } from '../../common/validation/request-fields';
 import {
   HttpCode,
+  SetMetadata,
   BadRequestException,
   Controller,
   Get,
@@ -421,6 +422,7 @@ export class GenealogyController {
   }
 
   @Post('people/:id/archive')
+  @SetMetadata('genealogy:allowArchived', true)
   @UseGuards(JwtAuthGuard, RolesGuard, BranchGuard)
   @Roles(Role.SUPER_ADMIN, Role.CENTRAL_ADMIN)
   @ApiBearerAuth()
@@ -432,6 +434,22 @@ export class GenealogyController {
     @Req() req: any,
   ): Promise<{ success: true }> {
     await this.genealogyService.archivePerson(id, dto, this.extractActor(user, req));
+    return { success: true };
+  }
+
+  @Post('people/:id/restore')
+  @SetMetadata('genealogy:allowArchived', true)
+  @UseGuards(JwtAuthGuard, RolesGuard, BranchGuard)
+  @Roles(Role.SUPER_ADMIN, Role.CENTRAL_ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Bring back an archived person (UNDO-86)' })
+  async restorePerson(
+    @Param('id') id: string,
+    @Body() dto: AdminArchivePersonDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
+  ): Promise<{ success: true }> {
+    await this.genealogyService.restorePerson(id, dto, this.extractActor(user, req));
     return { success: true };
   }
 
