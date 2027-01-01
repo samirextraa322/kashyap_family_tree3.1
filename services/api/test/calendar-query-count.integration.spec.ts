@@ -1,3 +1,4 @@
+import { countQueries } from './helpers/count-database-queries';
 import { Test } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import { EventAudienceScope, Role } from '@kashyap/contracts';
@@ -8,63 +9,6 @@ import { UserRepository } from '../src/database/repositories/user.repository';
 import { CalendarService } from '../src/modules/calendar/calendar.service';
 import { CalendarAudienceService } from '../src/modules/calendar/calendar-audience.service';
 import { assertDatabaseIsolation, createDisposableDatabase, DisposableDatabase } from './helpers/disposable-db';
-
-interface QueryCountReport {
-  total: number;
-  repeated: Array<{ count: number; sql: string }>;
-}
-
-/**
- * Counts every SQL statement sent through DatabaseService (both pool queries and transaction client queries).
- */
-async function countQueries<T>(db: DatabaseService, run: () => Promise<T>): Promise<{ result: T; report: QueryCountReport }> {
-  const counts = new Map<string, number>();
-  let total = 0;
-  const record = (text: unknown) => {
-    total++;
-    const raw = typeof text === 'string' ? text : (text as { text?: string } | null)?.text ?? '<unknown>';
-    const norm = raw.replace(/\s+/g, ' ').trim().slice(0, 110);
-    counts.set(norm, (counts.get(norm) ?? 0) + 1);
-  };
-
-  const origQuery = db.query.bind(db);
-  const origGetClient = db.getClient.bind(db);
-
-  const querySpy = jest.spyOn(db, 'query').mockImplementation((text: any, params?: any, client?: any) => {
-    // Only record non-client queries here; client queries are counted in the wrapped client below.
-    if (!client) record(text);
-    return origQuery(text, params, client);
-  });
-
-  const clientSpy = jest.spyOn(db, 'getClient').mockImplementation(async () => {
-    const client = await origGetClient();
-    const origClientQuery = client.query.bind(client);
-    const wrappedQuery = ((text: any, ...rest: any[]) => {
-      record(text);
-      return (origClientQuery as any)(text, ...rest);
-    }) as typeof client.query;
-    client.query = wrappedQuery;
-    const origRelease = client.release.bind(client);
-    client.release = (err?: Error | boolean) => {
-      client.query = origClientQuery;
-      client.release = origRelease;
-      return origRelease(err);
-    };
-    return client;
-  });
-
-  try {
-    const result = await run();
-    const repeated = [...counts.entries()]
-      .filter(([, count]) => count > 1)
-      .sort((a, b) => b[1] - a[1])
-      .map(([sql, count]) => ({ count, sql }));
-    return { result, report: { total, repeated } };
-  } finally {
-    querySpy.mockRestore();
-    clientSpy.mockRestore();
-  }
-}
 
 describe('Calendar create and RSVP SQL query counts (real PostgreSQL)', () => {
   let iso: DisposableDatabase;
@@ -142,8 +86,8 @@ describe('Calendar create and RSVP SQL query counts (real PostgreSQL)', () => {
   }, 60_000);
 
   afterAll(async () => {
-    if (app) await app.close();
-    if (iso) await iso.drop();
+    try { if (app) await app.close(); }
+    finally { if (iso) await iso.drop(); }
   });
 
   it('counts queries for createEvent (explicit 10), createEvent (DEFAULT 10+5), same-day createEvent (10), and rsvpEvent', async () => {

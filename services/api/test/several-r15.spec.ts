@@ -44,6 +44,6 @@ describe('R15 explicit capability and live local rights', () => {
     const result=await runFamilyRequest(()=>service.mine(A));
     expect(result.families[0]).toMatchObject({rights:{owner:false,admin:true,assignments}});
     expect(query.mock.calls.filter(([sql])=>sql.includes('AS assignments'))).toHaveLength(1);
-    expect(query).toHaveBeenCalledTimes(5);
+    expect(query).toHaveBeenCalledTimes(4);
   });
 });

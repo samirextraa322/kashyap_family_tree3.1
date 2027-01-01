@@ -1,6 +1,6 @@
 {
   "claims-invalid": {
-    "calls": 6,
+    "calls": 1,
     "status": 400,
     "body": {
       "message": "Invalid Target person",
@@ -9,7 +9,7 @@
     }
   },
   "invitation-invalid": {
-    "calls": 6,
+    "calls": 1,
     "status": 400,
     "body": {
       "message": "Invalid invitation token",
@@ -18,7 +18,7 @@
     }
   },
   "relative-invitation-invalid": {
-    "calls": 6,
+    "calls": 1,
     "status": 404,
     "body": {
       "errorCode": "RELATIVE_INVITE_UNAVAILABLE",
@@ -26,7 +26,7 @@
     }
   },
   "code-request-invalid": {
-    "calls": 6,
+    "calls": 1,
     "status": 400,
     "body": {
       "errorCode": "INVALID_KIND",
@@ -34,7 +34,7 @@
     }
   },
   "family-mine": {
-    "calls": 13,
+    "calls": 7,
     "status": 200,
     "body": {
       "families": [],
@@ -42,7 +42,7 @@
     }
   },
   "family-start": {
-    "calls": 36,
+    "calls": 33,
     "status": 201,
     "body": {
       "codeSharing": "EVERYBODY",
@@ -72,7 +72,7 @@
     }
   },
   "family-start-retry": {
-    "calls": 18,
+    "calls": 14,
     "status": 201,
     "body": {
       "codeSharing": "EVERYBODY",
@@ -102,7 +102,7 @@
     }
   },
   "invitation-issue": {
-    "calls": 23,
+    "calls": 19,
     "status": 201,
     "body": {
       "id": "UUID_3",
@@ -114,7 +114,7 @@
     }
   },
   "invitation-redeem": {
-    "calls": 30,
+    "calls": 27,
     "status": 201,
     "body": {
       "status": "LINKED",
@@ -123,7 +123,7 @@
     }
   },
   "code-issue": {
-    "calls": 17,
+    "calls": 13,
     "status": 201,
     "body": {
       "id": "UUID_5",
@@ -135,7 +135,7 @@
     }
   },
   "code-preview": {
-    "calls": 29,
+    "calls": 24,
     "status": 200,
     "body": {
       "familyId": "UUID_1",
@@ -147,7 +147,7 @@
     }
   },
   "code-submit": {
-    "calls": 36,
+    "calls": 31,
     "status": 201,
     "body": {
       "id": "UUID_6",
@@ -181,7 +181,7 @@
     }
   },
   "code-withdraw": {
-    "calls": 23,
+    "calls": 17,
     "status": 200,
     "body": {
       "id": "UUID_6",
@@ -215,7 +215,7 @@
     }
   },
   "owner-handover-retry": {
-    "calls": 19,
+    "calls": 15,
     "status": 200,
     "body": {
       "codeSharing": "EVERYBODY",
@@ -245,7 +245,7 @@
     }
   },
   "relative-issue": {
-    "calls": 32,
+    "calls": 28,
     "status": 201,
     "body": {
       "id": "UUID_9",
@@ -258,7 +258,7 @@
     }
   },
   "relative-answer": {
-    "calls": 34,
+    "calls": 29,
     "status": 200,
     "body": {
       "status": "WAITING",
@@ -273,14 +273,14 @@
     }
   },
   "relative-withdraw": {
-    "calls": 11,
+    "calls": 6,
     "status": 200,
     "body": {
       "withdrawn": true
     }
   },
   "claim-submit": {
-    "calls": 31,
+    "calls": 26,
     "status": 201,
     "body": {
       "id": "UUID_11",
@@ -310,7 +310,7 @@
     }
   },
   "claim-resolve": {
-    "calls": 14,
+    "calls": 9,
     "status": 201,
     "body": {
       "outcome": "CREATED",
@@ -318,7 +318,7 @@
     }
   },
   "claim-withdraw": {
-    "calls": 20,
+    "calls": 15,
     "status": 201,
     "body": {
       "id": "UUID_11",
@@ -375,7 +375,7 @@
     }
   },
   "community-feed-off": {
-    "calls": 9,
+    "calls": 5,
     "status": 200,
     "body": {
       "items": [],
@@ -383,14 +383,14 @@
     }
   },
   "community-audience-off": {
-    "calls": 6,
+    "calls": 2,
     "status": 200,
     "body": {
       "canChooseRelatives": true
     }
   },
   "community-create-off": {
-    "calls": 13,
+    "calls": 9,
     "status": 201,
     "body": {
       "locality": null,
@@ -429,7 +429,7 @@
     }
   },
   "community-detail-off": {
-    "calls": 15,
+    "calls": 11,
     "status": 200,
     "body": {
       "locality": null,
@@ -471,17 +471,17 @@
     }
   },
   "community-comments-off": {
-    "calls": 12,
+    "calls": 8,
     "status": 200,
     "body": []
   },
   "calendar-list-off": {
-    "calls": 9,
+    "calls": 5,
     "status": 200,
     "body": []
   },
   "calendar-search-off": {
-    "calls": 9,
+    "calls": 5,
     "status": 200,
     "body": {
       "items": [],
@@ -489,7 +489,7 @@
     }
   },
   "calendar-create-off": {
-    "calls": 18,
+    "calls": 14,
     "status": 201,
     "body": {
       "recurrenceRuleId": null,
@@ -527,7 +527,7 @@
     }
   },
   "calendar-detail-off": {
-    "calls": 22,
+    "calls": 19,
     "status": 200,
     "body": {
       "recurrenceRuleId": null,
@@ -568,7 +568,7 @@
     }
   },
   "calendar-roster-off": {
-    "calls": 16,
+    "calls": 12,
     "status": 200,
     "body": {
       "eventId": "UUID_18",
@@ -614,7 +614,7 @@
     }
   },
   "calendar-photos-off": {
-    "calls": 11,
+    "calls": 7,
     "status": 200,
     "body": {
       "items": [],
@@ -622,19 +622,19 @@
     }
   },
   "chat-list-off": {
-    "calls": 7,
+    "calls": 3,
     "status": 200,
     "body": []
   },
   "chat-blocks-off": {
-    "calls": 6,
+    "calls": 2,
     "status": 200,
     "body": {
       "items": []
     }
   },
   "birthdays-off": {
-    "calls": 5,
+    "calls": 1,
     "status": 200,
     "body": {
       "enabled": false,
@@ -642,7 +642,7 @@
     }
   },
   "shraddha-off": {
-    "calls": 5,
+    "calls": 1,
     "status": 200,
     "body": {
       "enabled": false,
@@ -650,7 +650,7 @@
     }
   },
   "notice-inbox-off": {
-    "calls": 11,
+    "calls": 7,
     "status": 200,
     "body": {
       "items": [],
@@ -659,17 +659,17 @@
     }
   },
   "notice-follows-off": {
-    "calls": 6,
+    "calls": 2,
     "status": 200,
     "body": []
   },
   "notice-broadcasts-off": {
-    "calls": 6,
+    "calls": 2,
     "status": 200,
     "body": []
   },
   "notice-follow-create-off": {
-    "calls": 7,
+    "calls": 3,
     "status": 201,
     "body": {
       "id": "UUID_19",
@@ -682,7 +682,7 @@
     }
   },
   "account-export-off": {
-    "calls": 27,
+    "calls": 23,
     "status": 200,
     "body": {
       "format": "kashyap-account-export",

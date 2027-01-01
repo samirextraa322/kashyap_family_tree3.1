@@ -39,7 +39,7 @@ describe('R6/R7 5,000-person family feed comparison',()=>{
     const off:number[]=[],on:number[]=[];
     for(let n=0;n<7;n++){
       const disabled=await sample(false),enabled=await sample(true);
-      expect(enabled.body).toEqual(disabled.body);expect(enabled.calls).toBe(disabled.calls+1);
+      expect(enabled.body).toEqual(disabled.body);expect(enabled.calls).toBe(disabled.calls);
       off.push(disabled.ms);on.push(enabled.ms);
     }
     const stats=(values:number[])=>{values.sort((a,b)=>a-b);return {p50:Math.round(values[3]*10)/10,p95:Math.round(values[6]*10)/10};};

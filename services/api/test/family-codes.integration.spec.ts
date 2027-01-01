@@ -3,7 +3,7 @@ import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import { Gender, LivingStatus, PrivacyVisibility, Role } from '@kashyap/contracts';
 import { randomUUID } from 'crypto';
-import { readFileSync } from 'fs';
+import { readFileSync, readdirSync } from 'fs';
 import * as path from 'path';
 import * as request from 'supertest';
 import { AppModule } from '../src/app.module';
@@ -108,6 +108,14 @@ describe('family codes (integration)', () => {
     process.env.ACCESS_INVITE_HASH_KEY = 'isolated-join-code-invite-key-0032';
     isoDb = await createDisposableDatabase('family_codes');
     await assertDatabaseIsolation(isoDb.client, isoDb.dbName);
+    // Roll back the empty schema before jobs/fixtures create retained evidence.
+    const dir = path.resolve(__dirname, '../../../database/migrations');
+    const later = readdirSync(dir).filter(name => /^\d+.*\.sql$/.test(name)
+      && !name.endsWith('.down.sql') && Number(name.slice(0, 3)) >= 116).sort();
+    const apply = (name: string) => isoDb.client.query(readFileSync(path.join(dir, name), 'utf8'));
+    for (const name of [...later].reverse()) await apply(name.replace(/\.sql$/, '.down.sql'));
+    for (const name of later) await apply(name);
+
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication();
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
@@ -131,9 +139,10 @@ describe('family codes (integration)', () => {
   beforeEach(clearTries);
 
   afterAll(async () => {
-    if (redis?.isReady()) await clearTries();
-    if (app) await app.close();
-    if (isoDb) await isoDb.drop();
+    try {
+      try { if (redis?.isReady()) await clearTries(); }
+      finally { if (app) await app.close(); }
+    } finally { if (isoDb) await isoDb.drop(); }
   });
 
   it('lets a new member with a code find the father by either name and ask to be linked', async () => {
@@ -413,13 +422,7 @@ describe('family codes (integration)', () => {
   });
 
   it('rolls back and applies again', async () => {
-    const sql = (name: string) => readFileSync(path.resolve(__dirname, '../../../database/migrations', name), 'utf8');
-    await db.query(sql('163_family_code_child_review.down.sql'));
-    await db.query(sql('162_family_code_join.down.sql'));
-    await db.query(sql('116_family_codes.down.sql'));
-    await db.query(sql('116_family_codes.sql'));
-    await db.query(sql('162_family_code_join.sql'));
-    await db.query(sql('163_family_code_child_review.sql'));
+    // beforeAll replayed all later migrations in order; exercise current sign-in too.
     await create(father).expect(201);
   });
 });

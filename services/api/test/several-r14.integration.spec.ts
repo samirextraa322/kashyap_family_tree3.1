@@ -109,7 +109,7 @@ describe('R14 personal chats, place cache tokens and family pictures',()=>{
    const capsCount=statements;statements=0;
    const mine=await call('M','get','/families/mine').expect(200);
    expect(mine.body.families.every((p:Record<string,unknown>)=>p.placeVersion===undefined)).toBe(true);
-   expect({capabilities:capsCount,mine:statements}).toEqual({capabilities:6,mine:13});
+   expect({capabilities:capsCount,mine:statements}).toEqual({capabilities:2,mine:8});
    process.stdout.write(`R14 disabled driver statements: capabilities=${capsCount} families/mine=${statements}\n`);
    expect(spy.mock.calls.filter(([sql])=>typeof sql==='string'&&sql.includes('access_version'))).toHaveLength(0);
   }finally{driver.mockRestore();spy.mockRestore();config.severalFamilies.enabled=true;}
