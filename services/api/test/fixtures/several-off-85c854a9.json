@@ -425,7 +425,8 @@
       "canAppeal": false,
       "canEdit": true,
       "canViewRevisions": true,
-      "canDelete": true
+      "canDelete": true,
+      "photos": []
     }
   },
   "community-detail-off": {
@@ -467,7 +468,8 @@
       "canAppeal": false,
       "canEdit": true,
       "canViewRevisions": true,
-      "canDelete": true
+      "canDelete": true,
+      "photos": []
     }
   },
   "community-comments-off": {

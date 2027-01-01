@@ -4,7 +4,7 @@ import { join } from 'path';
 import { Client } from 'pg';
 import { startedFamilies, StartedFamilies } from './helpers/started-families';
 
-/** Response/status baseline: 85c854a9; lower calls: measured SPEED-59 CI dff7b3e8. */
+/** Response/status baseline: 85c854a9 (plus the empty `photos` list of a post, PHOTOS-69); lower calls: measured SPEED-59 CI dff7b3e8. */
 describe('T15 switch-off responses and database calls match 85c854a9', () => {
   let t: StartedFamilies;
   const baseline = join(__dirname,'fixtures/several-off-85c854a9.json');
