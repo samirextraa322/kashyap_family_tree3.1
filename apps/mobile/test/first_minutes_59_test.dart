@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:kashyap_mobile/widgets/server_wait_notice.dart';
 import 'package:kashyap_mobile/screens/family_code_join/enter_family_code_screen.dart';
 import 'package:kashyap_mobile/screens/family_code_join/find_yourself_screen.dart';
 import 'package:kashyap_mobile/screens/family_code_join/half_approved_shell.dart';
@@ -149,9 +150,11 @@ void main() {
     testWidgets('FIRST-59-12 slow check (${look.name})', (tester) async {
       final reply = Completer<http.Response>();
       final api = _api((_) => reply.future);
-      await pumpSmall(tester, EnterFamilyCodeScreen(api: api), language: look.language, dark: look.dark);
+      await pumpSmall(tester, ServerWaitNotice(wait: api.serverWait, child: EnterFamilyCodeScreen(api: api)),
+          language: look.language, dark: look.dark);
       await tester.enterText(find.byKey(const Key('fcjoin-code-input')), 'ABCD2345');
       await tester.pump(const Duration(seconds: 6));
+      await tester.pump(const Duration(seconds: 9));
       final slow = find.textContaining(ne ? 'एक मिनेटसम्म' : 'up to a minute');
       expect(slow, findsOneWidget);
       await tester.ensureVisible(slow);

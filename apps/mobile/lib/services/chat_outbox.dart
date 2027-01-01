@@ -57,7 +57,7 @@ class QueuedChatMessage {
   static const maxServerFailures = 5;
   QueuedChatMessage failed(int attempts, int next, int? status, bool retryable) => QueuedChatMessage(
     id:id,conversationId:conversationId,content:content,createdAt:createdAt,attempts:attempts,
-    nextAttemptAt:next,state:retryable&&!(status!=null&&status>=500&&status!=502&&status!=504&&attempts>=maxServerFailures)?'queued':'failed',failureStatus:status,attachment:attachment,replyToMessageId:replyToMessageId,questionId:questionId);
+    nextAttemptAt:next,state:retryable&&!(status!=null&&status>=500&&status!=502&&status!=503&&status!=504&&attempts>=maxServerFailures)?'queued':'failed',failureStatus:status,attachment:attachment,replyToMessageId:replyToMessageId,questionId:questionId);
   QueuedChatMessage retry() => QueuedChatMessage(id:id,conversationId:conversationId,content:content,createdAt:createdAt,attachment:attachment,replyToMessageId:replyToMessageId,questionId:questionId);
 }
 bool _validAttachment(Map<String,String>? value){
