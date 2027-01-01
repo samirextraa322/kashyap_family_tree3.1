@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/family_code_join.dart';
 import '../services/genealogy_api_service.dart';
 import '../services/native_push_inbox_router.dart';
+import 'branches/branch_detail_screen.dart';
 import 'calendar_event_detail_screen.dart';
 import 'chat_screen.dart';
 import 'community/community_comments_screen.dart';
@@ -15,6 +16,24 @@ import 'my_change_requests_screen.dart';
 import 'new_family/distant_join_flows.dart';
 import 'official_notices_screen.dart';
 import 'person_detail_screen.dart';
+
+/// The page of the household branch a notice is about, opened in that branch's
+/// own family; null when the server named none. The page itself says so when the
+/// branch may no longer be opened.
+Future<WidgetBuilder?> branchNoticePage(
+    GenealogyApiService api, Object? branch) async {
+  if (branch is! Map) return null;
+  final id = pushDeliveryIdOf(branch['id']), family = branch['familyId'];
+  if (id == null) return null;
+  final places = api.familyPlaces;
+  if (family is String &&
+      places.usesScope &&
+      places.contains(family) &&
+      places.chosenFamilyId != family) {
+    await places.choose(family);
+  }
+  return (_) => BranchDetailScreen(api: api, branchId: id);
+}
 
 /// The page a tapped notification is about, or null for the inbox.
 ///
@@ -49,6 +68,11 @@ Future<WidgetBuilder?> pushDestination(
         }
         if (targetKind == 'secondYes') {
           return (_) => SecondYesFlowScreen(api: api);
+        }
+        if (targetKind == 'family') {
+          final branch = await branchNoticePage(api, target['branch']);
+          if (!stillCurrent()) return null;
+          if (branch != null) return branch;
         }
         // "To review" and "Waiting for a place" are on My family.
         // For ended/chat/undone family-code notices the generic 'family' target

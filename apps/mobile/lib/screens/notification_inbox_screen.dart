@@ -73,6 +73,12 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
       final remembered=const {'REMEMBRANCE','BIRTHDAY'}.contains(notice['category'])?notice['personId']:null;
       // Taken back or answered: the line says so, and there is no page to open.
       if(notice['settled']==true){}
+      // A notice about one household branch opens that branch.
+      else if(notice['branch'] is Map){
+        final page=await branchNoticePage(widget.apiService,notice['branch']);
+        if(!mounted)return;
+        await Navigator.push(context,MaterialPageRoute(builder:page??(_)=>FamilyGroupScreen(api:widget.apiService)));
+      }
       // Waiting requests are answered under "To review" on My family.
       else if(notice['action']=='FAMILY_ADD_FOR_ADMIN'||notice['action']=='JOIN_CLAIM_FOR_ADMIN'||notice['action']=='UNPLACED_MEMBER_WAITING'||notice['action']=='DISTANT_SECOND_YES_ANSWERED'){await Navigator.push(context,MaterialPageRoute(builder:(_)=>FamilyGroupScreen(api:widget.apiService)));}
       else if(notice['action']=='DISTANT_SECOND_YES_NEEDED'){await Navigator.push(context,MaterialPageRoute(builder:(_)=>SecondYesFlowScreen(api:widget.apiService)));}
