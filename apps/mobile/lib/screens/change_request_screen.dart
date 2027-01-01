@@ -232,6 +232,8 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
     if (mounted && !_expired && !_current) {
       setState(() {
         _expired = true;
+        _additionYear.clear();
+        _additionBirthChoice = null;
         _evidence.clear();
         _evidenceNotice = false;
         _evidenceErrorKey = null;
@@ -266,6 +268,112 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         _message = null;
       });
     }
+  }
+
+  String? _additionBirthChoice;
+  final _additionYear = TextEditingController();
+  bool get _newAddition => _changeType == 'ADD_CHILD' ||
+      ((_addingParent || _changeType == 'ADD_SPOUSE') && !_relativeSelection.existing);
+
+  String? _yearError() {
+    final text = _additionYear.text.trim().replaceAllMapped(RegExp('[०-९]'),
+        (m) => '०१२३४५६७८९'.indexOf(m[0]!).toString());
+    final year = int.tryParse(text);
+    final copy = context.launchText;
+    if (!RegExp(r'^\d{4}$').hasMatch(text) || year == null) {
+      return copy(ne: 'चार अङ्कको साल लेख्नुहोस्।', en: 'Write a four-digit year.');
+    }
+    if (year < BsDay.first.year || year > BsDay.last.year) {
+      return copy(ne: 'यो साल उपलब्ध पात्रोको दायराबाहिर छ।', en: 'That year is outside the available calendar.');
+    }
+    final now = BsDay.today();
+    if (now == null) return copy(ne: 'अहिलेको साल उपलब्ध छैन।', en: 'The current year is unavailable.');
+    if (year > now.year) return copy(ne: 'जन्म साल भविष्यमा हुन सक्दैन।', en: 'The birth year cannot be in the future.');
+    return null;
+  }
+
+  Map<String, dynamic> _additionBirthFacts() {
+    if (_additionBirthChoice == 'year') {
+      final error = _yearError();
+      if (error != null) throw FormatException(error);
+      final year = _additionYear.text.trim().replaceAllMapped(RegExp('[०-९]'),
+          (m) => '०१२३४५६७८९'.indexOf(m[0]!).toString());
+      return {'birthYearBs': int.parse(year)};
+    }
+    if (_additionBirthChoice != 'date') return {};
+    final value = _editBirth.text.trim();
+    final day = _editCalendar == 'BS' ? BsDay.parse(value)?.ad :
+        (validBirthDate(value, 'AD') ? DateTime.tryParse('${value}T00:00:00Z') : null);
+    final wall = nepalWallClock(DateTime.now());
+    final today = DateTime.utc(wall.year, wall.month, wall.day);
+    if (day == null || day.isBefore(BsDay.first.ad!) || day.isAfter(today) ||
+        day.isAfter(BsDay.last.ad!)) {
+      throw FormatException(context.launchText(
+          ne: 'उपलब्ध पात्रोबाट आज वा अघिको पूरा जन्म मिति छान्नुहोस्।',
+          en: 'Choose a whole birth date within the available calendar, up to today.'));
+    }
+    return {_editCalendar == 'BS' ? 'birthDateBs' : 'birthDateAd': value};
+  }
+
+  /// Under 18, or not surely 18: a year alone leaves the last one open.
+  bool get _maybeUnder18 {
+    final text = (_additionBirthChoice == 'year' ? _additionYear : _editBirth)
+        .text
+        .trim()
+        .replaceAllMapped(RegExp('[०-९]'), (m) => '०१२३४५६७८९'.indexOf(m[0]!).toString());
+    final year = RegExp(r'^\d{4}').stringMatch(text);
+    final now = _additionBirthChoice == 'date' && _editCalendar == 'AD'
+        ? nepalWallClock(DateTime.now()).year
+        : BsDay.today()?.year;
+    if (year == null || now == null || _additionBirthChoice == 'unknown') return false;
+    final age = now - int.parse(year);
+    return age >= 0 && age <= 18;
+  }
+
+  List<Widget> _additionBirthFields(bool enabled) {
+    final copy = context.launchText;
+    return [
+      FamilyChoice<String>(
+        key: const ValueKey('addition-birth'),
+        label: copy(ne: 'जन्म कहिले? (ऐच्छिक)', en: 'When were they born? (optional)'),
+        options: {
+          'date': copy(ne: 'मिति थाहा छ', en: 'I know the date'),
+          'year': copy(ne: 'साल मात्र थाहा छ', en: 'Only the year'),
+          'unknown': copy(ne: 'थाहा छैन', en: 'Not sure'),
+        },
+        value: _additionBirthChoice,
+        onChanged: enabled
+            ? (value) => setState(() {
+                _additionBirthChoice = value;
+                _editBirth.clear();
+                _additionYear.clear();
+                _editCalendar = 'BS';
+              })
+            : null,
+      ),
+      if (_additionBirthChoice == 'date') ..._birthFields(context, enabled),
+      if (_additionBirthChoice == 'year') ...[
+        _field('addition-birth-year-input', _additionYear,
+            copy(ne: 'जन्म साल (वि.सं.)', en: 'Birth year (BS)'),
+            hint: copy(ne: 'जस्तै २०४०', en: 'For example 2040'),
+            keyboard: TextInputType.number),
+        ValueListenableBuilder<TextEditingValue>(valueListenable: _additionYear,
+            builder: (context, value, _) => Text(value.text.isEmpty ? '' : _yearError() ?? '',
+                key: const ValueKey('addition-year-error'))),
+      ],
+      // Said only when it may be about a child; nobody adds a parent under 18.
+      if (!_addingParent)
+        ListenableBuilder(
+          listenable: Listenable.merge([_additionYear, _editBirth]),
+          builder: (context, _) => _maybeUnder18
+              ? Text(
+                  copy(ne: '१८ वर्ष नपुगेकाको विवरण सुरक्षित राखिन्छ।',
+                      en: 'Details of people under 18 are kept protected.'),
+                  key: const ValueKey('addition-under-18'))
+              : const SizedBox.shrink(),
+        ),
+      const SizedBox(height: 16),
+    ];
   }
 
   final _birthPlaceController = TextEditingController();
@@ -310,6 +418,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
     ]) {
       c.dispose();
     }
+    _additionYear.dispose();
     _parentSelection.query.dispose();
     _spouseSelection.query.dispose();
     _birthPlaceController.dispose();
@@ -560,6 +669,8 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
             'occupation': _occupationController.text.trim(),
         };
       }
+
+      if (_newAddition) proposedChanges.addAll(_additionBirthFacts());
 
       final effectiveReason = reason.isEmpty
           ? copy(ne: 'टिप्पणी दिइएको छैन।', en: 'No note was given.')
@@ -919,6 +1030,8 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
       };
 
   void _addAnother() => setState(() {
+        _additionBirthChoice = null;
+        _additionYear.clear();
         for (final controller in [
           _nepaliName,
           _englishName,
@@ -1400,6 +1513,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                       if (_changeType == 'ADD_SPOUSE' || _addingParent)
                         ..._relativeFields(context, enabled, nepaliNameLabel,
                             englishNameLabel),
+                      if (_newAddition) ..._additionBirthFields(enabled),
                       if (_changeType == 'RECORD_DEATH') ...[
                         _field(
                           'death-date-bs',
@@ -1536,7 +1650,10 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         },
         value: _editCalendar,
         onChanged: enabled
-            ? (value) => setState(() => _editCalendar = value)
+            ? (value) => setState(() {
+                if (_newAddition && _editCalendar != value) _editBirth.clear();
+                _editCalendar = value;
+              })
             : null,
       ),
       _field(
