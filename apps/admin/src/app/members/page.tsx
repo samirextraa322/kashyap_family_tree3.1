@@ -9,6 +9,7 @@ import { ApiClient, ApiError } from '../../lib/api-client';
 import { formatDateOnly } from '../../lib/format';
 import { useAsk } from '../../components/confirm';
 import { useReveal } from '../../components/useReveal';
+import { isRefusal } from '../../lib/plain-error';
 import { ROLE_LABELS, BRANCH_ROLES, roleLabel } from '../../lib/role-labels';
 import {
   Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, ErrorState, Field,
@@ -40,6 +41,7 @@ export default function MembersPage() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const detailsRef = useReveal(member?.id);
+  const messageRef = useReveal(message?.text);
 
   // Guards against late responses when switching searches, pages, or selected members.
   const mountedRef = useRef(true);
@@ -117,17 +119,35 @@ export default function MembersPage() {
       mountedRef.current && detailSeqRef.current === seq && selectedRef.current === targetId;
     setBusy(true);
     setMessage(null);
+    const reread = async () => {
+      try {
+        const updated = await ApiClient.json<MemberDetailDto>(`/admin/members/${targetId}`, accessToken);
+        if (isCurrent()) setMember(updated);
+        return true;
+      } catch {
+        return false;
+      }
+    };
     try {
       await ApiClient.json(path, accessToken, 'POST', body);
-      const updated = await ApiClient.json<MemberDetailDto>(`/admin/members/${targetId}`, accessToken);
+      const fresh = await reread();
       if (isCurrent()) {
-        setMember(updated);
-        setMessage({ type: 'success', text: done });
+        setMessage({ type: 'success', text: fresh ? done : `${done} The details below are old: open the account again.` });
       }
       await load();
     } catch (error) {
-      if (isCurrent()) {
-        setMessage({ type: 'error', text: plainError(error) });
+      if (isRefusal(error)) {
+        if (isCurrent()) setMessage({ type: 'error', text: plainError(error) });
+      } else {
+        const fresh = await reread();
+        if (isCurrent()) {
+          setMessage({
+            type: 'error',
+            text: 'We did not get an answer, so we cannot tell whether this was done. '
+              + (fresh ? 'Check the account below before pressing again.' : 'Open the account again before pressing again.'),
+          });
+        }
+        await load();
       }
     } finally {
       if (mountedRef.current) setBusy(false);
@@ -136,8 +156,10 @@ export default function MembersPage() {
 
   async function giveRole() {
     if (!member || !newRole) return;
+    const branch = BRANCH_ROLES.includes(newRole) ? branches.find((b) => b.id === newBranch)?.nameEnglish : undefined;
     const answer = await ask({
-      title: `Give ${roleLabel(newRole)} to ${shownName(member)}?`,
+      title: `Give ${roleLabel(newRole)}${branch ? ` for ${branch}` : ''} to ${shownName(member)}?`,
+      message: `${newRole === Role.SUPER_ADMIN ? 'A Super Admin can see and change everything, including other people’s accounts. ' : ''}You can remove it again here. The app does not send them a message about this.`,
       confirmLabel: 'Give role',
     });
     if (answer === null) return;
@@ -147,10 +169,11 @@ export default function MembersPage() {
     setNewRole('');
   }
 
-  async function removeRole(role: Role, branchId: string | null) {
+  async function removeRole(role: Role, branchId: string | null, branch: string | null) {
     if (!member) return;
     const answer = await ask({
-      title: `Remove ${roleLabel(role)} from ${shownName(member)}?`,
+      title: `Remove ${roleLabel(role)}${branch ? ` for ${branch}` : ''} from ${shownName(member)}?`,
+      message: 'You can give it back here. The app does not send them a message about this.',
       confirmLabel: 'Remove role',
       danger: true,
     });
@@ -163,7 +186,7 @@ export default function MembersPage() {
     const reason = await ask({
       title: suspend ? `Suspend ${shownName(member)}?` : `Restore ${shownName(member)}?`,
       message: suspend
-        ? 'They are signed out everywhere at once and cannot sign in until restored. Their family records stay.'
+        ? 'They are signed out everywhere at once and cannot sign in until restored. Their family records stay. They may be shown the reason you write here.'
         : 'They will be able to sign in again.',
       confirmLabel: suspend ? 'Suspend account' : 'Restore account',
       danger: suspend,
@@ -251,7 +274,11 @@ export default function MembersPage() {
           </Card>
 
           <div ref={detailsRef} className="min-w-0 scroll-mt-20 space-y-3">
-            {message && <Alert variant={message.type}>{message.text}</Alert>}
+            {message && (
+              <div ref={messageRef} className="scroll-mt-20">
+                <Alert variant={message.type}>{message.text}</Alert>
+              </div>
+            )}
             {!member ? (
               <EmptyState icon={Users} title="Select an account" description="Choose a member to see details." />
             ) : (
@@ -285,7 +312,7 @@ export default function MembersPage() {
                         <li key={`${r.role}-${r.branchId}`} className="flex flex-wrap items-center justify-between gap-2">
                           <span>{roleLabel(r.role)}{r.branchName ? ` (${r.branchName})` : ''}</span>
                           {!own && ROLE_LABELS[r.role] && (
-                            <Button size="sm" disabled={busy} onClick={() => void removeRole(r.role, r.branchId)}>
+                            <Button size="sm" disabled={busy} onClick={() => void removeRole(r.role, r.branchId, r.branchName)}>
                               Remove
                             </Button>
                           )}
