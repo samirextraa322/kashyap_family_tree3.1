@@ -20,3 +20,21 @@ export function cookieOriginMiddleware(isOriginAllowed: (origin: string) => bool
     next();
   };
 }
+
+/**
+ * A website that is not on the list is stopped here, before any handler: without CORS headers a
+ * browser hides the answer, but the action would still run. A plain 403, no error in the log.
+ */
+export function unknownOriginMiddleware(isOriginAllowed: (origin: string) => boolean) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const origin = req.headers.origin;
+    if (origin === undefined || isOriginAllowed(origin)) return next();
+    return res.status(403).json({
+      success: false,
+      errorCode: 'ORIGIN_NOT_ALLOWED',
+      message: 'This website may not use this server.',
+      timestamp: new Date().toISOString(),
+      path: req.originalUrl,
+    });
+  };
+}

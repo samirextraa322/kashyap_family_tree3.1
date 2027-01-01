@@ -1,7 +1,7 @@
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
-import { cookieOriginMiddleware } from './security/cookie-origin.middleware';
+import { cookieOriginMiddleware, unknownOriginMiddleware } from './security/cookie-origin.middleware';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { loadAppConfig } from './platform/config/app-config';
@@ -26,13 +26,15 @@ async function bootstrap() {
 
   // Reject cookie mutations before CORS can turn an untrusted origin into a generic error.
   app.use(cookieOriginMiddleware(isOriginAllowed));
+  app.use(unknownOriginMiddleware(isOriginAllowed));
 
   app.enableCors({
     origin: (origin, callback) => {
       if (isOriginAllowed(origin)) {
         return callback(null, true);
       }
-      return callback(new Error('CORS_ORIGIN_NOT_ALLOWED'), false);
+      // Already refused above; never an error.
+      return callback(null, false);
     },
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
     credentials: true,

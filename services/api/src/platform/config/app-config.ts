@@ -49,6 +49,10 @@ const schema = z.object({
   NODE_ENV: z.string().optional().refine(v => v === undefined || (NODE_ENVS as readonly string[]).includes(v),
     `must be one of ${NODE_ENVS.join(', ')}`),
   PORT: int(1, 65535).optional(),
+  // Legacy readers use their existing defaults for an absent or empty port.
+  DB_PORT: z.union([z.literal(''), int(1, 65535)]).optional(),
+  REDIS_PORT: z.union([z.literal(''), int(1, 65535)]).optional(),
+  EMAIL_PROVIDER: z.enum(['', 'brevo', 'resend', 'capture']).optional(),
   TRUST_PROXY: z.string().optional().refine(v => v === undefined || v === 'false' || /^[0-5]$/.test(v),
     'must be false or a hop count from 0 to 5'),
   CORS_ORIGINS: z.string().optional().refine(v => v === undefined || v.split(',').map(s => s.trim()).filter(Boolean)

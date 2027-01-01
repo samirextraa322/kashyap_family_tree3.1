@@ -19,7 +19,7 @@ describe('Calendar create and RSVP SQL query counts (real PostgreSQL)', () => {
   let audiences: CalendarAudienceService;
   let branchId: string;
   let organizer: { id: string; personId: string };
-  let guests: Array<{ id: string; personId: string }> = [];
+  const guests: Array<{ id: string; personId: string }> = [];
 
   beforeAll(async () => {
     iso = await createDisposableDatabase('calendar_qcount');

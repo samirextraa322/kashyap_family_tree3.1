@@ -4,6 +4,9 @@
  * Without ADMIN_API_ORIGIN (local, CI, Docker) the browser calls NEXT_PUBLIC_API_URL directly.
  */
 const apiOrigin = process.env.ADMIN_API_ORIGIN;
+if (process.env.NEXT_PUBLIC_API_URL === '/backend' && !apiOrigin) {
+  throw new Error('NEXT_PUBLIC_API_URL=/backend requires ADMIN_API_ORIGIN');
+}
 if (apiOrigin && !/^https:\/\/[^/\s@?#]+$/.test(apiOrigin)) {
   throw new Error('ADMIN_API_ORIGIN must be an https origin without a path');
 }

@@ -38,7 +38,7 @@ describe('SETTINGS 3/14 HTTP bootstrap', () => {
  });
  it('14/2: staging only accepts the configured browser origins',async()=>{
   const {origin}=await start();const cb=jest.fn();
-  origin('http://localhost:9999',cb);expect(cb).toHaveBeenCalledWith(expect.any(Error),false);
+  origin('http://localhost:9999',cb);expect(cb).toHaveBeenCalledWith(null,false);
   cb.mockClear();origin('https://admin.example.invalid',cb);expect(cb).toHaveBeenCalledWith(null,true);
  });
 });
