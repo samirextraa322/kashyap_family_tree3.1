@@ -384,8 +384,6 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
                         : copy(
                             ne: 'यो अनुरोध दर्ता भयो कि पुष्टि हुन बाँकी छ।',
                             en: 'We’re still waiting to confirm whether this request was received.')),
-                  if (messageKey != null)
-                    Semantics(liveRegion: true, child: Text(labels[messageKey]!)),
                   if (hasUnconfirmed)
                     TextButton(
                       onPressed:
@@ -488,6 +486,9 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
                               }
                             }
                           : null),
+                  // Each failure is said right above the button it came from.
+                  if (messageKey == 'uploadFailed')
+                    Semantics(liveRegion: true, child: Text(labels[messageKey]!)),
                   OutlinedButton(
                       onPressed: editable && notice && attachments.length < 5
                           ? choose
@@ -509,6 +510,8 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
                                 : null)),
                   const SizedBox(height: 12),
                   if (busy) const Center(child: CircularProgressIndicator()),
+                  if (messageKey != null && messageKey != 'uploadFailed')
+                    Semantics(liveRegion: true, child: Text(labels[messageKey]!)),
                   if (missingHint != null)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),

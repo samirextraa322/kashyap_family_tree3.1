@@ -664,7 +664,11 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
     if (!_current || _busy) {
       return;
     }
-    if (_form.currentState!.validateGranularly().isNotEmpty) return;
+    final invalidFields = _form.currentState!.validateGranularly();
+    if (invalidFields.isNotEmpty) {
+      Scrollable.ensureVisible(invalidFields.first.context);
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;

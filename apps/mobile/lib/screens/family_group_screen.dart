@@ -44,6 +44,7 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
   int _familyGen = 0;
   int _connectionsGen = 0;
   String? _problem;
+  final _scroll = ScrollController();
   bool _connectOn = false;
   bool _branchesOn = false;
   bool _distantOn = false;
@@ -64,6 +65,7 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
 
   @override
   void dispose() {
+    _scroll.dispose();
     WidgetsBinding.instance.removeObserver(this);
     widget.api.sessionChanges.removeListener(_changed);
     super.dispose();
@@ -323,7 +325,13 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
       final said = familyError(error, nepali: context.usesNepali);
       // It may have changed elsewhere meanwhile.
       await _load();
-      if (mounted && _current) setState(() => _problem = said);
+      if (mounted && _current) {
+        setState(() => _problem = said);
+        // It is said at the top; the button pressed may be far below.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
+        });
+      }
     } finally {
       if (_current) setState(() => _busy = false);
     }
@@ -471,6 +479,7 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
                   key: const Key('family-group-refresh'),
                   onRefresh: _refreshQuietly,
                   child: ListView(
+                    controller: _scroll,
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: pageInsets(
                         context, const EdgeInsets.fromLTRB(20, 12, 20, 24)),

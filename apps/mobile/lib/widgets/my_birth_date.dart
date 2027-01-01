@@ -239,6 +239,21 @@ class _MyBirthDateCardState extends State<MyBirthDateCard> {
           ),
           TypedDateWords(_typed, bs: _bs),
           const SizedBox(height: 8),
+          // A failure is said above the button that was pressed.
+          if (_result case final result? when !good)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                key: const Key('my-birth-date-message'),
+                _message(context, result),
+                style: theme.bodyMedium?.copyWith(
+                    color: good ? context.colors.green : context.colors.accent,
+                    fontWeight: FontWeight.w600),
+              ),
+            ),
+          ),
           FilledButton(
             key: const Key('my-birth-date-save'),
             onPressed: _saving || !widget.enabled ? null : _save,
@@ -247,7 +262,7 @@ class _MyBirthDateCardState extends State<MyBirthDateCard> {
                 : copy(ne: 'जन्म मिति राख्नुहोस्', en: 'Save birth date')),
           ),
         ],
-        if (_result case final result?)
+        if (_result case final result? when good)
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Semantics(

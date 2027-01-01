@@ -247,6 +247,15 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
   final Map<String?, String> _photos = {};
   String? _error;
   String? _sent;
+  final _resultKey = GlobalKey();
+
+  /// The buttons are in cards far below, so what happened is brought into view.
+  void _showResult() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        final result = _resultKey.currentContext;
+        if (mounted && result != null && (_error != null || _sent != null || _outcomes.isNotEmpty)) {
+          Scrollable.ensureVisible(result, alignment: 0.1);
+        }
+      });
   bool _loading = true;
   bool _loadFailed = false;
   bool _loaded = false;
@@ -611,6 +620,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
               size: 80));
     }
     await loaded;
+    _showResult();
   }
 
   String? _pick(Object? names) {
@@ -763,6 +773,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
     if (!_current) return;
     setState(() => _busy = false);
     await _load();
+    _showResult();
   }
 
   /// Everybody one relative added, with one yes for all or for some.
@@ -930,6 +941,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
     if (!_current) return;
     setState(() => _busy = false);
     await _load();
+    _showResult();
   }
 
   Widget _proposalCard(Map<String, dynamic> item) {
@@ -972,6 +984,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
       _sent = linkRequestSentMessage(context, status);
     });
     await _load();
+    _showResult();
   }
 
   Widget _card(LinkRequest request, {required bool incoming}) {
@@ -1074,7 +1087,8 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
         body: SafeArea(
             child: ListView(
                     padding: pageInsets(context, const EdgeInsets.fromLTRB(24, 12, 24, 24)),
-                    children: [
+                    // One column, so what happened is built and can be scrolled to.
+                    children: [Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               if (_loaded && _personId != null) JoinReplies(api: widget.api),
               if (_loaded && _personId != null) QrJoinsCard(api: widget.api),
               if (_loaded && _personId == null)
@@ -1093,6 +1107,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
                 FamilyCodeButton(
                     api: widget.api,
                     onRedeemed: () => _add(codeAccepted: true)),
+              SizedBox.shrink(key: _resultKey),
               if (_sent != null)
                 Padding(
                     padding: const EdgeInsets.only(top: 12),
@@ -1157,6 +1172,6 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
                     child: Text(copy(
                         ne: 'अहिलेसम्म कुनै अनुरोध छैन।',
                         en: 'No requests yet.'))),
-            ])));
+            ])])));
   }
 }

@@ -109,7 +109,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
           ne: 'उपस्थिति सुरक्षित भएन। फेरि लोड गर्नुहोस्।',
           en: 'We could not save your reply. Refresh, then try again.',
         ),
-      'offline' => offlineMessage(nepali: context.usesNepali),
+      'offline' || 'replyOffline' => offlineMessage(nepali: context.usesNepali),
       'actionFailed' => copy(
           ne: 'कार्य पुष्टि भएन। पुनः लोड गर्नुहोस्।',
           en: 'That may not have worked. Refresh to check.',
@@ -545,7 +545,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
         }
       } else if (checkCalendarSession()) {
         setState(() {
-          _errorKey = isConnectionProblem(error) ? 'offline' : 'rsvpFailed';
+          _errorKey = isConnectionProblem(error) ? 'replyOffline' : 'rsvpFailed';
           _busy = false;
         });
       }
@@ -1075,13 +1075,25 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     final largeShort =
         MediaQuery.textScalerOf(context).scale(10) >= 15 &&
             MediaQuery.sizeOf(context).height < 700;
-    final replyButtons = canReply
+    // A reply that did not go is said right above the reply buttons.
+    final replyFailed = canReply &&
+        (_errorKey == 'rsvpFailed' || _errorKey == 'replyOffline');
+    Widget? replyButtons = canReply
         ? EventReplyButtons(
             selected: _queuedRsvp?.isPending == true
                 ? _queuedRsvp!.response
                 : event['myRsvp'],
             onSelected: _busy ? null : _rsvp)
         : null;
+    if (replyFailed) {
+      replyButtons = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ..._errorBlock(context),
+            const SizedBox(height: 8),
+            replyButtons!,
+          ]);
+    }
     final replyExtras = canReply
         ? <Widget>[
             if (_queuedRsvp case final queued?) ...[
@@ -1203,7 +1215,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
       ],
       const SizedBox(height: 18),
       ..._actions(context, event),
-      ..._errorBlock(context),
+      if (!replyFailed) ..._errorBlock(context),
       KeyedSubtree(
         key: _album,
         child: EventPhotosSection(

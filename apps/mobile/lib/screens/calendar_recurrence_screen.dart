@@ -33,6 +33,9 @@ class _CalendarRecurrenceScreenState extends State<CalendarRecurrenceScreen> wit
   bool _busy = false, _queue = false, _consent = false, _expired = false;
   List<dynamic> _items = [];
   Map? _preview;
+  /// The button an error belongs above: 'propose', a row's id, or null (top).
+  Object? _at;
+  Object? _previewRow;
 
   String? _errorMessage(BuildContext context) {
     final copy = context.launchText;
@@ -74,9 +77,9 @@ class _CalendarRecurrenceScreenState extends State<CalendarRecurrenceScreen> wit
     if (!_current()) return;
     setState(() { _items = more ? [..._items, ...page['items'] as List] : page['items'] as List; _next = page['nextAfter'] as String?; });
   }
-  Future<void> _run(Future<void> Function() action) async {
+  Future<void> _run(Future<void> Function() action, [Object? at]) async {
     if (_busy || !_current()) return;
-    setState(() { _busy = true; _errorKey = null; _errorText = null; _preview = null; });
+    setState(() { _at = at; _busy = true; _errorKey = null; _errorText = null; _preview = null; });
     try { await action(); }
     catch (e) { if (mounted && _current()) setState(() { _errorKey = null; _errorText = friendlyError(e, nepali: context.usesNepali); }); }
     finally { if (_current()) setState(() => _busy = false); }
@@ -122,6 +125,19 @@ class _CalendarRecurrenceScreenState extends State<CalendarRecurrenceScreen> wit
     final usesNepali = context.usesNepali;
     final copy = context.launchText;
     final errorMessage = _errorMessage(context);
+    Widget errorBox() => Container(
+          key: const ValueKey('recurrence-error'),
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: context.colors.softPeach,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Text(
+            errorMessage!,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: context.colors.accent),
+          ),
+        );
     return Scaffold(
     appBar: AppBar(
       title: Text(copy(ne: 'वार्षिक निजी सम्झना', en: 'Annual reminders')),
@@ -132,20 +148,7 @@ class _CalendarRecurrenceScreenState extends State<CalendarRecurrenceScreen> wit
         en: 'Private reminders start next year after another person approves them. Cultural dates are not available yet.',
       )),
       const SizedBox(height: 12),
-      if (errorMessage != null)
-        Container(
-          key: const ValueKey('recurrence-error'),
-          margin: const EdgeInsets.only(bottom: 12),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            color: context.colors.softPeach,
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Text(
-            errorMessage,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: context.colors.accent),
-          ),
-        ),
+      if (errorMessage != null && (_at == null || _expired)) errorBox(),
       if (_busy) const Padding(padding: EdgeInsets.only(bottom: 12), child: BusyLine()),
       if (!_expired) ...[
         if (widget.source != null) ...[
@@ -161,7 +164,8 @@ class _CalendarRecurrenceScreenState extends State<CalendarRecurrenceScreen> wit
           const SizedBox(height: 10),
           TextField(controller: _reference, enabled: !_busy, maxLength: 500, buildCounter: localizedCounter, decoration: InputDecoration(labelText: copy(ne: 'मिति प्रमाण सन्दर्भ', en: 'Date evidence reference'))),
           CheckboxListTile(contentPadding: EdgeInsets.zero, value: _consent, title: Text(copy(ne: 'निजी सम्झनामा सहमति', en: 'Consent to private reminders')), onChanged: _busy ? null : (v) => setState(() => _consent = v ?? false)),
-          FilledButton(onPressed: _busy ? null : () => _run(_propose), child: Text(copy(ne: 'स्वीकृतिका लागि पठाउनुहोस्', en: 'Send for approval'))),
+          if (errorMessage != null && _at == 'propose') errorBox(),
+          FilledButton(onPressed: _busy ? null : () => _run(_propose, 'propose'), child: Text(copy(ne: 'स्वीकृतिका लागि पठाउनुहोस्', en: 'Send for approval'))),
           const SizedBox(height: 16),
         ],
         SwitchListTile(contentPadding: EdgeInsets.zero, value: _queue, title: Text(copy(ne: 'समीक्षा सूची', en: 'Review list')), subtitle: Text(copy(ne: 'अधिकृत व्यवस्थापक मात्र', en: 'Authorized admins only')), onChanged: _busy ? null : (v) { setState(() { _queue = v; _items = []; _next = null; }); _run(() => _load()); }),
@@ -174,20 +178,21 @@ class _CalendarRecurrenceScreenState extends State<CalendarRecurrenceScreen> wit
           alignment: AlignmentDirectional.centerStart,
           child: TextButton(onPressed: _busy ? null : () => _run(() => _load()), child: Text(copy(ne: 'फेरि लोड गर्नुहोस्', en: 'Reload proposals'))),
         ),
-        if (_preview != null) Text('${_preview!['year']}: ${_preview!['startsAt'] ?? copy(ne: 'यो वर्ष सम्झना छैन', en: 'No occurrence')} · Asia/Kathmandu · ${_preview!['deliveryEnabled'] == true ? copy(ne: 'पठाउन योग्य', en: 'Delivery eligible') : copy(ne: 'पठाइँदैन', en: 'Delivery blocked')}', key: const ValueKey('recurrence-preview')),
         ..._items.map((row) => Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('${friendlyDateTime(row['source_date'], nepali: usesNepali)} · ${row['local_time']} ${copy(ne: 'नेपाल समय', en: 'Nepal time')} · ${_leapText(context, row['leap_policy'])} · ${_stateText(context, row['state'])} · ${copy(ne: 'संस्करण', en: 'Version')} ${row['version']}'),
           Text('${row['source_ref']}'),
           Text('${copy(ne: 'मूल कार्यक्रमको संस्करण', en: 'Source event version')}: ${row['source_version']}'),
+          if (_preview != null && _previewRow == row['id']) Text('${_preview!['year']}: ${_preview!['startsAt'] ?? copy(ne: 'यो वर्ष सम्झना छैन', en: 'No occurrence')} · Asia/Kathmandu · ${_preview!['deliveryEnabled'] == true ? copy(ne: 'पठाउन योग्य', en: 'Delivery eligible') : copy(ne: 'पठाइँदैन', en: 'Delivery blocked')}', key: const ValueKey('recurrence-preview')),
+          if (errorMessage != null && _at == row['id']) errorBox(),
           Wrap(children: [
             TextButton(onPressed: _busy ? null : () => _run(() async {
               final year = _year.text.trim();
               if (!RegExp(r'^\d{4}$').hasMatch(year) || int.parse(year) < 2000 || int.parse(year) > 2090) throw const FormatException('Supported AD year required');
               final preview = await _request('/${row['id']}/preview?year=$year') as Map;
-              if (_current()) setState(() => _preview = preview);
-            }), child: Text(copy(ne: 'पूर्वावलोकन', en: 'Preview'))),
-            if (_queue) ...['APPROVED', 'REJECTED'].map((decision) => TextButton(onPressed: _busy ? null : () => _run(() => _decide(row as Map, decision)), child: Text(decision == 'APPROVED' ? copy(ne: 'स्वीकृत', en: 'Approve') : copy(ne: 'अस्वीकृत', en: 'Reject'))))
-            else if (['PENDING', 'APPROVED'].contains(row['state'])) TextButton(onPressed: _busy ? null : () => _run(() => _decide(row as Map, 'WITHDRAWN')), child: Text(copy(ne: 'सहमति फिर्ता', en: 'Withdraw'))),
+              if (_current()) setState(() { _preview = preview; _previewRow = row['id']; });
+            }, row['id']), child: Text(copy(ne: 'पूर्वावलोकन', en: 'Preview'))),
+            if (_queue) ...['APPROVED', 'REJECTED'].map((decision) => TextButton(onPressed: _busy ? null : () => _run(() => _decide(row as Map, decision), row['id']), child: Text(decision == 'APPROVED' ? copy(ne: 'स्वीकृत', en: 'Approve') : copy(ne: 'अस्वीकृत', en: 'Reject'))))
+            else if (['PENDING', 'APPROVED'].contains(row['state'])) TextButton(onPressed: _busy ? null : () => _run(() => _decide(row as Map, 'WITHDRAWN'), row['id']), child: Text(copy(ne: 'सहमति फिर्ता', en: 'Withdraw'))),
           ]),
         ])))),
         if (_next != null) TextButton(onPressed: _busy ? null : () => _run(() => _load(more: true)), child: Text(copy(ne: 'थप प्रस्ताव', en: 'More proposals'))),

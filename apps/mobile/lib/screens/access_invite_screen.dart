@@ -821,7 +821,9 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
         ],
       ),
     );
-    if (confirmed != true || !_current || _busy) return;
+    if (confirmed != true || !mounted || !_current || _busy) return;
+    // The list is far below the top of the page, so a failure is said here.
+    final messenger = ScaffoldMessenger.of(context);
     setState(() {
       _busy = true;
       _error = null;
@@ -833,7 +835,9 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
         method: 'POST',
       );
     } catch (error) {
-      if (_current) setState(() => _error = _failure(error));
+      if (mounted && _current) {
+        messenger.showSnackBar(SnackBar(content: Text(_failure(error))));
+      }
     } finally {
       if (_current) {
         setState(() => _busy = false);

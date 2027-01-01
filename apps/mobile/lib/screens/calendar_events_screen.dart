@@ -1175,6 +1175,8 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
     final descriptionField = GlobalKey();
     final locationField = GlobalKey();
     final startField = GlobalKey();
+    // The buttons stay put while the form scrolls, so a failure is scrolled to.
+    final failureBox = GlobalKey();
     void reveal(GlobalKey key) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final target = key.currentContext;
@@ -1276,7 +1278,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
           ],
           if(!cancel && event['audienceScope'] == 'INVITED_ONLY' && event['recurrenceRuleId'] == null)
             EventGuestsRow(api: widget.apiService, eventId: event['id'] as String, enabled: !busy && !needsReload),
-          if(error != null) Text(error!, key: const ValueKey('calendar-edit-failure'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          if(error != null) KeyedSubtree(key: failureBox, child: Text(error!, key: const ValueKey('calendar-edit-failure'), style: TextStyle(color: Theme.of(context).colorScheme.error))),
           if(needsReload) ...[
             Text(copy(
                 ne: 'यो कार्यक्रम अरू कसैले बदलेको हुन सक्छ। तपाईंले लेखेको यहीँ छ। कपी गरेर राख्न सक्नुहुन्छ।',
@@ -1347,6 +1349,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                 } else {
                   update(() {busy=false; error=friendlyError(failure, nepali: context.usesNepali);});
                 }
+                reveal(failureBox);
               }
             }
           }, child: Text(error != null && !needsReload

@@ -110,6 +110,26 @@ class _MyGenderCardState extends State<MyGenderCard> {
     final copy = context.launchText;
     final theme = Theme.of(context).textTheme;
     if (!_linked && _own?['birthDate'] is! Map) return const SizedBox.shrink();
+    Widget words(_Result result) => Semantics(
+              liveRegion: true,
+              child: Text(
+                  switch (result) {
+                    _Result.saved => copy(ne: 'राखियो।', en: 'Saved.'),
+                    _Result.alreadySet => copy(
+                        ne: 'यो पहिल्यै राखिएको छ।',
+                        en: 'This is already recorded.'),
+                    _Result.needsReview => copy(
+                        ne: 'यो परिवारको विवरणसँग मिलेन। व्यवस्थापकलाई भन्नुहोस्।',
+                        en: 'This does not fit the family record. Tell the family admin.'),
+                    _Result.failed => copy(
+                        ne: 'राख्न सकिएन। फेरि प्रयास गर्नुहोस्।',
+                        en: 'Could not save. Please try again.'),
+                  },
+                  style: theme.bodyMedium?.copyWith(
+                      color: result == _Result.saved
+                          ? context.colors.green
+                          : context.colors.accent,
+                      fontWeight: FontWeight.w600)));
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (_recorded) ...[
         Text(copy(ne: 'पुरुष कि महिला', en: 'Man or woman'),
@@ -149,6 +169,9 @@ class _MyGenderCardState extends State<MyGenderCard> {
                       _save(value);
                     }
                   }),
+        // A failure is said above the button that was pressed.
+        if (_result case final result? when _linked && result != _Result.saved)
+          Padding(padding: const EdgeInsets.only(bottom: 6), child: words(result)),
         if (_linked)
           Align(
             alignment: AlignmentDirectional.centerStart,
@@ -162,30 +185,8 @@ class _MyGenderCardState extends State<MyGenderCard> {
                     : copy(ne: 'राख्नुहोस्', en: 'Save'))),
           ),
       ],
-      if (_result case final result?)
-        Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: Semantics(
-              liveRegion: true,
-              child: Text(
-                  switch (result) {
-                    _Result.saved => copy(ne: 'राखियो।', en: 'Saved.'),
-                    _Result.alreadySet => copy(
-                        ne: 'यो पहिल्यै राखिएको छ।',
-                        en: 'This is already recorded.'),
-                    _Result.needsReview => copy(
-                        ne: 'यो परिवारको विवरणसँग मिलेन। व्यवस्थापकलाई भन्नुहोस्।',
-                        en: 'This does not fit the family record. Tell the family admin.'),
-                    _Result.failed => copy(
-                        ne: 'राख्न सकिएन। फेरि प्रयास गर्नुहोस्।',
-                        en: 'Could not save. Please try again.'),
-                  },
-                  style: theme.bodyMedium?.copyWith(
-                      color: result == _Result.saved
-                          ? context.colors.green
-                          : context.colors.accent,
-                      fontWeight: FontWeight.w600))),
-        ),
+      if (_result case final result? when result == _Result.saved || !_linked)
+        Padding(padding: const EdgeInsets.only(top: 6), child: words(result)),
     ]);
   }
 }

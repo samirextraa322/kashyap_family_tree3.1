@@ -486,20 +486,6 @@ class _NewBranchScreenState extends State<NewBranchScreen> {
                           ),
                         ),
                       ),
-                      if (_nameError != null) ...[
-                        const SizedBox(height: 8),
-                        Semantics(
-                          liveRegion: true,
-                          child: Text(
-                            _nameError!,
-                            key: const Key('new-branch-name-error'),
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colors.accent,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ],
                       const SizedBox(height: 20),
                       _buildAdminsSection(context),
                       if (preview != null && preview.peopleCount > 0) ...[
@@ -528,6 +514,20 @@ class _NewBranchScreenState extends State<NewBranchScreen> {
                               ? null
                               : const Key('new-branch-submit-retry'),
                           onRetry: _lostAnswer || !canConfirm ? null : _submit,
+                        ),
+                      ],
+                      if (_nameError != null) ...[
+                        const SizedBox(height: 16),
+                        Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            _nameError!,
+                            key: const Key('new-branch-name-error'),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.accent,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                         ),
                       ],
                       const SizedBox(height: 24),

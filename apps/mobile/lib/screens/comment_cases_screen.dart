@@ -18,12 +18,14 @@ class CommentCasesScreen extends StatefulWidget {
 }
 class _CommentCasesScreenState extends State<CommentCasesScreen>{
  Map? _page; String? _error; bool _busy=false;
+ /// The report whose buttons the error belongs above; null shows it at the top.
+ Object? _failed;
  @override
  void initState(){super.initState();_load();}
  Future<void> _load([String? before]) async {
-  setState(()=>_busy=true);
+  setState((){_busy=true;_failed=null;});
   try {final page=await widget.api.requestJson('/community/posts/${widget.postId}/comment-reports${before==null?'':'?before=${Uri.encodeComponent(before)}'}');if(mounted){setState((){_page=page as Map;_error=null;});}}
-  catch(e){if(mounted){setState((){_page=null;_error=friendlyError(e, nepali: context.usesNepali);});}}
+  catch(e){if(mounted){setState((){_failed=null;_page=null;_error=friendlyError(e, nepali: context.usesNepali);});}}
   finally{if(mounted){setState(()=>_busy=false);}}
  }
  Future<void> _review(Map c,String decision) async {
@@ -31,7 +33,7 @@ class _CommentCasesScreenState extends State<CommentCasesScreen>{
   if(!mounted||result==null){return;}
   setState(()=>_busy=true);
   try{await widget.api.requestJson('/community/posts/${widget.postId}/comment-reports/${c['sequence']}/review',method:'POST',data:{'decision':decision,'notes':result['reason']});if(mounted){await _load();}}
-  catch(e){if(mounted){setState(()=>_error=friendlyError(e, nepali: context.usesNepali));}}
+  catch(e){if(mounted){setState((){_failed=c['sequence'];_error=friendlyError(e, nepali: context.usesNepali);});}}
   finally{if(mounted){setState(()=>_busy=false);}}
  }
  Future<void> _restore(Map c) async {
@@ -39,13 +41,25 @@ class _CommentCasesScreenState extends State<CommentCasesScreen>{
   if(!mounted||result==null){return;}
   setState(()=>_busy=true);
   try{await widget.api.requestJson('/community/posts/${widget.postId}/comments/${c['commentId']}/restore',method:'POST',data:{'version':c['moderationVersion'],'reason':result['reason']});if(mounted){await _load();}}
-  catch(e){if(mounted){setState(()=>_error=friendlyError(e, nepali: context.usesNepali));}}
+  catch(e){if(mounted){setState((){_failed=c['sequence'];_error=friendlyError(e, nepali: context.usesNepali);});}}
   finally{if(mounted){setState(()=>_busy=false);}}
  }
  @override
  Widget build(BuildContext context){
   final copy = context.launchText;
   final items = (_page?['items'] as List?) ?? const [];
+  Widget errorBox() => Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: context.colors.softPeach,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Text(
+            _error!,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: context.colors.accent),
+          ),
+        );
   return Scaffold(
     appBar: AppBar(
       title: Text(copy(ne: 'रिपोर्ट गरिएका टिप्पणी', en: 'Reported comments')),
@@ -59,19 +73,7 @@ class _CommentCasesScreenState extends State<CommentCasesScreen>{
     ),
     body: ListView(padding: pageInsets(context, const EdgeInsets.all(20)), children: [
       if (_busy) const Padding(padding: EdgeInsets.only(bottom: 12), child: BusyLine()),
-      if (_error != null)
-        Container(
-          margin: const EdgeInsets.only(bottom: 12),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            color: context.colors.softPeach,
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Text(
-            _error!,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: context.colors.accent),
-          ),
-        ),
+      if (_error != null && _failed == null) errorBox(),
       if (!_busy && _error == null && _page != null && items.isEmpty)
         HeritageEmpty(
           icon: Icons.chat_bubble_outline,
@@ -108,6 +110,7 @@ class _CommentCasesScreenState extends State<CommentCasesScreen>{
                 ],
                 if (c['canRestore'] == true || (c['status'] == 'OPEN' && c['removed'] != true)) ...[
                   const SizedBox(height: 10),
+                  if (_error != null && _failed == c['sequence']) errorBox(),
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,

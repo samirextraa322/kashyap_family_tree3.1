@@ -43,6 +43,7 @@ class _ConnectDetailScreenState extends State<ConnectDetailScreen>
   bool _dialogOpen = false;
   int _generation = 0;
   String? _error;
+  final _errorCard = GlobalKey();
   Future<FamilyConnection> Function()? _lastAction;
   bool _lostAnswer = false;
 
@@ -169,6 +170,14 @@ class _ConnectDetailScreenState extends State<ConnectDetailScreen>
           _error = familyConnectionError(error, nepali: context.usesNepali);
         });
       }
+      // The error card is under the buttons, which may fill the screen.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final card = _errorCard.currentContext;
+        if (mounted && card != null) {
+          Scrollable.ensureVisible(card,
+              alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
+        }
+      });
     } finally {
       if (_current) setState(() => _busy = false);
     }
@@ -401,7 +410,7 @@ class _ConnectDetailScreenState extends State<ConnectDetailScreen>
               ..._buildStateBody(context, c),
               if (_error != null) ...[
                 const SizedBox(height: 16),
-                FamilyErrorCard(
+                KeyedSubtree(key: _errorCard, child: FamilyErrorCard(
                   key: const Key('connect-detail-error'),
                   message: _error!,
                   busy: _busy,
@@ -411,7 +420,7 @@ class _ConnectDetailScreenState extends State<ConnectDetailScreen>
                   onRetry: _lostAnswer && _lastAction != null
                       ? () => _run(_lastAction!)
                       : null,
-                ),
+                )),
               ],
               if (ended) ...[
                 const SizedBox(height: 20),

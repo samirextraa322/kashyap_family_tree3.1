@@ -59,6 +59,8 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
   final _text = TextEditingController();
   List<dynamic> _comments = [];
   String? _error;
+  /// A comment that did not go is said beside the box it is typed in.
+  String? _sendError;
   Map? _replyTo;
   String? _replyTargetId;
   String? _closedText;
@@ -176,7 +178,10 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
       _pendingCommentFingerprint = fingerprint;
       _pendingCommentId = communityUploadId();
     }
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _sendError = null;
+    });
     try {
       await widget.api.requestJson(
         '/community/posts/${widget.post['id']}/comments',
@@ -230,7 +235,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
             _replyRejected = true;
             _replyTo = null;
           } else {
-            _error = friendlyError(e, nepali: context.usesNepali);
+            _sendError = friendlyError(e, nepali: context.usesNepali);
           }
         });
       }
@@ -486,6 +491,20 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                               ),
                             ),
                           ],
+                        ),
+                      ),
+                    if (_sendError != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            _sendError!,
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodySmall
+                                ?.copyWith(color: context.colors.accent),
+                          ),
                         ),
                       ),
                     Row(
