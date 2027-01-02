@@ -126,7 +126,10 @@ class _DayListEditorState extends State<DayListEditor> {
             day: drafts[i],
             guests: widget.guests,
             enabled: widget.enabled,
-            error: widget.errors[drafts[i]],
+            // Said after a try to save, and gone once it is put right.
+            error: widget.errors.containsKey(drafts[i])
+                ? dayProblems(context, [drafts[i]])[drafts[i]]
+                : null,
             onChanged: () => _change(() {}),
             onDate: () => _change(() => fillFromFirst(drafts, i)),
             onUp: i == 0 ? null : () => _move(i, -1),
@@ -321,21 +324,29 @@ class _DayCardState extends State<_DayCard> {
                 enabled: enabled,
                 onTap: _pickDate),
             gap,
-            FamilyDateField(
+            FamilyDateFieldLike(
                 key: ValueKey('day-time-$i'),
                 label: copy(ne: 'समय (नेपाल)', en: 'Time (Nepal)'),
-                placeholder: copy(ne: 'खाली छोड्न सकिन्छ', en: 'Optional'),
                 value: day.time == null
-                    ? null
+                    ? copy(ne: 'खाली छोड्न सकिन्छ', en: 'Optional')
                     : TimeOfDay(
                             hour: day.minutes! ~/ 60, minute: day.minutes! % 60)
                         .format(context),
-                enabled: enabled,
-                onTap: _pickTime,
-                onClear: () {
-                  day.minutes = null;
-                  widget.onChanged();
-                }),
+                glyph: AppGlyph.clock,
+                onTap: enabled ? _pickTime : null),
+            if (day.time != null)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton(
+                    key: ValueKey('day-time-clear-$i'),
+                    onPressed: enabled
+                        ? () {
+                            day.minutes = null;
+                            widget.onChanged();
+                          }
+                        : null,
+                    child: Text(copy(ne: 'समय हटाउनुहोस्', en: 'Remove time'))),
+              ),
             gap,
             TextField(
                 key: ValueKey('day-place-$i'),
@@ -393,11 +404,16 @@ class _DayCardState extends State<_DayCard> {
       null;
 }
 
-/// A read-only field that opens a page, with an arrow instead of a calendar.
+/// A read-only field that opens a page or a clock, with its own drawing.
 class FamilyDateFieldLike extends StatelessWidget {
   const FamilyDateFieldLike(
-      {super.key, required this.label, required this.value, this.onTap});
+      {super.key,
+      required this.label,
+      required this.value,
+      this.onTap,
+      this.glyph = AppGlyph.next});
 
+  final AppGlyph glyph;
   final String label, value;
   final VoidCallback? onTap;
 
@@ -415,7 +431,7 @@ class FamilyDateFieldLike extends StatelessWidget {
           child: InputDecorator(
             decoration: InputDecoration(
                 labelText: label,
-                suffixIcon: AppIcon(AppGlyph.next,
+                suffixIcon: AppIcon(glyph,
                     size: 20, color: context.colors.muted)),
             child: Text(value),
           ),
@@ -753,6 +769,9 @@ class _KeepTemplateDialogState extends State<_KeepTemplateDialog> {
             key: const ValueKey('keep-template-name'),
             controller: _name,
             enabled: !_busy,
+            // A long name takes another line, never half a word.
+            minLines: 1,
+            maxLines: 4,
             decoration:
                 InputDecoration(labelText: copy(ne: 'नाम', en: 'Name'))),
         if (_error != null) ...[

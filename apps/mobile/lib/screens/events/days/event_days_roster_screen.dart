@@ -185,10 +185,16 @@ class _EventDaysRosterScreenState extends State<EventDaysRosterScreen>
     final over = (day?.isPast() ?? false) ||
         widget.event['lifecycleState'] == 'CANCELLED';
     final open = _open.contains(dayId);
-    final counts = [
+    // Only the answers there are; a row of zeros tells nobody anything.
+    final parts = [
       for (final group in RosterGroup.values)
-        '${group.label(context, over: over)} ${rosterNumber(context, roster.of(group).length)}',
-    ].join(' · ');
+        if (roster.of(group).isNotEmpty)
+          '${group.label(context, over: over)} ${rosterNumber(context, roster.of(group).length)}',
+    ];
+    final counts = parts.isEmpty
+        ? context.launchText(
+            ne: 'अहिलेसम्म कसैले जवाफ दिएको छैन', en: 'No replies yet')
+        : parts.join(' · ');
     return SoftCard(
       key: ValueKey('days-roster-$dayId'),
       margin: const EdgeInsets.only(bottom: 12),
