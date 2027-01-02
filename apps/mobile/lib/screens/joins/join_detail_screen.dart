@@ -66,7 +66,9 @@ class JoinDetailScreen extends StatelessWidget {
 
     final (words, glyph) = _words(context, join);
     return [
-      JoinFace(other, line: joinStatusLine(context, join), size: 72),
+      JoinFace(other,
+          line: joinStatusLine(context, join),
+          photo: join.otherFamilies.isEmpty ? const UnnamedFamily() : null),
       const GoldLine(),
       JoinNote(words, glyph: glyph, warm: join.needsMe),
       if (join.hasWarnings && join.comparable) ...[
@@ -159,7 +161,9 @@ class JoinDetailScreen extends StatelessWidget {
         button('join-cancel',
             join.canApprove
                 ? copy(ne: 'हुँदैन', en: 'No')
-                : copy(ne: 'अनुरोध फिर्ता लिनुहोस्', en: 'Take the request back'),
+                : join.side == 'A'
+                    ? copy(ne: 'अनुरोध फिर्ता लिनुहोस्', en: 'Take the request back')
+                    : copy(ne: 'अनुरोध रोक्नुहोस्', en: 'Stop this request'),
             () => act('cancel',
                 title: copy(ne: 'यो अनुरोध बन्द गर्ने?', en: 'End this request?'),
                 body: copy(
@@ -215,6 +219,12 @@ class JoinDetailScreen extends StatelessWidget {
                   ne: 'दुवै परिवारले हुन्छ नभनेसम्म केही जोडिँदैन।',
                   en: 'Nothing joins until both families say yes.'),
           join.canApprove ? AppGlyph.bell : AppGlyph.waiting
+        ),
+      JoinStatus.objecting when join.canObject => (
+          copy(
+              ne: 'तपाईंको शाखाले ${joinDate(context, join.objectionDeadline)} सम्म आपत्ति जनाउन सक्छ। आपत्ति नआए परिवार जोडिन्छन्।',
+              en: 'Your branch can object until ${joinDate(context, join.objectionDeadline)}. If nobody does, the families are joined.'),
+          AppGlyph.clock
         ),
       JoinStatus.objecting => (
           copy(

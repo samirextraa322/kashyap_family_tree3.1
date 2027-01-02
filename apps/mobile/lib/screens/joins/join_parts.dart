@@ -277,6 +277,18 @@ class JoinFace extends StatelessWidget {
       ]);
 }
 
+/// For a family the server has not named yet: a drawing, not made-up initials.
+class UnnamedFamily extends StatelessWidget {
+  const UnnamedFamily({super.key, this.size = 72});
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => CircleAvatar(
+      radius: size / 2,
+      backgroundColor: context.colors.stone,
+      child: AppIcon(AppGlyph.family, size: size / 2, color: context.colors.text));
+}
+
 /// The date of an instant the server sent, in the reader's calendar.
 String joinDate(BuildContext context, String? iso) =>
     connectDateText(context, iso) ??

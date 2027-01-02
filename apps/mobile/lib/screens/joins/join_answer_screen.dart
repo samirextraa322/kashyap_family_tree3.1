@@ -119,7 +119,7 @@ class _JoinAnswerScreenState extends State<JoinAnswerScreen> {
     final nepali = context.usesNepali;
     return [
       JoinText(copy(
-          ne: '${family.name(nepali)} का लागि: अर्को परिवारले दिएको १० अक्षरको कोड लेख्नुहोस्, वा QR स्क्यान गर्नुहोस्।',
+          ne: '${family.name(nepali)}का लागि: अर्को परिवारले दिएको १० अक्षरको कोड लेख्नुहोस्, वा QR स्क्यान गर्नुहोस्।',
           en: 'For ${family.name(nepali)}: type the 10-letter code the other family gave you, or scan its QR.')),
       const SizedBox(height: 16),
       if (_scanning) ...[

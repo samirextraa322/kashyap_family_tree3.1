@@ -64,7 +64,12 @@ class JoinPreviewScreen extends StatelessWidget {
                   padding: const EdgeInsets.only(top: 20),
                   child: AppIcon(AppGlyph.plus, size: 24,
                       semanticLabel: copy(ne: 'र', en: 'and'))),
-              Expanded(child: JoinFace(theirs, size: 64)),
+              Expanded(
+                  child: JoinFace(theirs,
+                      size: 64,
+                      photo: preview.otherFamilies.isEmpty
+                          ? const UnnamedFamily(size: 64)
+                          : null)),
             ]),
             const GoldLine(),
             JoinNote(

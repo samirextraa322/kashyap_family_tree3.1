@@ -79,8 +79,9 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
         if(!mounted)return;
         await Navigator.push(context,MaterialPageRoute(builder:page??(_)=>FamilyGroupScreen(api:widget.apiService)));
       }
-      else if(target=='/family-joins'||target=='/family-groups'){
-        final page=await joinNoticePage(widget.apiService,joinId:notice['joinId'],familyId:notice['familyId'],group:target=='/family-groups');
+      // Joining through a shared ancestor: all requests, or the big family.
+      else if('${notice['action']}'.startsWith('FAMILY_JOIN_')||'${notice['action']}'.startsWith('FAMILY_GROUP_')){
+        final page=await joinNoticePage(widget.apiService,joinId:notice['joinId'],familyId:notice['familyId'],group:'${notice['action']}'.startsWith('FAMILY_GROUP_'));
         if(!mounted)return;
         await Navigator.push(context,MaterialPageRoute(builder:page));
       }

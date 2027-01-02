@@ -16,13 +16,13 @@ Map<String, String>? joinSecretIn(String? text) {
   final token =
       RegExp('$_joinCodePrefix([A-Za-z0-9_-]{16,})').firstMatch(raw)?.group(1);
   if (token != null) return {'token': token};
-  // The ten letters and digits, alone or inside a forwarded message.
+  // The ten letters and digits, alone or inside a forwarded message, where
+  // only capitals count so that ordinary words are not taken for a code.
   final alone = raw.replaceAll(RegExp(r'[\s-]'), '').toUpperCase();
   if (RegExp(r'^[A-Z0-9]{10}$').hasMatch(alone)) return {'code': alone};
   final inside = RegExp(r'(?<![A-Za-z0-9])[A-Z0-9]{5}[ -]?[A-Z0-9]{5}(?![A-Za-z0-9])')
       .allMatches(raw)
       .map((m) => m.group(0)!.replaceAll(RegExp(r'[ -]'), ''))
-      .where((c) => RegExp(r'[0-9]').hasMatch(c))
       .toSet();
   return inside.length == 1 ? {'code': inside.single} : null;
 }
@@ -285,8 +285,18 @@ class JoinApi {
       });
 
   Future<void> proposePicture(String groupId, String mimeType, String dataBase64) async {
-    final uploaded = await _post('/family-groups/${_e(groupId)}/picture',
-        {'mimeType': mimeType, 'dataBase64': dataBase64}) as Map;
+    final Map uploaded;
+    try {
+      uploaded = await _post('/family-groups/${_e(groupId)}/picture',
+          {'mimeType': mimeType, 'dataBase64': dataBase64}) as Map;
+    } on ApiRequestException catch (error) {
+      // A server without the route yet, not a fault of the photo.
+      if (error.statusCode == 404 && error.errorCode == null) {
+        throw const ApiRequestException(404, 'No picture route',
+            errorCode: _noPictures);
+      }
+      rethrow;
+    }
     await _post('/family-groups/${_e(groupId)}/proposals',
         {'kind': 'PICTURE', 'pictureAssetId': uploaded['pictureAssetId'] as String});
   }
@@ -331,8 +341,8 @@ const Map<String, (String, String)> joinRefusals = {
   ),
   'JOIN_NOT_FOUND': ('यो अनुरोध अब फेला परेन।', 'This request was not found.'),
   'JOIN_SAME_FAMILY': (
-    'यो निम्तो तपाईंकै परिवारले बनाएको हो। अर्को परिवारलाई पठाउनुहोस्।',
-    'This invitation is from your own family. Send it to the other family.'
+    'यी पहिले नै एउटै परिवारमा छन्। निम्तो अर्को परिवारलाई पठाउनुहोस्।',
+    'These are already in one family. An invitation is for another family.'
   ),
   'JOIN_ALREADY': (
     'यी परिवार पहिले नै जोडिएका वा जोडिने क्रममा छन्।',
@@ -376,8 +386,8 @@ const Map<String, (String, String)> joinRefusals = {
     'The seven days are over and the families are apart. Send a new invitation to join again.'
   ),
   'JOIN_TOO_MANY': (
-    'धेरै निम्ता पर्खाइमा छन्। पुरानो फिर्ता लिएर वा पछि प्रयास गर्नुहोस्।',
-    'Too many invitations are waiting. Take one back, or try later.'
+    'आज धेरै निम्ता बनाइए। भोलि फेरि प्रयास गर्नुहोस्।',
+    'Too many invitations today. Try again tomorrow.'
   ),
   'GROUP_NOT_FOUND': ('यो ठूलो परिवार अब फेला परेन।', 'This big family was not found.'),
   'GROUP_NAME_INVALID': (
@@ -412,8 +422,15 @@ const Map<String, (String, String)> joinRefusals = {
   ),
 };
 
+const _noPictures = 'GROUP_PICTURES_NOT_YET';
+
 String joinError(Object error, {required bool nepali}) {
   if (error is ApiRequestException) {
+    if (error.errorCode == _noPictures) {
+      return nepali
+          ? 'ठूलो परिवारको फोटो अहिले पठाउन मिल्दैन। पछि प्रयास गर्नुहोस्।'
+          : 'A picture for the big family cannot be sent yet. Try again later.';
+    }
     final own = joinRefusals[error.errorCode];
     if (own != null) return nepali ? own.$1 : own.$2;
   }

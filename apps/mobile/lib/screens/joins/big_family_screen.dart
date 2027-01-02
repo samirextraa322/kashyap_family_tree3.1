@@ -241,7 +241,7 @@ class BigFamilyScreen extends StatelessWidget {
             ],
             const SizedBox(height: 4),
             if (from != null)
-              JoinText(copy(ne: '$from बाट', en: 'From $from'), muted: true),
+              JoinText(copy(ne: '$fromबाट', en: 'From $from'), muted: true),
             if (!proposal.canApprove && !proposal.canReject)
               JoinText(
                   copy(ne: 'अर्को शाखाका प्रमुखको पर्खाइमा', en: 'Waiting for another branch’s owner'),

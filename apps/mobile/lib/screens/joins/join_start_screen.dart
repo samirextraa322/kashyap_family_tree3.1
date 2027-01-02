@@ -177,7 +177,7 @@ class _JoinStartScreenState extends State<JoinStartScreen> {
     final person = _person;
     return [
       JoinText(copy(
-          ne: '${family.name(nepali)} का लागि: दुवै परिवारले चिनेको साझा पुर्खा छान्नुहोस्। उहाँ महिला वा पुरुष जो पनि हुन सक्नुहुन्छ।',
+          ne: '${family.name(nepali)}का लागि: दुवै परिवारले चिनेको साझा पुर्खा छान्नुहोस्। उहाँ महिला वा पुरुष जो पनि हुन सक्नुहुन्छ।',
           en: 'For ${family.name(nepali)}: choose the ancestor both families share. The ancestor may be a woman or a man.')),
       const SizedBox(height: 16),
       if (person == null)
