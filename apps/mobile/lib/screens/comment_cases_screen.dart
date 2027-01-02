@@ -193,6 +193,8 @@ class _CommentReviewEditorState extends State<CommentReviewEditor>{
         maxLines: 3,
         onChanged: (_) => setState(() {}),
         decoration: InputDecoration(
+          // All of it, also with large text.
+          helperMaxLines: 4,
           helperText: _reason.text.trim().length < minReasonLetters
               ? reasonTooShort(context)
               : null,

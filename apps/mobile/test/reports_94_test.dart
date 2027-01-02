@@ -260,7 +260,7 @@ void main() {
       await show(tester, ReviewSection(api:server.api(),familyId:'fam-1'),language);
       expect(find.text(ne
           ? '१ वटाको निर्णय एडमिन वेबसाइटमा हुन्छ: कार्यक्रम।'
-          : '1 reported is decided on the admin website: an event.'),findsOneWidget);
+          : '1 reported thing is decided on the admin website: an event.'),findsOneWidget);
     });
   }
   test('REPORTS-94 old/error server preserves the optional count and family scope',() async {

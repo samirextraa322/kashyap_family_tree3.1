@@ -162,7 +162,7 @@ The aggregate excludes that legacy event/photo case. Chat portal local access
 admits family owners/admins/community moderators; decision authority remains the
 existing chat policy.
 
-This checkpoint is **not the completed manager repair**: phone requests 3–6,
+*(Finished by REPORTS-98, below.)* This checkpoint is **not the completed manager repair**: phone requests 3–6,
 full conflict integration coverage (appeals/escalations and reporter/host/photo
 variants), and corresponding Flutter tests remain outstanding. No Flutter or
 DB execution and no commit. Added integration cases are written only.
@@ -170,3 +170,38 @@ DB execution and no commit. Added integration cases are written only.
 Checkpoint validation: normal `tsc --noEmit` passed; report unit and architecture
 checks passed (8 suites, 34 tests). `git diff --check` passed. All heavy commands
 used the required wrapper. These results validate only this server checkpoint.
+
+## REPORTS-98: the phone part, finished
+
+- A reported post opened from the review list now shows the post (words,
+  picture), why it was reported, and **Keep post** / **Hide post**. Each opens the
+  same decision page as the post's menu, with one sentence on what happens, and
+  sends the same request with the version that was read. A refusal is said and the
+  post is read again. Back on the list, the result line says what was decided.
+  From the post's own menu the page is as before.
+- The sentences, checked in `community.service.ts` `moderate()` and
+  `applyDecision()`: REJECTED leaves the post to its writer and to admins;
+  PUBLISHED makes it visible again to its audience (also when reports had hidden
+  it); either closes every open report, appeal and escalation.
+- Events, photos and chat messages are one card. Comment and post rows are cards
+  with an arrow, how long ago, and the number of reports when more than one.
+- Past 50 items a line says how many are not listed yet, so the lines add up to
+  the number on Home.
+- **Server:** the admin website signs in only accounts with a main-admin,
+  branch-admin or verifier role (`apps/admin/src/app/login/page.tsx`). A
+  moderator without one was still listed chat messages (and, with several
+  families, events and photos). Those are now left out of the list and the count.
+  `nav-roles.ts` opens `/chat` and `/reports` to everybody else who is listed them.
+- The "Write at least 5 letters" line is no longer cut off at large text, in the
+  post and the comment decision pages.
+
+Checks: `test/reports_94_test.dart` and `test/reports_98_tour_test.dart` (walk,
+pictures in `~/.cache/kft-jest-cache/reports98`, Nepali light and English dark at
+412×915 and at 320×640 with 2.0 text); `test/open-reports.integration.spec.ts`
+26 passed on Postgres. On the code of `fecdb57c`, 18 app checks and the
+website-access database check fail.
+
+Not checked: a real phone, TalkBack, a real server, the admin website itself
+(read, not run), a reel post, and a family with several families in the app.
+Open: a reported comment's decision stays on the comments page, which says so
+itself; the list shows no separate result line for it.

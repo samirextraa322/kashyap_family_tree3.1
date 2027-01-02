@@ -396,7 +396,7 @@ class _ReviewSectionState extends State<ReviewSection>
             child: Text(
                 copy(
                     ne: '${more ? 'अरू ' : ''}${number(n)} वटाको निर्णय एडमिन वेबसाइटमा हुन्छ: $names।',
-                    en: '$n ${more ? 'more' : 'reported'} ${n == 1 ? 'is' : 'are'} decided on the admin website: $names.'),
+                    en: '$n ${more ? 'more' : n == 1 ? 'reported thing' : 'reported things'} ${n == 1 ? 'is' : 'are'} decided on the admin website: $names.'),
                 style: theme.bodyLarge),
           ),
         ),

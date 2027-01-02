@@ -903,6 +903,8 @@ class _CommunityReviewEditorState extends State<CommunityReviewEditor> {
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
               labelText: copy(ne: 'कारण', en: 'Reason / notes'),
+              // All of it, also with large text.
+              helperMaxLines: 4,
               helperText: _notes.text.trim().length < minReasonLetters
                   ? reasonTooShort(context)
                   : null,
