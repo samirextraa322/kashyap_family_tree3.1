@@ -9,6 +9,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
+import 'package:http/http.dart' as http;
+import 'package:kashyap_mobile/screens/new_family/distant_join_flows.dart';
+import 'package:kashyap_mobile/screens/family_code_join/half_approved_shell.dart';
+import 'package:kashyap_mobile/services/distant_join.dart';
+import 'package:kashyap_mobile/widgets/app_dialog.dart';
+import 'package:kashyap_mobile/widgets/look/look_parts.dart';
 import 'package:kashyap_mobile/screens/change_request_screen.dart';
 import 'package:kashyap_mobile/screens/family_code_join/family_code_tree_view.dart';
 import 'package:kashyap_mobile/screens/person_search_screen.dart';
@@ -139,6 +145,95 @@ void main() {
   setUpAll(loadFonts);
 
   for (final language in ['ne', 'en']) {
+    for (final scale in [1.0, 1.3, 2.0]) {
+      testWidgets('FIX-118 F4 title preserves plain Text below threshold, $language $scale', (tester) async {
+        final title = language == 'ne' ? 'थप्नुहोस् वा सच्याउनुहोस्' : 'Additions and changes';
+        await _show(tester, Scaffold(appBar: AppBar(
+          leading: const BackButton(), title: BarTitle(title),
+          actions: [TextButton(onPressed: () {}, child: const Text('All'))],
+        )), language: language, width: 320, scale: scale);
+        final fitted = find.descendant(of: find.byType(BarTitle), matching: find.byType(FittedBox));
+        expect(fitted, scale <= 1.3 ? findsNothing : findsOneWidget);
+        if (scale <= 1.3) {
+          expect(tester.widget<BarTitle>(find.byType(BarTitle)).build(
+            tester.element(find.byType(BarTitle))), isA<Text>());
+        }
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('FIX-118 report dialog scrolls with keyboard, $language 320 2.0', (tester) async {
+      final sent = <http.Request>[];
+      final api = GenealogyApiService(client: MockClient((request) async {
+        sent.add(request);
+        return http.Response('{}', 200, headers: {'content-type': 'application/json'});
+      }))..setAuthToken('x.${base64Url.encode(utf8.encode(jsonEncode({'sub': 'fictional-me'})))}.y');
+      addTearDown(api.dispose);
+      await _show(tester, UnplacedChatScreen(
+        api: api, title: 'Fictional Relative', role: UnplacedChatRole.inviter,
+        initialDetail: const UnplacedChatDetail(
+          conversationId: 'fictional-conversation', otherUserId: 'fictional-other',
+          otherRole: UnplacedChatRole.inviter,
+          messages: [UnplacedChatMessage(id: 'fictional-message', senderId: 'fictional-other',
+            isMine: false, text: 'Fictional message', createdAt: '2026-01-01T00:00:00Z')],
+        ),
+      ), language: language, width: 320, height: 640, scale: 2);
+      await tester.tap(find.byKey(const Key('unplaced-report-fictional-message')));
+      await tester.pumpAndSettle();
+      expect(tester.widget<AppDialog>(find.byType(AppDialog)).scrollable, isTrue);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pumpAndSettle();
+      final field = find.byKey(const Key('unplaced-report-reason'));
+      await tester.ensureVisible(field);
+      await tester.enterText(field, 'Fictional reason');
+      await tester.pumpAndSettle();
+      final submit = find.byKey(const Key('unplaced-report-submit'));
+      expect(tester.getRect(submit).bottom, lessThanOrEqualTo(360));
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      expect(sent.where((r) => r.url.path.endsWith('/fictional-message/report')).single.body,
+        contains('Fictional reason'));
+      expect(find.byType(AppDialog), findsNothing);
+      expect(tester.takeException(), isNull);
+      tester.view.resetViewInsets();
+    });
+
+    testWidgets('FIX-118 invitation dialog scrolls with keyboard and error, $language 320 2.0', (tester) async {
+      final api = GenealogyApiService(client: MockClient((_) async => http.Response('{}', 200)));
+      addTearDown(api.dispose);
+      await _show(tester, HalfApprovedShell(
+        api: api, enablePolling: false, preserveExistingFamily: true,
+        initialRequest: const FamilyCodeJoinRequest(id: 'fictional-request', familyId: 'fictional-family',
+          codeId: 'fictional-code', accountId: 'fictional-account', kind: 'ADD_SELF',
+          status: FamilyCodeJoinStatus.endedCodeRevoked, createdAt: '2026-01-01T00:00:00Z'),
+        initialTree: const FamilyCodeNamesTree(familyId: 'fictional-family', peopleCount: 0, nodes: []),
+        initialPosts: const [], initialEvents: const [],
+        onApproved: () {}, onEnded: (_) {}, onSignOut: () async {},
+      ), language: language, width: 320, height: 640, scale: 2);
+      final invite = find.byKey(const Key('fcjoin-ended-use-invite'));
+      await tester.ensureVisible(invite);
+      await tester.tap(invite);
+      await tester.pumpAndSettle();
+      expect(tester.widget<AppDialog>(find.byType(AppDialog)).scrollable, isTrue);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pumpAndSettle();
+      final field = find.byKey(const Key('fcjoin-ended-invite-input'));
+      await tester.ensureVisible(field);
+      await tester.enterText(field, 'Fictional invalid link');
+      final open = find.byKey(const Key('fcjoin-ended-invite-open'));
+      await tester.tap(open);
+      await tester.pumpAndSettle();
+      expect(find.text(language == 'ne' ? 'यसमा निम्तोको लिङ्क भेटिएन।' : 'No invitation link was found there.'), findsOneWidget);
+      expect(tester.getRect(open).bottom, lessThanOrEqualTo(360));
+      await tester.tap(find.text(language == 'ne' ? 'रद्द गर्नुहोस्' : 'Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AppDialog), findsNothing);
+      expect(tester.takeException(), isNull);
+      tester.view.resetViewInsets();
+    });
+
     for (final scale in [1.6, 2.0]) {
       testWidgets('a dialog keeps its words off the edge, $language $scale',
           (tester) async {

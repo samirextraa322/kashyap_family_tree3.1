@@ -52,7 +52,7 @@ function aroundSql(): string {
   ), candidates AS MATERIALIZED (
     SELECT other FROM visible WHERE other <> ALL($2::uuid[])
     GROUP BY other ORDER BY min(CASE WHEN kind = 'P' AND a = ANY($9::uuid[]) AND b <> $10::uuid
-      THEN -1 ELSE priority END), min(created_at), min(a::text), min(b::text), other
+      THEN -1 ELSE priority END), min(array_position($1::uuid[], id)), min(created_at), min(a::text), min(b::text), other
     LIMIT $4
   ), kept AS MATERIALIZED (
     SELECT unnest($2::uuid[]) AS id UNION SELECT other FROM candidates
@@ -162,7 +162,7 @@ export class TreeReader {
       const next: string[] = [];
       for (const id of level) {
         let group = this.visible(this.parents, id).filter((p) => !this.shown.has(p));
-        if (step > 0 && this.shown.size + group.length > this.budget) continue;
+        if (step > 0 && (this.partly(this.parents, id) || this.shown.size + group.length > this.budget)) continue;
         group = group.slice(0, Math.max(0, this.budget - this.shown.size));
         for (const parent of group) {
           this.shown.add(parent);
@@ -183,7 +183,7 @@ export class TreeReader {
       const next: string[] = [];
       for (const id of level) {
         let group = this.visible(this.children, id).filter((c) => !this.shown.has(c));
-        if (step > 0 && this.shown.size + group.length > this.budget) continue;
+        if (step > 0 && (this.partly(this.children, id) || this.shown.size + group.length > this.budget)) continue;
         group = group.slice(0, Math.max(0, this.budget - this.shown.size));
         for (const child of group) {
           this.shown.add(child);
@@ -232,6 +232,11 @@ export class TreeReader {
 
   private visible(links: Map<string, string[]>, id: string): string[] {
     return (links.get(id) ?? []).filter((other) => this.people.get(other));
+  }
+
+  /** Only some of this group were read: beyond the first step a group is drawn whole or folded whole. */
+  private partly(links: Map<string, string[]>, id: string): boolean {
+    return this.visible(links, id).length < (this.totals.get(id)?.[links === this.children ? 'children' : 'parents'] ?? 0);
   }
 
   /** People this viewer may see, next to `id`, who are not in this answer. */

@@ -50,7 +50,8 @@ describe('TREE-CAP-114 (PostgreSQL)', () => {
         for (const row of result.rows as Array<{ links?: unknown[] }>) {
           expect(row.links?.length ?? 0).toBeLessThanOrEqual(TREE_PEOPLE_BUDGET * 3);
         }
-      } else loaded += result.rows.length;
+      // Other parts of the running server ask their own questions meanwhile.
+      } else if (/FROM persons WHERE id = ANY\(\$1::uuid\[\]\) AND is_archived = FALSE/.test(String(args[0]))) loaded += result.rows.length;
       return result;
     }) as typeof f.db.query);
     try {
@@ -82,7 +83,9 @@ describe('TREE-CAP-114 (PostgreSQL)', () => {
     const large = await seed(10000, 'deep-wide');
     const little = await read(small[0], 1, 4);
     const big = await read(large[0], 1, 4);
-    expect(walk(big.tree)).toHaveLength(300);
+    expect(walk(big.tree).length).toBeGreaterThan(200);
+    // Beyond the first step nobody's children are shown only in part.
+    for (const n of big.tree.children!.flatMap(walk)) expect(n.hiddenChildren === 0 || n.children.length === 0).toBe(true);
     expect(walk(big.tree).some((n) => n.hasMoreDescendants)).toBe(true);
     expect(big.questions).toBeLessThanOrEqual(8);
     expect(big.questions - little.questions).toBeLessThanOrEqual(4);

@@ -1,6 +1,6 @@
 import type { DatabaseService } from '../../database/database.service';
 import { childConfirmers } from './family-code-child-review';
-import { activeFamilyAdmins, type JoinRequestRow } from './family-code-join-access';
+import { activeFamilyAdmins, findActiveCodeUse, type JoinRequestRow } from './family-code-join-access';
 
 const REVIEW = 'FAMILY_CODE_JOIN_WAITING';
 const CHAT = 'FAMILY_CODE_JOIN_CHAT_MESSAGE';
@@ -11,6 +11,7 @@ export const isJoinReviewNotice = (action: string): boolean => action === REVIEW
 /**
  * Of these chosen accounts, those who still are what they were chosen as: the request still waits, and they still
  * review it (or, for its chat, sent it), with no block between the two who write.
+ * The code/use, issuer and family must still pass the request page's shared live-code check.
  */
 export async function joinReviewReceivers(
   db: DatabaseService,
@@ -20,7 +21,7 @@ export async function joinReviewReceivers(
   return db.transaction(async (tx) => {
     const req = (await tx.query<JoinRequestRow>(
       "SELECT * FROM family_code_join_requests WHERE id = $1 AND status = 'WAITING'", [notice.entity_id])).rows[0];
-    if (!req) return [];
+    if (!req || !(await findActiveCodeUse(tx, req.account_id, req.family_id, req.code_id))) return [];
     const anchor = req.kind === 'CLAIM_EXISTING' ? req.target_person_id : req.relative_person_id;
     const secondYes = notice.new_value?.reviewState === 'ONE_MORE_ADMIN_NEEDED';
     const holding = new Set(secondYes

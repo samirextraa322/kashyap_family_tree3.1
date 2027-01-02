@@ -321,8 +321,11 @@ class BarTitle extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) => FittedBox(
-      fit: BoxFit.scaleDown,
-      alignment: AlignmentDirectional.centerStart,
-      child: Text(text));
+  Widget build(BuildContext context) =>
+      MediaQuery.textScalerOf(context).scale(16) <= 21
+          ? Text(text)
+          : FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(text));
 }

@@ -1458,6 +1458,7 @@ class _EndedOutcomeScreen extends StatelessWidget {
         builder: (dialog, setDialogState) {
           final copy = dialog.launchText;
           return AppDialog(
+            scrollable: true,
             title: Text(
               copy(
                 ne: 'निम्तोको लिङ्क राख्नुहोस्',

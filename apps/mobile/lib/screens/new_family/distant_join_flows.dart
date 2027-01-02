@@ -1186,6 +1186,7 @@ class _UnplacedChatScreenState extends State<UnplacedChatScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, update) => AppDialog(
+          scrollable: true,
           title: Text(copy(ne: 'उजुरी', en: 'Report message')),
           content: Column(
             mainAxisSize: MainAxisSize.min,
