@@ -218,7 +218,7 @@ class _JoinStartScreenState extends State<JoinStartScreen> {
           IconButton(
               key: const Key('join-missing-more'),
               tooltip: copy(ne: 'बढाउनुहोस्', en: 'One more'),
-              onPressed: _missing < 10 ? () => setState(() => _missing++) : null,
+              onPressed: _missing < 50 ? () => setState(() => _missing++) : null,
               icon: const AppIcon(AppGlyph.plus)),
         ]),
         const SizedBox(height: 16),
