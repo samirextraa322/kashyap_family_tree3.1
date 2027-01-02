@@ -1,4 +1,5 @@
-import { accountOwnsPersonSql } from '../../common/family/request-place';
+import { accountOwnsPersonSql, selectedFamilySql } from '../../common/family/request-place';
+import { familiesConnectEnabled } from '../../platform/config/families-connect';
 import { hiddenIds } from '../auth';
 import { inFamilySql } from '../../database/repositories/families';
 import { branchHidden } from '../../database/repositories/branch-wall';
@@ -1101,6 +1102,37 @@ export class GenealogyService {
     const person = await this.getPersonById(id, viewer);
     if (person.nameOnly) throw this.personNotFound();
     return person;
+  }
+
+  /**
+   * For notices to many members about one Person: the accounts among these viewers that getOpenPerson would answer,
+   * by the same rules, with one read of the Person and one of the family however many viewers there are.
+   */
+  async whoMayOpen(id: string, viewers: Array<ViewerContext & { userId: string }>): Promise<string[]> {
+    if (!viewers.length) return [];
+    const person = await this.personRepo!.findById(id, false);
+    if (!person) return [];
+    const seen = await this.familyCircles?.viewersOf(id, viewers.flatMap((v) => v.personId ?? []), undefined, { withLine: true });
+    const open = viewers.filter((viewer) => {
+      const hit = viewer.personId ? seen?.get(viewer.personId) : undefined;
+      const seeing: ViewerContext = { ...viewer, circles: {
+        seen: new Map(hit ? [[id, hit.circle]] : []), immediate: new Set(hit?.immediate ? [id] : []),
+      } };
+      return !this.privacyEngine || (this.privacyEngine.isRecordVisible(person, seeing)
+        && !this.privacyEngine.isNameOnly(seeing, id, person.branch_id || undefined));
+    }).map((v) => v.userId);
+    // A connected family's person is also open to the few the marriage connects (family-door.ts). Only members of
+    // another family can be among them, and only they are asked about one by one.
+    if (familiesConnectEnabled() && !selectedFamilySql() && open.length < viewers.length) {
+      const refused = viewers.map((v) => v.userId).filter((userId) => !open.includes(userId));
+      const elsewhere = await this.db!.query<{ account_id: string }>(
+        `SELECT DISTINCT m.account_id FROM family_memberships m JOIN persons p ON p.id=$2
+          WHERE m.account_id=ANY($1::uuid[]) AND m.status='ACTIVE' AND m.family_id<>p.family_id`, [refused, id]);
+      for (const { account_id } of elsewhere.rows) {
+        if ((await connectedCards(this.db!, account_id)).has(id)) open.push(account_id);
+      }
+    }
+    return open;
   }
 
   /**

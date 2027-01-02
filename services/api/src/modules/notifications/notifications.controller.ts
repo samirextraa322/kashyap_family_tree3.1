@@ -16,7 +16,10 @@ export class NotificationsController {
   @Patch('preferences') update(@CurrentUser() user:AuthenticatedUser,@Body() body:Record<string,unknown>) {
     return this.inbox.updatePreferences(user.id,body);
   }
-  @Get('follows') listFollows(@CurrentUser() user:AuthenticatedUser) {return this.follows.list(user);}
+  // Without a parameter: the plain list the phone app reads. With one: every follow, a page at a time.
+  @Get('follows') listFollows(@CurrentUser() user:AuthenticatedUser,@Query('limit') limit?:string,@Query('cursor') cursor?:string) {
+    return limit===undefined&&cursor===undefined?this.follows.list(user):this.follows.page(user,limit,cursor);
+  }
   @Post('follows') follow(@CurrentUser() user:AuthenticatedUser,@Body() body:unknown) {return this.follows.create(user,body);}
   @Delete('follows/:id') unfollow(@CurrentUser() user:AuthenticatedUser,@Param('id') id:string) {return this.follows.remove(user,id);}
   @Post('read-all') readAll(@CurrentUser() user:AuthenticatedUser) {return this.inbox.markAllRead(user.id);}
