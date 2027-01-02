@@ -372,7 +372,10 @@ class _QrShowScreenState extends State<QrShowScreen>
     Widget say(String text, TextStyle? style) =>
         Text(text, textAlign: TextAlign.center, style: style);
     Widget icon(AppGlyph data) =>
-        AppIcon(data, size: 64, color: context.colors.accent);
+        AppIcon(data,
+            size: data == AppGlyph.shield ? 76 : 64,
+            stroke: data == AppGlyph.shield ? 1.45 : null,
+            color: context.colors.accent);
     switch (_step) {
       case _Step.making:
         return [
@@ -411,7 +414,7 @@ class _QrShowScreenState extends State<QrShowScreen>
             _pill(
                 context.colors.softPeach,
                 Row(mainAxisSize: MainAxisSize.min, children: [
-                  AppIcon(AppGlyph.waiting, color: context.colors.accent),
+                  AppIcon(AppGlyph.clock, color: context.colors.accent),
                   const SizedBox(width: 8),
                   Flexible(
                       child: Text(copy(ne: '$time बाँकी', en: '$time left'),
@@ -422,7 +425,16 @@ class _QrShowScreenState extends State<QrShowScreen>
           ])),
           const SizedBox(height: 12),
           _card(Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            AppIcon(AppGlyph.shield, color: context.colors.accent),
+            // Drawn as large as the shield before it, in the same room.
+            SizedBox.square(
+                dimension: 24,
+                child: OverflowBox(
+                    maxWidth: 29,
+                    maxHeight: 29,
+                    child: AppIcon(AppGlyph.shield,
+                        size: 29,
+                        stroke: 1.45,
+                        color: context.colors.accent))),
             const SizedBox(width: 12),
             Expanded(
                 child: Column(

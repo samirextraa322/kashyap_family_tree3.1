@@ -107,7 +107,7 @@ class FamilyDateField extends StatelessWidget {
                         onPressed: onClear,
                       )
                     : AppIcon(
-                        AppGlyph.event,
+                        AppGlyph.calendar,
                         size: 20,
                         color: context.colors.muted,
                       ),

@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 /// The app's own icons: slim rounded lines with a light tint inside.
-enum AppGlyph { home, event, tree, people, user, chat, bell, pin, clock, share, heart, bowl, gather, search, target, plus, check, back, more, diyo, close, next, lock, settings, edit, addPerson, phone, mail, photo, send, family, follow, post, requests, camera, shield, eventAdd, book, devices, block, password, download, help, signOut, document, flag, bin, link, qr, personOff, idCard, clip, eye, undo, battery, info, done, warning, waiting, expand, collapse, eyeOff, refresh, history, eventOff, copy, paste, forward, up, down, addCircle, removeCircle, ring, ringChosen, record, bellOff, clockOff, addPhoto, photoOff, cameraOff, personSearch, peopleOff, offline, key, video, mic, play, pause, reply, globe, child, signIn, linkOff, scan, inbox, megaphone, route, list, map, moreAcross, minus, sunset, cake, mobile, flask }
+enum AppGlyph { home, event, tree, people, user, chat, bell, pin, clock, share, heart, bowl, gather, search, target, plus, check, back, more, diyo, close, next, lock, settings, edit, addPerson, phone, mail, photo, send, family, follow, post, requests, camera, shield, eventAdd, book, devices, block, password, download, help, signOut, document, flag, bin, link, qr, personOff, idCard, clip, eye, undo, battery, info, done, warning, waiting, expand, collapse, eyeOff, refresh, history, eventOff, copy, paste, forward, up, down, addCircle, removeCircle, ring, ringChosen, record, bellOff, clockOff, addPhoto, photoOff, cameraOff, personSearch, peopleOff, offline, key, video, mic, play, pause, reply, globe, child, signIn, linkOff, scan, inbox, megaphone, route, list, map, moreAcross, minus, sunset, cake, mobile, flask, calendar }
 
 /// Draws an [AppGlyph]. Colour and size follow the [IconTheme] like [Icon].
 /// Decorative: put the words beside it, or a tooltip on the button around it.
@@ -62,14 +62,20 @@ class _GlyphPainter extends CustomPainter {
     final stroke = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
+      // Never thinner than 1.3 on the screen, or a small "i" or "?" is lost.
       ..strokeWidth = width ?? (glyph == AppGlyph.more || glyph == AppGlyph.moreAcross
               ? 2.6
-              : 1.7)
+              : math.max(1.7, 1.3 * 24 / size.width))
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
     if (shape != null) {
-      canvas.drawPath(shape,
-          Paint()..color = color.withValues(alpha: color.a * (filled ? .9 : .12)));
+      // A tint inside a small drawing turns it into a grey blob.
+      if (filled || size.width >= 20) {
+        canvas.drawPath(
+            shape,
+            Paint()
+              ..color = color.withValues(alpha: color.a * (filled ? .9 : .12)));
+      }
       canvas.drawPath(shape, stroke);
     }
     if (lines != null) canvas.drawPath(lines, stroke);
@@ -106,6 +112,17 @@ RRect _box(double left, double top, double right, double bottom) =>
 
 /// Outline shape (tinted) and extra lines, in a 24 by 24 box.
 final Map<AppGlyph, (Path?, Path?)> _paths = {
+  // A date to choose: a plain calendar, as large as the one it replaced.
+  AppGlyph.calendar: (
+    Path()..addRRect(_box(3, 4, 21, 22)),
+    Path()
+      ..moveTo(7.5, 2)
+      ..lineTo(7.5, 6)
+      ..moveTo(16.5, 2)
+      ..lineTo(16.5, 6)
+      ..moveTo(3, 9.5)
+      ..lineTo(21, 9.5),
+  ),
   // An open book.
   AppGlyph.book: (
     Path()
@@ -177,7 +194,7 @@ final Map<AppGlyph, (Path?, Path?)> _paths = {
       ..lineTo(19.5, 15.5),
   ),
   AppGlyph.help: (
-    Path()..addOval(Rect.fromCircle(center: const Offset(12, 12), radius: 8.5)),
+    Path()..addOval(Rect.fromCircle(center: const Offset(12, 12), radius: 9.2)),
     Path()
       ..moveTo(9.5, 9.6)
       ..cubicTo(9.5, 6.4, 14.5, 6.4, 14.5, 9.6)
@@ -841,7 +858,7 @@ final Map<AppGlyph, (Path?, Path?)> _paths = {
   ),
   AppGlyph.info: (
     Path()
-      ..addOval(Rect.fromCircle(center: const Offset(12, 12), radius: 8.5)),
+      ..addOval(Rect.fromCircle(center: const Offset(12, 12), radius: 9.2)),
     Path()
       ..moveTo(12, 11)
       ..lineTo(12, 16.5)
@@ -850,7 +867,7 @@ final Map<AppGlyph, (Path?, Path?)> _paths = {
   ),
   AppGlyph.done: (
     Path()
-      ..addOval(Rect.fromCircle(center: const Offset(12, 12), radius: 8.5)),
+      ..addOval(Rect.fromCircle(center: const Offset(12, 12), radius: 9.2)),
     Path()
       ..moveTo(8.2, 12.3)
       ..lineTo(10.9, 15)

@@ -232,7 +232,7 @@ class _MyBirthDateCardState extends State<MyBirthDateCard> {
               suffixIcon: IconButton(
                 tooltip: copy(
                     ne: 'पात्रोबाट छान्नुहोस्', en: 'Pick from the calendar'),
-                icon: const AppIcon(AppGlyph.event),
+                icon: const AppIcon(AppGlyph.calendar),
                 onPressed: _saving ? null : _pick,
               ),
             ),

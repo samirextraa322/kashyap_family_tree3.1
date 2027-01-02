@@ -460,7 +460,7 @@ class _MemorialContentView extends StatelessWidget {
                 OutlinedButton.icon(
                   key: const Key('memorial-add-day'),
                   onPressed: onAddDay,
-                  icon: const AppIcon(AppGlyph.event, size: 22),
+                  icon: const AppIcon(AppGlyph.calendar, size: 22),
                   label: Text(
                     copy(
                       ne: 'यो वर्षको सम्झनाको दिन थप्नुहोस्',

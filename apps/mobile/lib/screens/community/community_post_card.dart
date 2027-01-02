@@ -458,7 +458,7 @@ class CommunityPostCard extends StatelessWidget {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             AppIcon(
-                              AppGlyph.waiting,
+                              AppGlyph.clock,
                               size: 18,
                               color: context.colors.muted,
                             ),

@@ -851,7 +851,7 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
                 key: const Key('onboarding-birth-date-pick'),
                 tooltip:
                     copy(ne: 'पात्रोबाट छान्नुहोस्', en: 'Pick from calendar'),
-                icon: const AppIcon(AppGlyph.event),
+                icon: const AppIcon(AppGlyph.calendar),
                 onPressed: _busy ? null : _pickBirthDate,
               )),
           validator: _validateBirth),

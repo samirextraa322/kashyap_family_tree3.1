@@ -363,7 +363,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
           suffixIcon: IconButton(key: const ValueKey('proposal-birth-date-pick'),
             tooltip: copy(ne: 'पात्रोबाट छान्नुहोस्', en: 'Pick from calendar'),
             onPressed: _busy || _resubmitUnconfirmed ? null : _pickBirthDate,
-            icon: const AppIcon(AppGlyph.event)))),
+            icon: const AppIcon(AppGlyph.calendar)))),
       TypedDateWords(_birthDate, bs: _birthCalendar == 'BS'),
       const SizedBox(height: 12),
     ];

@@ -305,6 +305,12 @@ class AppTheme {
         );
       })();
 
+  /// A button's words on two lines stand in the middle.
+  static Widget _centred(
+          BuildContext context, Set<WidgetState> states, Widget? child) =>
+      DefaultTextStyle.merge(
+          textAlign: TextAlign.center, child: child ?? const SizedBox.shrink());
+
   static ThemeData _build(Brightness brightness, AppColors colors,
       {bool nepali = false}) {
     final isDark = brightness == Brightness.dark;
@@ -453,7 +459,7 @@ class AppTheme {
               minimumSize: mainSize,
               padding: buttonPadding,
               shape: buttonShape,
-              textStyle: buttonText)),
+              textStyle: buttonText).copyWith(foregroundBuilder: _centred)),
       elevatedButtonTheme: ElevatedButtonThemeData(
           style: ElevatedButton.styleFrom(
               backgroundColor: sindoor,
@@ -464,7 +470,7 @@ class AppTheme {
               minimumSize: mainSize,
               padding: buttonPadding,
               shape: buttonShape,
-              textStyle: buttonText)),
+              textStyle: buttonText).copyWith(foregroundBuilder: _centred)),
       outlinedButtonTheme: OutlinedButtonThemeData(
           style: OutlinedButton.styleFrom(
               backgroundColor: colors.field,
@@ -475,14 +481,14 @@ class AppTheme {
               padding: buttonPadding,
               shape: buttonShape,
               textStyle: buttonText,
-              side: BorderSide.none)),
+              side: BorderSide.none).copyWith(foregroundBuilder: _centred)),
       // Words that act are quiet; a page asks for red with
       // [AppColorsContext.redWords].
       textButtonTheme: TextButtonThemeData(
           style: TextButton.styleFrom(
               foregroundColor: colors.text,
               minimumSize: buttonSize,
-              textStyle: buttonText)),
+              textStyle: buttonText).copyWith(foregroundBuilder: _centred)),
       floatingActionButtonTheme: FloatingActionButtonThemeData(
           backgroundColor: sindoor,
           foregroundColor: Colors.white,

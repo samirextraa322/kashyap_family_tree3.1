@@ -267,7 +267,7 @@ class _EventPhotoViewerState extends State<EventPhotoViewer> {
                           child: AppIcon(
                             status == 'FAILED'
                                 ? AppGlyph.photoOff
-                                : AppGlyph.waiting,
+                                : AppGlyph.clock,
                             color: Colors.white70,
                             size: 40,
                           ),

@@ -32,7 +32,7 @@ class CalendarDateTimeField extends StatelessWidget {
               helperText: helperText,
               helperMaxLines: 3,
               enabled: onTap != null,
-              prefixIcon: const AppIcon(AppGlyph.event),
+              prefixIcon: const AppIcon(AppGlyph.calendar),
             ),
             child: Text(value ?? placeholder),
           ),

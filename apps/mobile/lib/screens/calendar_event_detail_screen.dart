@@ -973,7 +973,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  AppIcon(AppGlyph.waiting,
+                  AppIcon(AppGlyph.clock,
                       size: 18, color: context.colors.marigoldInk),
                   const SizedBox(width: 8),
                   Flexible(

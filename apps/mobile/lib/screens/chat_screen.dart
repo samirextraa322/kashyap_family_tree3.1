@@ -1430,10 +1430,10 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
       'MISSED' => copy(ne: 'छुटेको', en: 'Missed'),
       _ => copy(ne: 'समाप्त', en: 'Ended'),
     };
-    return Column(children: [
-      Text('$media · $label · ${offlineReview ? copy(ne: 'नमूना कल', en: 'Simulated call') : copy(ne: 'संकेत परीक्षण', en: 'Signaling test')}'),
+    return Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Column(children: [
+      Text('$media · $label · ${offlineReview ? copy(ne: 'नमूना कल', en: 'Simulated call') : copy(ne: 'संकेत परीक्षण', en: 'Signaling test')}', textAlign: TextAlign.center),
       if (callError != null) Text(callError),
-      if (open) Wrap(children: [
+      if (open) Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
         if (offlineReview && ringing && joined) TextButton(style: context.redWords, 
           onPressed: _callBusy ? null : () => _refreshCall('JOIN'),
           child: Text(copy(ne: 'प्राप्तकर्ताले उठाएको नमूना', en: 'Simulate recipient answering')),
@@ -1456,7 +1456,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
               : copy(ne: 'कल छोड्नुहोस्', en: 'Leave call')),
         ),
       ]),
-    ]);
+    ]));
   }
 
   Future<void> _stop() async {_epoch++;_reconnect?.cancel();await _subscription?.cancel();await _connection?.close();_connection=null;}
@@ -2420,7 +2420,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
               Row(
                 children: [
                   AppIcon(
-                    failed ? AppGlyph.warning : AppGlyph.waiting,
+                    failed ? AppGlyph.warning : AppGlyph.clock,
                     size: 18,
                     color: failed ? context.colors.accent : context.colors.muted,
                   ),

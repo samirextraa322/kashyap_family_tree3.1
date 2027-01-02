@@ -100,7 +100,7 @@ void main() {
     expect(find.byType(GridView), findsOneWidget);
     expect(find.byKey(const ValueKey('event-photo-tile-p1')), findsOneWidget);
     expect(find.byKey(const ValueKey('event-photo-tile-p4')), findsOneWidget);
-    expect(find.byWidgetPredicate((w) => w is AppIcon && w.glyph == AppGlyph.waiting), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is AppIcon && w.glyph == AppGlyph.clock), findsOneWidget);
     expect(headers.every((h) => h.startsWith('Bearer ')), isTrue);
 
     await tester.pumpWidget(const SizedBox.shrink());
@@ -146,7 +146,7 @@ void main() {
     expect(find.byKey(const ValueKey('event-photos-add')), findsNothing);
   });
 
-  testWidgets('adding a photo shows uploading tile then processing hourglass',
+  testWidgets('adding a photo shows uploading tile then processing clock',
       (tester) async {
     const channel = MethodChannel('kashyap/event_photos_test_picker');
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -203,7 +203,7 @@ void main() {
 
     expect(find.byKey(const ValueKey('event-photo-uploading-0')), findsNothing);
     expect(find.byKey(const ValueKey('event-photo-tile-new-photo')), findsOneWidget);
-    expect(find.byWidgetPredicate((w) => w is AppIcon && w.glyph == AppGlyph.waiting), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is AppIcon && w.glyph == AppGlyph.clock), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();

@@ -118,15 +118,36 @@ class PageHeader extends StatelessWidget {
                 Expanded(child: child),
                 ...buttons,
               ]);
-    final words = below == null
-        ? row
+    // Large words: a main tab's small line leaves the narrow room beside the
+    // buttons and takes the whole width under them.
+    var top2 = row;
+    var under = below;
+    final title = child;
+    if (textLarge &&
+        under == null &&
+        buttons.isNotEmpty &&
+        title is PageTitle &&
+        title.showLogo &&
+        title.subtitle != null) {
+      top2 = Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (back != null)
+          Padding(padding: const EdgeInsets.only(right: 10), child: back),
+        Expanded(
+            child:
+                PageTitle(title.title, showLogo: true, compact: title.compact)),
+        ...buttons,
+      ]);
+      under = _TwoLines(title.subtitle!, style: PageTitle.subtitleStyle(context));
+    }
+    final words = under == null
+        ? top2
         : Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              row,
+              top2,
               const SizedBox(height: 2),
-              below!,
+              under,
             ],
           );
     return Semantics(
@@ -159,6 +180,41 @@ class PageHeader extends StatelessWidget {
           ]);
         })));
   }
+}
+
+/// At most two lines with no word broken or left out: where the phone's words
+/// are too large for that, they are set a little smaller.
+class _TwoLines extends StatelessWidget {
+  const _TwoLines(this.text, {this.style});
+
+  final String text;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) =>
+      LayoutBuilder(builder: (context, box) {
+        final look = DefaultTextStyle.of(context).style.merge(style);
+        var scaler = MediaQuery.textScalerOf(context);
+        var size = look.fontSize ?? 14;
+        bool fits() {
+          final painter = TextPainter(
+              text: TextSpan(text: text, style: look.copyWith(fontSize: size)),
+              textScaler: scaler,
+              textDirection: Directionality.of(context),
+              maxLines: 2)
+            ..layout(maxWidth: box.maxWidth);
+          final ok = !painter.didExceedMaxLines &&
+              painter.minIntrinsicWidth <= box.maxWidth;
+          painter.dispose();
+          return ok;
+        }
+
+        while (size > 10 && !fits()) {
+          size -= .5;
+        }
+        return Text(text,
+            maxLines: 2, style: look.copyWith(fontSize: size));
+      });
 }
 
 /// Today in both calendars, for the second line of a header.

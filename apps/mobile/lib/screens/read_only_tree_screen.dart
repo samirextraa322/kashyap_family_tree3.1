@@ -1343,7 +1343,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
             foregroundColor: ink,
             tooltip: label,
             onPressed: onPressed,
-            child: const AppIcon(AppGlyph.plus, size: 28),
+            child: const AppIcon(AppGlyph.plus, size: 28, stroke: 2.2),
           ),
         ),
       ),

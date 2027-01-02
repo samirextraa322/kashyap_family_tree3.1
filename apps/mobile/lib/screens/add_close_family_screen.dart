@@ -1021,7 +1021,7 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
                       child: TextButton.icon(style: context.redWords, 
                           key: Key('family-born-pick-$slot'),
                           onPressed: _sending ? null : () => _pickBorn(entry),
-                          icon: const AppIcon(AppGlyph.event, size: 20),
+                          icon: const AppIcon(AppGlyph.calendar, size: 20),
                           label: Text(copy(
                               ne: 'पात्रोबाट मिति छान्नुहोस्',
                               en: 'Choose the date'))),

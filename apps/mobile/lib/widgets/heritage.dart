@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import '../config/app_layout.dart';
@@ -321,7 +323,8 @@ class HeritageNavigation extends StatelessWidget {
   }
 
   /// Every tab is as wide as the others, so the middle one is in the middle of
-  /// the screen. Each name follows the phone's text size until it fills its tab.
+  /// the screen. The names follow the phone's text size, all at one size, until
+  /// the longest of them fills its tab.
   Widget _row(BuildContext context, List<AppTabConfig> shown,
       List<String> names, TextStyle base, double room) {
     final style = base.copyWith(fontSize: _size, height: 1.35);
@@ -342,6 +345,7 @@ class HeritageNavigation extends StatelessWidget {
     }
 
     final localizations = MaterialLocalizations.of(context);
+    final size = _size * names.map(fit).reduce(math.min);
     return Row(children: [
       for (var i = 0; i < shown.length; i++)
         Expanded(
@@ -349,7 +353,7 @@ class HeritageNavigation extends StatelessWidget {
                 context,
                 shown[i],
                 names[i],
-                style.copyWith(fontSize: _size * fit(names[i])),
+                style.copyWith(fontSize: size),
                 localizations.tabLabel(
                     tabIndex: i + 1, tabCount: shown.length))),
     ]);

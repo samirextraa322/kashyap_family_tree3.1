@@ -1614,7 +1614,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                             tooltip: copy(
                                 ne: 'पात्रोबाट छान्नुहोस्',
                                 en: 'Pick from calendar'),
-                            icon: const AppIcon(AppGlyph.event),
+                            icon: const AppIcon(AppGlyph.calendar),
                             onPressed: enabled ? _pickDeathDateBs : null,
                           ),
                         ),
@@ -1754,7 +1754,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         suffix: IconButton(
           key: const ValueKey('edit-birth-date-pick'),
           tooltip: copy(ne: 'पात्रोबाट छान्नुहोस्', en: 'Pick from calendar'),
-          icon: const AppIcon(AppGlyph.event),
+          icon: const AppIcon(AppGlyph.calendar),
           onPressed: enabled ? _pickBirthDate : null,
         ),
       ),

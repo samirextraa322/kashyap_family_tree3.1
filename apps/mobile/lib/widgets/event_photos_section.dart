@@ -612,7 +612,7 @@ class _EventPhotoTileState extends State<_EventPhotoTile> {
           child: Semantics(
             label: copy(ne: 'फोटो तयार हुँदैछ', en: 'Photo processing'),
             child: AppIcon(
-              AppGlyph.waiting,
+              AppGlyph.clock,
               size: 22,
               color: context.colors.muted,
             ),

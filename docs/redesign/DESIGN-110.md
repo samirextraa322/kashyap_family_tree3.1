@@ -7,9 +7,9 @@ Pictures: `~/.cache/kft-jest-cache/design110/` (`before`, `after`, `*-large`,
 ## Icons
 
 403 uses of Material `Icons.*` in `screens/` and `widgets/` (407 in `lib`, four in
-the developer preview) are now 0. 50 glyphs were added (105 in all) to
+the developer preview) are now 0. 51 glyphs were added (106 in all) to
 `widgets/look/app_icon.dart` (the same 24 box, 1.7 stroke). One meaning has one
-drawing: waiting is the hourglass, a time of day the clock; "done" and "chosen"
+drawing: waiting for a yes is the hourglass, time the clock; "done" and "chosen"
 the ringed tick; every calendar is the app's own. Spoken names, tooltips and
 touch areas are as before.
 
@@ -47,7 +47,29 @@ Left as equal pairs on purpose: connecting two families (`ConnectEqualButtons`,
 Approve early / Object), where tests ask for equal weight and neither answer
 should be pushed.
 
+## Polish after review
+
+Pictures: `pol-old*` / `pol-new*`, sheets in `sheets-polish/`.
+
+- A date to choose shows a plain `calendar`, drawn as large as the old one; the
+  ticked calendar is for events only.
+- Below 20 px no glyph is tinted inside and no line is thinner than 1.3 px, so
+  the "i" and "?" stay readable. The tree's plus is heavier, the QR shield as
+  large as before.
+- The hourglass is only for waiting for somebody's yes. QR time left, photos
+  and video being prepared, and messages or reminders not sent yet are a clock.
+- Button words on two lines are centred (theme, `foregroundBuilder`).
+- Large words: a main tab's small line takes the whole width under title and
+  buttons, two lines at most, set a little smaller if it still would not fit.
+- The five names in the bottom bar have one size: the largest at which the
+  longest fits. With large words "Home" or "Tree" is therefore smaller than it
+  used to be.
+- The call card has side room and a gap between its buttons.
+
+Seen and left: at text size 2.0 Flutter shrinks the padding of every
+`AlertDialog`, so words come close to the card's edge; tree cards cut long names
+and one long Nepali label breaks inside a word.
+
 ## Not checked
 
-No real phone or TalkBack. Calls, most dialogs and the chat message menu have no
-before/after picture.
+No real phone or TalkBack.
