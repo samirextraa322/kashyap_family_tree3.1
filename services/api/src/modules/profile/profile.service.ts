@@ -718,7 +718,7 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** The bytes of a stored picture the caller has already authorized. */
-  async readPicture(asset: any, variant: string) {
+  async readPicture(asset: Parameters<MediaStorageService['read']>[0] & { file_name: string; mime_type: string; byte_size: number }, variant: string) {
     if (variant !== 'original') {
       if (!this.images) throw new ServiceUnavailableException('Image processing unavailable');
       return this.images.read(asset, variant);

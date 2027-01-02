@@ -61,7 +61,7 @@ const ownersOnly = (action: string): boolean => action === 'FAMILY_JOIN_TO_OBJEC
  * the family the notice belongs to, and the switch is on.
  */
 export async function ancestorNoticeReceivers(
-  db: { query(sql: string, params?: unknown[]): Promise<{ rows: any[] }> }, outboxId: string, action: string, accountIds: string[],
+  db: { query(sql: string, params?: unknown[]): Promise<{ rows: Array<{ id: string }> }> }, outboxId: string, action: string, accountIds: string[],
 ): Promise<string[]> {
   if (!familyCommonAncestorEnabled()) return [];
   const may = new Set((await db.query(

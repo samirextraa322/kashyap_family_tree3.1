@@ -31,15 +31,20 @@ export const PUSH_KINDS = {
   FAMILY_CODE_JOIN_ENDED: 'family_code_join_ended',
   FAMILY_CODE_JOIN_CHAT_MESSAGE: 'family_code_join_chat',
   FAMILY_SAFETY_: 'link_request',
-  FAMILY_JOIN_: 'family_join',
-  FAMILY_GROUP_: 'family_join',
   COMMUNITY_POST_COMMENTED: 'post_comment',
   LINK_REQUEST_: 'link_request',
   NOTIFICATION_BROADCAST_CREATED: 'notice',
   DEFAULT: 'other',
 } as const;
 
-export function pushKind(eventType: string | null | undefined): typeof PUSH_KINDS[keyof typeof PUSH_KINDS] {
+/**
+ * Joined families (docs/22). Not in the list above: every entry there has its own sentence in push-text.ts, and
+ * these are sent with the general one. The phone knows the code.
+ */
+const JOINED_FAMILIES = ['FAMILY_JOIN_', 'FAMILY_GROUP_'];
+
+export function pushKind(eventType: string | null | undefined): typeof PUSH_KINDS[keyof typeof PUSH_KINDS] | 'family_join' {
+  if (JOINED_FAMILIES.some((prefix) => eventType?.startsWith(prefix))) return 'family_join';
   const prefix = Object.keys(PUSH_KINDS).find(key => key !== 'DEFAULT' &&
     (key.endsWith('_') ? eventType?.startsWith(key) : eventType === key));
   return prefix ? PUSH_KINDS[prefix as keyof typeof PUSH_KINDS] : PUSH_KINDS.DEFAULT;
