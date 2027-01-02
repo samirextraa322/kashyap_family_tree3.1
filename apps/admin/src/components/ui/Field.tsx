@@ -11,6 +11,28 @@ export interface FieldProps {
   children: React.ReactNode;
 }
 
+type ControlProps = {
+  id?: string;
+  children?: React.ReactNode;
+  'aria-describedby'?: string;
+  'aria-invalid'?: React.AriaAttributes['aria-invalid'];
+};
+
+/** Puts the hint and error on the control the label points at, wherever it sits inside the field. */
+function describe(children: React.ReactNode, id: string, text: string, invalid: boolean): React.ReactNode {
+  return React.Children.map(children, (child) => {
+    if (!React.isValidElement<ControlProps>(child)) return child;
+    if (child.props.id === id) {
+      return React.cloneElement(child, {
+        'aria-describedby': [child.props['aria-describedby'], text].filter(Boolean).join(' '),
+        'aria-invalid': child.props['aria-invalid'] ?? (invalid || undefined),
+      });
+    }
+    if (child.props.children === undefined || typeof child.props.children === 'function') return child;
+    return React.cloneElement(child, { children: describe(child.props.children, id, text, invalid) });
+  });
+}
+
 export function Field({
   label,
   htmlFor,
@@ -20,6 +42,7 @@ export function Field({
   className,
   children,
 }: FieldProps) {
+  const textId = error ? `${htmlFor}-error` : hint ? `${htmlFor}-hint` : null;
   return (
     <div className={cn('space-y-1.5', className)}>
       <div className="flex gap-1 text-sm font-medium text-[#3D352E]">
@@ -31,10 +54,10 @@ export function Field({
           </span>
         )}
       </div>
-      {children}
-      {hint && !error && <p className="text-xs text-[#6B5F54]">{hint}</p>}
+      {textId ? describe(children, htmlFor, textId, Boolean(error)) : children}
+      {hint && !error && <p id={`${htmlFor}-hint`} className="text-xs text-[#6B5F54]">{hint}</p>}
       {error && (
-        <p role="alert" className="text-xs font-medium text-[#A8182D]">
+        <p id={`${htmlFor}-error`} role="alert" className="text-xs font-medium text-[#A8182D]">
           {error}
         </p>
       )}
