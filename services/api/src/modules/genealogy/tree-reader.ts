@@ -1,9 +1,10 @@
 import type { Gender, LivingStatus, PrivacyVisibility, TreeNodeDto } from '@kashyap/contracts';
 import { Gender as G, LivingStatus as L } from '@kashyap/contracts';
+import { livingMinorSql } from '../../common/privacy/known-minor';
 import type { DatabaseService } from '../../database/database.service';
 import type { PrivacyEngineService, ViewerContext } from './privacy/privacy-engine.service';
 
-/** People one answer may hold before whole groups of brothers and sisters are folded behind a count. */
+/** Maximum person records retained and emitted, including the root and spouses. */
 export const TREE_PEOPLE_BUDGET = 300;
 
 interface TreePerson {
@@ -26,27 +27,66 @@ const PEOPLE_SQL = `SELECT id, gender, generation, living_status, is_claimed, is
   profile_visibility, claimed_user_id, birth_year_bs, birth_date_bs, birth_date_ad
   FROM persons WHERE id = ANY($1::uuid[]) AND is_archived = FALSE`;
 /**
- * The links around $1, with the records of the people in them who are not yet read ($2), and, for the last
- * reading, the names of the people who are drawn ($3). One statement, so one trip to the database.
+ * Only selected person records cross the SQL boundary. Counts scan visible edges in PostgreSQL,
+ * but never materialize the unbounded neighbourhood in the application (or in a CTE).
+ * $4 is the remaining record allowance, $5/$6 the viewer's visible people/admin branches,
+ * $7 global authority, $8 the viewer's account. Names and links are restricted to the cache.
  */
-const AROUND_SQL = `WITH l AS MATERIALIZED (
-    SELECT 'P' AS kind, parent_id AS a, child_id AS b, created_at FROM parent_links WHERE parent_id = ANY($1::uuid[]) OR child_id = ANY($1::uuid[])
-    UNION ALL SELECT 'S', person_id, spouse_id, created_at FROM spouse_links
-     WHERE (person_id = ANY($1::uuid[]) OR spouse_id = ANY($1::uuid[])) AND (status IS NULL OR status <> 'CANCELLED'))
-  SELECT 'persons' AS part, NULL::text AS kind, NULL::uuid AS a, NULL::uuid AS b, NULL::timestamptz AS created_at,
-    id, gender, generation, living_status, is_claimed, is_archived, is_minor_protected, branch_id,
-    profile_visibility, claimed_user_id, birth_year_bs, birth_date_bs, birth_date_ad,
-    NULL::uuid AS person_id, NULL::text AS language, NULL::text AS full_name, NULL::bigint AS place
-    FROM persons WHERE id IN (SELECT a FROM l UNION SELECT b FROM l) AND id <> ALL($2::uuid[]) AND is_archived = FALSE
-  UNION ALL SELECT 'links', kind, a, b, created_at, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-    NULL, NULL, NULL, row_number() OVER (ORDER BY created_at, a, b) FROM l
-  UNION ALL SELECT 'names', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-    person_id, language::text, full_name::text, row_number() OVER (ORDER BY is_primary DESC, created_at ASC)
-    FROM person_names WHERE person_id = ANY($3::uuid[])
+function aroundSql(): string {
+  return `WITH edges AS NOT MATERIALIZED (
+    SELECT q.id, 'P'::text AS kind, l.parent_id AS a, l.child_id AS b, l.created_at,
+      CASE WHEN l.parent_id = q.id THEN l.child_id ELSE l.parent_id END AS other,
+      CASE WHEN l.child_id = q.id THEN 0 ELSE 2 END AS priority
+    FROM unnest($1::uuid[]) q(id) JOIN parent_links l ON l.parent_id = q.id OR l.child_id = q.id
+    UNION ALL
+    SELECT q.id, 'S', l.person_id, l.spouse_id, l.created_at,
+      CASE WHEN l.person_id = q.id THEN l.spouse_id ELSE l.person_id END, 1
+    FROM unnest($1::uuid[]) q(id) JOIN spouse_links l ON l.person_id = q.id OR l.spouse_id = q.id
+    WHERE l.status IS NULL OR l.status <> 'CANCELLED'
+  ), visible AS NOT MATERIALIZED (
+    SELECT e.* FROM edges e JOIN persons p ON p.id = e.other
+    WHERE p.is_archived = FALSE AND (
+      $7::boolean OR p.branch_id = ANY($6::uuid[]) OR p.id = ANY($5::uuid[])
+      OR p.claimed_user_id = $8::uuid
+      OR (COALESCE(p.profile_visibility::text, 'PUBLIC') = 'PUBLIC' AND NOT ${livingMinorSql('p')}))
+  ), candidates AS MATERIALIZED (
+    SELECT other FROM visible WHERE other <> ALL($2::uuid[])
+    GROUP BY other ORDER BY min(CASE WHEN kind = 'P' AND a = ANY($9::uuid[]) AND b <> $10::uuid
+      THEN -1 ELSE priority END), min(created_at), min(a::text), min(b::text), other
+    LIMIT $4
+  ), kept AS MATERIALIZED (
+    SELECT unnest($2::uuid[]) AS id UNION SELECT other FROM candidates
+  )
+  SELECT 'persons' AS part, p.id, to_jsonb(p) AS person, NULL::jsonb AS links,
+    NULL::jsonb AS totals, NULL::jsonb AS name, NULL::bigint AS place
+  FROM (SELECT id, gender, generation, living_status, is_claimed, is_archived, is_minor_protected,
+    branch_id, profile_visibility, claimed_user_id, birth_year_bs, birth_date_bs, birth_date_ad FROM persons) p
+  JOIN candidates c ON p.id = c.other
+  UNION ALL
+  SELECT 'around', q.id, NULL,
+    (SELECT COALESCE(jsonb_agg(jsonb_build_object('kind', v.kind, 'a', v.a, 'b', v.b)
+       ORDER BY v.created_at, v.a, v.b, v.kind), '[]'::jsonb)
+     FROM visible v WHERE v.id = q.id AND v.other IN (SELECT id FROM kept)),
+    (SELECT jsonb_build_object(
+       'parents', count(DISTINCT other) FILTER (WHERE kind = 'P' AND b = q.id),
+       'children', count(DISTINCT other) FILTER (WHERE kind = 'P' AND a = q.id),
+       'spouses', count(DISTINCT other) FILTER (WHERE kind = 'S')) FROM visible WHERE id = q.id), NULL, NULL
+  FROM unnest($1::uuid[]) q(id)
+  UNION ALL
+  SELECT 'names', n.person_id, NULL, NULL, NULL,
+    jsonb_build_object('person_id', n.person_id, 'language', n.language, 'full_name', n.full_name), n.place
+  FROM (SELECT person_id, language, full_name,
+    row_number() OVER (ORDER BY is_primary DESC, created_at ASC, id) AS place
+    FROM person_names WHERE person_id = ANY($3::uuid[])) n
   ORDER BY part, place`;
+}
 
 type NameRow = { person_id: string; language: string; full_name: string };
-type AroundRow = TreePerson & NameRow & { part: 'links' | 'names' | 'persons'; kind: 'P' | 'S'; a: string; b: string };
+type LinkRow = { kind: 'P' | 'S'; a: string; b: string };
+type AroundRow = {
+  part: 'around' | 'names' | 'persons'; id: string; person: TreePerson;
+  links: LinkRow[]; totals: { parents: number; children: number; spouses: number }; name: NameRow;
+};
 
 /** A person with a name in one language only is shown by that name, never as unknown. */
 function treeNames(names: ReadonlyArray<{ language: string; full_name: string }>): { nameNepali: string; nameEnglish: string } {
@@ -66,6 +106,9 @@ export class TreeReader {
   /** Looked up already; null when the viewer may not see them. */
   private readonly people = new Map<string, TreePerson | null>();
   private readonly shown = new Set<string>();
+  private capped = false;
+  private rootId!: string;
+  private readonly totals = new Map<string, AroundRow['totals']>();
 
   constructor(
     private readonly db: DatabaseService, private readonly privacy: PrivacyEngineService,
@@ -74,6 +117,7 @@ export class TreeReader {
 
   /** Null when the viewer may not see the person in the middle. */
   async read(rootId: string, up: number, down: number): Promise<TreeNodeDto | null> {
+    this.rootId = rootId;
     await this.loadPeople([rootId]);
     if (!this.people.get(rootId)) return null;
     this.shown.add(rootId);
@@ -87,12 +131,28 @@ export class TreeReader {
 
     // Parents of the same child each get their own place, so neither is drawn as the other's spouse.
     const coParents = new Set<string>();
+    const spouseFolds = new Set<string>();
     const mates = (ids: string[]) => {
       for (const id of ids) {
+        spouseFolds.add(id);
         for (const mate of this.visible(this.spouses, id)) {
-          if (this.shown.has(mate) || coParents.has(mate)) continue;
+          if (this.shown.has(mate) || coParents.has(mate) || this.shown.size >= this.budget) continue;
           this.shown.add(mate);
           node(id).spouses.push(mate);
+        }
+      }
+    };
+
+    // Small trees retain the legacy shape. On a capped tree, siblings use their parent's
+    // existing children array, ahead of remote generations, without adding a DTO field.
+    const siblings = () => {
+      if (!this.capped || up <= 0) return;
+      for (const parent of this.visible(this.parents, rootId)) {
+        if (!this.shown.has(parent)) continue;
+        for (const sibling of this.visible(this.children, parent)) {
+          if (this.shown.has(sibling) || this.shown.size >= this.budget) continue;
+          this.shown.add(sibling);
+          node(parent).children.push(sibling);
         }
       }
     };
@@ -101,8 +161,9 @@ export class TreeReader {
     for (let step = 0; step < up && level.length; step++) {
       const next: string[] = [];
       for (const id of level) {
-        const group = this.visible(this.parents, id).filter((p) => !this.shown.has(p));
+        let group = this.visible(this.parents, id).filter((p) => !this.shown.has(p));
         if (step > 0 && this.shown.size + group.length > this.budget) continue;
+        group = group.slice(0, Math.max(0, this.budget - this.shown.size));
         for (const parent of group) {
           this.shown.add(parent);
           coParents.add(parent);
@@ -111,6 +172,7 @@ export class TreeReader {
         }
       }
       await this.loadAround(next);
+      siblings();
       if (step + 1 < up) mates(next);
       level = next;
     }
@@ -120,8 +182,9 @@ export class TreeReader {
     for (let step = 0; step < down && level.length; step++) {
       const next: string[] = [];
       for (const id of level) {
-        const group = this.visible(this.children, id).filter((c) => !this.shown.has(c));
+        let group = this.visible(this.children, id).filter((c) => !this.shown.has(c));
         if (step > 0 && this.shown.size + group.length > this.budget) continue;
+        group = group.slice(0, Math.max(0, this.budget - this.shown.size));
         for (const child of group) {
           this.shown.add(child);
           node(id).children.push(child);
@@ -129,6 +192,7 @@ export class TreeReader {
         }
       }
       await this.loadAround(next);
+      siblings();
       if (step + 1 < down) mates(next);
       level = next;
     }
@@ -140,7 +204,10 @@ export class TreeReader {
     const draw = (id: string): TreeNodeDto => {
       const p = this.people.get(id)!;
       const place = nodes.get(id);
-      const hiddenChildren = this.folded(this.children, id);
+      // Released clients have no spouse-fold field: use their existing more-people signal.
+      const omittedSpouses = spouseFolds.has(id) ? Math.max(0, (this.totals.get(id)?.spouses ?? 0)
+        - this.visible(this.spouses, id).filter((other) => this.shown.has(other)).length) : 0;
+      const hiddenChildren = this.folded(this.children, id) + omittedSpouses;
       const hiddenAncestors = this.folded(this.parents, id);
       const nameOnly = this.privacy.isNameOnly(this.viewer, id, p.branch_id);
       return {
@@ -169,7 +236,8 @@ export class TreeReader {
 
   /** People this viewer may see, next to `id`, who are not in this answer. */
   private folded(links: Map<string, string[]>, id: string): number {
-    return this.visible(links, id).filter((other) => !this.shown.has(other)).length;
+    const total = this.totals.get(id)?.[links === this.children ? 'children' : 'parents'] ?? 0;
+    return Math.max(0, total - this.visible(links, id).filter((other) => this.shown.has(other)).length);
   }
 
   /** Returns the name rows of `named`. */
@@ -183,18 +251,36 @@ export class TreeReader {
       const list = map.get(id) ?? [];
       if (!list.includes(other)) map.set(id, [...list, other]);
     };
-    const rows = (await this.db.query<AroundRow>(AROUND_SQL, [missing, [...this.people.keys()], named])).rows;
-    const links = rows.filter((r) => r.part === 'links');
-    for (const { kind, a, b } of links) {
-      add(kind === 'P' ? this.children : this.spouses, a, b);
-      add(kind === 'P' ? this.parents : this.spouses, b, a);
+    const viewer = this.viewer;
+    // Delegate authority decisions to the same engine used by record visibility.
+    const branches = [...new Set([
+      ...(viewer?.branchIds ?? []), ...(viewer?.branchId ? [viewer.branchId] : []),
+      ...(viewer?.roleAssignments ?? []).flatMap((r) => r.branchId ? [r.branchId] : []),
+    ])].filter((id) => this.privacy.isAuthorizedAdmin(viewer, id));
+    const visibleIds = viewer?.personId
+      ? [viewer.personId, ...(viewer.circles?.seen.keys() ?? [])] : [];
+    const rows = (await this.db.query<AroundRow>(aroundSql(), [
+      missing, [...this.people.keys()], named, Math.max(0, this.budget - this.people.size),
+      visibleIds, branches, this.privacy.isAuthorizedAdmin(viewer), viewer?.userId ?? null, this.visible(this.parents, this.rootId), this.rootId,
+    ])).rows;
+    for (const row of rows) {
+      if (row.part === 'persons' && this.privacy.isRecordVisible(row.person, viewer)) {
+        this.people.set(row.id, row.person);
+      }
+      if (row.part === 'around') {
+        this.totals.set(row.id, row.totals);
+        const distinct = (kind: 'P' | 'S', end: 'a' | 'b') => new Set(row.links
+          .filter((l) => l.kind === kind && (kind === 'S' || l[end] === row.id))
+          .map((l) => l.a === row.id ? l.b : l.a)).size;
+        if (row.totals.parents > distinct('P', 'b') || row.totals.children > distinct('P', 'a')
+          || row.totals.spouses > distinct('S', 'a')) this.capped = true;
+        for (const { kind, a, b } of row.links) {
+          add(kind === 'P' ? this.children : this.spouses, a, b);
+          add(kind === 'P' ? this.parents : this.spouses, b, a);
+        }
+      }
     }
-    // Somebody linked who has no record here (archived) counts as looked up and not there.
-    for (const id of links.flatMap((r) => [r.a, r.b])) if (!this.people.has(id)) this.people.set(id, null);
-    for (const p of rows) {
-      if (p.part === 'persons' && this.privacy.isRecordVisible(p, this.viewer)) this.people.set(p.id, p);
-    }
-    return rows.filter((r) => r.part === 'names');
+    return rows.filter((r) => r.part === 'names').map((r) => r.name);
   }
 
   private async loadPeople(ids: string[]): Promise<void> {
