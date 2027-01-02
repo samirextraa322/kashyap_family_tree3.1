@@ -11,7 +11,9 @@ describe('F1 reviewer names (PostgreSQL)', () => {
   let iso: DisposableDatabase, module: TestingModule, db: DatabaseService;
   beforeAll(async () => {
     iso = await createDisposableDatabase('fix102_names');
+    process.env.DB_NAME = iso.dbName;
     module = await Test.createTestingModule({imports: [AppModule]}).compile();
+    await module.init();
     db = module.get(DatabaseService);
     await assertDatabaseIsolation(db, iso.dbName);
   }, 60000);
@@ -29,7 +31,7 @@ describe('F1 reviewer names (PostgreSQL)', () => {
       [branches[index], user.id])).rows[0].id;
       people.push(person);
       await db.query('UPDATE user_accounts SET person_id=$1 WHERE id=$2', [person, user.id]);
-      await db.query("INSERT INTO person_names(person_id,language,full_name,is_primary) VALUES($1,'en','Fictional Hari',TRUE)", [person]);
+      await db.query("INSERT INTO person_names(person_id,language,first_name,last_name,full_name,is_primary) VALUES($1,'en','Fictional','Hari','Fictional Hari',TRUE)", [person]);
     }
     const viewer: ViewerContext = {userId: accounts[0], personId: people[0], roles: [Role.BRANCH_ADMIN],
       roleAssignments: [{role: Role.BRANCH_ADMIN, branchId: branches[0]}], branchIds: [branches[0]]};
