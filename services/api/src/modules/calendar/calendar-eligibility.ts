@@ -1,3 +1,4 @@
+import { dayGuestSql } from '../../common/family/event-day-guest';
 import { connectedEventSql } from '../../database/repositories/connected-content';
 import { accountPersonSql, selectedFamilySql, selectedContentFamilySql, selectedFamilyAdminSql } from '../../common/family/request-place';
 import { hiddenPersonsSql, hiddenEventHostsSql } from '../../database/repositories/branch-wall';
@@ -31,19 +32,12 @@ function eventBranchVisible(e: string, u: string, viewer?: string, event?: strin
     THEN (${u}.id,${e}.host_user_id) NOT IN (${hiddenEventHostsSql(viewer,event)}) ELSE TRUE END))`;
 }
 
-/*
- * DAYS-116: WHO MAY SEE A DAY OF AN EVENT. This is the one place; whatever later lets another family be invited to
- * an event extends `dayGuestSql` here. Arguments are SQL written in this code, never request values.
- */
+/* DAYS-116: who may see a day of an event. Who its guests are is in common/family/event-day-guest.ts. */
 /** Organizers see every day: the host, and whoever may manage the event. */
 export function dayOrganizerSql(e = 'e', u = 'u'): string {
   return `(${e}.host_user_id=${u}.id OR ${eventManageability(e,u,'TRUE')})`;
 }
-/** Account `u` is a guest of day `d`: the day is for everybody invited, or this person was chosen for it. */
-export function dayGuestSql(d = 'd', u = 'u'): string {
-  return `(${d}.everybody OR EXISTS(SELECT 1 FROM event_day_guests dg JOIN event_invitations dgi ON dgi.id=dg.invitation_id AND dgi.revoked_at IS NULL
-    WHERE dg.day_id=${d}.id AND (dgi.invited_user_id=${u}.id OR dgi.invited_person_id=${accountPersonSql(u)})))`;
-}
+export { dayGuestSql };
 /** Owed the morning reminder for day `d`: the host, or a guest of it, who has not said no to it. */
 export function dayReminderSql(d = 'd', e = 'e', u = 'u'): string {
   return `(${e}.host_user_id=${u}.id OR ${dayGuestSql(d,u)}) AND NOT EXISTS(SELECT 1 FROM event_day_answers da

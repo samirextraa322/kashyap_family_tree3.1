@@ -256,7 +256,7 @@ export async function syncLateClaimerRemindersWithVisibility(
      ORDER BY e.id, u.id, minutes
      ON CONFLICT (event_id, event_version, recipient_user_id, offset_minutes) DO NOTHING`;
   if(options?.combineStatements){
-    await executor.query(`WITH event_days AS (${daySql} RETURNING event_id)
+    await executor.query(`WITH day_reminders AS (${daySql} RETURNING event_id)
       ${offsetSql.replace(/\$2\b/g,'$3')}`,[userParam,edgesEnabled,nowParam]);
   }else{
     await executor.query(daySql,[userParam,edgesEnabled,nowParam]);

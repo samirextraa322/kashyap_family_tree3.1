@@ -1,4 +1,4 @@
-import { dayGuestSql, eventHasDayForSql } from '../calendar';
+import { dayGuestSql } from '../../common/family/event-day-guest';
 import { familySqlScopeEnabled } from '../../common/family/request-place';
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
@@ -136,7 +136,8 @@ export class ProfileExportService {
          FROM event_invitations i JOIN calendar_events e ON e.id = i.event_id JOIN user_accounts u ON u.id = i.invited_user_id
         WHERE i.invited_user_id = $1 AND i.revoked_at IS NULL
           -- Invited to none of an event's days is not yet told of it.
-          AND ${eventHasDayForSql('e', 'u')}
+          AND (NOT e.has_days OR e.host_user_id = u.id
+            OR EXISTS(SELECT 1 FROM event_days own WHERE own.event_id = e.id AND ${dayGuestSql('own', 'u')}))
         ORDER BY i.updated_at LIMIT $2`, [userId, cap + 1, behind])).rows;
 
     // Days they are a guest of, by name, with their own answer; no other day of the event is spoken of.

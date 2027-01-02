@@ -97,8 +97,7 @@ export class EventTemplatesService {
       const row = (await client.query<{ family_id: string; may: boolean }>(
         `SELECT t.family_id,${mayDeleteSql('t', '$2')} AS may FROM event_day_templates t WHERE t.id=$1 FOR UPDATE`, [id, userId])).rows[0];
       if (!row) throw notFound();
-      // Another family's list is as unknown as a deleted one.
-      await this.calendar.assertMayMakeFamilyEvents(userId, client);
+      // Another family's list is as unknown as a deleted one. An admin need not be someone who may make events.
       try { await familyForWrite(client, userId, { familyId: row.family_id }); } catch { throw notFound(); }
       if (!row.may) throw new ForbiddenException('Only whoever saved this list, or a family admin, may delete it');
       await client.query('DELETE FROM event_day_templates WHERE id=$1', [id]);
