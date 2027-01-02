@@ -1581,12 +1581,22 @@ export class FamilyCodeJoinService {
 
   // --- Internal helpers ---
 
+  /** Revocation holds the code before its requests, including when it keeps them. */
+  private async lockRequestCode(tx: PoolClient, requestId: string, accountId: string): Promise<void> {
+    await tx.query(
+      `SELECT c.id FROM family_codes c JOIN family_code_join_requests r ON r.code_id = c.id
+        WHERE r.id = $1 AND r.account_id = $2 FOR SHARE OF c`,
+      [requestId, accountId],
+    );
+  }
+
   private async requireActiveWaitingRequest(
     tx: PoolClient,
     accountId: string,
     requestId: string,
     lock = false,
   ): Promise<JoinRequestRow> {
+    if (lock) await this.lockRequestCode(tx, requestId, accountId);
     await assertAccountActive(tx, accountId, lock);
     const req = (await tx.query<JoinRequestRow>(
       `SELECT * FROM family_code_join_requests

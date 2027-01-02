@@ -333,6 +333,8 @@ export class NotificationInboxService {
     const inFamily = (family: string) => `${family}=ANY(actor.families)`;
     const activeFamily = (family: string) => `${family}=ANY(actor.active_families)`;
     const familyScope = familySqlScopeEnabled();
+    // Keep all history for permission/count checks, but transfer its facts only on the first row.
+    // A filtered reread already knows the held notices and needs no facts again.
     const listSql = `WITH actor AS MATERIALIZED (
         SELECT u.id,
           ARRAY(${accountFamiliesSql('$1::uuid')}) AS families,
@@ -474,9 +476,11 @@ export class NotificationInboxService {
         SELECT count(DISTINCT line_key)::int AS count FROM visible WHERE read_at IS NULL
       )
       SELECT u.count AS unread_count, p.*,
-        (SELECT json_agg(f) FROM (${personNoticeFactsSql(
+        CASE WHEN cardinality($8::uuid[])=0
+          AND row_number() OVER (ORDER BY p.created_at DESC NULLS LAST, p.id DESC NULLS LAST)=1
+        THEN (SELECT json_agg(f) FROM (${personNoticeFactsSql(
           "SELECT v.outbox_id, $1::uuid AS account_id FROM visible v WHERE v.category IN ('BIRTHDAY','REMEMBRANCE')",
-          personInFamiliesSql('(SELECT a.families FROM actor a)::uuid[]'))}) f) AS person_notices
+          personInFamiliesSql('(SELECT a.families FROM actor a)::uuid[]'))}) f) END AS person_notices
       FROM unread u
       LEFT JOIN page p ON TRUE
       ORDER BY p.created_at DESC NULLS LAST, p.id DESC NULLS LAST`;
