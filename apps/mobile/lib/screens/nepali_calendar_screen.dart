@@ -289,7 +289,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
                 cancelled: item.isCancelled,
                 familyId: item.familyId,
                 familyName: item.familyName,
-                schedule: item.scheduleJson,
+                schedule: item.span,
               ),
         ];
       });
@@ -316,8 +316,12 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
       final birthdays = <String, List<FamilyDateItem>>{};
       final spans = _spansOf([
         for (final item in items)
-          if (item.isEvent && item.scheduleJson != null)
-            {...item.toJson(), 'title': item.title ?? ''}
+          if (item.span != null)
+            {
+              ...item.toJson(),
+              'title': item.title ?? '',
+              'schedule': item.span
+            }
       ]);
       for (final item in items) {
         final bs = item.bsDay;
@@ -346,7 +350,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
                 cancelled: item.isCancelled,
                 familyId: item.familyId,
                 familyName: item.familyName,
-                schedule: item.scheduleJson,
+                schedule: item.span,
               ),
         ];
         _loadedMonth = first.iso;

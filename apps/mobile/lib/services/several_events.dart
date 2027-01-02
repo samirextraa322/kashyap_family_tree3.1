@@ -1,7 +1,6 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'bs_calendar.dart';
-import 'event_days.dart';
 import 'family_dates.dart';
 import 'friendly_error.dart';
 import 'friendly_time.dart';
@@ -21,15 +20,25 @@ class SeveralEventItem {
     this.location,
     this.dateBs,
     this.lifecycleState,
-    this.scheduleJson,
+    this.lastDate,
   });
 
-  /// DAYS-116: as the server sent it, for an event of several days.
-  final Map<dynamic, dynamic>? scheduleJson;
+  /// DAYS-116: the reader's last day of an event of several days
+  /// (`YYYY-MM-DD`). [date] is then their first day in the months asked for.
+  final String? lastDate;
 
-  EventSchedule? get schedule => scheduleJson == null
-      ? null
-      : EventSchedule.of({'schedule': scheduleJson});
+  /// The days this row runs over, or null when it is one day.
+  Map<String, dynamic>? get span {
+    final first = nepalDateYmd, last = lastDate;
+    if (!isEvent || first == null || last == null || last.compareTo(first) <= 0) {
+      return null;
+    }
+    return {
+      'dayCount': 2,
+      'first': {'date': first},
+      'last': {'date': last},
+    };
+  }
 
   final String id;
   final String familyId;
@@ -53,9 +62,6 @@ class SeveralEventItem {
 
   /// Civil Nepal calendar date (`YYYY-MM-DD`), or null if unparseable/undated.
   String? get nepalDateYmd {
-    // Several days: where the reader's next program stands.
-    final days = schedule;
-    if (days != null) return _ymd(days.upcoming()?.date ?? days.last);
     final raw = date;
     if (raw == null || raw.isEmpty) {
       final bs = dateBs == null ? null : BsDay.parse(dateBs!);
@@ -77,7 +83,7 @@ class SeveralEventItem {
   }
 
   BsDay? get bsDay {
-    final recorded = dateBs == null || scheduleJson != null ? null : BsDay.parse(dateBs!);
+    final recorded = dateBs == null ? null : BsDay.parse(dateBs!);
     if (recorded != null) return recorded;
     final ymd = nepalDateYmd;
     if (ymd == null) return null;
@@ -92,13 +98,7 @@ class SeveralEventItem {
     final day = DateTime.tryParse('${ymd}T00:00:00Z');
     if (day == null) return null;
     final today = nepalTodayDate(now);
-    final days = schedule;
-    final next = days?.upcoming();
-    final startsAt = days != null
-        ? (next?.time == null ? null : next?.startsAt)
-        : isEvent && date != null && date!.contains('T')
-            ? date
-            : null;
+    final startsAt = isEvent && date != null && date!.contains('T') ? date : null;
     return FamilyDateItem(
       kind: isBirthday ? FamilyDateKind.birthday : FamilyDateKind.event,
       id: id,
@@ -106,10 +106,9 @@ class SeveralEventItem {
       nepalDateYmd: ymd,
       daysAway: day.difference(today).inDays,
       startsAt: startsAt,
-      solarDate: days == null ? dateBs : next?.solarDate,
-      rawEvent: days == null ? null : {'schedule': scheduleJson},
+      solarDate: dateBs,
       isAllDay: isRemembrance || startsAt == null,
-      venue: days == null ? location : next?.place,
+      venue: location,
       familyId: familyId,
       familyName: familyName,
     );
@@ -129,7 +128,7 @@ class SeveralEventItem {
         if (location != null) 'location': location,
         if (dateBs != null) 'dateBs': dateBs,
         if (lifecycleState != null) 'lifecycleState': lifecycleState,
-        if (scheduleJson != null) 'schedule': scheduleJson,
+        if (lastDate != null) 'lastDate': lastDate,
       };
 
   static SeveralEventItem? fromJson(Object? raw) {
@@ -161,7 +160,9 @@ class SeveralEventItem {
       title: title != null && title.isNotEmpty ? title : null,
       location: location != null && location.isNotEmpty ? location : null,
       dateBs: raw['dateBs'] is String ? raw['dateBs'] as String : null,
-      scheduleJson: raw['schedule'] is Map ? raw['schedule'] as Map : null,
+      lastDate: raw['lastDate'] is String && (raw['lastDate'] as String).length >= 10
+          ? (raw['lastDate'] as String).substring(0, 10)
+          : null,
       lifecycleState:
           raw['lifecycleState'] is String ? raw['lifecycleState'] as String : null,
     );
