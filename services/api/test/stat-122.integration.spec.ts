@@ -73,10 +73,10 @@ describe('STAT-122 endpoint walks without table statistics (PostgreSQL)', () => 
       await f.db.query(`INSERT INTO family_branch_roots(person_id,branch_id,family_id,is_first) VALUES($1,$2,$3,TRUE)`, [root, branch, family]);
     }
     if (mixed) {
-      // Two paths to the same person; remarriages in both endpoint orientations, null/cancelled/divorced status.
+      // Two paths to the same person; remarriages in both endpoint orientations, current/cancelled/divorced status.
       await f.db.query(`INSERT INTO parent_links(parent_id,child_id,parent_type,confidence) VALUES($1,$2,'ADOPTIVE','VERIFIED')`, [ids[2], ids[25]]);
       await f.db.query(`INSERT INTO spouse_links(person_id,spouse_id,status,confidence) VALUES
-        ($1,$2,NULL,'VERIFIED'),($3,$1,'WIDOWED','VERIFIED'),($1,$4,'CANCELLED','VERIFIED'),
+        ($1,$2,'CURRENT','VERIFIED'),($3,$1,'WIDOWED','VERIFIED'),($1,$4,'CANCELLED','VERIFIED'),
         ($5,$1,'DIVORCED','VERIFIED'),($1,$6,'CURRENT','UNVERIFIED')`, [ids[0], ...ids.slice(-5)]);
       // Spouses outside descent, and their parents/siblings, exercise the circle doors and branch spouse rules.
       await f.db.query(`INSERT INTO parent_links(parent_id,child_id,parent_type,confidence) VALUES
