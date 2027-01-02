@@ -93,7 +93,10 @@ describe('R13 shared services: switch-off parity with 868ba6ed', () => {
     const before = load(wallFile, true), current = load(wallFile, false);
     for (const name of ['hiddenPersonsSql', 'hiddenEventHostsSql', 'branchMembershipCtes', 'guardedAncestorsSql', 'hiddenChangeSql']) {
       const args = name === 'hiddenChangeSql' ? ['r', '$2', '$3'] : ['$1::uuid'];
-      expect((current[name] as (...args: string[]) => string)(...args)).toBe((before[name] as (...args: string[]) => string)(...args));
+      // PARENTS-92 added one key on purpose: the other parent of a child is hidden like any named person.
+      const now = (current[name] as (...args: string[]) => string)(...args);
+      if (name === 'hiddenChangeSql') expect(now).toContain("'secondParentPersonId'");
+      expect(now.replace(/,\s*'secondParentPersonId'/g, '')).toBe((before[name] as (...args: string[]) => string)(...args));
     }
   });
   it.each([false, true])('branchHidden private=%s: SQL, parameters and returned hidden sets', async walled => {
