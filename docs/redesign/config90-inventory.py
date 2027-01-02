@@ -35,6 +35,8 @@ for path in paths:
     patterns = [r'\b(?:process\.env|env)\s*(?:\.\s*([A-Z][A-Z0-9_]*)|\[\s*[\'\"]([A-Z][A-Z0-9_]*)[\'\"]\s*\])', r'(?:fromEnvironment|getenv|environmentVariable|environment\[)\s*\(?\s*[\'\"]([A-Z][A-Z0-9_]*)[\'\"]']
     if kind in ('Workflow', 'Infra') or p.suffix == '.sh':
         patterns += [r'(?:os\.environ|env)\.(?:get)\([\'\"]([A-Z][A-Z0-9_]*)[\'\"]', r'os\.environ\[[\'\"]([A-Z][A-Z0-9_]*)[\'\"]\]', r'\$\{\{\s*(?:env|secrets|vars)\.([A-Z][A-Z0-9_]*)', r'\$\{([A-Z][A-Z0-9_]*)(?=[:}])', r'\$([A-Z][A-Z0-9_]*)\b']
+    # CONFIG-97: switches and numbers are read by name through platform/config/env-read.ts.
+    patterns += [r'\b(?:envOn|envNotOff|envSet|envNumber|readNumber)\(\s*[\'\"]([A-Z][A-Z0-9_]*)[\'\"]']
     patterns += [r'(?:os\.environ|env)\.get\([\'\"]([A-Z][A-Z0-9_]*)[\'\"]', r'(?:os\.environ|env)\[[\'\"]([A-Z][A-Z0-9_]*)[\'\"]\]']
     for pattern in patterns:
         for m in re.finditer(pattern, source):
@@ -46,8 +48,11 @@ for path in paths:
         for m in re.finditer(r'^\s*-?\s*key:\s*([A-Z][A-Z0-9_]*)', source, re.M):
             add(m[1], path, source, m.start(), kind)
     # Dynamic API readers: flags, forbidden flags, secret loops, real-family text(name).
-    if path.endswith(('app-config.ts', 'real-family.ts')):
+    if path.endswith(('app-config.ts', 'real-family.ts', 'settings-review.ts', 'chat-media.config.ts')):
         for m in re.finditer(r"['\"]([A-Z][A-Z0-9_]+)['\"]", source):
+            add(m[1], path, source, m.start(), kind)
+    if path.endswith('env-read.ts'):
+        for m in re.finditer(r'^  ([A-Z][A-Z0-9_]*):\s', source, re.M):
             add(m[1], path, source, m.start(), kind)
     # Schema-only keys, including dynamically read numeric fields.
     if path.endswith('app-config.ts'):
