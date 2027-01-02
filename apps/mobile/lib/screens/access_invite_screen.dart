@@ -1074,7 +1074,7 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
     final copy = context.launchText;
     return Scaffold(
       appBar: AppBar(
-        title: Text(
+        title: BarTitle(
           copy(ne: 'परिवारको सदस्यलाई निम्तो', en: 'Invite family member'),
         ),
       ),

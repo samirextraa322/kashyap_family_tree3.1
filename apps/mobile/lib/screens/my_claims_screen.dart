@@ -382,7 +382,7 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
     final statuses = claimStatusLabels(nepali: usesNepali);
     return Scaffold(
         appBar: AppBar(
-          title: Text(labels['title']!),
+          title: BarTitle(labels['title']!),
           actions: [
             IconButton(
                 tooltip: labels['reload'],

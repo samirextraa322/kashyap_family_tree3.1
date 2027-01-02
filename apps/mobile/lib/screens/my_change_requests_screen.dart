@@ -1042,7 +1042,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
     // Back asks first when words written here have not been sent.
     return AskBeforeThrowingAway(typed: () => _current && _hasUnsentWords, child: Scaffold(
         appBar: AppBar(
-            title: Text(copy(ne: 'थप र सच्याउने अनुरोध', en: 'Additions and changes')),
+            title: BarTitle(copy(ne: 'थप र सच्याउने अनुरोध', en: 'Additions and changes')),
             actions: [
               if (_id != null)
                 IconButton(

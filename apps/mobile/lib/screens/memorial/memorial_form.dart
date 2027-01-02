@@ -460,7 +460,7 @@ class _MemorialFormState extends State<MemorialForm> {
       return Scaffold(
         backgroundColor: context.colors.background,
         appBar: AppBar(
-          title: Text(copy(ne: 'स्मृति पृष्ठ थप्नुहोस्', en: 'Add a memorial page')),
+          title: BarTitle(copy(ne: 'स्मृति पृष्ठ थप्नुहोस्', en: 'Add a memorial page')),
         ),
         body: Center(
           child: Padding(
@@ -508,7 +508,7 @@ class _MemorialFormState extends State<MemorialForm> {
           ),
           onPressed: _submitting ? null : _goBack,
         ),
-        title: Text(copy(ne: 'स्मृति पृष्ठ थप्नुहोस्', en: 'Add a memorial page')),
+        title: BarTitle(copy(ne: 'स्मृति पृष्ठ थप्नुहोस्', en: 'Add a memorial page')),
       ),
       body: SafeArea(
         child: SingleChildScrollView(

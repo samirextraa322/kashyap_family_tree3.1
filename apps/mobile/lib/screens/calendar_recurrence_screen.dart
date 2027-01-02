@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../services/friendly_error.dart';
 import '../services/friendly_time.dart';
 import '../localization/launch_copy.dart';
+import '../widgets/look/look_parts.dart';
 import 'calendar_session_guard.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
@@ -140,7 +141,7 @@ class _CalendarRecurrenceScreenState extends State<CalendarRecurrenceScreen> wit
         );
     return Scaffold(
     appBar: AppBar(
-      title: Text(copy(ne: 'वार्षिक निजी सम्झना', en: 'Annual reminders')),
+      title: BarTitle(copy(ne: 'वार्षिक निजी सम्झना', en: 'Annual reminders')),
     ),
     body: !calendarSessionCurrent ? Center(child: Text(calendarSessionChangedMessage(nepali: usesNepali))) : ListView(padding: const EdgeInsets.all(20), children: [
       Text(copy(

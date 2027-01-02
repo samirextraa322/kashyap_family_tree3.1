@@ -1437,7 +1437,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         copy(ne: 'अंग्रेजीमा नाम (ऐच्छिक)', en: 'Name in English (optional)');
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.recordedBirth != null
+        title: BarTitle(widget.recordedBirth != null
             ? copy(ne: 'जन्म मिति सच्याउने', en: 'Change birth date')
             : widget.recordedName != null
                 ? copy(ne: 'नाम सच्याउने', en: 'Change name')

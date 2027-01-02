@@ -515,6 +515,8 @@ class AppTheme {
           errorStyle: small.copyWith(color: _error(isDark)),
           errorMaxLines: 3,
           helperMaxLines: 3,
+          // A one-line field would cut its hint; large letters need two.
+          hintMaxLines: 3,
           border: edge(),
           enabledBorder: edge(),
           disabledBorder: edge(),
