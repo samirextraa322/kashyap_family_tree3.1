@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { ParentType, PersonDetailDto, PersonSearchItemDto, SpouseStatus } from '@kashyap/contracts';
-import { ApiClient } from '../lib/api-client';
+import { ApiClient, ApiError } from '../lib/api-client';
 import { isRefusal, plainError } from '../lib/plain-error';
 import { Alert, Button, Dialog, Field, Select } from './ui';
 import { PersonPicker } from './PersonPicker';
@@ -21,13 +21,12 @@ export function LinkCorrectionDialog({ person, otherId, kind, token, onClose }: 
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [uncertain, setUncertain] = useState(false);
-  const [oldRemains, setOldRemains] = useState(true);
-  const [added, setAdded] = useState(false);
   const [done, setDone] = useState(false);
   const [started, setStarted] = useState(false);
   const replacement = mode === 'replace';
   const statusChange = mode === 'status';
   const newName = picked?.primaryNameEnglish || picked?.primaryNameNepali;
+  const changedMeanwhile = 'Somebody else corrected this meanwhile. Please look again.';
 
   async function check() {
     setBusy(true);
@@ -36,19 +35,16 @@ export function LinkCorrectionDialog({ person, otherId, kind, token, onClose }: 
       const hasOld = kind === 'parent' ? current.parents.some(p => p.personId === otherId) : current.spouses.some(s => s.spousePersonId === otherId);
       const hasNew = Boolean(picked && current.parents.some(p => p.personId === picked.id));
       const finished = statusChange ? current.spouses.some(s => s.spousePersonId === otherId && s.status === status) : !hasOld && (!replacement || hasNew);
-      setOldRemains(hasOld);
-      setAdded(hasNew);
-      setDone(finished);
+      // A replacement is both changes or neither, so anything in between is somebody else's work.
+      const changed = replacement && !finished && (!hasOld || hasNew);
+      setDone(finished || changed);
       setUncertain(false);
-      setMessage(finished ? 'Checked: the requested change is recorded.' : replacement
-        ? `Checked: ${otherName} is ${hasOld ? 'still linked' : 'no longer linked'} as parent of ${name}. ${newName} is ${hasNew ? 'linked' : 'not linked'} as parent. ${hasNew && hasOld ? 'Continue to remove only the wrong link.' : 'Review the links before continuing.'}`
+      setMessage(finished ? 'Checked: the requested change is recorded.' : changed ? changedMeanwhile : replacement
+        ? `Checked: nothing was changed. ${otherName} is still linked as parent of ${name}. You may try again.`
         : `Checked: ${hasOld ? 'the link is still recorded. You may try again.' : 'the link is no longer recorded.'}`);
       if (statusChange && !hasOld) {
         setDone(true);
         setMessage('Checked: this spouse link is no longer available. Close and review the family links; this correction will not create it again.');
-      }
-      if (replacement && !hasOld && !hasNew) {
-        setMessage(`Checked: ${current.parents.length === 0 ? `No parents are currently shown for ${name}. ` : ''}Neither ${otherName} nor ${newName} is linked as parent of ${name}. Continue to add ${newName}. Other parent links have not been changed by this correction.`);
       }
     } catch {
       setMessage('We could not check the record. Check again before trying the change again.');
@@ -59,33 +55,35 @@ export function LinkCorrectionDialog({ person, otherId, kind, token, onClose }: 
     if (busy || uncertain || done) return;
     setBusy(true);
     setStarted(true);
-    let newAdded = added;
     try {
-      if (replacement && picked && !newAdded) {
-        await ApiClient.addParentLink(person.id, picked.id, parentType, token);
-        newAdded = true;
-        setAdded(true);
-      }
-      if (statusChange) await ApiClient.addSpouseLink(person.id, otherId, status, undefined, token);
-      else if (kind === 'parent' && oldRemains) await ApiClient.removeParentLink(person.id, otherId, token);
-      else if (kind === 'spouse') await ApiClient.removeSpouseLink(person.id, otherId, token);
+      if (replacement) await ApiClient.replaceParentLink(person.id, { oldParentId: otherId, newParentId: picked!.id, parentType, oldParentType: old?.parentType }, token);
+      else if (statusChange) await ApiClient.addSpouseLink(person.id, otherId, status, undefined, token);
+      else if (kind === 'parent') await ApiClient.removeParentLink(person.id, otherId, token);
+      else await ApiClient.removeSpouseLink(person.id, otherId, token);
       setDone(true);
       setMessage(replacement ? `${newName} is now linked as parent of ${name}. The parent link to ${otherName} was removed.` : statusChange ? `The marriage of ${name} and ${otherName} is recorded as ${status === SpouseStatus.DIVORCED ? 'divorced' : 'separated'}.` : `The ${kind} link between ${name} and ${otherName} was removed.`);
     } catch (error) {
-      if (isRefusal(error)) {
+      if (error instanceof ApiError && error.code === 'PARENT_LINK_CHANGED') {
+        setDone(true);
+        setMessage(changedMeanwhile);
+      } else if (replacement && error instanceof ApiError && error.status === 404) {
+        // Also what an older server says, which cannot make this correction: nothing else is tried instead.
+        setStarted(false);
+        setMessage('The correction could not be made. Nothing was changed.');
+      } else if (isRefusal(error)) {
         // Nothing was saved: another person or another correction can be chosen.
-        if (!newAdded) setStarted(false);
-        setMessage(`${replacement && newAdded ? `${newName} was added as parent. The removal was refused; ${otherName} has not been removed by this correction. Continue to remove the wrong link, or close and review both links. ` : 'The change was refused. '}${plainError(error)}`);
+        setStarted(false);
+        setMessage(`The change was refused. ${plainError(error)}`);
       } else {
         setUncertain(true);
-        setMessage(`${replacement && newAdded ? `${newName} was added as parent. ` : ''}The reply did not arrive. We do not yet know whether the last step was saved. Check the record before continuing.`);
+        setMessage('The reply did not arrive. We do not yet know whether the change was saved. Check the record before continuing.');
       }
     } finally { setBusy(false); }
   }
 
   return <Dialog open onClose={() => { if (!busy) onClose(); }} title={`Correct the ${kind} link`} variant="dialog" size="md"
     footer={<><Button variant="outline" disabled={busy} onClick={onClose}>{done ? 'Done' : 'Close'}</Button>
-      {uncertain ? <Button variant="primary" disabled={busy} onClick={() => void check()}>Check record</Button> : !done && <Button variant="primary" disabled={busy || !mode || (replacement && !picked)} onClick={() => void save()}>{busy ? 'Saving…' : added ? 'Continue: remove wrong link' : 'Confirm change'}</Button>}</>}>
+      {uncertain ? <Button variant="primary" disabled={busy} onClick={() => void check()}>Check record</Button> : !done && <Button variant="primary" disabled={busy || !mode || (replacement && !picked)} onClick={() => void save()}>{busy ? 'Saving…' : 'Confirm change'}</Button>}</>}>
     <div className="space-y-4 break-words">
       <p>{name} and {otherName}: {kind === 'parent' ? `${old?.parentType === ParentType.ADOPTIVE ? 'adoptive' : 'biological'} parent link (${otherName} is the parent).` : 'spouse link.'}</p>
       {message && <Alert variant="info"><span role="status">{message}</span></Alert>}
@@ -105,7 +103,7 @@ export function LinkCorrectionDialog({ person, otherId, kind, token, onClose }: 
           }} />
           <Field label="Correct parent link" htmlFor="correct-parent-type"><Select id="correct-parent-type" value={parentType} onChange={e => setParentType(e.target.value as ParentType)}><option value={ParentType.BIOLOGICAL}>Biological (by birth)</option><option value={ParentType.ADOPTIVE}>Adoptive</option></Select></Field>
           <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2"><div><dt>Wrong parent</dt><dd>{otherName}</dd></div><div><dt>Correct parent</dt><dd>{newName || 'Choose a person'}</dd></div></dl>
-          <p>The correct parent is added first. Then the wrong link is removed.</p>
+          <p>Both changes are made together. If one cannot be made, nothing changes.</p>
         </>}
         {statusChange && <Field label="Marriage now" htmlFor="correct-marriage-status"><Select id="correct-marriage-status" value={status} onChange={e => setStatus(e.target.value as SpouseStatus)}><option value={SpouseStatus.SEPARATED}>Separated</option><option value={SpouseStatus.DIVORCED}>Divorced</option></Select></Field>}
       </fieldset>

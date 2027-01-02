@@ -51,49 +51,77 @@ for (const width of [320, 1280]) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     });
 
-    test('LINKS-84-02 adds the correct parent first and explains a refused removal', async ({ page }) => {
+    // The one request that replaces; the two older routes must not be touched by a replacement.
+    const replaceRoute = `**/genealogy/people/${personId}/parents/replace`;
+    async function twoStepWrites(page: Page) {
       const writes: string[] = [];
       await page.route(`**/genealogy/people/${personId}/parents`, route => { writes.push('add'); return route.fulfill({ json: { success: true } }); });
-      await page.route(`**/genealogy/people/${personId}/parents/${parentId}`, route => { writes.push('remove'); return route.fulfill({ status: 403, json: { message: 'An administrator must review this link.' } }); });
+      await page.route(`**/genealogy/people/${personId}/parents/${parentId}`, route => { writes.push('remove'); return route.fulfill({ json: { success: true } }); });
+      return writes;
+    }
+
+    test('LINKS-84-02 replaces the wrong parent with one request', async ({ page }) => {
+      const other = await twoStepWrites(page);
+      const bodies: unknown[] = [];
+      await page.route(replaceRoute, route => { bodies.push(route.request().postDataJSON()); return route.fulfill({ json: { success: true } }); });
       await replacement(page);
       await expect(page.getByRole('dialog')).toContainText('Wrong parent');
       await expect(page.getByRole('dialog')).toContainText('Correct parent');
+      await expect(page.getByRole('dialog')).toContainText('Both changes are made together');
       await snap(page, 'replace');
       await page.getByRole('button', { name: 'Confirm change' }).click();
-      await expect(page.getByRole('status')).toContainText('Fictional Correct Parent was added as parent');
-      await expect(page.getByRole('status')).toContainText('Fictional Wrong Parent has not been removed');
-      expect(writes).toEqual(['add', 'remove']);
-      await snap(page, 'half-done');
+      await expect(page.getByRole('status')).toContainText('Fictional Correct Parent is now linked as parent');
+      await expect(page.getByRole('button', { name: 'Confirm change' })).toHaveCount(0);
+      expect(bodies).toEqual([{ oldParentId: parentId, newParentId: newId, parentType: 'BIOLOGICAL', oldParentType: 'BIOLOGICAL' }]);
+      expect(other).toEqual([]);
+    });
+
+    test('LINKS-84-12 says that somebody else corrected the link meanwhile', async ({ page }) => {
+      await page.route(replaceRoute, route => route.fulfill({ status: 409, json: { errorCode: 'PARENT_LINK_CHANGED', message: 'Server words' } }));
+      await replacement(page);
+      await page.getByRole('button', { name: 'Confirm change' }).click();
+      await expect(page.getByRole('status')).toHaveText('Somebody else corrected this meanwhile. Please look again.');
+      await expect(page.getByRole('button', { name: 'Confirm change' })).toHaveCount(0);
+      await snap(page, 'changed-meanwhile');
+    });
+
+    test('LINKS-84-13 an older server changes nothing and says so', async ({ page }) => {
+      const other = await twoStepWrites(page);
+      await page.route(replaceRoute, route => route.fulfill({ status: 404, json: { message: `Cannot POST /genealogy/people/${personId}/parents/replace` } }));
+      await replacement(page);
+      await page.getByRole('button', { name: 'Confirm change' }).click();
+      await expect(page.getByRole('status')).toHaveText('The correction could not be made. Nothing was changed.');
+      expect(other).toEqual([]);
     });
 
     test('LINKS-84-11 a refused or impossible choice leaves another one open', async ({ page }) => {
-      let adds = 0;
-      await page.route(`**/genealogy/people/${personId}/parents`, route => { adds++; return route.fulfill({ status: 400, json: { message: 'This would make a loop in the family tree.' } }); });
+      let tries = 0;
+      await page.route(replaceRoute, route => { tries++; return route.fulfill({ status: 400, json: { message: 'This would make a loop in the family tree.' } }); });
       await replacement(page);
       await page.getByRole('button', { name: 'Confirm change' }).click();
       await expect(page.getByRole('status')).toContainText('The change was refused');
-      expect(adds).toBe(1);
+      expect(tries).toBe(1);
       await expect(page.getByLabel('What needs correcting?')).toBeEnabled();
       await page.getByLabel('What needs correcting?').selectOption('remove');
       await expect(page.getByRole('button', { name: 'Confirm change' })).toBeEnabled();
     });
 
-    test('LINKS-84-03 lost addition reply requires a read and never repeats the addition', async ({ page }) => {
-      let additions = 0;
+    test('LINKS-84-03 a lost reply requires a read before anything is sent again', async ({ page }) => {
+      let sent = 0;
       let reads = 0;
       let saved = false;
-      await page.route(`**/genealogy/people/${personId}`, route => { reads++; return route.fulfill({ json: { ...record(), parents: saved ? [parent(), parent(newId, 'Fictional Correct Parent')] : [parent()] } }); });
-      await page.route(`**/genealogy/people/${personId}/parents`, route => { additions++; saved = true; return route.abort(); });
-      await page.route(`**/genealogy/people/${personId}/parents/${parentId}`, route => route.fulfill({ json: { success: true } }));
+      await page.route(`**/genealogy/people/${personId}`, route => { reads++; return route.fulfill({ json: { ...record(), parents: saved ? [parent(newId, 'Fictional Correct Parent')] : [parent()] } }); });
+      await page.route(replaceRoute, route => { sent++; saved = sent > 1; return route.abort(); });
       await replacement(page);
       await page.getByRole('button', { name: 'Confirm change' }).click();
       await expect(page.getByRole('button', { name: 'Confirm change' })).toHaveCount(0);
       await page.getByRole('button', { name: 'Check record' }).click();
-      await expect(page.getByRole('status')).toContainText('still linked');
-      await page.getByRole('button', { name: 'Continue: remove wrong link' }).click();
-      await expect(page.getByRole('status')).toContainText('was removed');
-      expect(additions).toBe(1);
-      expect(reads).toBeGreaterThanOrEqual(2);
+      await expect(page.getByRole('status')).toContainText('nothing was changed');
+      await page.getByRole('button', { name: 'Confirm change' }).click();
+      await page.getByRole('button', { name: 'Check record' }).click();
+      await expect(page.getByRole('status')).toContainText('the requested change is recorded');
+      expect(sent).toBe(2);
+      expect(reads).toBeGreaterThanOrEqual(3);
     });
 
     test('LINKS-84-04 records divorce without deleting the spouse link', async ({ page }) => {

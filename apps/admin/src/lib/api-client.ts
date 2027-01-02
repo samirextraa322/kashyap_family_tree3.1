@@ -406,6 +406,15 @@ export class ApiClient {
     if (!res.ok) throw new ApiError(res.status, data.errorCode, data.message || data.messageNepali || 'Failed to add parent link');
   }
 
+  /** Both steps or neither; sending it again is safe. */
+  static async replaceParentLink(
+    childId: string,
+    body: { oldParentId: string; newParentId: string; parentType: ParentType; oldParentType?: ParentType },
+    token: string,
+  ): Promise<void> {
+    await this.json(`/genealogy/people/${childId}/parents/replace`, token, 'POST', body);
+  }
+
   static async removeParentLink(childId: string, parentId: string, token: string): Promise<void> {
     const res = await apiFetch(`${API_BASE}/genealogy/people/${childId}/parents/${parentId}`, {
       method: 'DELETE',
