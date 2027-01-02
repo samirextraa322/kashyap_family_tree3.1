@@ -1,4 +1,5 @@
 import { APP_CONFIG, AppConfig } from '../../src/platform/config/app-config';
+import { syncFamilyAdminRoles } from '../../src/database/repositories/families';
 import { startedFamilies, StartedFamilies } from './started-families';
 
 /**
@@ -20,6 +21,7 @@ export async function grandFamilies(dbName: string) {
   const admin = async (of: Awaited<ReturnType<typeof family>>, name: string, role = 'ADMIN') => {
     const who = await t.member(of.branch, name);
     await t.db.query('UPDATE family_memberships SET role = $3 WHERE account_id = $1 AND family_id = $2', [who.userId, of.family, role]);
+    await syncFamilyAdminRoles(t.db, who.userId, of.family);
     return who;
   };
   return {
