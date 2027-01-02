@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:kashyap_mobile/screens/family_group_screen.dart';
 import 'package:kashyap_mobile/screens/joins/big_family_screen.dart';
 import 'package:kashyap_mobile/screens/joins/join_answer_screen.dart';
@@ -18,6 +19,9 @@ import 'package:kashyap_mobile/screens/notification_inbox_screen.dart';
 import 'package:kashyap_mobile/screens/person_detail_screen.dart';
 import 'package:kashyap_mobile/screens/push_destination.dart';
 import 'package:kashyap_mobile/services/family_joins.dart';
+import 'package:kashyap_mobile/services/family_places.dart';
+import 'package:kashyap_mobile/services/genealogy_api_service.dart';
+import 'package:kashyap_mobile/services/last_seen.dart';
 import 'package:kashyap_mobile/services/native_push_inbox_router.dart';
 
 import 'native_session_test.dart' show jsonResponse;
@@ -280,6 +284,12 @@ Future<void> _pull(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+/// The result of [work], with the test's own time moved on until it is there.
+Future<T> _driven<T>(WidgetTester tester, Future<T> work) async {
+  await tester.pumpAndSettle();
+  return work;
+}
+
 Future<void> _resume(WidgetTester tester) async {
   tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
   tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
@@ -511,14 +521,14 @@ void main() {
   testWidgets('a notice opens its page again after the app was closed', (tester) async {
     final world = _World()..joins = [_join('ACTIVE')];
     expect(pushKindOf(null, code: 'family_join'), PushKind.familyJoin);
-    final all = (await tester.runAsync(() => pushDestination(world.api, PushKind.familyJoin)))!;
+    final all = (await _driven(tester, pushDestination(world.api, PushKind.familyJoin)))!;
     await show(tester, Builder(builder: all));
     expect(find.byType(JoinsScreen), findsOneWidget);
-    final one = await joinNoticePage(world.api, joinId: '11111111-1111-4111-8111-111111111111');
+    final one = (await _driven(tester, joinNoticePage(world.api, joinId: '11111111-1111-4111-8111-111111111111')));
     world.joins = [_join('ACTIVE', id: '11111111-1111-4111-8111-111111111111')];
     await show(tester, Builder(key: UniqueKey(), builder: one));
     expect(find.textContaining('branches of one big family'), findsOneWidget);
-    final big = await joinNoticePage(world.api, group: true);
+    final big = (await _driven(tester, joinNoticePage(world.api, group: true)));
     await show(tester, Builder(key: UniqueKey(), builder: big));
     expect(find.byType(BigFamilyScreen), findsOneWidget);
   });
@@ -578,28 +588,36 @@ void main() {
     expect(_key('join-stale'), findsNothing);
   });
 
-  testWidgets('the ancestor is searched in the family the page names', (tester) async {
-    for (final answering in [false, true]) {
+  for (final answering in [false, true]) {
+    testWidgets('the ancestor is searched in the family the ${answering ? 'answering' : 'starting'} page names', (tester) async {
       final world = _World()..several = true;
-      final api = world.api;
-      await api.familyPlaces.capability(true);
-      await api.familyPlaces.acceptDirectory({
-        'families': [
-          {'familyId': 'family-1', 'isActive': true},
-          {'familyId': 'family-2'},
-        ]
-      });
+      // Family places are kept in memory here, not in the phone's store.
+      final api = GenealogyApiService(
+          client: MockClient((request) async => world.answer(request)),
+          lastSeenStore: MemoryLastSeenStore(),
+          familyPlacesStore: MemoryFamilyPlacesStore())
+        ..setAuthToken('x.${base64Url.encode(utf8.encode(jsonEncode({'sub': 'u-1'})))}.y');
+      addTearDown(api.dispose);
+      await _driven(tester, () async {
+        await api.familyPlaces.capability(true);
+        await api.familyPlaces.acceptDirectory({
+          'families': [
+            {'familyId': 'family-1', 'isActive': true},
+            {'familyId': 'family-2'},
+          ]
+        });
+      }());
       await show(tester, answering ? JoinAnswerScreen(key: UniqueKey(), api: api) : JoinStartScreen(key: UniqueKey(), api: api));
       if (answering) {
         await tester.enterText(_key('join-code-input'), _code);
         await press(tester, _key('join-look'));
       }
-      await api.familyPlaces.choose('family-2');
+      await _driven(tester, api.familyPlaces.choose('family-2'));
       await tester.pumpAndSettle();
       await _choose(tester);
       expect(world.searched, ['family-1']);
-    }
-  });
+    });
+  }
 
   testWidgets('a name that did not go through is still there', (tester) async {
     final world = _World()..group = _group();
@@ -623,12 +641,11 @@ void main() {
   testWidgets('an old notice with the switch off opens My family', (tester) async {
     final world = _World(on: false);
     for (final group in [false, true]) {
-      final page = (await tester.runAsync(
-          () => joinNoticePage(world.api, joinId: '11111111-1111-4111-8111-111111111111', group: group)))!;
+      final page = (await _driven(tester, joinNoticePage(world.api, joinId: '11111111-1111-4111-8111-111111111111', group: group)));
       await show(tester, Builder(key: UniqueKey(), builder: page));
       expect(find.byType(FamilyGroupScreen), findsOneWidget);
     }
-    final push = (await tester.runAsync(() => pushDestination(world.api, PushKind.familyJoin)))!;
+    final push = (await _driven(tester, pushDestination(world.api, PushKind.familyJoin)))!;
     await show(tester, Builder(key: UniqueKey(), builder: push));
     expect(find.byType(FamilyGroupScreen), findsOneWidget);
     await show(tester, NotificationInboxScreen(key: UniqueKey(), apiService: world.api));

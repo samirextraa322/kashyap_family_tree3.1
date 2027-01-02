@@ -473,9 +473,10 @@ void main() {
           w.key is ValueKey &&
           '${(w.key! as ValueKey).value}'.startsWith('day-span-'));
       if (on) {
-        // Yesterday to three days on, as far as this month reaches.
-        expect(lines.evaluate().length, inInclusiveRange(1, 5));
-        expect(says('आशा र दीपकको विवाह'), findsOneWidget);
+        // The named days only (yesterday, two and three days on), as far as
+        // this month reaches; today has no program of the reader's.
+        expect(lines.evaluate().length, inInclusiveRange(1, 3));
+        expect(says('आशा र दीपकको विवाह'), findsNothing);
       } else {
         expect(lines, findsNothing);
       }
