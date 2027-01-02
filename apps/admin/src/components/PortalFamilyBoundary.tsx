@@ -4,6 +4,7 @@ import React, { createContext, useContext, useEffect, useLayoutEffect, useRef, u
 import { Role } from '@kashyap/contracts';
 import { AuthContext, useAuth } from '../context/auth-context';
 import { apiFetch, configureFamilyScope } from '../lib/session';
+import { ErrorState } from './ui/ErrorState';
 import { administrableFamilies, localPortalRoles, portalBoundaryDecision, choosePortalFamily, isSystemPage, type PortalFamily } from '../lib/portal-family';
 
 interface Scope {
@@ -160,7 +161,9 @@ export function PortalFamilyBoundary({ children }: { children: React.ReactNode }
   if (!auth.user || ['/login', '/mfa'].includes(typeof window === 'undefined' ? '' : window.location.pathname)) return <>{children}</>;
   const decision = portalBoundaryDecision(activatedOwner === userId, Boolean(scope?.enabled), failed);
   if (decision === 'legacy') return <>{children}</>;
-  if (decision === 'unavailable') return <main className="p-6">Family not available. Please reload to try again.</main>;
+  if (decision === 'unavailable') return <main className="mx-auto w-full max-w-md p-4">
+    <ErrorState message="Family not available." onRetry={() => { setFailed(false); setRenewal(value => value + 1); }} />
+  </main>;
   if (decision === 'pending' || !scope) return <main className="p-6" aria-busy="true">Loading…</main>;
   if (!scope.enabled) return <>{children}</>;
   if (!scope.selected && !scope.system) {

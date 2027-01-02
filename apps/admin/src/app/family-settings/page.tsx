@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../context/auth-context';
 import { useAsk } from '../../components/confirm';
 import { ApiClient } from '../../lib/api-client';
@@ -12,6 +12,7 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
+  ErrorState,
   Field,
   FilePicker,
   Input,
@@ -25,6 +26,10 @@ export default function FamilySettings() {
   const { accessToken, familyAdmin, familyAccess } = useAuth();
   const ask = useAsk();
   const [name, setName] = useState('');
+  const [nepaliName, setNepaliName] = useState('');
+  const typedName = useRef(false);
+  const [unread, setUnread] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [picture, setPicture] = useState<string | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -34,13 +39,19 @@ export default function FamilySettings() {
   const id = familyAccess.localRights?.owner || familyAccess.localRights?.admin ? familyAdmin?.familyId : undefined;
 
   useEffect(() => () => { if (picture) URL.revokeObjectURL(picture); }, [picture]);
-  useEffect(() => { setName(familyAdmin?.name ?? ''); }, [familyAdmin?.name]);
+  useEffect(() => { typedName.current = false; setName(''); setNepaliName(''); }, [id]);
   useEffect(() => {
     if (!id || !accessToken) return;
     const controller = new AbortController();
     let objectUrl: string | null = null;
-    void ApiClient.json<{families: Array<{familyId:string;pictureUrl?:string|null}>}>('/families/mine', accessToken).then(async directory => {
-      const url = directory.families.find(f => f.familyId === id)?.pictureUrl;
+    setUnread(false);
+    void ApiClient.json<{families: Array<{familyId:string;nameEnglish?:string|null;nameNepali?:string|null;pictureUrl?:string|null}>}>('/families/mine', accessToken).then(async directory => {
+      const family = directory.families.find(f => f.familyId === id);
+      if (controller.signal.aborted) return;
+      // The box holds the stored English name and nothing else: a stand-in label would be saved as the name.
+      setNepaliName(family?.nameNepali ?? '');
+      if (!typedName.current) setName(family?.nameEnglish ?? '');
+      const url = family?.pictureUrl;
       if (!url) return;
       const response = await apiFetch(new URL(url, API).href, {headers:{Authorization:`Bearer ${accessToken}`}, cache:'no-store', signal:controller.signal});
       if (!response.ok) throw new Error();
@@ -49,13 +60,10 @@ export default function FamilySettings() {
       objectUrl = URL.createObjectURL(blob);
       setPicture(objectUrl);
     }).catch(() => {
-      if (!controller.signal.aborted) {
-        setIsError(true);
-        setMessage('The family picture is unavailable. Please try again.');
-      }
+      if (!controller.signal.aborted) setUnread(true);
     });
     return () => { controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl); };
-  }, [id, accessToken]);
+  }, [id, accessToken, attempt]);
   useEffect(() => {
     if (!file) { setPreview(null); return; }
     const url = URL.createObjectURL(file); setPreview(url);
@@ -129,19 +137,27 @@ export default function FamilySettings() {
         </Alert>
       )}
 
+      {unread && (
+        <ErrorState
+          title="Family details are not here"
+          message="The family’s name or picture could not be read."
+          onRetry={() => setAttempt(value => value + 1)}
+        />
+      )}
+
       <Card>
         <CardHeader>
           <CardTitle>Family name</CardTitle>
         </CardHeader>
         <CardContent>
           <form onSubmit={event => { event.preventDefault(); void save('name'); }} className="space-y-4">
-            <Field label="Family name" htmlFor="family-settings-name" hint="Up to 60 characters.">
+            <Field label="Family name" htmlFor="family-settings-name" hint={name || !nepaliName ? 'Up to 60 characters.' : `Up to 60 characters. Nepali name: ${nepaliName}`}>
               <Input
                 id="family-settings-name"
                 value={name}
                 maxLength={60}
                 disabled={busy}
-                onChange={event => setName(event.target.value)}
+                onChange={event => { typedName.current = true; setName(event.target.value); }}
               />
             </Field>
             <Button variant="primary" size="sm" disabled={busy} type="submit">
