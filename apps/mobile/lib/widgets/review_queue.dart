@@ -14,6 +14,7 @@ import '../screens/comment_cases_screen.dart';
 import '../screens/community/community_editors.dart';
 import '../screens/family_code_join/admin_join_review_screen.dart';
 import '../screens/new_family/distant_join_flows.dart';
+import '../screens/reported_thing_screen.dart';
 import '../theme/app_theme.dart';
 import 'look/look_parts.dart';
 import 'look/quiet_loading.dart';
@@ -286,12 +287,15 @@ class _ReviewSectionState extends State<ReviewSection>
     final decided = await Navigator.push<Object?>(
         context,
         MaterialPageRoute<Object?>(
-            builder: (_) => report.kind == 'COMMENT'
-                ? CommentCasesScreen(api: widget.api, postId: report.postId!)
-                : CommunityReportEvidenceScreen(
-                    api: widget.api,
-                    post: {'id': report.postId!},
-                    decide: true)));
+            builder: (_) => switch (report.kind) {
+                  'COMMENT' => CommentCasesScreen(
+                      api: widget.api, postId: report.postId!),
+                  'POST' => CommunityReportEvidenceScreen(
+                      api: widget.api,
+                      post: {'id': report.postId!},
+                      decide: true),
+                  _ => ReportedThingScreen(api: widget.api, report: report),
+                }));
     if (!mounted || !_current) return;
     final copy = context.launchText;
     final said = switch (decided) {
@@ -301,6 +305,7 @@ class _ReviewSectionState extends State<ReviewSection>
       'REJECTED' => copy(
           ne: 'पोस्ट लुकाइयो। रिपोर्ट बन्द भयो।',
           en: 'The post is hidden. The reports are closed.'),
+      final String done => reportedThingResult(context, report.kind, done),
       _ => null,
     };
     if (said != null) setState(() => _said = said);
@@ -308,8 +313,8 @@ class _ReviewSectionState extends State<ReviewSection>
     if (said != null) _showSaid();
   }
 
-  /// One row for a comment or a post, one card together for what is decided on
-  /// the website, and a line for what the server did not list yet.
+  /// One row for each reported thing, and a line for what the server did not
+  /// list yet.
   List<Widget> _reported(BuildContext context) {
     if (_reports.total == 0) return const [];
     final copy = context.launchText;
@@ -321,35 +326,6 @@ class _ReviewSectionState extends State<ReviewSection>
         if (!report.onPhone) report
     ];
     final unlisted = _reports.total - _reports.items.length;
-    String named(String kind, int n) {
-      final (one, many, ne) = switch (kind) {
-        'EVENT' => ('an event', 'events', 'कार्यक्रम'),
-        'EVENT_PHOTO' => (
-            'a photo of an event',
-            'photos of events',
-            'कार्यक्रमको फोटो'
-          ),
-        'CHAT_MESSAGE' => ('a chat message', 'chat messages', 'च्याटको सन्देश'),
-        _ => ('another item', 'other items', 'अन्य कुरा'),
-      };
-      return copy(
-          ne: n == 1 ? ne : '${number(n)} $ne',
-          en: n == 1 ? one : '$n $many');
-    }
-
-    final kinds = <String, int>{};
-    for (final report in website) {
-      kinds[report.kind] = (kinds[report.kind] ?? 0) + 1;
-    }
-    final names = [
-      for (final entry in kinds.entries) named(entry.key, entry.value)
-    ].join(', ');
-    // "More" only where something else in this list is not on the website.
-    final more = _reports.total +
-            _items.length +
-            _codeJoins.length +
-            _secondYes.length >
-        website.length;
     final n = website.length;
     return [
       const SizedBox(height: 12),
@@ -365,11 +341,16 @@ class _ReviewSectionState extends State<ReviewSection>
             child: ListTile(
               minTileHeight: 64,
               title: Text(
-                  report.kind == 'COMMENT'
-                      ? copy(
-                          ne: 'पोस्टमा गरिएको टिप्पणी',
-                          en: 'A comment on a post')
-                      : copy(ne: 'समुदायको पोस्ट', en: 'A community post'),
+                  switch (report.kind) {
+                    'COMMENT' => copy(
+                        ne: 'पोस्टमा गरिएको टिप्पणी', en: 'A comment on a post'),
+                    'EVENT' => copy(ne: 'कार्यक्रम', en: 'An event'),
+                    'EVENT_PHOTO' => copy(
+                        ne: 'कार्यक्रमको फोटो', en: 'A photo of an event'),
+                    'CHAT_MESSAGE' =>
+                      copy(ne: 'च्याटको सन्देश', en: 'A chat message'),
+                    _ => copy(ne: 'समुदायको पोस्ट', en: 'A community post'),
+                  },
                   style: theme.titleMedium),
               subtitle: Text(
                   [
@@ -386,6 +367,7 @@ class _ReviewSectionState extends State<ReviewSection>
             ),
           ),
         ],
+      // A kind this version of the app does not know.
       if (n > 0) ...[
         const SizedBox(height: 10),
         SoftCard(
@@ -395,8 +377,8 @@ class _ReviewSectionState extends State<ReviewSection>
             padding: const EdgeInsets.all(16),
             child: Text(
                 copy(
-                    ne: '${more ? 'अरू ' : ''}${number(n)} वटाको निर्णय एडमिन वेबसाइटमा हुन्छ: $names।',
-                    en: '$n ${more ? 'more' : n == 1 ? 'reported thing' : 'reported things'} ${n == 1 ? 'is' : 'are'} decided on the admin website: $names.'),
+                    ne: '${number(n)} वटाको निर्णय एडमिन वेबसाइटमा हुन्छ।',
+                    en: '$n reported ${n == 1 ? 'thing is' : 'things are'} decided on the admin website.'),
                 style: theme.bodyLarge),
           ),
         ),

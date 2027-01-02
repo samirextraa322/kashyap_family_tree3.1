@@ -48,6 +48,8 @@ class _World {
         'kind': kind,
         'id': id,
         'postId': post,
+        'reviewId': 'r-$id',
+        'eventId': kind == 'EVENT' ? id : null,
         'reportedAt': DateTime.now()
             .toUtc()
             .subtract(Duration(hours: hours))
@@ -245,8 +247,8 @@ Future<void> _walk(WidgetTester tester,
   await tap(find.byKey(const Key('home-to-review')));
   await show(find.byKey(const Key('review-title')), 0);
   await snap('list');
-  await show(find.byKey(const Key('review-report-website')), 1);
-  await snap('list-website');
+  await show(find.byKey(const Key('review-report-CHAT_MESSAGE-m1')), 1);
+  await snap('list-end');
 
   // The comment.
   await tap(find.byKey(const Key('review-report-COMMENT-c1')));

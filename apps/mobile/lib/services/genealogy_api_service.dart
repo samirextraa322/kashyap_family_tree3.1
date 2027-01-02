@@ -1941,6 +1941,23 @@ class GenealogyApiService {
     return original.bodyBytes;
   }
 
+  /// The file of a reported chat message, for the one who decides the report.
+  /// A photo's smaller copy may not be made yet (503): the photo itself then.
+  Future<Uint8List> downloadReportedAttachment(String reportId, String owner,
+      {bool photo = false}) async {
+    final path = '$baseUrl/chat/reports/${Uri.encodeComponent(reportId)}/attachment';
+    var response = await _send(
+        'GET', Uri.parse(photo ? '$path?variant=display' : path),
+        boundAccountId: owner);
+    if (photo && response.statusCode == 503) {
+      response = await _send('GET', Uri.parse(path), boundAccountId: owner);
+    }
+    if (response.statusCode != 200) {
+      throw ApiRequestException(response.statusCode, 'Attachment unavailable');
+    }
+    return response.bodyBytes;
+  }
+
   Future<http.Response> downloadChatAttachment(String conversationId,String messageId,String owner) async {
     final response=await _send('GET',Uri.parse('$baseUrl/chat/conversations/$conversationId/messages/$messageId/attachment'),boundAccountId:owner);
     if(response.statusCode!=200){throw Exception('Attachment unavailable (${response.statusCode})');}

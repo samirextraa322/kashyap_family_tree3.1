@@ -832,10 +832,14 @@ class CommunityReviewEditor extends StatefulWidget {
     this.escalate = false,
     this.decision,
     this.hidden = false,
+    this.sentence,
   });
 
   /// Chosen before this page was opened: one sentence says what it does.
   final String? decision;
+
+  /// That sentence, for a decision about something other than a post.
+  final String? sentence;
 
   /// Whether the post is hidden from the family now.
   final bool hidden;
@@ -882,7 +886,7 @@ class _CommunityReviewEditorState extends State<CommunityReviewEditor> {
           Text(widget.title),
           if (widget.decision != null) ...[
             const SizedBox(height: 12),
-            Text(widget.decision == 'REJECTED'
+            Text(widget.sentence ?? (widget.decision == 'REJECTED'
                 ? copy(
                     ne: 'यो पोस्ट लुकाइन्छ। लेख्ने व्यक्ति र व्यवस्थापकले मात्र देख्न सक्नुहुन्छ।',
                     en: 'The post is hidden. Only the person who wrote it and admins can still see it.')
@@ -892,7 +896,7 @@ class _CommunityReviewEditorState extends State<CommunityReviewEditor> {
                         en: 'The people it was written for see the post again, and the reports are closed.')
                     : copy(
                         ne: 'पोस्ट जस्ताको तस्तै रहन्छ, र रिपोर्ट बन्द हुन्छ।',
-                        en: 'The post stays, and the reports are closed.')),
+                        en: 'The post stays, and the reports are closed.'))),
             const SizedBox(height: 16),
           ],
           TextField(

@@ -26,7 +26,7 @@ GenealogyApiService apiFor({int status = 200, bool distant = true}) {
       case '/me/open-reports':
         return jsonResponse({'total': 5, 'items': [
           for (final kind in ['COMMENT','POST','EVENT','EVENT_PHOTO','CHAT_MESSAGE'])
-            {'kind': kind, 'id': kind, 'postId': 'post-1'}
+            {'kind': kind, 'id': kind, 'postId': 'post-1', 'reviewId': 'r', 'eventId': 'e'}
         ]}, status);
       case '/distant-join/second-yes':
         return jsonResponse([
@@ -146,11 +146,11 @@ void main() {
       await show(tester, ReviewSection(api:apiFor(),familyId:'fam-1'),language);
       expect(find.text(ne?'रिपोर्ट गरिएका':'Reported'),findsOneWidget);
       expect(find.text(ne?'हेर्न बाँकी (७)':'To review (7)'),findsOneWidget);
-      // One card for the three that the website decides, not a line each.
-      expect(find.textContaining(ne?'एडमिन वेबसाइट':'admin website'),findsOneWidget);
-      expect(find.text(ne
-          ? 'अरू ३ वटाको निर्णय एडमिन वेबसाइटमा हुन्छ: कार्यक्रम, कार्यक्रमको फोटो, च्याटको सन्देश।'
-          : '3 more are decided on the admin website: an event, a photo of an event, a chat message.'),findsOneWidget);
+      // All five are decided here (REPORTS-100).
+      expect(find.textContaining(ne?'एडमिन वेबसाइट':'admin website'),findsNothing);
+      for (final kind in ['COMMENT','POST','EVENT','EVENT_PHOTO','CHAT_MESSAGE']) {
+        expect(find.byKey(Key('review-report-$kind-$kind')),findsOneWidget);
+      }
       await tester.ensureVisible(find.text(ne?'पोस्टमा गरिएको टिप्पणी':'A comment on a post'));
       await tester.tap(find.text(ne?'पोस्टमा गरिएको टिप्पणी':'A comment on a post'));
       await tester.pumpAndSettle();
@@ -243,24 +243,17 @@ void main() {
       expect(server.postReads, 0);
     });
 
-    testWidgets('REPORTS-98 Home and the list count the same past 50 and with only website items ($language)', (tester) async {
-      final server = _Server()..only = 'CHAT_MESSAGE'..total = 63..listed = 50;
+    testWidgets('REPORTS-98 Home and the list count the same past 50 ($language)', (tester) async {
+      final server = _Server()..only = 'LATER_KIND'..total = 63..listed = 50;
       await show(tester, ReviewSection(api:server.api(),familyId:'fam-1'),language);
       expect(find.text(ne?'हेर्न बाँकी (६३)':'To review (63)'),findsOneWidget);
       // The other 13 are said too, so 50 and 13 make the number above.
       expect(find.textContaining(ne?'अरू १३ वटा':'13 more reported'),findsOneWidget);
-      expect(find.textContaining(ne?'अरू ५० वटाको':'50 more are decided'),findsOneWidget);
+      // A kind this app does not know is left to the website.
+      expect(find.textContaining(ne?'५० वटाको निर्णय':'50 reported things are decided'),findsOneWidget);
       final reports = await loadOpenReports(server.api());
       await show(tester, HomeToReviewCard(items: const [], reported: reports.total, onTap:(){}),language);
       expect(find.text(ne?'६३ हेर्न बाँकी':'63 to review'),findsOneWidget);
-    });
-
-    testWidgets('REPORTS-98 one website item alone ($language)', (tester) async {
-      final server = _Server()..only = 'EVENT'..total = 1..listed = 1;
-      await show(tester, ReviewSection(api:server.api(),familyId:'fam-1'),language);
-      expect(find.text(ne
-          ? '१ वटाको निर्णय एडमिन वेबसाइटमा हुन्छ: कार्यक्रम।'
-          : '1 reported thing is decided on the admin website: an event.'),findsOneWidget);
     });
   }
   test('REPORTS-94 old/error server preserves the optional count and family scope',() async {
