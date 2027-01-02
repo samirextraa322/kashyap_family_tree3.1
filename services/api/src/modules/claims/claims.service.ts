@@ -1,3 +1,4 @@
+import { reviewAnswerSummary, ReviewAnswerSummary } from '../../common/names/review-answer';
 import { profileAssetScopeSql } from '../../common/family/profile-asset-scope';
 import { accountPersonSql } from '../../common/family/request-place';
 import { familySqlScopeEnabled } from '../../common/family/request-place';
@@ -1262,7 +1263,7 @@ export class ClaimsService {
     });
   }
 
-  async getClaimById(claimId: string, actor?: AuthenticatedUser): Promise<ClaimDetailDto> {
+  async getClaimById(claimId: string, actor?: AuthenticatedUser): Promise<ClaimDetailDto & { alreadyAnswered?: ReviewAnswerSummary }> {
     const claim = await this.claimRepo.findById(claimId);
     if (!claim) {
       throw new NotFoundException('Claim not found');
@@ -1287,7 +1288,13 @@ export class ClaimsService {
       }
     }
 
-    return this.mapToDetailDto(claim, undefined, actor);
+    const detail = await this.mapToDetailDto(claim, undefined, actor);
+    const decision = claim.tier2_decision || claim.tier1_decision;
+    const answer = decision === 'APPROVED' || decision === 'VOUCHED' ? 'YES'
+      : decision === 'REJECTED' ? 'NO' : claim.status === 'CORRECTION_REQUESTED' ? 'ASK' : undefined;
+    const alreadyAnswered = actor && actor.id !== claim.claimant_user_id
+      ? await reviewAnswerSummary(this.db, actor.id, claim.tier2_reviewed_by || claim.tier1_reviewed_by, answer) : undefined;
+    return { ...detail, ...(alreadyAnswered ? { alreadyAnswered } : {}) };
   }
 
   /** Account-owned history, independent of any reviewer role or branch filter.

@@ -319,3 +319,17 @@ String reviewRefusal(Object error, {required bool nepali}) {
     _ => friendlyError(error, nepali: nepali),
   };
 }
+
+/// The server supplies this only after detail and name visibility checks.
+String? alreadyAnsweredText(Map? summary, {required bool nepali}) {
+  if (summary == null || summary['name'] is! Map) return null;
+  final names = summary['name'] as Map;
+  final name = (nepali ? names['ne'] ?? names['en'] : names['en'] ?? names['ne']);
+  if (name is! String || name.isEmpty) return null;
+  return switch (summary['answer']) {
+    'YES' => nepali ? '$nameले पहिले नै ‘हो’ भन्नुभएको छ।' : '$name already said yes.',
+    'NO' => nepali ? '$nameले पहिले नै ‘होइन’ भन्नुभएको छ।' : '$name already said no.',
+    'ASK' => nepali ? '$nameले थप कुरा सोध्नुभएको छ।' : '$name already asked for more.',
+    _ => null,
+  };
+}

@@ -1,3 +1,4 @@
+import 'package:kashyap_mobile/widgets/review_queue.dart';
 import 'dart:convert';
 import 'dart:async';
 
@@ -78,6 +79,7 @@ class _FakeBackend {
   Completer<http.Response>? reviewGate;
   bool failReviews = false;
   bool testCodeJoins = false;
+  int? reports94Status;
 
   GenealogyApiService api() {
     final svc = _NoSocketApi(
@@ -91,6 +93,15 @@ class _FakeBackend {
 
   Future<http.Response> _handle(http.Request req) async {
     final path = req.url.path;
+    if (reports94Status != null) {
+      if (path == '/capabilities') return jsonResponse({'familyDistantJoin':true});
+      if (path == '/me/open-reports') return jsonResponse({'total':5,'items':[
+        {'kind':'COMMENT','id':'comment','postId':'post-1'}
+      ]}, reports94Status!);
+      if (path == '/distant-join/second-yes') return jsonResponse([
+        {'id':'d1','familyId':'fam-1','targetPersonId':'p1','inviterUserId':'other'}
+      ]);
+    }
     if (path == '/capabilities' && testCodeJoins) {
       return jsonResponse({'familyCodeJoin': true});
     }
@@ -605,6 +616,32 @@ void main() {
           await tester.pumpAndSettle();
         });
       }
+    }
+  }
+
+  for (final language in ['en','ne']) {
+    for (final status in [200,404,500]) {
+      testWidgets('REPORTS-94 actual Home and queue agree ($language $status)', (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(320,640);
+        addTearDown(tester.view.reset);
+        final backend=_FakeBackend()..reports94Status=status;
+        final api=backend.api();
+        addTearDown(api.dispose);
+        final total=status==200?8:3;
+        final digits=language=='ne'?(total==8?'८':'३'):'$total';
+        await tester.pumpWidget(_wrap(PersonSearchScreen(apiService:api,now:()=>_now),
+          lang:language,width:320,textScale:2));
+        await tester.pumpAndSettle();
+        expect(find.text(language=='ne'?'$digits हेर्न बाँकी':'$total to review'),findsOneWidget);
+        expect(tester.takeException(),isNull);
+        await tester.pumpWidget(_wrap(Scaffold(body:SingleChildScrollView(
+          child:ReviewSection(api:api,familyId:'fam-1'))),lang:language,width:320,textScale:2));
+        await tester.pumpAndSettle();
+        expect(find.text(language=='ne'?'हेर्न बाँकी ($digits)':'To review ($total)'),findsOneWidget);
+        expect(find.text(language=='ne'?'रिपोर्ट गरिएका':'Reported'),status==200?findsOneWidget:findsNothing);
+        expect(tester.takeException(),isNull);
+      });
     }
   }
 

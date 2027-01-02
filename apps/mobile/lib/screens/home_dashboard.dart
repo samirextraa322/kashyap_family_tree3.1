@@ -1,3 +1,4 @@
+import '../services/open_reports.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -155,6 +156,7 @@ class _HomeDashboardState extends State<HomeDashboard>
   Family? _activeFamily;
   List<ReviewItem> _reviewItems = const [];
   int _codeJoinCount = 0;
+  int _reportedCount = 0, _distantReviewCount = 0;
   String? _reviewFailedFamily;
   int _reviewRequest = 0;
   String? _reviewFamilyId;
@@ -334,6 +336,7 @@ class _HomeDashboardState extends State<HomeDashboard>
         _activeFamily = null;
         _reviewItems = const [];
         _codeJoinCount = 0;
+        _reportedCount = _distantReviewCount = 0;
         _reviewFamilyId = null;
         _reviewFailedFamily = null;
         _alertsOn = false;
@@ -679,12 +682,13 @@ class _HomeDashboardState extends State<HomeDashboard>
           if (_current) unawaited(_loadReviewCount(active!.id));
         });
       } else if (_reviewItems.isNotEmpty ||
-          _codeJoinCount > 0 ||
+          _codeJoinCount > 0 || _reportedCount > 0 || _distantReviewCount > 0 ||
           _reviewFamilyId != null ||
           _reviewFailedFamily != null) {
         setState(() {
           _reviewItems = const [];
           _codeJoinCount = 0;
+        _reportedCount = _distantReviewCount = 0;
           _reviewFamilyId = null;
           _reviewFailedFamily = null;
         });
@@ -704,7 +708,10 @@ class _HomeDashboardState extends State<HomeDashboard>
         return requests.where((item) => item.status.isWaiting).length;
       }();
       unawaited(joins.then<void>((_) {}, onError: (Object _) {}));
+      final extras = (loadOpenReports(widget.api),
+          loadReviewSecondYes(widget.api, familyId)).wait;
       final items = await loadReviewQueue(widget.api, familyId);
+      final (reports, distant) = await extras;
       final waiting = await joins;
       if (!_current || request != _reviewRequest ||
           _activeFamily?.id != familyId || !_isFamilyAdmin(_activeFamily)) {
@@ -714,6 +721,8 @@ class _HomeDashboardState extends State<HomeDashboard>
         _reviewFailedFamily = null;
         _reviewItems = items;
         _codeJoinCount = waiting;
+        _reportedCount = reports.total;
+        _distantReviewCount = distant.length;
         _reviewFamilyId = familyId;
       });
     } catch (_) {
@@ -1416,12 +1425,15 @@ class _HomeDashboardState extends State<HomeDashboard>
       // Approved Home order:
       // 1. To review (admins only, when something is waiting)
       if (_isFamilyAdmin(_activeFamily) &&
-          (_reviewItems.isNotEmpty || _codeJoinCount > 0)) {
+          (_reviewItems.isNotEmpty || _codeJoinCount > 0 ||
+              _reportedCount > 0 || _distantReviewCount > 0)) {
         topBlocks.add(Padding(
           padding: const EdgeInsets.only(bottom: 10),
           child: HomeToReviewCard(
             items: _reviewItems,
             codeJoins: _codeJoinCount,
+            reported: _reportedCount,
+            distantRelatives: _distantReviewCount,
             onTap: _openToReview,
           ),
         ));

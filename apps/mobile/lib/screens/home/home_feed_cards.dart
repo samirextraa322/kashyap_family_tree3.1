@@ -1,3 +1,4 @@
+import '../../services/open_reports.dart';
 
 import 'package:flutter/material.dart';
 
@@ -1477,6 +1478,8 @@ class HomeToReviewCard extends StatelessWidget {
     required this.items,
     required this.onTap,
     this.codeJoins = 0,
+    this.distantRelatives = 0,
+    this.reported = 0,
   });
 
   final List<ReviewItem> items;
@@ -1484,18 +1487,22 @@ class HomeToReviewCard extends StatelessWidget {
 
   /// People waiting after using a family code.
   final int codeJoins;
+  final int distantRelatives, reported;
 
   @override
   Widget build(BuildContext context) {
-    if (items.isEmpty && codeJoins == 0) return const SizedBox.shrink();
+    if (items.isEmpty && codeJoins == 0 && distantRelatives == 0 && reported == 0) return const SizedBox.shrink();
     final copy = context.launchText;
     final theme = Theme.of(context);
     final colors = context.colors;
-    final total = items.length + codeJoins;
+    final total = reviewWaitingCount(items.length, codeJoins, distantRelatives, reported);
     final claims =
-        items.where((item) => item.isClaim).length + codeJoins;
-    final changes = total - claims;
+        items.where((item) => item.isClaim).length + codeJoins + distantRelatives;
+    final changes = items.length + codeJoins + distantRelatives - claims;
     final parts = <String>[
+      if (reported > 0)
+        copy(ne: '${friendlyNumber(reported, nepali: true)} रिपोर्ट गरिएका',
+            en: '$reported reported'),
       if (claims > 0)
         copy(
           ne: '${friendlyNumber(claims, nepali: true)} जोडिने अनुरोध',

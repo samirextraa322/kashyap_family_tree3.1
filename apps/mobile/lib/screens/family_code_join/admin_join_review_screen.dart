@@ -1,3 +1,4 @@
+import '../../services/review_queue.dart' show alreadyAnsweredText;
 import 'package:flutter/material.dart';
 
 import '../../localization/launch_copy.dart';
@@ -526,7 +527,8 @@ class _AdminJoinReviewScreenState extends State<AdminJoinReviewScreen> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Text(
-                            req.status == FamilyCodeJoinStatus.declined
+                            alreadyAnsweredText(req.alreadyAnswered, nepali: context.usesNepali) ??
+                            (req.status == FamilyCodeJoinStatus.declined
                                 ? copy(
                                     ne: 'यो अनुरोध अस्वीकार गरिएको छ।',
                                     en: 'This request was declined.',
@@ -534,7 +536,7 @@ class _AdminJoinReviewScreenState extends State<AdminJoinReviewScreen> {
                                 : copy(
                                     ne: 'यो अनुरोधको जवाफ पहिले नै दिइसकिएको छ।',
                                     en: 'This request has already been answered.',
-                                  ),
+                                  )),
                             textAlign: TextAlign.center,
                             style: theme.textTheme.titleMedium,
                           ),

@@ -1,3 +1,4 @@
+import { reviewAnswerSummary, ReviewAnswerSummary } from '../../common/names/review-answer';
 import { codeIssuerOwnsPersonSql } from '../../database/repositories/family-code-waiting';
 import { saveJoinProfile, applyRequestJoinProfile } from '../../database/repositories/join-profile';
 import { familySqlScopeEnabled, setRequestPlace } from '../../common/family/request-place';
@@ -1007,7 +1008,7 @@ export class FamilyCodeJoinService {
     });
   }
 
-  async adminDetail(actor: AuthenticatedUser, rawRequestId: string): Promise<FamilyCodeJoinRequestDto> {
+  async adminDetail(actor: AuthenticatedUser, rawRequestId: string): Promise<FamilyCodeJoinRequestDto & { alreadyAnswered?: ReviewAnswerSummary }> {
     const requestId = uuid(rawRequestId, 'requestId').toLowerCase();
     return this.db.transaction(async (tx) => {
       await assertAccountActive(tx, actor.id);
@@ -1022,7 +1023,10 @@ export class FamilyCodeJoinService {
         excludeAccountId: row.account_id,
       });
       if (!allowed && !(row.first_approval_by && (await childConfirmers(tx, row, row.first_approval_target_person_id ?? row.target_person_id)).includes(actor.id))) throw requestNotFound();
-      return this.loadRequestDto(tx, row.id, actor.id);
+      const detail = await this.loadRequestDto(tx, row.id, actor.id);
+      const answer = row.status === 'APPROVED' ? 'YES' : row.status === 'DECLINED' ? 'NO' : undefined;
+      const alreadyAnswered = await reviewAnswerSummary(this.db, actor.id, row.decided_by, answer, tx);
+      return { ...detail, ...(alreadyAnswered ? { alreadyAnswered } : {}) };
     });
   }
 

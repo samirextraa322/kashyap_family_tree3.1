@@ -315,6 +315,7 @@ class FamilyCodeJoinRequest {
     this.placedPersonId,
     this.placedByOtherPlace = false,
     this.decisionReason,
+    this.alreadyAnswered,
     this.undoUntil,
     required this.createdAt,
     this.decidedAt,
@@ -348,6 +349,7 @@ class FamilyCodeJoinRequest {
   final String? placedPersonId;
   final bool placedByOtherPlace;
   final String? decisionReason;
+  final Map? alreadyAnswered;
   final String? undoUntil;
   final String createdAt;
   final String? decidedAt;
@@ -431,6 +433,7 @@ class FamilyCodeJoinRequest {
         placedPersonId: json['placedPersonId'] as String?,
         placedByOtherPlace: json['placedByOtherPlace'] == true,
         decisionReason: json['decisionReason'] as String?,
+        alreadyAnswered: json['alreadyAnswered'] is Map ? json['alreadyAnswered'] as Map : null,
         undoUntil: json['undoUntil'] as String?,
         createdAt: '${json['createdAt'] ?? ''}',
         decidedAt: json['decidedAt'] as String?,

@@ -1,3 +1,4 @@
+import { reviewAnswerSummary, ReviewAnswerSummary } from '../../common/names/review-answer';
 import { accountPersonSql } from '../../common/family/request-place';
 import { asBranchReviewer, branchHidden, namesHidden, type BranchReviewer } from '../../database/repositories/branch-wall';
 import { assertSomebodyCanDecide } from '../../database/repositories/addition-reviewers';
@@ -1064,7 +1065,7 @@ export class ChangeRequestsService {
       return { status: 'APPROVED', gcr: updated };
   }
 
-  async getRequestById(id: string, actor?: AuthenticatedUser): Promise<ChangeRequestDetailDto> {
+  async getRequestById(id: string, actor?: AuthenticatedUser): Promise<ChangeRequestDetailDto & { alreadyAnswered?: ReviewAnswerSummary }> {
     if (!actor) throw new UnauthorizedException('Authentication required');
     const res = isUuid(id)
       ? await this.db.query<ChangeRequestRecord>('SELECT * FROM genealogy_change_requests WHERE id = $1', [id])
@@ -1096,7 +1097,11 @@ export class ChangeRequestsService {
     if (impact?.proposedRelationship) {
       impact.relationshipPreview = await this.readRelationshipPreview(detail, actor);
     }
-    return detail;
+    const answer = req.status === 'APPROVED' ? 'YES' : req.status === 'REJECTED' ? 'NO'
+      : req.status === 'CORRECTION_REQUESTED' ? 'ASK' : undefined;
+    const alreadyAnswered = req.requester_user_id !== actor.id
+      ? await reviewAnswerSummary(this.db, actor.id, req.reviewed_by, answer) : undefined;
+    return { ...detail, ...(alreadyAnswered ? { alreadyAnswered } : {}) };
   }
 
   private async readRelationshipPreview(detail: ChangeRequestDetailDto, actor: AuthenticatedUser) {

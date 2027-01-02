@@ -1,3 +1,6 @@
+import '../services/open_reports.dart';
+import '../screens/comment_cases_screen.dart';
+import '../screens/community/community_editors.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -43,6 +46,7 @@ class _ReviewSectionState extends State<ReviewSection>
 
   /// Answers whose outcome could not be read back yet.
   final Map<String, ReviewAnswer> _unsure = {};
+  OpenReports _reports = const OpenReports();
   String? _said, _loadProblem;
 
   /// The card [_said] is about, while that card is still there.
@@ -72,6 +76,7 @@ class _ReviewSectionState extends State<ReviewSection>
   void _changed() {
     if (mounted && !_current) {
       setState(() {
+        _reports = const OpenReports();
         _items = const [];
         _secondYes = const [];
         _codeJoins = const [];
@@ -83,26 +88,16 @@ class _ReviewSectionState extends State<ReviewSection>
     }
   }
 
-  Future<List<DistantJoinRequestItem>> _loadSecondYes() async {
-    try {
-      final caps = await widget.api.capabilities();
-      return caps.familyDistantJoin
-          ? await loadPendingSecondYes(widget.api)
-          : const [];
-    } catch (_) {
-      return const [];
-    }
-  }
-
   Future<void> _load() async {
     if (!_current) return;
     try {
       // All at once: one after the other left the page without its cards for
       // several seconds.
-      // Only the queue itself can fail; the other four answer with nothing.
+      // Only the queue itself can fail; the optional lists answer with nothing.
       final joins = loadWaitingCodeJoins(widget.api, widget.familyId);
       final asked = (
-        _loadSecondYes(),
+        loadReviewSecondYes(widget.api, widget.familyId),
+        loadOpenReports(widget.api),
         joins,
         loadAloneDecisions(widget.api, widget.familyId),
         loadRefusedCodeJoins(widget.api, widget.familyId),
@@ -112,12 +107,13 @@ class _ReviewSectionState extends State<ReviewSection>
         if (_current && found.isNotEmpty) setState(() => _codeJoins = found);
       }));
       final items = await loadReviewQueue(widget.api, widget.familyId);
-      final (secondYes, codeJoins, decided, refused) = await asked;
+      final (secondYes, reports, codeJoins, decided, refused) = await asked;
       if (!_current) return;
       setState(() {
         _decided = decided;
         _items = items;
         _secondYes = secondYes;
+        _reports = reports;
         _codeJoins = codeJoins;
         _refused = refused;
         _loadProblem = null;
@@ -209,10 +205,12 @@ class _ReviewSectionState extends State<ReviewSection>
   Future<void> _check(ReviewItem item, ReviewAnswer answer,
       [Object? failure]) async {
     ReviewOutcome outcome;
+    Map? answered;
     try {
       final now = await widget.api.requestJson(item.detailPath,
           boundAccountId: widget.api.chatAccountId);
       outcome = item.outcome(now as Map, answer, widget.api.chatAccountId);
+      if (now['alreadyAnswered'] is Map) answered = now['alreadyAnswered'] as Map;
     } on ApiRequestException catch (error) {
       if (!mounted || !_current) return;
       if (error.statusCode == 404 || error.statusCode == 403) {
@@ -233,7 +231,7 @@ class _ReviewSectionState extends State<ReviewSection>
       _saidFor = item.key;
       _said = switch (outcome) {
         ReviewOutcome.done => _done(item, answer),
-        ReviewOutcome.quicker => copy(
+        ReviewOutcome.quicker => alreadyAnsweredText(answered, nepali: context.usesNepali) ?? copy(
             ne: 'यसमा अघि नै निर्णय भइसक्यो वा फिर्ता लिइयो। तपाईंले केही गर्नु पर्दैन।',
             en: 'This has already been decided or taken back. You do not need to do anything.'),
         ReviewOutcome.notSent => [
@@ -280,6 +278,28 @@ class _ReviewSectionState extends State<ReviewSection>
       ReviewAnswer.yes =>
         copy(ne: 'वंशवृक्षमा मिलाइयो।', en: 'The tree is updated.'),
     };
+  }
+
+  String _reportWords(BuildContext context, OpenReport report) {
+    final copy = context.launchText;
+    return switch (report.kind) {
+      'COMMENT' => copy(ne: 'पोस्टमा गरिएको टिप्पणी', en: 'A comment on a post'),
+      'POST' => copy(ne: 'समुदायको पोस्ट', en: 'A community post'),
+      'EVENT' => copy(ne: 'कार्यक्रम', en: 'An event'),
+      'EVENT_PHOTO' => copy(ne: 'कार्यक्रमको फोटो', en: 'A photo of an event'),
+      'CHAT_MESSAGE' => copy(ne: 'च्याटको सन्देश', en: 'A chat message'),
+      _ => copy(ne: 'रिपोर्ट गरिएको कुरा', en: 'A reported item'),
+    };
+  }
+
+  Future<void> _openReport(OpenReport report) async {
+    if (!_current || !report.onPhone) return;
+    await Navigator.push(context, MaterialPageRoute<void>(builder: (_) =>
+        report.kind == 'COMMENT'
+            ? CommentCasesScreen(api: widget.api, postId: report.postId!)
+            : CommunityReportEvidenceScreen(api: widget.api,
+                post: {'id': report.postId!})));
+    if (_current) await _load();
   }
 
   Future<void> _openJoin(FamilyCodeJoinRequest join) async {
@@ -432,6 +452,7 @@ class _ReviewSectionState extends State<ReviewSection>
     super.build(context);
     if (!_current ||
         (_items.isEmpty &&
+            _reports.total == 0 &&
             _secondYes.isEmpty &&
             _codeJoins.isEmpty &&
             _refused.isEmpty &&
@@ -443,7 +464,8 @@ class _ReviewSectionState extends State<ReviewSection>
     final copy = context.launchText;
     final theme = Theme.of(context).textTheme;
     // The same people the card on Home counts.
-    final waiting = _items.length + _codeJoins.length;
+    final waiting = reviewWaitingCount(_items.length, _codeJoins.length,
+        _secondYes.length, _reports.total);
     final count = localDigits('$waiting', nepali: context.usesNepali);
     // One card for each person, their latest refusal. While they are asking
     // again it cannot be undone, so the new request says it instead.
@@ -468,6 +490,21 @@ class _ReviewSectionState extends State<ReviewSection>
           if (_said != null && !_items.any((i) => i.key == _saidFor)) ...[
             const SizedBox(height: 8),
             KeyedSubtree(key: _saidPlace, child: _saidLine(theme)),
+          ],
+          if (_reports.items.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(copy(ne: 'रिपोर्ट गरिएका', en: 'Reported'), style: theme.titleMedium),
+            for (final report in _reports.items)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: report.onPhone
+                    ? TextButton(
+                        onPressed: () => _openReport(report),
+                        child: Align(alignment: AlignmentDirectional.centerStart,
+                            child: Text(_reportWords(context, report))),
+                      )
+                    : Text('${_reportWords(context, report)} · ${copy(ne: 'यसको निर्णय एडमिन वेबसाइटमा हुन्छ।', en: 'This is decided on the admin website.')}'),
+              ),
           ],
           if (_loadProblem != null) ...[
             const SizedBox(height: 8),
