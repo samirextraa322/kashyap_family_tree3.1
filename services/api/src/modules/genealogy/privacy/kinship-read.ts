@@ -17,15 +17,7 @@ export abstract class KinshipReadPort {
   abstract distance(viewerPersonId: string | undefined, targetPersonId: string, maxDistance: number, client?: PoolClient): Promise<number | null>;
 }
 
-const EDGE_PREDICATE_SQL = `
-  edges(a, b) AS (
-    SELECT parent_id, child_id FROM parent_links WHERE confidence = 'VERIFIED' AND parent_type IN ('BIOLOGICAL','ADOPTIVE')
-    UNION ALL SELECT child_id, parent_id FROM parent_links WHERE confidence = 'VERIFIED' AND parent_type IN ('BIOLOGICAL','ADOPTIVE')
-    UNION ALL SELECT person_id, spouse_id FROM spouse_links WHERE confidence = 'VERIFIED' AND (status IS NULL OR status <> 'CANCELLED')
-    UNION ALL SELECT spouse_id, person_id FROM spouse_links WHERE confidence = 'VERIFIED' AND (status IS NULL OR status <> 'CANCELLED')
-  )`;
-
-/** The same verified edge definition with the step kind from a to b (KIN-04). Keep in step with EDGE_PREDICATE_SQL. */
+/** The same verified edge definition with the step kind from a to b (KIN-04). Keep in step with the distance walk below. */
 export const TYPED_EDGE_PREDICATE_SQL = `
   edges(a, b, kind) AS (
     SELECT parent_id, child_id, 'child' FROM parent_links WHERE confidence = 'VERIFIED' AND parent_type IN ('BIOLOGICAL','ADOPTIVE')
@@ -42,13 +34,22 @@ export class LiveKinshipReadService extends KinshipReadPort {
   async distancesFrom(viewerPersonId: string | undefined, maxDistance: number, client?: PoolClient): Promise<ReadonlyMap<string, number>> {
     if (!viewerPersonId || !Number.isInteger(maxDistance) || maxDistance < 0) return new Map();
     const res = await this.db.query<{ id: string; depth: number }>(
-      `WITH RECURSIVE ${EDGE_PREDICATE_SQL},
+      `WITH RECURSIVE
        walk(id, depth) AS (
          SELECT p.id, 0 FROM persons p WHERE p.id = $1 AND p.is_archived = FALSE
          UNION
          SELECT e.b, w.depth + 1 FROM walk w
-           JOIN edges e ON e.a = w.id
-           JOIN persons p ON p.id = e.b AND p.is_archived = FALSE
+           CROSS JOIN LATERAL (
+             SELECT child_id AS b FROM (SELECT child_id FROM parent_links WHERE parent_id = w.id
+               AND confidence = 'VERIFIED' AND parent_type IN ('BIOLOGICAL','ADOPTIVE') OFFSET 0) children
+             UNION ALL SELECT parent_id FROM (SELECT parent_id FROM parent_links WHERE child_id = w.id
+               AND confidence = 'VERIFIED' AND parent_type IN ('BIOLOGICAL','ADOPTIVE') OFFSET 0) parents
+             UNION ALL SELECT spouse_id FROM (SELECT spouse_id FROM spouse_links WHERE person_id = w.id
+               AND confidence = 'VERIFIED' AND (status IS NULL OR status <> 'CANCELLED') OFFSET 0) spouses
+             UNION ALL SELECT person_id FROM (SELECT person_id FROM spouse_links WHERE spouse_id = w.id
+               AND confidence = 'VERIFIED' AND (status IS NULL OR status <> 'CANCELLED') OFFSET 0) partners
+           ) e
+           CROSS JOIN LATERAL (SELECT id FROM persons WHERE id = e.b AND is_archived = FALSE OFFSET 0) p
           WHERE w.depth < $2
        )
        SELECT id, MIN(depth)::int AS depth FROM walk GROUP BY id ORDER BY MIN(depth), id LIMIT $3`,

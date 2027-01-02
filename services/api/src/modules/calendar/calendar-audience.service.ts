@@ -167,8 +167,8 @@ export class CalendarAudienceService {
    const walked:unknown[]=[root.id,policy.maxPersons+1];
    nodes=(await tx.query(`WITH RECURSIVE walk(id) AS (
     SELECT p.id FROM persons p WHERE p.id=$1 AND ${visible()}
-    UNION SELECT p.id FROM walk w JOIN parent_links l ON l.parent_id=w.id AND l.confidence='VERIFIED' AND l.parent_type IN ('BIOLOGICAL','ADOPTIVE')
-     JOIN persons p ON p.id=l.child_id WHERE ${visible()})
+    UNION SELECT p.id FROM walk w CROSS JOIN LATERAL (SELECT child_id FROM parent_links WHERE parent_id=w.id AND confidence='VERIFIED' AND parent_type IN ('BIOLOGICAL','ADOPTIVE') OFFSET 0) l
+     CROSS JOIN LATERAL (SELECT * FROM persons p WHERE p.id=l.child_id AND ${visible()} OFFSET 0) p)
     SELECT p.id,p.version,p.branch_id,p.generation,p.profile_visibility,p.is_minor_protected,p.is_archived FROM walk w JOIN persons p ON p.id=w.id WHERE ${organizerSeesSql(viewer,walked)} LIMIT $2`,walked)).rows;
    nodes=this.listed(nodes,viewer);
    if(nodes.length>policy.maxPersons)throw new BadRequestException(`Selection exceeds ${policy.maxPersons} visible Persons; select a narrower audience`);

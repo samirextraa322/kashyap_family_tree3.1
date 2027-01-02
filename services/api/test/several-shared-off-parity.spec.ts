@@ -11,7 +11,7 @@ function load(file: string, before: boolean, overrides: Record<string, unknown> 
   const exports: Record<string, unknown> = {};
   runInNewContext(transpileModule(source, { compilerOptions: {
     module: ModuleKind.CommonJS, target: ScriptTarget.ES2022, experimentalDecorators: true,
-  } }).outputText, { exports, Buffer, Map, Set, Date, process, setInterval, clearInterval,
+  } }).outputText + (file.endsWith('family-circles.service.ts') ? '\nexports.stat122Around = aroundPersonSql;' : ''), { exports, Buffer, Map, Set, Date, process, setInterval, clearInterval,
     require: (name: string) => overrides[name] ?? require(name.startsWith('.') ? resolve(dirname(original), name) : name),
   });
   return exports;
@@ -26,7 +26,7 @@ async function compare(run: (before: boolean, query: Query) => Promise<unknown>)
   const old = await runFamilyRequest(() => run(true, spies[0]));
   const current = await runFamilyRequest(() => run(false, spies[1]));
   expect(current).toEqual(old);
-  expect(spies[1].mock.calls).toEqual(spies[0].mock.calls);
+  expect(spies[1].mock.calls.map(call => [stat122Sql(call[0]), ...call.slice(1)])).toEqual(spies[0].mock.calls);
   expect(spies[0]).toHaveBeenCalled();
 }
 const circleFile = 'modules/genealogy/privacy/family-circles.service.ts';
@@ -34,6 +34,25 @@ const wallFile = 'database/repositories/branch-wall.ts';
 const linkFile = 'modules/genealogy/link.service.ts';
 const inboxFile = 'modules/notifications/notification-inbox.service.ts';
 const noticeFile = 'modules/community/community-notice-eligibility.ts';
+
+// STAT-122 deliberately replaces these two walks with fenced endpoint probes. Keep the
+// surrounding switch-off SQL/parameters exact. Real old/new row parity lives in stat-122.integration.spec.ts.
+let stat122Replacements: [string, string][] | undefined;
+function stat122Sql(sql: string): string {
+  if (!stat122Replacements) {
+    const around = (before: boolean) => (load(circleFile, before).stat122Around as () => string)();
+    const membership = (before: boolean) => {
+      const text = (load(wallFile, before).branchMembershipCtes as (families: string) => string)('');
+      return text.slice(text.indexOf('bdown(branch_id'));
+    };
+    stat122Replacements = [[around(false), around(true)], [membership(false), membership(true)]];
+  }
+  for (const [current, before] of stat122Replacements) {
+    sql = sql.replaceAll(current, before).replaceAll(current.replaceAll("'", "''"), before.replaceAll("'", "''"));
+  }
+  return sql;
+}
+
 
 describe('R13 shared services: switch-off parity with 868ba6ed', () => {
   beforeEach(() => expect(familySqlScopeEnabled()).toBe(false));
@@ -106,7 +125,7 @@ describe('R13 shared services: switch-off parity with 868ba6ed', () => {
       // PARENTS-92 added one key on purpose: the other parent of a child is hidden like any named person.
       const now = (current[name] as (...args: string[]) => string)(...args);
       if (name === 'hiddenChangeSql') expect(now).toContain("'secondParentPersonId'");
-      expect(now.replace(/,\s*'secondParentPersonId'/g, '')).toBe((before[name] as (...args: string[]) => string)(...args));
+      expect(stat122Sql(now).replace(/,\s*'secondParentPersonId'/g, '')).toBe((before[name] as (...args: string[]) => string)(...args));
     }
   });
   it.each([false, true])('branchHidden private=%s: SQL, parameters and returned hidden sets', async walled => {

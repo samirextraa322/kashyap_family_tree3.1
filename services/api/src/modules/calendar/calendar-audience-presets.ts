@@ -289,13 +289,11 @@ export async function resolveDefaultFamilySubgraph(params: {
            UNION
            SELECT l.child_id, w.depth + 1
            FROM walk w
-           JOIN parent_links l
-             ON l.parent_id = w.id
-            AND l.confidence = 'VERIFIED'
-            AND l.parent_type IN ('BIOLOGICAL', 'ADOPTIVE')
-           JOIN persons p
-             ON p.id = l.child_id
-            AND ${visibleSql}
+           CROSS JOIN LATERAL (SELECT child_id FROM parent_links
+             WHERE parent_id = w.id AND confidence = 'VERIFIED'
+               AND parent_type IN ('BIOLOGICAL', 'ADOPTIVE') OFFSET 0) l
+           CROSS JOIN LATERAL (SELECT * FROM persons p
+             WHERE p.id = l.child_id AND ${visibleSql} OFFSET 0) p
            WHERE w.depth < ${MAX_DESCENDANT_DEPTH}
          )
          SELECT DISTINCT p.id, p.version, p.branch_id, p.generation, p.profile_visibility, p.is_minor_protected, p.is_archived, p.claimed_user_id

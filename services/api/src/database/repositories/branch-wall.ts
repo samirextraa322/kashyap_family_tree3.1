@@ -30,6 +30,7 @@ const STANDING = (s: string) => `(${s}.status IS NULL OR ${s}.status IN ('CURREN
 /**
  * CTEs for `WITH RECURSIVE`: broots, bdown and bmembers(branch_id, person_id, sure, private) of the families that
  * `families` selects. `sure`: by verified links only.
+ * Endpoint/person probes are fenced; the PK checks deliberately add no archive or visibility filter.
  */
 export const branchMembershipCtes = (families: string): string => `
   broots AS (
@@ -39,8 +40,9 @@ export const branchMembershipCtes = (families: string): string => `
   bdown(branch_id, person_id, sure, private) AS (
     SELECT branch_id, person_id, TRUE, is_private FROM broots
     UNION
-    SELECT d.branch_id, l.child_id, d.sure AND ${SURE_PARENT('l')}, d.private
-      FROM bdown d JOIN parent_links l ON l.parent_id = d.person_id
+    SELECT d.branch_id, p.id, d.sure AND ${SURE_PARENT('l')}, d.private
+      FROM bdown d CROSS JOIN LATERAL (SELECT * FROM parent_links WHERE parent_id = d.person_id OFFSET 0) l
+        CROSS JOIN LATERAL (SELECT id FROM persons WHERE id = l.child_id OFFSET 0) p
      WHERE NOT EXISTS (SELECT 1 FROM broots r WHERE r.person_id = l.child_id)),
   bmarried AS (
     SELECT person_id AS one, spouse_id AS other, status, confidence FROM spouse_links
@@ -48,8 +50,11 @@ export const branchMembershipCtes = (families: string): string => `
   bmembers AS (
     SELECT branch_id, person_id, sure, private FROM bdown
     UNION
-    SELECT d.branch_id, s.other, d.sure AND s.confidence = 'VERIFIED' AND ${STANDING('s')}, d.private
-      FROM bdown d JOIN bmarried s ON s.one = d.person_id
+    SELECT d.branch_id, p.id, d.sure AND s.confidence = 'VERIFIED' AND ${STANDING('s')}, d.private
+      FROM bdown d CROSS JOIN LATERAL (
+        SELECT spouse_id AS other, status, confidence FROM (SELECT spouse_id, status, confidence FROM spouse_links WHERE person_id = d.person_id OFFSET 0) forward
+        UNION ALL SELECT person_id, status, confidence FROM (SELECT person_id, status, confidence FROM spouse_links WHERE spouse_id = d.person_id OFFSET 0) reverse
+      ) s CROSS JOIN LATERAL (SELECT id FROM persons WHERE id = s.other OFFSET 0) p
      WHERE (s.status IS NULL OR s.status NOT IN ('DIVORCED', 'CANCELLED'))
        AND NOT EXISTS (SELECT 1 FROM bdown own WHERE own.person_id = s.other AND own.sure))`;
 

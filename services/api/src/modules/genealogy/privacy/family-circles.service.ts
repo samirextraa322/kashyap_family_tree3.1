@@ -30,52 +30,66 @@ const linksSql = (family = selectedFamilySql(), bounded = false) => `
   couples AS ${bounded ? 'MATERIALIZED' : 'NOT MATERIALIZED'} (
     SELECT person_id AS a, spouse_id AS b FROM marriages ${bounded ? 'UNION' : 'UNION ALL'} SELECT spouse_id, person_id FROM marriages)`;
 
-/**
- * Everything {@link classifyCircles} needs for the viewer $1: blood relatives (up at most $2 generations; the
- * near ones by N = $3), their spouses, and the few links behind the viewer's own and the children's spouses.
- */
-const viewerLinksSql = (family = selectedFamilySql(), bounded = false) => `WITH RECURSIVE ${linksSql(family, bounded)},
+/** Each walk row probes one base-table endpoint, then both endpoint primary keys.
+ * OFFSET 0 keeps these correlated lookups from flattening into whole-relation joins. */
+const parentProbeSql = (id: string, endpoint: 'parent_id' | 'child_id', family: string) => `
+  SELECT l.parent_id, l.child_id FROM
+    LATERAL (SELECT parent_id, child_id FROM parent_links WHERE ${endpoint} = ${id}
+      AND confidence = 'VERIFIED' AND parent_type IN ('BIOLOGICAL', 'ADOPTIVE')${family ? ` AND family_id = ${family}` : ''} OFFSET 0) l
+    CROSS JOIN LATERAL (SELECT id FROM persons WHERE id = l.parent_id AND is_archived = FALSE OFFSET 0) a
+    CROSS JOIN LATERAL (SELECT id FROM persons WHERE id = l.child_id AND is_archived = FALSE OFFSET 0) b`;
+
+const coupleProbeSql = (id: string, family: string, bounded: boolean) => ['person_id', 'spouse_id'].map(endpoint => `
+  SELECT ${endpoint === 'person_id' ? 'l.person_id AS a, l.spouse_id AS b' : 'l.spouse_id AS a, l.person_id AS b'} FROM
+    LATERAL (SELECT person_id, spouse_id FROM spouse_links WHERE ${endpoint} = ${id}
+      AND confidence = 'VERIFIED' AND (status IS NULL OR status IN ('CURRENT', 'WIDOWED'))${family ? ` AND family_id = ${family}` : ''} OFFSET 0) l
+    CROSS JOIN LATERAL (SELECT id FROM persons WHERE id = l.person_id AND is_archived = FALSE OFFSET 0) a
+    CROSS JOIN LATERAL (SELECT id FROM persons WHERE id = l.spouse_id AND is_archived = FALSE OFFSET 0) b`).join(bounded ? ' UNION ' : ' UNION ALL ');
+
+/** Same depth/room states and blood cap as the original viewer walk. */
+const viewerLinksSql = (family = selectedFamilySql(), bounded = false) => `WITH RECURSIVE
   up(id, depth) AS (
     SELECT p.id, 0 FROM persons p WHERE p.id = $1 AND p.is_archived = FALSE
-    UNION SELECT l.parent_id, up.depth + 1 FROM up JOIN links l ON l.child_id = up.id WHERE up.depth < $2),
-  own(id) AS (SELECT id FROM up WHERE depth = 0 UNION SELECT l.child_id FROM own JOIN links l ON l.parent_id = own.id),
+    UNION SELECT l.parent_id, up.depth + 1 FROM up CROSS JOIN LATERAL (${parentProbeSql('up.id', 'child_id', family)}) l WHERE up.depth < $2),
+  own(id) AS (SELECT id FROM up WHERE depth = 0 UNION SELECT l.child_id FROM own CROSS JOIN LATERAL (${parentProbeSql('own.id', 'parent_id', family)}) l),
   near(id, room) AS (
     SELECT id, depth + 1 FROM up WHERE depth BETWEEN 1 AND $3
-    UNION SELECT l.child_id, near.room - 1 FROM near JOIN links l ON l.parent_id = near.id WHERE near.room > 0),
-  down(id) AS (SELECT id FROM up WHERE $4::boolean UNION SELECT l.child_id FROM down JOIN links l ON l.parent_id = down.id),
+    UNION SELECT l.child_id, near.room - 1 FROM near CROSS JOIN LATERAL (${parentProbeSql('near.id', 'parent_id', family)}) l WHERE near.room > 0),
+  down(id) AS (SELECT id FROM up WHERE $4::boolean UNION SELECT l.child_id FROM down CROSS JOIN LATERAL (${parentProbeSql('down.id', 'parent_id', family)}) l),
   blood AS MATERIALIZED (
     SELECT id FROM up UNION SELECT id FROM own UNION SELECT id FROM near
     UNION (SELECT id FROM down LIMIT ${LINE_PEOPLE_CAP})),
-  mates AS MATERIALIZED (SELECT c.a, c.b FROM blood JOIN couples c ON c.a = blood.id),
+  mates AS MATERIALIZED (SELECT c.a, c.b FROM blood CROSS JOIN LATERAL (${coupleProbeSql('blood.id', family, bounded)}) c),
   doors AS MATERIALIZED (
-    SELECT b AS id, a = $1 AS mine FROM mates WHERE a = $1 OR a IN (SELECT child_id FROM links WHERE parent_id = $1)),
-  in_laws AS MATERIALIZED (SELECT l.parent_id, l.child_id, d.mine FROM doors d JOIN links l ON l.child_id = d.id),
-  siblings AS MATERIALIZED (SELECT l.parent_id, l.child_id FROM links l WHERE l.parent_id IN (SELECT parent_id FROM in_laws WHERE mine))
-  SELECT 'P' AS kind, l.parent_id AS a, l.child_id AS b FROM links l
-   WHERE l.parent_id IN (SELECT id FROM blood) AND l.child_id IN (SELECT id FROM blood)
+    SELECT b AS id, a = $1 AS mine FROM mates WHERE a = $1 OR a IN (SELECT child_id FROM (${parentProbeSql('$1', 'parent_id', family)}) children)),
+  in_laws AS MATERIALIZED (SELECT l.parent_id, l.child_id, d.mine FROM doors d CROSS JOIN LATERAL (${parentProbeSql('d.id', 'child_id', family)}) l),
+  siblings AS MATERIALIZED (SELECT l.parent_id, l.child_id FROM (SELECT DISTINCT parent_id FROM in_laws WHERE mine) i
+    CROSS JOIN LATERAL (${parentProbeSql('i.parent_id', 'parent_id', family)}) l)
+  SELECT 'P' AS kind, l.parent_id AS a, l.child_id AS b FROM blood x CROSS JOIN LATERAL (${parentProbeSql('x.id', 'parent_id', family)}) l
+   WHERE l.child_id IN (SELECT id FROM blood)
   UNION SELECT 'P', parent_id, child_id FROM in_laws
   UNION SELECT 'P', parent_id, child_id FROM siblings
-  UNION SELECT 'P', l.parent_id, l.child_id FROM links l WHERE l.parent_id IN (SELECT id FROM doors WHERE mine)
-  UNION SELECT 'P', l.parent_id, l.child_id FROM links l WHERE l.parent_id IN (SELECT child_id FROM siblings)
+  UNION SELECT 'P', l.parent_id, l.child_id FROM doors d CROSS JOIN LATERAL (${parentProbeSql('d.id', 'parent_id', family)}) l WHERE d.mine
+  UNION SELECT 'P', l.parent_id, l.child_id FROM siblings s CROSS JOIN LATERAL (${parentProbeSql('s.child_id', 'parent_id', family)}) l
   UNION SELECT 'S', a, b FROM mates`;
 
-/**
- * The links that can connect the Person $1 to anyone whose near circles hold them: everyone within $2 steps,
- * and all ancestors of the Person and of their spouses (whose own descendants they and their spouses are).
- */
-const aroundPersonSql = (family = selectedFamilySql(), bounded = false) => `WITH RECURSIVE ${linksSql(family, bounded)},
-  steps(a, b) AS ${bounded ? 'MATERIALIZED' : 'NOT MATERIALIZED'} (
-    SELECT parent_id, child_id FROM links ${bounded ? 'UNION' : 'UNION ALL'} SELECT child_id, parent_id FROM links ${bounded ? 'UNION' : 'UNION ALL'} SELECT a, b FROM couples),
+/** Same bounded reverse walk, followed by the unbounded ancestor closure. */
+const aroundPersonSql = (family = selectedFamilySql(), bounded = false) => `WITH RECURSIVE
   walk(id, depth) AS (
     SELECT p.id, 0 FROM persons p WHERE p.id = $1 AND p.is_archived = FALSE
-    UNION SELECT s.b, walk.depth + 1 FROM walk JOIN steps s ON s.a = walk.id WHERE walk.depth < $2),
+    UNION SELECT s.b, walk.depth + 1 FROM walk CROSS JOIN LATERAL (
+      SELECT child_id AS b FROM (${parentProbeSql('walk.id', 'parent_id', family)}) children
+      ${bounded ? 'UNION' : 'UNION ALL'} SELECT parent_id FROM (${parentProbeSql('walk.id', 'child_id', family)}) parents
+      ${bounded ? 'UNION' : 'UNION ALL'} SELECT b FROM (${coupleProbeSql('walk.id', family, bounded)}) partners
+    ) s WHERE walk.depth < $2),
   above(id) AS (
-    SELECT id FROM walk WHERE depth = 0 UNION SELECT b FROM couples WHERE a = $1
-    UNION SELECT l.parent_id FROM above JOIN links l ON l.child_id = above.id),
+    SELECT id FROM walk WHERE depth = 0 UNION SELECT b FROM (${coupleProbeSql('$1', family, bounded)}) partners
+    UNION SELECT l.parent_id FROM above CROSS JOIN LATERAL (${parentProbeSql('above.id', 'child_id', family)}) l),
   people AS MATERIALIZED (SELECT id FROM walk UNION SELECT id FROM above)
-  SELECT 'P' AS kind, parent_id AS a, child_id AS b FROM links
-   WHERE parent_id IN (SELECT id FROM people) AND child_id IN (SELECT id FROM people)
-  UNION SELECT 'S', a, b FROM couples WHERE a IN (SELECT id FROM people) AND b IN (SELECT id FROM people)`;
+  SELECT 'P' AS kind, l.parent_id AS a, l.child_id AS b FROM people x CROSS JOIN LATERAL (${parentProbeSql('x.id', 'parent_id', family)}) l
+   WHERE l.child_id IN (SELECT id FROM people)
+  UNION SELECT 'S', c.a, c.b FROM people x CROSS JOIN LATERAL (${coupleProbeSql('x.id', family, bounded)}) c
+   WHERE c.b IN (SELECT id FROM people)`;
 
 const allLinksSql = () => `WITH ${linksSql()}
   SELECT 'P' AS kind, parent_id AS a, child_id AS b FROM links UNION SELECT 'S', a, b FROM couples`;
