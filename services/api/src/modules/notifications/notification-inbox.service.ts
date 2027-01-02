@@ -771,7 +771,8 @@ export class NotificationInboxService {
       SELECT id,event_type,dispatched_at,created_at,device_received_at
       FROM notification_dispatches
       WHERE (id=$1 OR outbox_id=$1) AND recipient_user_id=$2 AND channel='PUSH'
-        ${familySqlScopeEnabled() ? `AND EXISTS(SELECT 1 FROM audit_outbox source WHERE source.id=notification_dispatches.outbox_id AND source.family_id=${selectedFamilySql()})` : ''}
+        ${familySqlScopeEnabled() ? `AND (EXISTS(SELECT 1 FROM audit_outbox source WHERE source.id=notification_dispatches.outbox_id AND source.family_id=${selectedFamilySql()})
+          OR ${ownJoinResultSql('$2::uuid', 'notification_dispatches.outbox_id')})` : ''}
       ORDER BY (id=$1) DESC LIMIT 1 FOR UPDATE
     ), saved AS (
       UPDATE notification_dispatches d

@@ -14,7 +14,7 @@ import { feedHiddenPeopleSql, hiddenEventHostsSql } from '../../database/reposit
 import { severalCircleSetsSql, severalCircles, severalMaySeeAuthor, linkRequestParticipantSql, authorPhotoSubquerySql, canSeePersonPhoto, photoVersionOf, type PersonPhotoRow, type SeveralCircleData, type FamilyCircles, PrivacyEngineService } from '../genealogy';
 import { heldNotices, personNoticeFactsSql, type PersonNoticeFact, eventListVisibility, adBirthdayCelebrationDate, birthMonthDaysCelebratedOn, recipientMaySeeBirthday, nptDateString, shiftCalendarDate, remembrancePerson, shraddhaRemindersEnabled, verifiedCalendarIdentity, birthdayEligiblePersonSql, birthdayPersonColumnsSql, type BirthdayPersonRow } from '../calendar';
 import { confirmationFeedSql } from '../change-requests';
-import { notificationVisibleSql } from '../notifications';
+import { notificationVisibleSql, ownJoinResultSql } from '../notifications';
 import { postAnswerRowsSql, communityFeedWhereSql } from '../community/community.module';
 
 interface Place extends SeveralCircleData {
@@ -317,7 +317,11 @@ export class SeveralFeedService {
         WHERE n.recipient_user_id=$1 AND n.read_at IS NULL AND n.category IN ('BIRTHDAY','REMEMBRANCE') AND ${notificationVisibleSql('ARRAY[]::uuid[]','ARRAY[]::uuid[]','ARRAY[]::uuid[]')}`,
       'NOT EXISTS(SELECT 1 FROM hidden_people h WHERE h.family_id=p.family_id AND h.person_id=p.id)',
       '(SELECT l.person_id FROM live l WHERE l.family_id=p.family_id)'));
-    interface Work { person_notices:PersonNoticeFact[]; rows:Row[]; counts:Array<{family_id:string;notifications:number;chat:number}>;
+    // What became of their own request to join another family: in the notice list, and in no family of theirs.
+    const ownResults=`SELECT count(*)::int FROM notification_inbox n WHERE n.recipient_user_id=$1 AND n.read_at IS NULL
+      AND NOT EXISTS(SELECT 1 FROM family_memberships mine WHERE mine.account_id=$1 AND mine.family_id=n.family_id AND mine.status='ACTIVE')
+      AND ${ownJoinResultSql('$1::uuid','n.outbox_id')}`;
+    interface Work { own_results:number; person_notices:PersonNoticeFact[]; rows:Row[]; counts:Array<{family_id:string;notifications:number;chat:number}>;
       answers:Array<{outbox_id:string;family_id:string;audience:string;person_id:string|null}> }
     const work=(await this.db.query<Work>(`/* R13 requests and unread, one batched statement */
       WITH live AS MATERIALIZED (${livePlaces}),
@@ -361,6 +365,7 @@ export class SeveralFeedService {
         JOIN notification_inbox n ON n.outbox_id=a.outbox_id AND n.recipient_user_id=$1 AND n.read_at IS NULL AND n.family_id=scope.family_id
         WHERE NOT (a.user_id=ANY(${hidden})) AND ${visible('ARRAY[n.outbox_id]')} LIMIT 5001)
       SELECT COALESCE((SELECT jsonb_agg(f) FROM (${personFacts}) f),'[]') AS person_notices,
+        (${ownResults}) AS own_results,
         COALESCE((SELECT jsonb_agg(page) FROM page),'[]') AS rows,
         COALESCE((SELECT jsonb_agg(counts) FROM counts),'[]') AS counts,
         COALESCE((SELECT jsonb_agg(answers) FROM answers),'[]') AS answers`,
@@ -380,6 +385,6 @@ export class SeveralFeedService {
     }));
     const heldIn=(family:string)=>(work.person_notices??[]).filter(f=>f.family_id===family&&held.has(f.outbox_id)).length;
     const families=work.counts.map(c=>({familyId:c.family_id,notifications:c.notifications-heldIn(c.family_id)+(answered.get(c.family_id)?.size??0),chat:c.chat}));
-    return {rows:work.rows,unread:{status:'available',families,notifications:families.reduce((sum,c)=>sum+c.notifications,0),chat:families.reduce((sum,c)=>sum+c.chat,0)}};
+    return {rows:work.rows,unread:{status:'available',families,notifications:families.reduce((sum,c)=>sum+c.notifications,0)+(work.own_results??0),chat:families.reduce((sum,c)=>sum+c.chat,0)}};
   }
 }
