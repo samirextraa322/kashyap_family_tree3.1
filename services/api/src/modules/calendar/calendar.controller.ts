@@ -230,8 +230,9 @@ export class CalendarController {
   listContentReports(
     @CurrentUser() user: AuthenticatedUser,
     @Query('status') status?: string,
+    @Query('id') id?: string,
   ) {
-    return this.contentReports.listReports(user, status);
+    return this.contentReports.listReports(user, status, id);
   }
 
   @Post('content-reports/:reportId/resolve')

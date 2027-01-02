@@ -1125,11 +1125,12 @@ export class ChatService {
    return this.insertMessageReport(client,id,messageId,user.id,body);
   });
  }
- async reviewReports(user:AuthenticatedUser){
+ async reviewReports(user:AuthenticatedUser,reportId?:string){
   member(user);
   const families=administeredFamilies(user),central=canModerate(user);
   if(!central&&!families.length)throw new ForbiddenException('Central moderation authority required');
   const behind=await branchHidden(this.db,user.id);
+  if(reportId)return this.reportedMessage(uuid(reportId,'report'),user.id,central,families,behind);
   // Only the explicitly reported record is disclosed, never surrounding history.
   // A report whose sender or unplaced inviter is behind a private branch hidden from this moderator is withheld.
   return (await this.db.query(`SELECT r.id,r.reason,r.status,r.created_at AS "createdAt",r.resolved_at AS "resolvedAt",
@@ -1139,6 +1140,27 @@ export class ChatService {
    WHERE ${mayModerateMessageSql('$1::uuid','m','$2','$3')}
      AND NOT ${chatMessageHiddenByBranchSql('m','$4','$5')}
    ORDER BY r.created_at DESC,r.id LIMIT 100`,[user.id,central,families,behind.persons,behind.accounts])).rows;
+ }
+ /**
+  * One case for the phone's review page: the reports of the same message as `reportId`, under the list's walls, without
+  * the reader's own report. Beside the message itself it says who sent it and in what kind of chat, nothing around it.
+  */
+ private async reportedMessage(reportId:string,userId:string,central:boolean,families:string[],behind:{persons:string[];accounts:string[]}){
+  const rows=(await this.db.query(`SELECT r.id,r.reason,r.status,r.created_at AS "createdAt",r.resolved_at AS "resolvedAt",
+   m.id AS "messageId",m.sender_id AS "senderId",m.sender_id=$1 AS "ownMessage",
+   c.conversation_type AS "chatType",m.deleted_at IS NOT NULL AS "isDeleted",CASE WHEN m.deleted_at IS NULL THEN m.message_text ELSE '' END AS content,
+   CASE WHEN m.deleted_at IS NULL THEN (SELECT json_strip_nulls(json_build_object('mimeType',a.mime_type,'fileName',a.file_name,
+       'durationSeconds',(SELECT u.duration_seconds FROM chat_attachment_uploads u WHERE u.asset_id=a.id)))
+     FROM chat_message_attachments link JOIN media_assets a ON a.id=link.asset_id
+     WHERE link.message_id=m.id AND a.quarantine_status='CLEAN' AND a.retention_status='ACTIVE' LIMIT 1) END AS attachment
+   FROM chat_message_reports r JOIN chat_messages m ON m.id=r.message_id JOIN chat_conversations c ON c.id=m.conversation_id
+   WHERE ${mayModerateMessageSql('$1::uuid','m','$2','$3')}
+     AND NOT ${chatMessageHiddenByBranchSql('m','$4','$5')}
+     AND r.message_id IN (SELECT message_id FROM chat_message_reports WHERE id=$6)
+     AND r.reporter_id IS DISTINCT FROM $1
+   ORDER BY r.created_at,r.id LIMIT 100`,[userId,central,families,behind.persons,behind.accounts,reportId])).rows;
+  const names=await memberNames(this.db,rows.map((row:any)=>row.senderId),userId);
+  return rows.map(({senderId,...row}:any)=>{const name=names.get(senderId);return {...row,senderNameNepali:name?.nepali??null,senderNameEnglish:name?.english??null};});
  }
  async resolveReport(reportId:string,user:AuthenticatedUser,body:any){
   member(user);uuid(reportId,'report');allowedFields(body,['decision','note']);

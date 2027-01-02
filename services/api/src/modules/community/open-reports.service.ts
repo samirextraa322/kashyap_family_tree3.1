@@ -22,25 +22,27 @@ const descriptions: Record<OpenReportKind, string> = {
 export class OpenReportsService {
   constructor(private readonly db: DatabaseService) {}
 
-  async list(user: AuthenticatedUser) {
+  async list(user: AuthenticatedUser, decidesOnPhone = false) {
     member(user);
     const families = administeredFamilies(user);
     const all = canModerate(user);
     const branches = user.roleAssignments.filter(a => a.branchId && canModerate({ ...user, roles: [a.role], roleAssignments: [a] }, a.branchId!)).map(a => a.branchId!);
     const places = [...branches, ...families];
     const calendarAll = globalAdmin(user);
-    const calendarRole = (families.length > 0 || user.familyContext != null || user.roles.some(r => [Role.SUPER_ADMIN, Role.CENTRAL_ADMIN, Role.BRANCH_ADMIN].includes(r))) && user.roles.some(r => [Role.SUPER_ADMIN, Role.CENTRAL_ADMIN, Role.BRANCH_ADMIN, Role.COMMUNITY_MODERATOR].includes(r));
+    // An older app sends these to the admin website, so it is told only what that website would let this person open.
+    const calendarRole = (decidesOnPhone || families.length > 0 || user.familyContext != null || user.roles.some(r => [Role.SUPER_ADMIN, Role.CENTRAL_ADMIN, Role.BRANCH_ADMIN].includes(r))) && user.roles.some(r => [Role.SUPER_ADMIN, Role.CENTRAL_ADMIN, Role.BRANCH_ADMIN, Role.COMMUNITY_MODERATOR].includes(r));
     if (!all && !places.length) return { items: [], total: 0 };
     return this.db.transaction(async client => {
       await lockContentActor(client);
       // One statement for scope, grouping, count and page. Only neutral metadata leaves this service.
       const result = await client.query<{ items: ReportRow[]; total: number }>(`
         WITH hidden AS MATERIALIZED (${branchHiddenSql('$1::uuid')}),
-        -- Events, photos and chat messages are decided on the admin website, which lets in only an account with
-        -- one of these roles (apps/admin/src/app/login). Nobody else is told of what they cannot open.
+        -- An older app has events, photos and chat messages decided on the admin website, which lets in only an
+        -- account with one of these roles (apps/admin/src/app/login). A newer one ($10) decides them itself, by the
+        -- rules of the resolve routes, which the rest of this statement follows.
         website AS MATERIALIZED (
-          SELECT EXISTS(SELECT 1 FROM user_roles WHERE user_id=$1
-            AND role IN ('SUPER_ADMIN','CENTRAL_ADMIN','BRANCH_ADMIN','BRANCH_VERIFIER')) AS open
+          SELECT ($10::boolean OR EXISTS(SELECT 1 FROM user_roles WHERE user_id=$1
+            AND role IN ('SUPER_ADMIN','CENTRAL_ADMIN','BRANCH_ADMIN','BRANCH_VERIFIER'))) AS open
         ),
         posts AS MATERIALIZED (
           SELECT p.id FROM community_posts p CROSS JOIN hidden h
@@ -86,7 +88,7 @@ export class OpenReportsService {
         SELECT (SELECT count(*)::int FROM cases) AS total,
           COALESCE((SELECT jsonb_agg(to_jsonb(page) ORDER BY "reportedAt",kind,id) FROM page),'[]'::jsonb) AS items`,
         [user.id, all, families, branches, calendarAll, user.branchIds, places, calendarRole,
-          [...user.roleAssignments.filter(a => (a.role === Role.BRANCH_ADMIN || a.role === Role.COMMUNITY_MODERATOR) && a.branchId).map(a => a.branchId!), ...families]]);
+          [...user.roleAssignments.filter(a => (a.role === Role.BRANCH_ADMIN || a.role === Role.COMMUNITY_MODERATOR) && a.branchId).map(a => a.branchId!), ...families], decidesOnPhone]);
       const row = result.rows[0];
       return { total: row.total, items: row.items.map(item => ({
         kind: item.kind, id: item.id, reviewId: item.reviewId, postId: item.postId, eventId: item.eventId,

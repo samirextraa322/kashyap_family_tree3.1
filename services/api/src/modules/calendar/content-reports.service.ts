@@ -1,5 +1,6 @@
 import { lockContentActor } from '../../common/family/content-actor';
 import { administeredFamilies } from '../../common/authority/may-administer';
+import { branchHidden } from '../../database/repositories/branch-wall';
 import { inFamilySql } from '../../database/repositories/families';
 import {
   BadRequestException,
@@ -31,6 +32,8 @@ export interface ContentReportItemDto {
   reviewNotes: string | null;
   createdAt: string;
   reviewedAt: string | null;
+  /** Only when one case is asked for: the event or photo is the reader's own. */
+  ownContent?: boolean;
 }
 
 interface ReportRow {
@@ -44,6 +47,7 @@ interface ReportRow {
   review_notes: string | null;
   created_at: Date | string;
   reviewed_at: Date | string | null;
+  own_content?: boolean;
 }
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -191,6 +195,7 @@ export class ContentReportsService {
   async listReports(
     user: AuthenticatedUser,
     statusParam?: string,
+    idParam?: string,
   ): Promise<{ items: ContentReportItemDto[] }> {
     if (!isModeratorOrAdmin(user)) {
       throw new ForbiddenException('Moderator authority required');
@@ -205,10 +210,16 @@ export class ContentReportsService {
     if (!global && branchIds.length === 0) {
       return { items: [] };
     }
+    // One case: every report of the same thing as report `id`, under the walls of the list and no others. The
+    // reader's own report is left out (they cannot decide it), and so is a host hidden from them.
+    const one = idParam === undefined || idParam === '' ? null : uuid(idParam, 'report').toLowerCase();
+    const behind = one === null ? null : await branchHidden(this.db, user.id);
 
     const result = await this.db.query<ReportRow>(
       `SELECT r.id, r.target_type, r.target_id, r.event_id, e.title AS event_title,
-              r.reason, r.status, r.review_notes, r.created_at, r.reviewed_at
+              r.reason, r.status, r.review_notes, r.created_at, r.reviewed_at${one === null ? '' : `,
+              (e.host_user_id = $4 OR EXISTS(SELECT 1 FROM calendar_event_photos ph
+                 WHERE r.target_type = 'EVENT_PHOTO' AND ph.id = r.target_id AND ph.uploader_user_id = $4)) AS own_content`}
        FROM content_reports r
        JOIN calendar_events e ON e.id = r.event_id
        WHERE ($1 = 'ALL' OR r.status = $1)
@@ -216,9 +227,11 @@ export class ContentReportsService {
          AND ${inFamilySql('$4::uuid', 'e.family_id')}
          -- A private repeating reminder is never here.
          AND e.recurrence_rule_id IS NULL
+         ${one === null ? '' : `AND (r.target_type, r.target_id) IN (SELECT target_type, target_id FROM content_reports WHERE id = $5)
+         AND r.reporter_user_id IS DISTINCT FROM $4 AND NOT (e.host_user_id = ANY($6::uuid[]))`}
        ORDER BY CASE WHEN r.status = 'OPEN' THEN 0 ELSE 1 END, r.created_at DESC
        LIMIT 100`,
-      [status, global, branchIds, user.id],
+      [status, global, branchIds, user.id, ...(behind ? [one, behind.accounts] : [])],
     );
 
     return {
@@ -233,6 +246,7 @@ export class ContentReportsService {
         reviewNotes: row.review_notes,
         createdAt: new Date(row.created_at).toISOString(),
         reviewedAt: row.reviewed_at ? new Date(row.reviewed_at).toISOString() : null,
+        ...(one === null ? {} : { ownContent: row.own_content === true }),
       })),
     };
   }

@@ -234,6 +234,108 @@ describe('REPORTS-94 open report kinds and privacy', () => {
       await f.db.query('UPDATE community_reports SET reporter_user_id=$1 WHERE post_id=$2', [f.accounts.M.id, side.ids.postId]);
     }
   });
+  const as = (label: string, method: 'get' | 'post', url: string, body?: object) => {
+    const call = request(f.app.getHttpServer())[method](url)
+      .set('Authorization', `Bearer ${f.accounts[label].token}`).set('x-family-id', f.sides[0].family);
+    return body ? call.send(body) : call;
+  };
+
+  it('tells an app that decides on the phone (?phone=1) exactly what the resolve routes take from this person', async () => {
+    const side = f.sides[0];
+    await f.db.query("DELETE FROM user_roles WHERE user_id=$1 AND role<>'VERIFIED_MEMBER'", [f.accounts.M.id]);
+    await f.db.query("INSERT INTO user_roles(user_id,role,branch_id) VALUES($1,'COMMUNITY_MODERATOR',$2),($1,'COMMUNITY_MODERATOR',NULL)",
+      [f.accounts.M.id, side.ids.branchId]);
+    await f.db.query('UPDATE calendar_events SET branch_id=$1 WHERE id=$2', [side.ids.branchId, side.ids.eventId]);
+    await f.db.query('UPDATE content_reports SET reporter_user_id=$1 WHERE event_id=$2', [f.accounts.b.id, side.ids.eventId]);
+    await f.db.query('UPDATE chat_message_reports SET reporter_id=$1 WHERE message_id=$2', [f.accounts.b.id, side.ids.messageId]);
+    try {
+      // The app up to version 82 says "on the admin website", which does not let this person in.
+      expect((await kindsFor('M')).filter(k => k.startsWith('EVENT') || k === 'CHAT_MESSAGE')).toEqual([]);
+      const items = (await as('M', 'get', '/me/open-reports?phone=1').expect(200)).body.items as Array<{ kind: string; reviewId: string }>;
+      const decided = items.filter(i => ['EVENT', 'EVENT_PHOTO', 'CHAT_MESSAGE'].includes(i.kind));
+      // A moderator of this (not the first) family decides no chat message, and is told of none.
+      expect(decided.map(i => i.kind).sort()).toEqual(['EVENT', 'EVENT_PHOTO']);
+      const chat = (await f.db.query<{ id: string }>('SELECT id FROM chat_message_reports WHERE message_id=$1', [side.ids.messageId])).rows[0].id;
+      await as('M', 'post', `/chat/reports/${chat}/resolve`, { decision: 'DISMISSED', note: 'Fictional note' }).expect(403);
+      for (const item of decided) {
+        await as('M', 'post', `/calendar/content-reports/${item.reviewId}/resolve`, { decision: 'DISMISSED', notes: 'Fictional note' })
+          .expect(201);
+      }
+      const left = (await as('M', 'get', '/me/open-reports?phone=1').expect(200)).body.items as Array<{ kind: string }>;
+      expect(left.filter(i => ['EVENT', 'EVENT_PHOTO', 'CHAT_MESSAGE'].includes(i.kind))).toEqual([]);
+    } finally {
+      await f.db.query("UPDATE content_reports SET status='OPEN',reviewed_by=NULL,reviewed_at=NULL,review_notes=NULL,reporter_user_id=$1 WHERE event_id=$2", [f.accounts.M.id, side.ids.eventId]);
+      await f.db.query('UPDATE chat_message_reports SET reporter_id=$1 WHERE message_id=$2', [f.accounts.M.id, side.ids.messageId]);
+      await f.db.query('UPDATE calendar_events SET branch_id=NULL WHERE id=$1', [side.ids.eventId]);
+      await f.db.query("DELETE FROM user_roles WHERE user_id=$1 AND role<>'VERIFIED_MEMBER'", [f.accounts.M.id]);
+    }
+  });
+
+  it('lists a chat message for a family admin whom the website does not let in, and takes their answer', async () => {
+    const side = f.sides[0];
+    const removed = (await f.db.query<{ branch_id: string }>(
+      "DELETE FROM user_roles WHERE user_id=$1 AND role='BRANCH_ADMIN' RETURNING branch_id", [f.accounts.admin.id])).rows[0].branch_id;
+    try {
+      expect(await kindsFor('admin')).not.toContain('CHAT_MESSAGE');
+      const items = (await as('admin', 'get', '/me/open-reports?phone=1').expect(200)).body.items as Array<{ kind: string; reviewId: string }>;
+      const chat = items.find(i => i.kind === 'CHAT_MESSAGE');
+      expect(chat).toBeDefined();
+      await as('admin', 'post', `/chat/reports/${chat!.reviewId}/resolve`, { decision: 'DISMISSED', note: 'Fictional note' }).expect(201);
+    } finally {
+      await f.db.query("UPDATE chat_message_reports SET status='OPEN',resolved_by=NULL,resolved_at=NULL,resolution_note=NULL WHERE message_id=$1", [side.ids.messageId]);
+      await f.db.query("INSERT INTO user_roles(user_id,role,branch_id,family_grant) VALUES($1,'BRANCH_ADMIN',$2,TRUE)", [f.accounts.admin.id, removed]);
+    }
+  });
+
+  it('reads one content case by a report id: the same thing only, without the reader\'s own report', async () => {
+    const side = f.sides[0];
+    const first = (await f.db.query<{ id: string }>("SELECT id FROM content_reports WHERE event_id=$1 AND target_type='EVENT'", [side.ids.eventId])).rows[0].id;
+    const mine = (await f.db.query<{ id: string }>(
+      "INSERT INTO content_reports(target_type,target_id,event_id,reporter_user_id,reason) VALUES('EVENT',$1,$1,$2,'Fictional own') RETURNING id",
+      [side.ids.eventId, f.accounts.admin.id])).rows[0].id;
+    try {
+      const items = (await as('admin', 'get', `/calendar/content-reports?status=ALL&id=${first}`).expect(200)).body.items;
+      expect(items).toHaveLength(1);
+      expect(items[0]).toMatchObject({ id: first, targetType: 'EVENT', targetId: side.ids.eventId, ownContent: false });
+      expect(JSON.stringify(items)).not.toContain(f.accounts.M.id);
+      // The list without an id is as it was.
+      const all = (await as('admin', 'get', '/calendar/content-reports?status=ALL').expect(200)).body.items;
+      expect(all.map((i: { id: string }) => i.id)).toEqual(expect.arrayContaining([first, mine]));
+      expect(all[0]).not.toHaveProperty('ownContent');
+      // Another family's report, a member, and no id: nothing.
+      const other = (await f.db.query<{ id: string }>("SELECT id FROM content_reports WHERE event_id=$1 AND target_type='EVENT'", [f.sides[1].ids.eventId])).rows[0].id;
+      expect((await as('admin', 'get', `/calendar/content-reports?status=ALL&id=${other}`).expect(200)).body.items).toEqual([]);
+      await as('a', 'get', `/calendar/content-reports?status=ALL&id=${first}`).expect(403);
+      await as('admin', 'get', '/calendar/content-reports?status=ALL&id=nonsense').expect(400);
+    } finally {
+      await f.db.query('DELETE FROM content_reports WHERE id=$1', [mine]);
+    }
+  });
+
+  it('reads one chat case by a report id: that message, its sender and kind of chat, nothing around it', async () => {
+    const side = f.sides[0];
+    const report = (await f.db.query<{ id: string }>('SELECT id FROM chat_message_reports WHERE message_id=$1', [side.ids.messageId])).rows[0].id;
+    const around = (await f.db.query<{ id: string }>(
+      "INSERT INTO chat_messages(conversation_id,sender_id,message_text,sequence) SELECT conversation_id,sender_id,'Fictional talk around',sequence+1 FROM chat_messages WHERE id=$1 RETURNING id",
+      [side.ids.messageId])).rows[0].id;
+    const second = (await f.db.query<{ id: string }>(
+      "INSERT INTO chat_message_reports(message_id,reporter_id,reason) VALUES($1,$2,'Fictional other message') RETURNING id", [around, f.accounts.M.id])).rows[0].id;
+    try {
+      const rows = (await as('admin', 'get', `/chat/reports?id=${report}`).expect(200)).body;
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ id: report, messageId: side.ids.messageId, chatType: 'GROUP', ownMessage: false, isDeleted: false });
+      expect(rows[0]).toHaveProperty('senderNameEnglish');
+      const wire = JSON.stringify(rows);
+      expect(wire).not.toContain('Fictional talk around');
+      for (const account of [f.accounts.a.id, f.accounts.M.id]) expect(wire).not.toContain(account);
+      await as('a', 'get', `/chat/reports?id=${report}`).expect(403);
+      const foreign = (await f.db.query<{ id: string }>('SELECT id FROM chat_message_reports WHERE message_id=$1', [f.sides[1].ids.messageId])).rows[0].id;
+      expect((await as('admin', 'get', `/chat/reports?id=${foreign}`).expect(200)).body).toEqual([]);
+    } finally {
+      await f.db.query('DELETE FROM chat_message_reports WHERE id=$1', [second]);
+      await f.db.query('DELETE FROM chat_messages WHERE id=$1', [around]);
+    }
+  });
   it('suspended and removed accounts cannot read metadata', async () => {
     expect([401,403]).toContain((await get('suspended',f.sides[0].family)).status);
     await f.db.query('UPDATE user_accounts SET deleted_at=now(),is_active=false WHERE id=$1',[f.accounts.a.id]);
