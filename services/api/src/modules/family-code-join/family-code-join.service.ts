@@ -1,3 +1,4 @@
+import { runFamilyJob } from '../../common/family/family-job';
 import { FamilyCirclesService, PrivacyEngineService, viewerOf } from '../genealogy';
 import { reviewAnswerSummary, ReviewAnswerSummary } from '../../common/names/review-answer';
 import { codeIssuerOwnsPersonSql } from '../../database/repositories/family-code-waiting';
@@ -1547,11 +1548,7 @@ export class FamilyCodeJoinService {
           'UPDATE family_code_join_requests SET reminded_day3_at = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1',
           [req.id, now],
         );
-        const anchor = req.kind === 'CLAIM_EXISTING' ? req.target_person_id : req.relative_person_id;
-        const admins = await activeFamilyAdmins(tx, req.family_id, { targetPersonId: anchor, excludeAccountId: req.account_id });
-        if (admins.length) {
-          await this.emitSimpleNotice(tx, FCJOIN_NOTICE_WAITING, req.id, null, admins, { reminderDay: 3 });
-        }
+        await this.remindAdmins(tx, req, 3);
         day3++;
       }
 
@@ -1567,11 +1564,7 @@ export class FamilyCodeJoinService {
           'UPDATE family_code_join_requests SET reminded_day7_at = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1',
           [req.id, now],
         );
-        const anchor = req.kind === 'CLAIM_EXISTING' ? req.target_person_id : req.relative_person_id;
-        const admins = await activeFamilyAdmins(tx, req.family_id, { targetPersonId: anchor, excludeAccountId: req.account_id });
-        if (admins.length) {
-          await this.emitSimpleNotice(tx, FCJOIN_NOTICE_WAITING, req.id, null, admins, { reminderDay: 7 });
-        }
+        await this.remindAdmins(tx, req, 7);
         day7++;
       }
     });
@@ -1580,6 +1573,18 @@ export class FamilyCodeJoinService {
   }
 
   // --- Internal helpers ---
+
+  /** A timed job chooses no family, so each reminder is written inside the family that was asked. */
+  private async remindAdmins(tx: PoolClient, req: JoinRequestRow, reminderDay: number): Promise<void> {
+    const remind = async () => {
+      const anchor = req.kind === 'CLAIM_EXISTING' ? req.target_person_id : req.relative_person_id;
+      const admins = await activeFamilyAdmins(tx, req.family_id, { targetPersonId: anchor, excludeAccountId: req.account_id });
+      if (admins.length) {
+        await this.emitSimpleNotice(tx, FCJOIN_NOTICE_WAITING, req.id, null, admins, { reminderDay });
+      }
+    };
+    await (familySqlScopeEnabled() ? runFamilyJob(req.family_id, remind) : remind());
+  }
 
   private async requireActiveWaitingRequest(
     tx: PoolClient,

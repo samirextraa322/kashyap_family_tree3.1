@@ -1,7 +1,8 @@
 import { trackedInterval, stopInterval } from '../../platform/runtime/drain';
 import { requestFamilySql } from '../../database/repositories/families';
 import { confirmationEdgesSql, confirmationCandidatesSql, confirmationBranchCandidatesSql } from './confirmation-sql';
-import { selectedContentFamilySql, selectedFamilySql, accountPersonSql } from '../../common/family/request-place';
+import { runFamilyJob } from '../../common/family/family-job';
+import { selectedContentFamilySql, selectedFamilySql, accountPersonSql, familySqlScopeEnabled } from '../../common/family/request-place';
 import { branchHidden } from '../../database/repositories/branch-wall';
 import {
   BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, forwardRef,
@@ -137,9 +138,20 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
           ORDER BY relative_expires_at LIMIT 100 FOR UPDATE SKIP LOCKED`,
         [EXPIRED_LOOK_BACK_DAYS, ADDITION_FOR_ADMIN],
       )).rows;
-      for (const { id } of rows) await this.tellAdmins(client, id);
+      for (const { id } of rows) await this.inFamilyOf(client, 'change', id, () => this.tellAdmins(client, id));
       await this.lookAtStuck(client);
     });
+  }
+
+  /** A timed job chooses no family: with several families on, each record is handled inside its own. */
+  private async inFamilyOf(client: PoolClient, kind: 'change' | 'claim', id: string, work: () => Promise<unknown>): Promise<void> {
+    if (!familySqlScopeEnabled()) { await work(); return; }
+    const family = (await client.query<{ family: string | null }>(kind === 'change'
+      // Migration 190's reading of a saved request's family; it needs no family chosen.
+      ? "SELECT notice_source_family('CHANGE_REQUEST', $1::text, NULL) AS family"
+      : 'SELECT p.family_id AS family FROM profile_claims c JOIN persons p ON p.id = c.target_person_id WHERE c.id = $1', [id])).rows[0]?.family;
+    // A record whose family cannot be worked out is left for somebody to open by hand.
+    if (family) await runFamilyJob(family, work);
   }
 
   private async tellAdmins(client: PoolClient, requestId: string): Promise<void> {
@@ -166,13 +178,13 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
       `SELECT id FROM genealogy_change_requests WHERE status IN ('PENDING', 'RESUBMITTED', 'ESCALATED')
           AND NOT COALESCE(relative_state = 'OPEN' AND relative_expires_at > NOW(), FALSE)
         ORDER BY updated_at LIMIT 200 FOR UPDATE SKIP LOCKED`)).rows;
-    for (const { id } of waiting) await this.closeIfStuck(client, id);
+    for (const { id } of waiting) await this.inFamilyOf(client, 'change', id, () => this.closeIfStuck(client, id));
     const claims = (await client.query<{ id: string; claimant: string; status: string }>(
       `SELECT id, claimant_user_id AS claimant, status FROM profile_claims
         WHERE status IN ('PENDING_TIER1', 'PENDING_TIER2', 'RESUBMITTED', 'ESCALATED')
         ORDER BY updated_at LIMIT 200 FOR UPDATE SKIP LOCKED`)).rows;
-    for (const claim of claims) {
-      if (!(await nobodyCanDecide(client, 'claim', claim.id))) continue;
+    for (const claim of claims) await this.inFamilyOf(client, 'claim', claim.id, async () => {
+      if (!(await nobodyCanDecide(client, 'claim', claim.id))) return;
       await client.query("UPDATE profile_claims SET status = 'WITHDRAWN', version = version + 1, updated_at = NOW() WHERE id = $1", [claim.id]);
       await client.query(
         `INSERT INTO workflow_state_transitions (entity_type, entity_id, from_state, to_state, actor_user_id, reason_notes)
@@ -181,7 +193,7 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
         action: CLAIM_NOT_CHECKED, entityType: 'PROFILE_CLAIM', entityId: claim.id, actorId: claim.claimant,
         actorRole: 'MEMBER', oldValue: null, newValue: null,
       }, client);
-    }
+    });
   }
 
   /** Does this member look after the private branch the addition is inside, and may they decide it now? */

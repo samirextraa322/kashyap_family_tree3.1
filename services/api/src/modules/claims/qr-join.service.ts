@@ -5,6 +5,7 @@ import {
   AnalyticsEventName, AuthSessionDto, QrJoinAccountDto, QrJoinCodeDto, QrJoinFinishDto, QrJoinPreviewDto, QrJoinRequestDto, QrJoinStatusDto, Role,
 } from '@kashyap/contracts';
 import { isProtectedOrUnder } from '../../common/privacy/known-minor';
+import { familySqlScopeEnabled, setRequestPlace } from '../../common/family/request-place';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
 import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
@@ -341,7 +342,7 @@ export class QrJoinService {
   private async asked(tx: PoolClient, requestToken: string, accountId: string | null): Promise<CodeRow> {
     const row = (await tx.query<CodeRow>(`${CODE} WHERE request_hash = $1 FOR UPDATE`, [hash(requestToken)])).rows[0];
     if (!row || row.expired || row.requested_by !== accountId || !['WAITING', 'MATCHED'].includes(row.status)) throw unavailable();
-    return row;
+    return this.inItsFamily(tx, row);
   }
 
   /**
@@ -400,6 +401,17 @@ export class QrJoinService {
   private async lockCode(tx: PoolClient, token: string): Promise<CodeRow> {
     const row = (await tx.query<CodeRow>(`${CODE} WHERE token_hash = $1 FOR UPDATE`, [hash(token)])).rows[0];
     if (!row || row.status !== 'OPEN' || row.expired) throw unavailable();
+    return this.inItsFamily(tx, row);
+  }
+
+  /**
+   * A phone that scanned a code chooses no family: with several on, everything it does is done in the family of the
+   * person the code names, as the inviter.
+   */
+  private async inItsFamily(tx: PoolClient, row: CodeRow): Promise<CodeRow> {
+    if (!familySqlScopeEnabled()) return row;
+    const familyId = (await tx.query<{ family_id: string }>('SELECT family_id FROM persons WHERE id = $1', [row.target_person_id])).rows[0]?.family_id;
+    if (familyId) setRequestPlace({ accountId: row.inviter_user_id, familyId, personId: row.inviter_person_id });
     return row;
   }
 
@@ -414,6 +426,7 @@ export class QrJoinService {
   private async usable(tx: PoolClient, token: string): Promise<CodeRow> {
     const row = (await tx.query<CodeRow>(`${CODE} WHERE token_hash = $1`, [hash(token)])).rows[0];
     if (!row || row.status !== 'OPEN' || row.expired) throw unavailable();
+    await this.inItsFamily(tx, row);
     await this.neutral(async () => this.assertStillAllowed(tx, row,
       (await tx.query<JoiningPerson>('SELECT *, birth_date_ad::text AS birth_date_ad_text FROM persons WHERE id = $1', [row.target_person_id])).rows[0]));
     return row;

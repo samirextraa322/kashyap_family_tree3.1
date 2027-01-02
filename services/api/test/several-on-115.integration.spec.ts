@@ -15,6 +15,8 @@ import { CommunityReelWorkerService } from '../src/modules/community/community-r
 import { ProfileService } from '../src/modules/profile/profile.service';
 import { CalendarDeliveryService } from '../src/modules/calendar/calendar-delivery.service';
 import { BirthdayService } from '../src/modules/calendar/birthday.service';
+import { FamilyCodeJoinService } from '../src/modules/family-code-join/family-code-join.service';
+import { FamilyAddService } from '../src/modules/change-requests/family-add.service';
 import { NotificationDispatcherService } from '../src/modules/notifications/notification-dispatcher.service';
 
 /**
@@ -369,6 +371,42 @@ describe('Switching several families on and off over saved data', () => {
     await deliver();
     expect((await t.db.query("SELECT 1 FROM audit_outbox WHERE notification_status='FAILED'")).rows).toEqual([]);
   }, 60000);
+
+  it('lets a signed-out phone join by QR code, and signs people in, with the switch on', async () => {
+    const elder = (await t.db.query("SELECT parent_id FROM parent_links WHERE child_id = $1", [A.who.personId])).rows[0].parent_id;
+    const sibling = await t.person(A.branch, 'Anil Zalkul', '1984-01-01');
+    await t.parent(elder, sibling);
+    const code = await ok(A.who, 'post', '/qr-join/codes', { personId: sibling }, A.family);
+    const token = (code.link as string).split('#')[1];
+    const phone = { token: '' };
+    await ok(phone, 'post', '/qr-join/open', { token });
+    const asked = await ok(phone, 'post', '/qr-join/ask', { token, ofAge: true });
+    await ok(A.who, 'post', `/qr-join/codes/${code.id}/answer`, { matches: true, matchNumber: asked.matchNumber }, A.family);
+    const joined = await ok(phone, 'post', '/qr-join/finish', { requestToken: asked.requestToken });
+    expect(joined.status).toBe('JOINED');
+    const newPhone = { token: joined.session.accessToken as string };
+    for (const url of ['/profile/me', '/community/posts', '/calendar/events', '/notifications', '/chat/conversations']) await ok(newPhone, 'get', url);
+    const sms = t.f.moduleRef.get(TestSmsProviderAdapter, { strict: false });
+    const number = (await t.db.query('SELECT phone_number FROM user_accounts WHERE id = $1', [waiting.userId])).rows[0].phone_number;
+    const otp = await ok(phone, 'post', '/auth/otp/request', { phoneNumber: number });
+    const session = await ok(phone, 'post', '/auth/otp/verify', { otpSessionId: otp.otpSessionId, code: sms.getLastOtp(number) });
+    await ok({ token: session.accessToken }, 'get', '/profile/me', undefined, A.family);
+  }, 120000);
+
+  it('sends the reminders that fall due, each in its own family', async () => {
+    const newcomer = await t.newcomer('Wesa Dorvan', '1994-01-01');
+    const waitingC = await joinByCode(newcomer, codeC, C.who.personId, 'Wesa Dorvan');
+    await t.db.query("UPDATE family_code_join_requests SET created_at = now() - interval '8 days' WHERE id = $1", [waitingC.id]);
+    await t.f.app.get(FamilyCodeJoinService, { strict: false }).runReminders();
+    const told = (await t.db.query("SELECT family_id FROM audit_outbox WHERE entity_id = $1 AND new_value->>'reminderDay' IS NOT NULL", [waitingC.id])).rows;
+    expect(told.map((r) => r.family_id)).toEqual([C.family, C.family]);
+    const addition = (await ok(member3, 'post', '/change-requests',
+      { targetPersonId: member3.personId, type: 'EDIT_PERSON', proposedChanges: { primaryNameEnglish: 'Arun C Zalkul' }, reason: 'Made up again' })).id;
+    await t.db.query("UPDATE genealogy_change_requests SET relative_state = 'OPEN', relative_expires_at = now() - interval '1 hour' WHERE id = $1", [addition]);
+    await t.f.app.get(FamilyAddService, { strict: false }).tellAdminsOfExpired();
+    await deliver();
+    expect((await t.db.query("SELECT action, entity_type FROM audit_outbox WHERE status = 'FAILED'")).rows).toEqual([]);
+  }, 120000);
 
   it('runs every timed job with the switch on and a private branch, none of them failing', async () => {
     const job = <T>(type: Type<T>) => t.f.app.get(type, { strict: false }) as unknown as Record<string, (at?: Date) => Promise<unknown>>;
