@@ -24,3 +24,4 @@ export * from './family-distant-join.js';
 export * from './family-code-join.js';
 
 export * from './several-feed';
+export * from './family-joins.js';
