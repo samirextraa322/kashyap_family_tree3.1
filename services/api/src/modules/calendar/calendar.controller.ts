@@ -241,7 +241,8 @@ export class CalendarController {
     @Param('reportId') reportId: string,
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: unknown,
+    @Query('keep') keep?: string,
   ) {
-    return this.contentReports.resolveReport(reportId, user, body);
+    return this.contentReports.resolveReport(reportId, user, body, keep === '1');
   }
 }

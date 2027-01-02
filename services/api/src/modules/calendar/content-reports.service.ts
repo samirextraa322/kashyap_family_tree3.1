@@ -13,6 +13,7 @@ import { Role } from '@kashyap/contracts';
 import type { PoolClient } from 'pg';
 import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
+import { contentAlreadyRemoved } from '../../common/errors/content-removed';
 import { assertReportQuota } from '../../common/abuse/report-quota';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
 import { AuthenticatedUser } from '../auth';
@@ -265,6 +266,7 @@ export class ContentReportsService {
     reportIdParam: string,
     user: AuthenticatedUser,
     body: unknown,
+    keep = false,
   ): Promise<{ id: string; status: ContentReportStatus }> {
     if (!isModeratorOrAdmin(user)) {
       throw new ForbiddenException('Moderator authority required');
@@ -332,6 +334,16 @@ export class ContentReportsService {
       }
       if (row.status !== 'OPEN') {
         throw new ConflictException('This report has already been resolved');
+      }
+      if (keep && decision === 'DISMISSED') {
+        // Held until the report is closed, so that it cannot be taken away in between.
+        const gone = await client.query<{ gone: boolean }>(
+          row.target_type === 'EVENT'
+            ? `SELECT lifecycle_state = 'CANCELLED' AS gone FROM calendar_events WHERE id = $1 FOR SHARE`
+            : `SELECT removed_at IS NOT NULL AS gone FROM calendar_event_photos WHERE id = $1 FOR SHARE`,
+          [row.target_id],
+        );
+        if (gone.rows[0]?.gone !== false) throw contentAlreadyRemoved();
       }
 
       if (decision === 'ACTIONED' && row.target_type === 'EVENT_PHOTO') {

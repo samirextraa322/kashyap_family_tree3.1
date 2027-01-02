@@ -1,3 +1,4 @@
+import { contentAlreadyRemoved } from '../../common/errors/content-removed';
 import { runFamilyRequest, familySqlScopeEnabled, accountPersonSql, selectedFamilySql, selectedContentFamilySql, requestPlace } from '../../common/family/request-place';
 import { lockContentActor } from '../../common/family/content-actor';
 import { chatFamilySql, chatSourceColumnsSql, chatSourceValuesSql } from './chat-family';
@@ -1166,7 +1167,7 @@ export class ChatService {
   const names=await memberNames(this.db,rows.map(row=>row.senderId),userId);
   return rows.map(({senderId,...row})=>{const name=names.get(senderId);return {...row,senderNameNepali:name?.nepali??null,senderNameEnglish:name?.english??null};});
  }
- async resolveReport(reportId:string,user:AuthenticatedUser,body:any){
+ async resolveReport(reportId:string,user:AuthenticatedUser,body:any,keep=false){
   member(user);uuid(reportId,'report');allowedFields(body,['decision','note']);
   const families=administeredFamilies(user),central=canModerate(user);
   if(!central&&!families.length)throw new ForbiddenException('Central moderation authority required');
@@ -1177,7 +1178,7 @@ export class ChatService {
    const report=(await client.query('SELECT * FROM chat_message_reports WHERE id=$1 FOR UPDATE',[reportId])).rows[0];
    if(!report)throw new NotFoundException('Report not found');
    if(report.reporter_id===user.id)throw new ForbiddenException('Another moderator must review your report');
-   const message=(await client.query('SELECT sender_id FROM chat_messages WHERE id=$1 FOR UPDATE',[report.message_id])).rows[0];
+   const message=(await client.query('SELECT sender_id,deleted_at FROM chat_messages WHERE id=$1 FOR UPDATE',[report.message_id])).rows[0];
    if(message.sender_id===user.id)throw new ForbiddenException('Another moderator must review your message');
    const behind=await branchHidden(client,user.id);
    // The main admin decides about the first family's messages, a family's admin about their own family's; any
@@ -1185,6 +1186,7 @@ export class ChatService {
    if(!(await client.query(`SELECT 1 FROM chat_messages m WHERE m.id=$1 AND ${mayModerateMessageSql('$2::uuid','m','$3','$4')} AND NOT ${chatMessageHiddenByBranchSql('m','$5','$6')}`,[report.message_id,user.id,central,families,behind.persons,behind.accounts])).rows.length)throw new NotFoundException('Report not found');
    // Only after the walls: a decided report outside them must not say that it exists.
    if(report.status!=='OPEN')throw new ConflictException('Report already resolved');
+   if(keep&&body.decision==='DISMISSED'&&message.deleted_at)throw contentAlreadyRemoved();
    if(body.decision==='REMOVED'){
     await client.query('UPDATE chat_messages SET deleted_at=coalesce(deleted_at,NOW()) WHERE id=$1',[report.message_id]);
     await client.query(`UPDATE elder_question_answers SET hidden_at=coalesce(hidden_at,NOW()),hidden_by=coalesce(hidden_by,$2),

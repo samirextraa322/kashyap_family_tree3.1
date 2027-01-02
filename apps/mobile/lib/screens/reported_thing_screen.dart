@@ -87,6 +87,9 @@ class _ReportedThingScreenState extends State<ReportedThingScreen>
   String? _error, _refused;
   bool _loading = true, _sending = false;
 
+  /// The server said, on "keep", that the thing is removed or cancelled.
+  bool _gone = false;
+
   String get _kind => widget.report.kind;
   bool get _chat => _kind == 'CHAT_MESSAGE';
   bool get _current => mounted && widget.api.pushSessionGeneration == _session;
@@ -300,14 +303,17 @@ class _ReportedThingScreenState extends State<ReportedThingScreen>
             data: {'version': _event!['version']},
             boundAccountId: owner);
       }
+      // "Keep" is said to the server, which refuses it for a thing that is gone.
+      // Without it a dismissal only closes the report.
+      final keep = done == 'KEPT' ? '?keep=1' : '';
       var answered = 0;
       for (final report in reports) {
         final id = Uri.encodeComponent('${report['id']}');
         try {
           await widget.api.requestJson(
               _chat
-                  ? '/chat/reports/$id/resolve'
-                  : '/calendar/content-reports/$id/resolve',
+                  ? '/chat/reports/$id/resolve$keep'
+                  : '/calendar/content-reports/$id/resolve$keep',
               method: 'POST',
               data: {
                 'decision': decision,
@@ -317,7 +323,8 @@ class _ReportedThingScreenState extends State<ReportedThingScreen>
           answered++;
         } on ApiRequestException catch (e) {
           // Another admin was quicker with this one.
-          if (e.statusCode != 409) rethrow;
+          if (e.statusCode != 409 ||
+              e.errorCode == 'CONTENT_ALREADY_REMOVED') rethrow;
         }
       }
       if (!mounted || !_current) return;
@@ -328,7 +335,11 @@ class _ReportedThingScreenState extends State<ReportedThingScreen>
       }
     } catch (e) {
       if (!mounted || !_current) return;
-      setState(() => _refused = friendlyError(e, nepali: context.usesNepali));
+      setState(() {
+        _refused = friendlyError(e, nepali: context.usesNepali);
+        if (e is ApiRequestException &&
+            e.errorCode == 'CONTENT_ALREADY_REMOVED') _gone = true;
+      });
       // The next try is about the thing as it is now.
       await _load();
     } finally {
@@ -431,13 +442,21 @@ class _ReportedThingScreenState extends State<ReportedThingScreen>
       'EVENT_PHOTO' => [
           Text(_name, style: text.titleMedium),
           const SizedBox(height: 12),
-          _pictureBox(context),
-          const SizedBox(height: 8),
-          Text(
-              copy(
-                  ne: 'कार्यक्रम खोल्न सक्नेले यो फोटो देख्न सक्नुहुन्छ।',
-                  en: 'People who can open the event can see this photo.'),
-              style: text.bodySmall),
+          if (_gone)
+            Text(
+                copy(
+                    ne: 'यो फोटो हटाइसकिएको छ।',
+                    en: 'This photo has already been removed.'),
+                style: text.bodyLarge)
+          else ...[
+            _pictureBox(context),
+            const SizedBox(height: 8),
+            Text(
+                copy(
+                    ne: 'कार्यक्रम खोल्न सक्नेले यो फोटो देख्न सक्नुहुन्छ।',
+                    en: 'People who can open the event can see this photo.'),
+                style: text.bodySmall),
+          ],
         ],
       _ => _messageLines(context),
     };
@@ -467,6 +486,14 @@ class _ReportedThingScreenState extends State<ReportedThingScreen>
     return [
       Text(_name, style: text.titleMedium),
       const SizedBox(height: 8),
+      if (event == null && _gone) ...[
+        Text(
+            copy(
+                ne: 'यो कार्यक्रम रद्द भइसक्यो।',
+                en: 'This event is already cancelled.'),
+            style: text.bodyLarge),
+        const SizedBox(height: 8),
+      ],
       if (event == null)
         Text(
             copy(
@@ -724,7 +751,7 @@ class _ReportedThingScreenState extends State<ReportedThingScreen>
     }
 
     if (_kind == 'EVENT') {
-      final cancelled = event?['lifecycleState'] == 'CANCELLED';
+      final cancelled = _gone || event?['lifecycleState'] == 'CANCELLED';
       final mayCancel = !cancelled && event?['canManage'] == true;
       final told = event?['noticeCount'];
       final n = told is int
@@ -799,6 +826,20 @@ class _ReportedThingScreenState extends State<ReportedThingScreen>
     }
 
     final photo = _kind == 'EVENT_PHOTO';
+    if (photo && _gone) {
+      return [
+        answer(
+            'thing-close',
+            copy(ne: 'रिपोर्ट बन्द गर्नुहोस्', en: 'Close the report'),
+            () => _decide(
+                'ACTIONED',
+                copy(
+                    ne: 'फोटो हटाइसकिएको छ। रिपोर्ट मात्र बन्द हुन्छ।',
+                    en: 'The photo is already removed. Only the report is closed.'),
+                'CLOSED'),
+            main: true),
+      ];
+    }
     return [
       if (_mustSee && !_seen && !own) ...[
         Text(

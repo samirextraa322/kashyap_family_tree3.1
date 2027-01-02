@@ -24,7 +24,7 @@ export class ChatController {
  @Get('reports/:reportId/attachment') async reportedFile(@Param('reportId') id:string,@CurrentUser() u:AuthenticatedUser,@Query('variant') variant:string,@Res() res:Response){const file=await this.attachments.downloadReported(id,u,variant);res.setHeader('Content-Type',file.mimeType);res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Content-Disposition',`attachment; filename="${file.fileName}"`);res.send(file.buffer);}
  @Post('conversations/:id/messages/:messageId/attachment/retry') retryImage(@Param('id') id:string,@Param('messageId') msg:string,@CurrentUser() u:AuthenticatedUser){return this.attachments.retryImage(id,msg,u);}
  @Get('reports') reports(@CurrentUser() u:AuthenticatedUser,@Query('id') id?:string){return this.chat.reviewReports(u,id);}
- @Post('reports/:reportId/resolve') resolve(@Param('reportId') id:string,@CurrentUser() u:AuthenticatedUser,@Body() b:any){return this.chat.resolveReport(id,u,b);}
+ @Post('reports/:reportId/resolve') resolve(@Param('reportId') id:string,@CurrentUser() u:AuthenticatedUser,@Body() b:any,@Query('keep') keep?:string){return this.chat.resolveReport(id,u,b,keep==='1');}
  @Post('conversations/:id/messages/:messageId/report') report(@Param('id') id:string,@Param('messageId') msg:string,@CurrentUser() u:AuthenticatedUser,@Body() b:any){return this.chat.reportMessage(id,msg,u,b);}
  @Get('conversations') list(@CurrentUser() u:AuthenticatedUser){return this.chat.list(u);}
  @Post('conversations') create(@CurrentUser() u:AuthenticatedUser,@Body() b:any){return this.chat.create(u,b);}

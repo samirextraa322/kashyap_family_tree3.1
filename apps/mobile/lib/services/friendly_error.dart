@@ -73,6 +73,10 @@ const Map<String, ({String ne, String en})> _errorCodeMessages = {
     ne: 'तपाईं आफैंले पठाएको निम्तो स्वीकार गर्न सक्नुहुन्न।',
     en: 'You cannot accept your own invitation.',
   ),
+  'CONTENT_ALREADY_REMOVED': (
+    ne: 'यो बीचमा हटाइएको वा रद्द भएको छ, त्यसैले यसलाई राख्ने निर्णय भएन।',
+    en: 'This was removed or cancelled meanwhile, so it was not kept.',
+  ),
   'CHAT_BLOCKED': (
     ne: 'अहिले यो कुराकानीमा सन्देश पठाउन सकिँदैन।',
     en: 'Messages cannot be sent in this chat right now.',

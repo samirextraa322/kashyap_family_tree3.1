@@ -30,6 +30,10 @@ class _Server {
   bool decided = false, quicker = false, noPicture = false;
   bool mayOpen = true, mayCancel = true, own = false, deleted = false;
   int reports = 1;
+
+  /// Removed or cancelled after the page was read: "keep" is refused.
+  bool goneMeanwhile = false;
+  final asked = <String>[];
   String? mime;
   final writes = <String>[];
 
@@ -119,6 +123,11 @@ class _Server {
           }
           if (path == '/chat/reports') return jsonResponse(_chat());
           if (path.endsWith('/resolve')) {
+            asked.add(request.url.query);
+            if (goneMeanwhile && request.url.query == 'keep=1') {
+              if (kind == 'CHAT_MESSAGE') deleted = true;
+              return jsonResponse({'errorCode': 'CONTENT_ALREADY_REMOVED'}, 409);
+            }
             if (quicker) {
               decided = true;
               return jsonResponse(
@@ -413,6 +422,30 @@ void main() {
       expect(find.byKey(const Key('thing-decided')), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
+
+    for (final kind in ['CHAT_MESSAGE', 'EVENT_PHOTO', 'EVENT']) {
+      testWidgets('FIX-106 keep on $kind removed meanwhile ($language)',
+          (tester) async {
+        // The event is not open to this admin, so the page cannot tell itself.
+        final server = await _open(tester,
+            _Server(kind)..mayOpen = kind != 'EVENT', language);
+        await press(tester, find.byKey(const Key('thing-keep')));
+        server.goneMeanwhile = true;
+        await _send(tester);
+        await reveal(tester, find.byKey(const Key('thing-refused')), up: true);
+        expect(
+            find.textContaining(words('राख्ने निर्णय भएन', 'was not kept')),
+            findsOneWidget);
+        await reveal(tester, find.byKey(const Key('thing-close')));
+        expect(find.byKey(const Key('thing-keep')), findsNothing);
+        await press(tester, find.byKey(const Key('thing-close')));
+        await _send(tester);
+        expect(server.asked, ['keep=1', '']);
+        expect(server.writes.last,
+            contains(kind == 'CHAT_MESSAGE' ? '"DISMISSED"' : '"ACTIONED"'));
+        expect(tester.takeException(), isNull);
+      });
+    }
 
     testWidgets('REPORTS-100 an older server is still understood ($language)',
         (tester) async {
