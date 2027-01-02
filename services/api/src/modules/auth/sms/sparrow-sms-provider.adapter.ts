@@ -1,3 +1,4 @@
+import { envOn } from '../../../platform/config/env-read';
 import { emailPilotEnabled } from '../email-pilot';
 import { Injectable, Logger, ServiceUnavailableException, OnModuleInit } from '@nestjs/common';
 import { ISmsProvider, SmsSendResult } from './sms-provider.interface';
@@ -9,7 +10,7 @@ export class SparrowSmsProviderAdapter implements ISmsProvider, OnModuleInit {
   async onModuleInit() {
     if (emailPilotEnabled()) return;
     const isProduction = ['production', 'staging'].includes(process.env.NODE_ENV || '');
-    const isExplicitSparrow = process.env.USE_SPARROW_SMS === 'true';
+    const isExplicitSparrow = envOn('USE_SPARROW_SMS');
 
     if (isProduction || isExplicitSparrow) {
       const token = process.env.SPARROW_SMS_TOKEN;

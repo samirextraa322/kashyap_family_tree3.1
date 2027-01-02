@@ -4,6 +4,7 @@
  * NODE_ENV, DB_SSL_CA_FILE and the rules every deployed server already has stay in app-config.ts.
  * See docs/redesign/GUARD-70.md.
  */
+import { envNotOff, envOn, readNumber } from './env-read';
 import { getMediaHmacSecret } from '../../common/utils/media-hmac.config';
 import { DEFAULT_JOIN_LINK_HOST, JOIN_LINK_HOST_PATTERN } from './relative-invites';
 
@@ -42,15 +43,15 @@ export function realFamilyProblems(env: NodeJS.ProcessEnv): string[] {
   const need = (ok: boolean, message: string) => { if (!ok) problems.push(message); };
   const text = (name: string) => (env[name] ?? '').trim();
 
-  need(env.AUTH_ADMIN_MFA_ENFORCED !== 'false', 'AUTH_ADMIN_MFA_ENFORCED must not be false: admins need the second sign-in step');
-  need(env.AUTH_ACCESS_INVITES_ENFORCED === 'true', 'AUTH_ACCESS_INVITES_ENFORCED must be true: only invited people may join');
+  need(envNotOff('AUTH_ADMIN_MFA_ENFORCED', env), 'AUTH_ADMIN_MFA_ENFORCED must not be false: admins need the second sign-in step');
+  need(envOn('AUTH_ACCESS_INVITES_ENFORCED', env), 'AUTH_ACCESS_INVITES_ENFORCED must be true: only invited people may join');
   // Phone codes create accounts without looking at invitations; this switch is what closes phone sign-in.
-  need(env.AUTH_EMAIL_PILOT_ENABLED === 'true', 'AUTH_EMAIL_PILOT_ENABLED must be true: phone sign-in does not check invitations');
-  need(env.AUTH_EMAIL_PILOT_OPEN !== 'true', 'AUTH_EMAIL_PILOT_OPEN must not be true: it is the open test sign-up');
-  need(env.FAMILY_CODE_TREE_HIDE_MINORS === 'true', 'FAMILY_CODE_TREE_HIDE_MINORS must be true: family-code holders must not see children');
+  need(envOn('AUTH_EMAIL_PILOT_ENABLED', env), 'AUTH_EMAIL_PILOT_ENABLED must be true: phone sign-in does not check invitations');
+  need(!envOn('AUTH_EMAIL_PILOT_OPEN', env), 'AUTH_EMAIL_PILOT_OPEN must not be true: it is the open test sign-up');
+  need(envOn('FAMILY_CODE_TREE_HIDE_MINORS', env), 'FAMILY_CODE_TREE_HIDE_MINORS must be true: family-code holders must not see children');
 
   // With enforcement on, app-config.ts already reports a missing or short key.
-  if (env.AUTH_ACCESS_INVITES_ENFORCED !== 'true') {
+  if (!envOn('AUTH_ACCESS_INVITES_ENFORCED', env)) {
     need(text('ACCESS_INVITE_HASH_KEY').length >= 32, 'ACCESS_INVITE_HASH_KEY is required and must be at least 32 characters');
   }
   need(text('EMAIL_OTP_HASH_KEY').length >= 32, 'EMAIL_OTP_HASH_KEY is required and must be at least 32 characters');
@@ -58,10 +59,9 @@ export function realFamilyProblems(env: NodeJS.ProcessEnv): string[] {
   catch { problems.push('MEDIA_HMAC_SECRET must be your own secret of at least 32 characters, without outer spaces'); }
   need(canonicalKey(env.MFA_ENCRYPTION_KEY ?? ''), 'MFA_ENCRYPTION_KEY is required: 32 random bytes written in base64');
 
-  need(env.MALWARE_SCAN_DEV_HEURISTIC_ONLY !== 'true', 'MALWARE_SCAN_DEV_HEURISTIC_ONLY must not be true: uploads need a real virus scanner');
+  need(!envOn('MALWARE_SCAN_DEV_HEURISTIC_ONLY', env), 'MALWARE_SCAN_DEV_HEURISTIC_ONLY must not be true: uploads need a real virus scanner');
   need(!!text('CLAMAV_HOST'), 'CLAMAV_HOST is required: the address of the virus scanner');
-  const clamPort = env.CLAMAV_PORT ?? '';
-  need(clamPort === '' || (/^\d+$/.test(clamPort) && +clamPort >= 1 && +clamPort <= 65535), 'CLAMAV_PORT must be a port number');
+  need(readNumber('CLAMAV_PORT', env).state !== 'bad', 'CLAMAV_PORT must be a port number');
 
   const provider = env.EMAIL_PROVIDER || 'brevo';
   need(provider === 'brevo' || provider === 'resend', 'EMAIL_PROVIDER must be brevo or resend, a service that really sends email');
@@ -86,9 +86,9 @@ export function realFamilyProblems(env: NodeJS.ProcessEnv): string[] {
   need(env.MEDIA_STORAGE_BACKEND === 's3', 'MEDIA_STORAGE_BACKEND must be s3: private storage for photos');
   need(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(env.MEDIA_S3_BUCKET ?? ''), 'MEDIA_S3_BUCKET must name the private bucket');
   need(!env.MEDIA_S3_ENDPOINT || /^https:\/\//i.test(env.MEDIA_S3_ENDPOINT), 'MEDIA_S3_ENDPOINT must start with https://');
-  need(env.MEDIA_REQUIRE_BUCKET_VERSIONING === 'true', 'MEDIA_REQUIRE_BUCKET_VERSIONING must be true: old copies of photos are kept');
+  need(envOn('MEDIA_REQUIRE_BUCKET_VERSIONING', env), 'MEDIA_REQUIRE_BUCKET_VERSIONING must be true: old copies of photos are kept');
 
-  need(env.SEED_ADMINS !== 'true', 'SEED_ADMINS must not be true: it creates made-up administrators');
-  need(env.API_DOCS_ENABLED !== 'true', 'API_DOCS_ENABLED must not be true: it shows the API to anyone');
+  need(!envOn('SEED_ADMINS', env), 'SEED_ADMINS must not be true: it creates made-up administrators');
+  need(!envOn('API_DOCS_ENABLED', env), 'API_DOCS_ENABLED must not be true: it shows the API to anyone');
   return problems;
 }

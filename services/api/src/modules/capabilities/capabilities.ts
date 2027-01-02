@@ -2,6 +2,7 @@
  * Server-driven feature capabilities (ADR-0010). The server flag is the single
  * authority; client build defines only permit a feature, they never enable it.
  */
+import { envOn } from '../../platform/config/env-read';
 import { createHash } from 'crypto';
 import { chatInlineAttachmentsEnabled } from '../../platform/config/chat-attachments';
 import { communityReactionConfig, CommunityReactionType } from '../../platform/config/community-reactions';
@@ -57,8 +58,8 @@ export interface Capabilities {
   publicHelpEmail: string | null;
 }
 
-export const communityReelsEnabled = (env: NodeJS.ProcessEnv = process.env) => env.COMMUNITY_REELS_ENABLED === 'true';
-export const chatCallsEnabled = (env: NodeJS.ProcessEnv = process.env) => env.CHAT_CALLS_ENABLED === 'true';
+export const communityReelsEnabled = (env: NodeJS.ProcessEnv = process.env) => envOn('COMMUNITY_REELS_ENABLED', env);
+export const chatCallsEnabled = (env: NodeJS.ProcessEnv = process.env) => envOn('CHAT_CALLS_ENABLED', env);
 
 /** Stored rollout for a cohort-eligible capability, already joined with this user's membership. */
 export interface RolloutForUser { mode: 'GLOBAL' | 'COHORTS'; member: boolean }
@@ -94,11 +95,11 @@ export function capabilities(
     familyBranches: familyBranchesEnabled(env),
     familyDistantJoin: familyDistantJoinEnabled(env),
     familyCodeJoin: familyCodeJoinEnabled(env),
-    accessInvitesEnforced: env.AUTH_ACCESS_INVITES_ENFORCED === 'true',
+    accessInvitesEnforced: envOn('AUTH_ACCESS_INVITES_ENFORCED', env),
     bsConversionApproved,
     communityReactionType: communityReactionConfig(env).type,
     communityReactionCountsPublic: communityReactionConfig(env).countsPublic,
-    shraddhaReminders: env.SHRADDHA_REMINDERS_ENABLED === 'true',
+    shraddhaReminders: envOn('SHRADDHA_REMINDERS_ENABLED', env),
     minAppVersion,
     calendarDatasetVersion: BS_CALENDAR_DATASET_VERSION,
     publicHelpEmail: helpEmail,

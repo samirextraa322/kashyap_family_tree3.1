@@ -1,3 +1,4 @@
+import { NUMBER_SETTINGS, envNumber } from '../../platform/config/env-read';
 import { HttpException, HttpStatus } from '@nestjs/common';
 
 /**
@@ -5,12 +6,11 @@ import { HttpException, HttpStatus } from '@nestjs/common';
  * messages, community posts and comments, and events and event photos. Counted per account (not per IP: a family often
  * shares one home network). Serialized per account so parallel requests cannot overshoot.
  */
-export const REPORT_QUOTA_PER_HOUR = 20;
+export const REPORT_QUOTA_PER_HOUR = NUMBER_SETTINGS.REPORT_QUOTA_PER_HOUR.fallback;
 
 /** REPORT_QUOTA_PER_HOUR env (1-1000) overrides the default, e.g. for test suites that file many reports. */
 export function reportQuotaPerHour(env: NodeJS.ProcessEnv = process.env): number {
-  const value = Number(env.REPORT_QUOTA_PER_HOUR);
-  return Number.isInteger(value) && value >= 1 && value <= 1000 ? value : REPORT_QUOTA_PER_HOUR;
+  return envNumber('REPORT_QUOTA_PER_HOUR', env);
 }
 
 interface Queryable { query(text: string, params?: unknown[]): Promise<{ rows: Array<Record<string, unknown>> }> }

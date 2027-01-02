@@ -1,3 +1,4 @@
+import { envOn } from '../platform/config/env-read';
 import { registerDrainJob, isDraining } from '../platform/runtime/drain';
 import { Injectable, OnModuleInit, OnModuleDestroy, ForbiddenException, ConflictException, BadRequestException } from '@nestjs/common';
 import { randomUUID } from 'crypto';
@@ -15,7 +16,7 @@ export class LegacyMediaMigrationService implements OnModuleInit, OnModuleDestro
  private timer?:NodeJS.Timeout;private running?:Promise<number>;
  constructor(private readonly db:DatabaseService,private readonly storage:MediaStorageService,private readonly audit:AuditOutboxRepository){}
  onModuleInit(){
-    registerDrainJob(this);if((process.env.NODE_ENV!=='test'||process.env.RUN_LEGACY_MEDIA_WORKER==='true')&&runsBackgroundJobs()){this.timer=setInterval(()=>{if(!isDraining()&&!this.running)this.running=this.processPending().catch(()=>0).finally(()=>{this.running=undefined;});},60000);this.timer.unref();}}
+    registerDrainJob(this);if((process.env.NODE_ENV!=='test'||envOn('RUN_LEGACY_MEDIA_WORKER'))&&runsBackgroundJobs()){this.timer=setInterval(()=>{if(!isDraining()&&!this.running)this.running=this.processPending().catch(()=>0).finally(()=>{this.running=undefined;});},60000);this.timer.unref();}}
  async onModuleDestroy(){if(this.timer)clearInterval(this.timer);await this.running;}
  private async eligible(client:PoolClient,asset:any,location:string){
   return !!asset&&asset.is_private&&asset.storage_path===location&&this.storage.isLegacyLocation(asset)

@@ -1,3 +1,4 @@
+import { envOn } from './env-read';
 import { z } from 'zod';
 import { resolveRedisTarget } from '../../redis/redis-connection';
 import { databasePoolMax, databaseSsl } from '../../database/pool-config';
@@ -7,6 +8,7 @@ import { communityReactionConfig, COMMUNITY_REACTION_TYPES, CommunityReactionCon
 import { JOIN_LINK_HOST_PATTERN } from './relative-invites';
 import { ProcessRole, processRole } from '../runtime/process-role';
 import { realFamilyProblems } from './real-family';
+import { reviewSettings } from './settings-review';
 
 /**
  * Typed, validated application config (backlog E0-2, review A-6).
@@ -18,7 +20,7 @@ import { realFamilyProblems } from './real-family';
  *   validated here so typos and unsafe combinations fail at boot.
  */
 
-const BOOLEAN_FLAGS = [
+export const BOOLEAN_FLAGS = [
   'AUTH_DEV_LOGIN_ENABLED', 'MALWARE_SCAN_DEV_HEURISTIC_ONLY', 'USE_PG_MEM', 'USE_REAL_POSTGRES',
   'SEED_ADMINS', 'RUN_ORPHAN_WORKER', 'RUN_LEGACY_MEDIA_WORKER', 'RUN_IMAGE_WORKER', 'CHAT_MEDIA_ENABLED',
   'COMMUNITY_REELS_ENABLED', 'CHAT_CALLS_ENABLED', 'AUTH_EMAIL_PILOT_ENABLED', 'AUTH_EMAIL_PILOT_OPEN', 'AUTH_ADMIN_MFA_ENFORCED', 'ALLOW_SIMULATED_NOTIFICATIONS',
@@ -215,18 +217,18 @@ export function loadAppConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     if (v !== undefined && v !== '' && v !== 'true' && v !== 'false') problems.push(`${flag} must be true or false`);
   }
 
-  const accessInvitesEnforced = env.AUTH_ACCESS_INVITES_ENFORCED === 'true';
+  const accessInvitesEnforced = envOn('AUTH_ACCESS_INVITES_ENFORCED', env);
   const accessInviteHashKey = (env.ACCESS_INVITE_HASH_KEY || '').trim();
   if (accessInvitesEnforced && accessInviteHashKey.length < SECRET_MIN) {
     problems.push(`ACCESS_INVITE_HASH_KEY is required when AUTH_ACCESS_INVITES_ENFORCED=true and must be at least ${SECRET_MIN} characters`);
   }
 
   // Enforced invites silently win over open sign-up, so refuse the contradiction instead of blocking testers.
-  if (accessInvitesEnforced && env.AUTH_EMAIL_PILOT_OPEN === 'true') {
+  if (accessInvitesEnforced && envOn('AUTH_EMAIL_PILOT_OPEN', env)) {
     problems.push('AUTH_EMAIL_PILOT_OPEN=true needs AUTH_ACCESS_INVITES_ENFORCED=false');
   }
 
-  const analyticsEnabled = env.ANALYTICS_ENABLED === 'true';
+  const analyticsEnabled = envOn('ANALYTICS_ENABLED', env);
   const analyticsHashKey = (env.ANALYTICS_HASH_KEY || '').trim();
   if (analyticsEnabled && analyticsHashKey.length < SECRET_MIN) {
     problems.push(`ANALYTICS_HASH_KEY is required when ANALYTICS_ENABLED=true and must be at least ${SECRET_MIN} characters`);
@@ -243,7 +245,7 @@ export function loadAppConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     }
   }
 
-  if (env.REAL_PRODUCTION === 'true') {
+  if (envOn('REAL_PRODUCTION', env)) {
     if (nodeEnv !== 'production') problems.push('REAL_PRODUCTION=true requires NODE_ENV=production');
     if (!env.DB_SSL_CA_FILE?.trim()) problems.push('REAL_PRODUCTION=true requires DB_SSL_CA_FILE');
     // The same certificate check the database connection makes, so its problems are listed with the rest.
@@ -259,12 +261,21 @@ export function loadAppConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const devScan = check(() => devHeuristicOnlyScan(env), false);
   const role = check(() => processRole(env), 'all' as ProcessRole);
 
+  // CONFIG-97: one line per setting name, so nothing already listed above is said twice.
+  const alsoList = (name: string, line: string) => { if (!problems.some(p => new RegExp(`\\b${name}\\b`).test(p))) problems.push(line); };
+  if (nodeEnv === 'production' && env.EMAIL_PROVIDER === 'capture') {
+    alsoList('EMAIL_PROVIDER', 'EMAIL_PROVIDER must be brevo or resend when NODE_ENV=production: the test option keeps letters instead of sending them');
+  }
+  if (envOn('REAL_PRODUCTION', env)) {
+    for (const found of reviewSettings(env)) if (found.stop) alsoList(found.name, `${found.name} ${found.problem}`);
+  }
+
   if (problems.length) throw new ConfigValidationError(problems);
 
   const data = parsed.success ? parsed.data : ({} as z.infer<typeof schema>);
   return Object.freeze({
-    realProduction: env.REAL_PRODUCTION === 'true',
-    severalFamilies: { enabled: env.FAMILY_SEVERAL_ENABLED === 'true', backfillsReady: false },
+    realProduction: envOn('REAL_PRODUCTION', env),
+    severalFamilies: { enabled: envOn('FAMILY_SEVERAL_ENABLED', env), backfillsReady: false },
     nodeEnv,
     deployed,
     port: data.PORT ?? 3000,
@@ -310,19 +321,19 @@ export function loadAppConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
         limit: data.RL_CHAT_SOCKETS_LIMIT ?? DEFAULT_ACCOUNT_RATE_LIMITS.chatSockets.limit,
       },
     },
-    minAge: { enforcementEnabled: env.MIN_AGE_ENFORCEMENT_ENABLED === 'true', years: data.MIN_AGE_YEARS ?? 16 },
+    minAge: { enforcementEnabled: envOn('MIN_AGE_ENFORCEMENT_ENABLED', env), years: data.MIN_AGE_YEARS ?? 16 },
     auth: { accessInvites: { enforced: accessInvitesEnforced, hashKey: accessInviteHashKey } },
     chat: { resyncSeconds: data.CHAT_RESYNC_SECONDS ?? 60, degradedPollSeconds: data.CHAT_DEGRADED_POLL_SECONDS ?? 5, authRecheckSeconds: data.CHAT_AUTH_RECHECK_SECONDS ?? 10 },
     push: { batchSize: data.PUSH_BATCH_SIZE ?? 500, maxParallelBatches: data.PUSH_MAX_PARALLEL_BATCHES ?? (databasePoolMax(env) <= 4 ? 1 : 4),
       idleIntervalMs: data.NOTIFICATION_IDLE_INTERVAL_MS ?? 5000, backlogIntervalMs: data.NOTIFICATION_BACKLOG_INTERVAL_MS ?? 250 },
     analytics: { enabled: analyticsEnabled, hashKey: analyticsHashKey, retentionDays: data.ANALYTICS_RETENTION_DAYS ?? 395 },
-    calendar: { reminderEdgesEnabled: env.CALENDAR_REMINDER_EDGES_ENABLED === 'true' },
-    retention: { purgeEnabled: env.RETENTION_PURGE_ENABLED === 'true' },
-    importPromotion: { enabled: env.IMPORT_PROMOTION_ENABLED === 'true' },
-    chatBreakGlass: { enabled: env.CHAT_BREAK_GLASS_ENABLED === 'true' },
-    birthdays: { enabled: env.BIRTHDAY_NOTIFICATIONS_ENABLED === 'true' },
+    calendar: { reminderEdgesEnabled: envOn('CALENDAR_REMINDER_EDGES_ENABLED', env) },
+    retention: { purgeEnabled: envOn('RETENTION_PURGE_ENABLED', env) },
+    importPromotion: { enabled: envOn('IMPORT_PROMOTION_ENABLED', env) },
+    chatBreakGlass: { enabled: envOn('CHAT_BREAK_GLASS_ENABLED', env) },
+    birthdays: { enabled: envOn('BIRTHDAY_NOTIFICATIONS_ENABLED', env) },
     communityReactions: communityReactionConfig(env),
-    communityPosts: { autoPublish: env.COMMUNITY_POSTS_AUTO_PUBLISH === 'true' },
+    communityPosts: { autoPublish: envOn('COMMUNITY_POSTS_AUTO_PUBLISH', env) },
     publicHelpEmail: data.PUBLIC_HELP_EMAIL ? data.PUBLIC_HELP_EMAIL.trim() : null,
     devLoginEnabled: devLogin,
     devHeuristicOnlyScan: devScan,

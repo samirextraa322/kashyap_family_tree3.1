@@ -1,3 +1,4 @@
+import { envNotOff, envOn } from './env-read';
 import { NotFoundException } from '@nestjs/common';
 
 /**
@@ -5,7 +6,7 @@ import { NotFoundException } from '@nestjs/common';
  * Off everywhere until FAMILY_CODE_JOIN_ENABLED=true.
  */
 export const familyCodeJoinEnabled = (env: NodeJS.ProcessEnv = process.env): boolean =>
-  env.FAMILY_CODE_JOIN_ENABLED === 'true';
+  envOn('FAMILY_CODE_JOIN_ENABLED', env);
 
 /** While off, every new route answers as if it did not exist. */
 export function assertFamilyCodeJoinEnabled(): void {
@@ -20,7 +21,7 @@ export function assertFamilyCodeJoinEnabled(): void {
 export const FAMILY_CODE_TREE_HIDE_MINORS = false;
 
 export const familyCodeTreeHideMinors = (env: NodeJS.ProcessEnv = process.env): boolean => {
-  if (env.FAMILY_CODE_TREE_HIDE_MINORS === 'true') return true;
-  if (env.FAMILY_CODE_TREE_HIDE_MINORS === 'false') return false;
+  if (envOn('FAMILY_CODE_TREE_HIDE_MINORS', env)) return true;
+  if (!envNotOff('FAMILY_CODE_TREE_HIDE_MINORS', env)) return false;
   return FAMILY_CODE_TREE_HIDE_MINORS;
 };

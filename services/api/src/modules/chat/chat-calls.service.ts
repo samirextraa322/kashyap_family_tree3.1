@@ -1,3 +1,4 @@
+import { readNumber } from '../../platform/config/env-read';
 import { chatCallsEnabled } from '../capabilities/capabilities';
 import { ChatMediaService } from './chat-media.service';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
@@ -48,8 +49,8 @@ export class ChatCallsService {
     if (body !== undefined) allowedFields(body, ['action', 'media', 'callId']);
     if (!['VIEW', 'START', 'JOIN', 'DECLINE', 'LEAVE', 'MEDIA'].includes(action) ||
         (body !== undefined && action === 'VIEW')) throw new BadRequestException('Invalid call action');
-    const limit = Number(process.env.CHAT_CALL_PARTICIPANT_LIMIT ?? '6');
-    if (!Number.isInteger(limit) || limit < 2 || limit > 50) throw new ConflictException('Invalid call participant configuration');
+    const { state, value: limit } = readNumber('CHAT_CALL_PARTICIPANT_LIMIT');
+    if (state === 'bad' || state === 'empty') throw new ConflictException('Invalid call participant configuration');
 
     const result = await this.db.transaction(async client => {
       const conversation = await this.chat.lockForCallReconciliation(conversationId, user, client);

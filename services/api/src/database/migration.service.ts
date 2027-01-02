@@ -1,3 +1,4 @@
+import { envOn } from '../platform/config/env-read';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { DatabaseService } from './database.service';
 import * as fs from 'fs';
@@ -87,7 +88,7 @@ export class MigrationService implements OnModuleInit {
       const migrationsDir = this.resolveMigrationsDir();
       if (!migrationsDir) {
         const msg = 'Migrations directory not found in any candidate path.';
-        if (process.env.NODE_ENV === 'production' || process.env.USE_REAL_POSTGRES === 'true') {
+        if (process.env.NODE_ENV === 'production' || envOn('USE_REAL_POSTGRES')) {
           throw new Error(`FATAL: ${msg}`);
         }
         this.logger.warn(msg);

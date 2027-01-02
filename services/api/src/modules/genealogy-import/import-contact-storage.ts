@@ -3,27 +3,31 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'crypto';
 import { GenealogyImportPayload } from '@kashyap/contracts';
 
 function unavailable():never {throw new ServiceUnavailableException('Private contact staging encryption is unavailable');}
-function parseKey(configured:any):Buffer {
+function parseKey(configured:any,env:NodeJS.ProcessEnv):Buffer {
  if(typeof configured!=='string'||! /^[A-Za-z0-9+/]{43}=$/.test(configured))return unavailable();
  const key=Buffer.from(configured,'base64');
- if(key.length!==32||key.toString('base64')!==configured||configured===process.env.MFA_ENCRYPTION_KEY)return unavailable();
+ if(key.length!==32||key.toString('base64')!==configured||configured===env.MFA_ENCRYPTION_KEY)return unavailable();
  return key;
 }
-function contactKey(keyId?:string):{key:Buffer;keyId:string} {
- const ring=process.env.IMPORT_CONTACTS_ENCRYPTION_KEYS_JSON;
+function contactKey(keyId?:string,env:NodeJS.ProcessEnv=process.env):{key:Buffer;keyId:string} {
+ const ring=env.IMPORT_CONTACTS_ENCRYPTION_KEYS_JSON;
  if(ring){
   let parsed:any;try{parsed=JSON.parse(ring);}catch{return unavailable();}
   if(!parsed||typeof parsed!=='object'||Array.isArray(parsed)||Object.keys(parsed).length<1||Object.keys(parsed).length>10)return unavailable();
   const keys=new Map<string,Buffer>();
   for(const [id,value] of Object.entries(parsed)){
    if(!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$/.test(id))return unavailable();
-   keys.set(id,parseKey(value));
+   keys.set(id,parseKey(value,env));
   }
-  const id=keyId??process.env.IMPORT_CONTACTS_ENCRYPTION_ACTIVE_KEY_ID;
+  const id=keyId??env.IMPORT_CONTACTS_ENCRYPTION_ACTIVE_KEY_ID;
   if(!id||!keys.has(id))return unavailable();return {key:keys.get(id)!,keyId:id};
  }
  if(keyId!==undefined&&keyId!=='legacy')return unavailable();
- return {key:parseKey(process.env.IMPORT_CONTACTS_ENCRYPTION_KEY),keyId:'legacy'};
+ return {key:parseKey(env.IMPORT_CONTACTS_ENCRYPTION_KEY,env),keyId:'legacy'};
+}
+/** For the start-up check: whether private contacts can be sealed with these settings. */
+export function importContactKeyUsable(env:NodeJS.ProcessEnv):boolean {
+ try{contactKey(undefined,env);return true;}catch{return false;}
 }
 function binding(payload:any,hash:string,keyId?:string){return Buffer.from(JSON.stringify(['genealogy-private-contacts-v1',payload.datasetKey,payload.branchId,hash,...(keyId===undefined?[]:[keyId])]));}
 /** Entire contact records are sealed; identifiers and values never reach plaintext JSONB. */

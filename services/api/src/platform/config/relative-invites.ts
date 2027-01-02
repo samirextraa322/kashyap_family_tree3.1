@@ -1,7 +1,8 @@
+import { envOn } from './env-read';
 import { NotFoundException } from '@nestjs/common';
 
 /** INVITE-LINK: a member invites one close relative by a link, and newcomers may ask as a spouse, brother or sister. Default off. */
-export const relativeInvitesEnabled = (env: NodeJS.ProcessEnv = process.env) => env.RELATIVE_INVITES_ENABLED === 'true';
+export const relativeInvitesEnabled = (env: NodeJS.ProcessEnv = process.env) => envOn('RELATIVE_INVITES_ENABLED', env);
 
 export const DEFAULT_JOIN_LINK_HOST = 'kashyap-staging-admin.vercel.app';
 export const JOIN_LINK_HOST_PATTERN = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}$/i;

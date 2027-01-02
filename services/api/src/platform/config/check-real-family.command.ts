@@ -5,12 +5,13 @@
  *   node dist/platform/config/check-real-family.command.js   (built server)
  * It reads the process environment only, not .env files.
  */
+import { envOn } from './env-read';
 import { ConfigValidationError, loadAppConfig } from './app-config';
 import { REAL_FAMILY_SETTINGS } from './real-family';
 
 export function realFamilyReport(env: NodeJS.ProcessEnv): { ready: boolean; lines: string[] } {
   const missing: string[] = [];
-  if (env.REAL_PRODUCTION !== 'true') missing.push('REAL_PRODUCTION must be true, otherwise the server does not insist on this list');
+  if (!envOn('REAL_PRODUCTION', env)) missing.push('REAL_PRODUCTION must be true, otherwise the server does not insist on this list');
   if (env.NODE_ENV !== 'production') missing.push('NODE_ENV must be production');
   try {
     // Judge everything else as a production server would, so the whole list shows at once.

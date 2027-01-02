@@ -1,3 +1,4 @@
+import { envOn } from '../../platform/config/env-read';
 import type { PoolClient } from 'pg';
 import { PasswordSessionReads, readPasswordSession, writePasswordSession } from './password-session';
 import { highestRole } from './membership.policy';
@@ -80,7 +81,7 @@ export class AuthService {
   }
 
   private isExplicitTestFallback(): boolean {
-    return process.env.NODE_ENV === 'test' && process.env.ALLOW_IN_MEMORY_AUTH_FALLBACK === 'true';
+    return process.env.NODE_ENV === 'test' && envOn('ALLOW_IN_MEMORY_AUTH_FALLBACK');
   }
 
   private evidenceUnavailable(): ServiceUnavailableException {

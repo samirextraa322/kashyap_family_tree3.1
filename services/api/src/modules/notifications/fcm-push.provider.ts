@@ -1,7 +1,8 @@
 import { bounded, isDraining } from '../../platform/runtime/drain';
 import type { PushFamilySource } from './push-provider.interface';
 import { Injectable } from '@nestjs/common';
-import { createHash, createPrivateKey, sign } from 'crypto';
+import { createHash, sign } from 'crypto';
+import { parseFcmServiceAccount } from './fcm-credentials';
 import { CalendarPushDeferred, PushBatchItem, PushBatchOutcome, PushNotificationProvider, PushProviderOutcome } from './push-provider.interface';
 import { pushText } from './push-text';
 import { pushKind } from './push-kinds';
@@ -19,16 +20,7 @@ export class FcmPushProvider implements PushNotificationProvider {
   private cached?: { fingerprint: string; token: string; expires: number };
 
   private credentials() {
-    const raw = process.env.FCM_SERVICE_ACCOUNT_JSON || '';
-    const value = JSON.parse(raw);
-    if (value.type !== 'service_account' || typeof value.project_id !== 'string' ||
-      /\s/.test(value.project_id) || !/^[a-z][a-z0-9-]{4,61}[a-z0-9]$/.test(value.project_id) ||
-      typeof value.client_email !== 'string' || !/^[a-zA-Z0-9._-]+@[a-z0-9-]+\.iam\.gserviceaccount\.com$/.test(value.client_email) ||
-      /\s/.test(value.client_email) || typeof value.private_key !== 'string') throw new Error();
-    const key = createPrivateKey(value.private_key);
-    if (key.asymmetricKeyType !== 'rsa' || (key.asymmetricKeyDetails?.modulusLength || 0)<2048) throw new Error();
-    return { project: value.project_id, email: value.client_email, key,
-      fingerprint: createHash('sha256').update(raw).digest('hex') };
+    return parseFcmServiceAccount(process.env.FCM_SERVICE_ACCOUNT_JSON || '');
   }
 
   private async request(url: string, init: RequestInit) {

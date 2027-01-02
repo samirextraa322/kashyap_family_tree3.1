@@ -2,6 +2,7 @@
  * COM-03 / D-09 (pending owner sign-off): community reaction settings.
  * Defaults keep today's behaviour: a "like" toggle whose counts only the author and moderators see.
  */
+import { envOn } from './env-read';
 export const COMMUNITY_REACTION_TYPES = ['like', 'namaste'] as const;
 export type CommunityReactionType = (typeof COMMUNITY_REACTION_TYPES)[number];
 
@@ -10,7 +11,7 @@ export interface CommunityReactionConfig { type: CommunityReactionType; countsPu
 export function communityReactionConfig(env: NodeJS.ProcessEnv = process.env): CommunityReactionConfig {
   const raw = (env.COMMUNITY_REACTION_TYPE ?? '').trim();
   const type = (COMMUNITY_REACTION_TYPES as readonly string[]).includes(raw) ? (raw as CommunityReactionType) : 'like';
-  return { type, countsPublic: env.COMMUNITY_REACTION_COUNTS_PUBLIC === 'true' };
+  return { type, countsPublic: envOn('COMMUNITY_REACTION_COUNTS_PUBLIC', env) };
 }
 
 /** Value stored in community_reactions.reaction_type. */

@@ -3,6 +3,7 @@
  * REDIS_HOST/REDIS_PORT/REDIS_PASSWORD so TLS-only hosted Redis (e.g. Upstash) works.
  * `display` is safe to log: it never contains credentials.
  */
+import { envNumber } from '../platform/config/env-read';
 export type RedisTarget =
   | { url: string; display: string }
   | { host: string; port: number; password?: string; display: string };
@@ -11,7 +12,7 @@ export function resolveRedisTarget(env: NodeJS.ProcessEnv = process.env): RedisT
   const raw = env.REDIS_URL?.trim();
   if (!raw) {
     const host = env.REDIS_HOST || '127.0.0.1';
-    const port = parseInt(env.REDIS_PORT || '6379', 10);
+    const port = envNumber('REDIS_PORT', env);
     return { host, port, password: env.REDIS_PASSWORD || undefined, display: `${host}:${port}` };
   }
   let url: URL;

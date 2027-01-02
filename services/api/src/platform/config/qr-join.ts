@@ -1,3 +1,4 @@
+import { envOn, envSet } from './env-read';
 import { NotFoundException } from '@nestjs/common';
 import { relativeInvitesEnabled } from './relative-invites';
 
@@ -7,8 +8,9 @@ import { relativeInvitesEnabled } from './relative-invites';
  * inviting a relative, so it is off too while invitations are off.
  */
 export function qrJoinEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  const chosen = env.QR_JOIN_ENABLED ?? (env.NODE_ENV === 'development' || env.NODE_ENV === 'test' ? 'true' : 'false');
-  return chosen === 'true' && relativeInvitesEnabled(env);
+  const chosen = !envSet('QR_JOIN_ENABLED', env)
+    ? env.NODE_ENV === 'development' || env.NODE_ENV === 'test' : envOn('QR_JOIN_ENABLED', env);
+  return chosen && relativeInvitesEnabled(env);
 }
 
 /** While off, every route answers as if it did not exist. */

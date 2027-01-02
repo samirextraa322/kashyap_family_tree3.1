@@ -93,9 +93,10 @@ describe('GUARD-70 real-family settings', () => {
   it.each(rules)('refuses to start on a bad %s (%j)', (name, change) => {
     const env = changed(change);
     expect(problems(env).join('\n')).toContain(name);
-    // CONFIG-90 validates supplied scanner ports even while the real-family gate is off.
+    // CONFIG-90 validates supplied scanner ports even while the real-family gate is off, and CONFIG-97
+    // refuses the letter-keeping email option on every production server.
     const pilotProblems = problems({ ...env, REAL_PRODUCTION: 'false' });
-    if (name === 'CLAMAV_PORT') expect(pilotProblems.join('\n')).toContain('CLAMAV_PORT');
+    if (name === 'CLAMAV_PORT' || change.EMAIL_PROVIDER === 'capture') expect(pilotProblems.join('\n')).toContain(name);
     else if (name !== 'MIN_APP_VERSION') expect(pilotProblems).toEqual([]);
   });
 

@@ -1,3 +1,4 @@
+import { envOn } from '../platform/config/env-read';
 import { DatabaseService } from '../database/database.service';
 import { Injectable, Optional, OnModuleDestroy, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, HeadBucketCommand, GetBucketVersioningCommand, ListObjectVersionsCommand } from '@aws-sdk/client-s3';
@@ -27,7 +28,7 @@ export class MediaStorageService implements OnModuleDestroy {
       return 'down';
     }
   }
-  private readonly requireVersioning = process.env.MEDIA_REQUIRE_BUCKET_VERSIONING === 'true';
+  private readonly requireVersioning = envOn('MEDIA_REQUIRE_BUCKET_VERSIONING');
   private readonly root = path.resolve(process.env.STORAGE_PATH || path.resolve(process.cwd(), 'storage/uploads'));
   private readonly legacyRoot?: string;
   private readonly legacyPrefix?: string;
@@ -58,7 +59,7 @@ export class MediaStorageService implements OnModuleDestroy {
         if (url.protocol !== 'https:' && ['production', 'staging'].includes(process.env.NODE_ENV || '')) throw new Error('S3 requires HTTPS in production and staging');
       }
       this.s3 = new S3Client({ region: process.env.MEDIA_S3_REGION || 'us-east-1', endpoint,
-        forcePathStyle: process.env.MEDIA_S3_FORCE_PATH_STYLE === 'true', maxAttempts: 3,
+        forcePathStyle: envOn('MEDIA_S3_FORCE_PATH_STYLE'), maxAttempts: 3,
         requestChecksumCalculation: 'WHEN_REQUIRED', responseChecksumValidation: 'WHEN_REQUIRED' });
     }
   }

@@ -1,10 +1,10 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'crypto';
 
 /** Independent managed keyring; no JWT/MFA key reuse or development fallback. */
-function keyring(): { active: string; keys: Record<string, Buffer> } {
+function keyring(env: NodeJS.ProcessEnv = process.env): { active: string; keys: Record<string, Buffer> } {
   try {
-    const active = process.env.PUSH_TOKEN_ACTIVE_KEY_ID || '';
-    const input = JSON.parse(process.env.PUSH_TOKEN_KEYS_JSON || '{}');
+    const active = env.PUSH_TOKEN_ACTIVE_KEY_ID || '';
+    const input = JSON.parse(env.PUSH_TOKEN_KEYS_JSON || '{}');
     if (!/^[a-zA-Z0-9_-]{1,40}$/.test(active) || !input || Array.isArray(input)) throw new Error();
     const keys: Record<string, Buffer> = Object.create(null);
     for (const [id, value] of Object.entries(input)) {
@@ -16,6 +16,11 @@ function keyring(): { active: string; keys: Record<string, Buffer> } {
     if (!keys[active]) throw new Error();
     return { active, keys };
   } catch { throw new Error('PUSH_TOKEN_KEY_UNAVAILABLE'); }
+}
+
+/** For the start-up check: whether push addresses can be sealed and opened with these settings. */
+export function pushTokenKeysUsable(env: NodeJS.ProcessEnv): boolean {
+  try { keyring(env); return true; } catch { return false; }
 }
 
 export function sealPushToken(token: string, context: string): string {

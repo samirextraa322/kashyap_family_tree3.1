@@ -1,3 +1,4 @@
+import { readNumber } from '../platform/config/env-read';
 import { readFileSync } from 'fs';
 import type { ConnectionOptions } from 'tls';
 
@@ -30,9 +31,7 @@ export function databaseSsl(env: NodeJS.ProcessEnv = process.env,
 }
 
 export function databasePoolMax(env: NodeJS.ProcessEnv = process.env): number {
-  const raw = env.DB_POOL_MAX;
-  if (raw === undefined || raw === '') return 20;
-  const value = Number(raw);
-  if (!Number.isInteger(value) || value < 2 || value > 100) throw new Error('DB_POOL_MAX must be an integer from 2 to 100');
+  const { state, value } = readNumber('DB_POOL_MAX', env);
+  if (state === 'bad') throw new Error('DB_POOL_MAX must be an integer from 2 to 100');
   return value;
 }

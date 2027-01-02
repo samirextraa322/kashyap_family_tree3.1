@@ -1,3 +1,4 @@
+import { envOn } from './env-read';
 import { NotFoundException } from '@nestjs/common';
 
 /**
@@ -6,7 +7,7 @@ import { NotFoundException } from '@nestjs/common';
  * Off everywhere until FAMILY_DISTANT_JOIN_ENABLED=true.
  */
 export const familyDistantJoinEnabled = (env: NodeJS.ProcessEnv = process.env) =>
-  env.FAMILY_DISTANT_JOIN_ENABLED === 'true';
+  envOn('FAMILY_DISTANT_JOIN_ENABLED', env);
 
 /** While off, every route answers as if it did not exist. */
 export function assertFamilyDistantJoinEnabled(): void {

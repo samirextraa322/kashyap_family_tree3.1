@@ -1,3 +1,4 @@
+import { envOn } from '../../platform/config/env-read';
 import { registerDrainJob, isDraining } from '../../platform/runtime/drain';
 import { noticeFamilyAccessSql } from './notice-family';
 import { eachFamilyJob, runFamilyJob } from '../../common/family/family-job';
@@ -832,7 +833,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
           throw new Error(DELIVERY_FAILURE);
         }
       }
-      if (!['production', 'staging'].includes(process.env.NODE_ENV || '') && process.env.ALLOW_SIMULATED_NOTIFICATIONS === 'true') {
+      if (!['production', 'staging'].includes(process.env.NODE_ENV || '') && envOn('ALLOW_SIMULATED_NOTIFICATIONS')) {
         this.logger.log('NOTIFICATION_PUSH_SIMULATED');
         return { status: 'SIMULATED', provider: 'SIMULATED_PUSH_GATEWAY', messageId: `sim_push_${Date.now()}`, simulated: true };
       }
@@ -862,7 +863,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
           throw new Error(DELIVERY_FAILURE);
         }
       }
-      if (!['production', 'staging'].includes(process.env.NODE_ENV || '') && process.env.ALLOW_SIMULATED_NOTIFICATIONS === 'true') {
+      if (!['production', 'staging'].includes(process.env.NODE_ENV || '') && envOn('ALLOW_SIMULATED_NOTIFICATIONS')) {
         this.logger.log('NOTIFICATION_EMAIL_SIMULATED');
         return { status: 'SIMULATED', provider: 'SIMULATED_EMAIL_GATEWAY', messageId: `sim_email_${Date.now()}`, simulated: true };
       }

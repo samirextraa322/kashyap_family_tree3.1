@@ -1,3 +1,4 @@
+import { envOn } from '../platform/config/env-read';
 import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import { DatabaseService } from './database.service';
 import { UserRepository } from './repositories/user.repository';
@@ -43,7 +44,7 @@ export class BootstrapService implements OnModuleInit {
     // 2. Fictional Admin Seeding: must be an explicit opt-in command (SEED_ADMINS=true),
     // disabled by default and rejected in production.
     const isProduction = process.env.NODE_ENV === 'production';
-    const seedAdmins = process.env.SEED_ADMINS === 'true';
+    const seedAdmins = envOn('SEED_ADMINS');
 
     if (seedAdmins && isProduction) {
       const errMsg =
@@ -71,9 +72,9 @@ export class BootstrapService implements OnModuleInit {
    * Branches that are already there are never touched.
    */
   private async shouldSeedReferenceBranches(): Promise<boolean> {
-    if (process.env.SEED_REFERENCE_BRANCHES === 'true') return true;
+    if (envOn('SEED_REFERENCE_BRANCHES')) return true;
     if (process.env.NODE_ENV !== 'development' && process.env.NODE_ENV !== 'test') return false;
-    if (process.env.SEED_ADMINS === 'true') return true;
+    if (envOn('SEED_ADMINS')) return true;
     const used = await this.dbClient.query<{ used: boolean }>(
       'SELECT EXISTS (SELECT 1 FROM branches) OR EXISTS (SELECT 1 FROM persons) AS used',
     );

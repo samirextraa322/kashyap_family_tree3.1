@@ -1,9 +1,10 @@
+import { envOn } from '../../platform/config/env-read';
 import { familySqlScopeEnabled } from '../../common/family/request-place';
 /**
  * SHRADDHA notices: what they are called and when a stored one may still be delivered or opened.
  * The family-circle check needs the graph and is done by ShraddhaService; this is the rest.
  */
-export const shraddhaRemindersEnabled = (env: NodeJS.ProcessEnv = process.env) => env.SHRADDHA_REMINDERS_ENABLED === 'true';
+export const shraddhaRemindersEnabled = (env: NodeJS.ProcessEnv = process.env) => envOn('SHRADDHA_REMINDERS_ENABLED', env);
 
 export const REMEMBRANCE_ACTIONS = ['REMEMBRANCE_WEEK', 'REMEMBRANCE_DAY', 'REMEMBRANCE_CHANGED', 'REMEMBRANCE_ASK'] as const;
 export const isRemembranceAction = (action: string | null | undefined): boolean =>

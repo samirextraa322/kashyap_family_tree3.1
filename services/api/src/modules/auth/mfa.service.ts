@@ -1,3 +1,4 @@
+import { envNotOff } from '../../platform/config/env-read';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import * as crypto from 'crypto';
 import { AuditAction, Role } from '@kashyap/contracts';
@@ -13,7 +14,7 @@ export function isMfaBootstrapRequest(method: string, path: string): boolean {
   return bypassPaths.has(clean) && ((clean === '/auth/me' || clean === '/auth/mfa/status') ? method === 'GET' : method === 'POST');
 }
 
-export const adminMfaEnforced = (): boolean => process.env.AUTH_ADMIN_MFA_ENFORCED !== 'false';
+export const adminMfaEnforced = (): boolean => envNotOff('AUTH_ADMIN_MFA_ENFORCED');
 
 @Injectable()
 export class MfaService {

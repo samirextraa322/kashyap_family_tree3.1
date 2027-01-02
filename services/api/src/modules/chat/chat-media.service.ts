@@ -1,5 +1,7 @@
+import { envOn } from '../../platform/config/env-read';
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { createHmac } from 'node:crypto';
+import { liveKitProblems } from './chat-media.config';
 import { PoolClient } from 'pg';
 
 @Injectable()
@@ -8,16 +10,9 @@ export class ChatMediaService {
     const endpoint = process.env.CHAT_LIVEKIT_URL;
     const key = process.env.CHAT_LIVEKIT_API_KEY;
     const secret = process.env.CHAT_LIVEKIT_API_SECRET;
-    if (!endpoint && !key && !secret && process.env.CHAT_MEDIA_ENABLED !== 'true') return null;
-    try {
-      const url = new URL(endpoint ?? '');
-      if (url.protocol !== 'wss:' || !url.hostname.endsWith('.livekit.cloud') ||
-          url.username || url.password || url.search || url.hash || url.pathname !== '/' || url.port ||
-          !key || !secret || secret.length < 32) throw new Error();
-      return { url, key, secret };
-    } catch {
-      throw new ServiceUnavailableException('Call media configuration unavailable');
-    }
+    if (!endpoint && !key && !secret && !envOn('CHAT_MEDIA_ENABLED')) return null;
+    if (liveKitProblems(process.env).length) throw new ServiceUnavailableException('Call media configuration unavailable');
+    return { url: new URL(endpoint!), key: key!, secret: secret! };
   }
 
   private sign(config: { key: string; secret: string }, sub: string, video: object, now: number, ttl: number) {
@@ -31,7 +26,7 @@ export class ChatMediaService {
 
   credential(callId: string, userId: string, media: 'VOICE' | 'VIDEO') {
     const config = this.config();
-    if (process.env.CHAT_MEDIA_ENABLED !== 'true' || !config) {
+    if (!envOn('CHAT_MEDIA_ENABLED') || !config) {
       throw new ServiceUnavailableException('Call media unavailable');
     }
     const now = Math.floor(Date.now() / 1000);

@@ -1,3 +1,4 @@
+import { envNumber, envOn } from '../platform/config/env-read';
 import { Injectable, OnModuleInit, OnModuleDestroy, Logger } from '@nestjs/common';
 import { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
 import type { IMemoryDb } from 'pg-mem';
@@ -23,7 +24,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   async onModuleInit() {
     const dbUrl = process.env.DATABASE_URL;
     const isProduction = ['production', 'staging'].includes(process.env.NODE_ENV || '');
-    const isExplicitMemory = process.env.USE_PG_MEM === 'true';
+    const isExplicitMemory = envOn('USE_PG_MEM');
 
     // 1. In production, pg-mem is strictly forbidden
     if (isProduction && isExplicitMemory) {
@@ -63,7 +64,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
               return process.env.DB_HOST || '127.0.0.1';
             })()
           : (process.env.DB_HOST || '127.0.0.1'));
-    const dbPort = parseInt(process.env.DB_PORT || '5434', 10);
+    const dbPort = envNumber('DB_PORT');
     const dbUser = process.env.DB_USER || 'kashyap_user';
     const dbPassword = process.env.DB_PASSWORD || 'kashyap_secure_dev_password';
     const dbName = process.env.DB_NAME || 'kashyap_db';
