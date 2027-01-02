@@ -202,7 +202,7 @@ export async function hiddenIds(db: DatabaseService, accountId: string | null, i
  * the family wall or by a private branch. One statement each, however many accounts. A connected family's way
  * through (DOOR_ROUTES) is not counted here; the caller asks for it.
  */
-export async function accountsWalledFrom(db: DatabaseService, accountIds: readonly string[], personId: string): Promise<Set<string>> {
+export async function accountsWalledFrom(db: Pick<DatabaseService, 'query'>, accountIds: readonly string[], personId: string): Promise<Set<string>> {
   if (!accountIds.length) return new Set();
   const others = requestOtherFamilies() ?? (await db.query<{ others: boolean }>(
     `SELECT EXISTS(SELECT 1 FROM families WHERE id <> '${FIRST_FAMILY_ID}') AS others`)).rows[0]?.others;

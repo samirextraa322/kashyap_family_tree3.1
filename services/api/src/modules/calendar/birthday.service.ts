@@ -10,7 +10,7 @@ import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.
 import { APP_CONFIG, AppConfig } from '../../platform/config/app-config';
 import { runsBackgroundJobs } from '../../platform/runtime/process-role';
 import { FamilyCirclesService, KinshipReadPort, NO_CIRCLES, PersonPhotoService, PrivacyEngineService } from '../genealogy';
-import { member, AuthenticatedUser } from '../auth';
+import { accountsWalledFrom, member, AuthenticatedUser } from '../auth';
 import { resolveDefaultFamilySubgraph } from './calendar-audience-presets';
 import { CALENDAR_CLOCK, nptDateString, shiftCalendarDate } from './calendar-notification-time';
 import { verifiedCalendarIdentity } from './calendar-eligibility';
@@ -209,7 +209,9 @@ export class BirthdayService implements OnModuleInit, OnModuleDestroy {
        ORDER BY u.id LIMIT ${RECIPIENT_CAP}`, [audience, person.id, immediate])).rows;
     const minor = this.isMinor(person, now);
     const seenBy = await this.circles.viewersOf(person.id, candidates.flatMap((c) => c.person_id ?? []), client);
+    const walled = await accountsWalledFrom(client as never, candidates.map((c) => c.id), person.id);
     return candidates.filter((c) => {
+      if (walled.has(c.id)) return false;
       const seen = c.person_id ? seenBy.get(c.person_id) : undefined;
       return recipientMaySeeBirthday({ dobVisibility: person.dob_visibility, profileVisibility: person.profile_visibility, minor,
         circle: seen?.circle ?? null, immediate: seen?.immediate ?? false });
