@@ -324,7 +324,9 @@ class _ReportedThingScreenState extends State<ReportedThingScreen>
         } on ApiRequestException catch (e) {
           // Another admin was quicker with this one.
           if (e.statusCode != 409 ||
-              e.errorCode == 'CONTENT_ALREADY_REMOVED') rethrow;
+              e.errorCode == 'CONTENT_ALREADY_REMOVED') {
+            rethrow;
+          }
         }
       }
       if (!mounted || !_current) return;
@@ -338,7 +340,9 @@ class _ReportedThingScreenState extends State<ReportedThingScreen>
       setState(() {
         _refused = friendlyError(e, nepali: context.usesNepali);
         if (e is ApiRequestException &&
-            e.errorCode == 'CONTENT_ALREADY_REMOVED') _gone = true;
+            e.errorCode == 'CONTENT_ALREADY_REMOVED') {
+          _gone = true;
+        }
       });
       // The next try is about the thing as it is now.
       await _load();

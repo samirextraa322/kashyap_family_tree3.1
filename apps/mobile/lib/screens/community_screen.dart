@@ -72,7 +72,7 @@ class _CommunityScreenState extends State<CommunityScreen>
   /// Newer posts waiting for a tap while the reader is further down.
   List<Map>? _newer;
   late final ScrollController _scroll;
-  late final int _memoryEpoch;
+  late int _memoryEpoch;
   double _offset = 0;
 
   /// The everyday news page is kept; a page opened for one thing is not.
@@ -238,6 +238,7 @@ class _CommunityScreenState extends State<CommunityScreen>
     final api = widget.apiService;
     if (!_current || _busy || _loading || api.authToken == null) return;
     final revision = ++_loadRevision;
+    final asked = api.pageMemory.epoch;
     final List<Map> fresh;
     final String? next;
     try {
@@ -257,6 +258,8 @@ class _CommunityScreenState extends State<CommunityScreen>
     if (!_current || revision != _loadRevision) return;
     final shown = _posts.whereType<Map>().toList();
     _forgetGone(shown, fresh, older: next != null);
+    // Asked since the last change: this may be remembered again.
+    _memoryEpoch = asked;
     final readingBelow = _scroll.hasClients && _scroll.offset > 80;
     setState(() {
       _next = next;
@@ -500,11 +503,13 @@ class _CommunityScreenState extends State<CommunityScreen>
       _error = null;
     });
     try {
+      final asked = api.pageMemory.epoch;
       final (rows, next) = await _fetch(atLeast: _posts.length);
       if (!_current || revision != _loadRevision) return;
       _forgetGone(
           _posts.whereType<Map>().toList(), rows.whereType<Map>().toList(),
           older: next != null);
+      _memoryEpoch = asked;
       setState(() {
         _posts = rows;
         _next = next;

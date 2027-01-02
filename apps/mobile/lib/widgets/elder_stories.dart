@@ -876,7 +876,7 @@ class _HomeElderStoryCardState extends State<HomeElderStoryCard> {
   late final VoiceController _voice =
       VoiceController(widget.voiceAudio ?? NativeVoiceAudio());
   ElderAnswer? _answer;
-  late final int _memoryEpoch = widget.api.pageMemory.epoch;
+  late int _memoryEpoch = widget.api.pageMemory.epoch;
   String get _memoryKey =>
       'elder-story:${widget.api.familyPlaces.chosenFamilyId}';
 
@@ -927,6 +927,7 @@ class _HomeElderStoryCardState extends State<HomeElderStoryCard> {
     try {
       final preloader =
           initial && widget.asked == 0 ? HomePreloader.of(widget.api) : null;
+      final asked = widget.api.pageMemory.epoch;
       final ElderAnswer? answer;
       if (preloader != null) {
         final raw = await preloader.elderHome();
@@ -935,7 +936,11 @@ class _HomeElderStoryCardState extends State<HomeElderStoryCard> {
       } else {
         answer = await fetchHomeElderAnswer(widget.api);
       }
-      if (latest()) _show(answer);
+      if (latest()) {
+        // The app's first questions may have been asked before a change.
+        if (preloader == null) _memoryEpoch = asked;
+        _show(answer);
+      }
     } catch (error) {
       // No signal leaves what is shown; a refusal does not.
       if (latest() && const {403, 404}.contains(failureStatus(error))) {

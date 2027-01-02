@@ -190,21 +190,39 @@ class HomeFeedController extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  static Map<String, String> _linkStates(
-          Map<String, Map<String, dynamic>> links) =>
-      {for (final link in links.entries) link.key: '${link.value}'};
-
   /// Takes news for the top of the page. When it would [move] the page under
-  /// somebody reading further down, it waits for the "new" button.
-  void _whenAtTop(String what, bool move, void Function() take) {
+  /// somebody reading further down, it waits for the "new" button; [meanwhile]
+  /// still takes away what the server no longer has and changes what it changed.
+  void _whenAtTop(String what, bool move, void Function() take,
+      void Function() meanwhile) {
     if (move && (isScrolledDown?.call() ?? false)) {
+      meanwhile();
       _waitingTop[what] = take;
       _hasPendingUpdates = true;
     } else {
       _waitingTop.remove(what);
       take();
+      _hasPendingUpdates = _waitingTop.isNotEmpty ||
+          _bufferedPosts != null ||
+          _bufferedCulture != null;
     }
     _notify();
+  }
+
+  /// [shown] as [fresh] has it now, without anything new.
+  static List<T> _stillThere<T>(
+      List<T> shown, List<T> fresh, Object? Function(T) id) {
+    final now = {for (final item in fresh) id(item): item};
+    return [
+      for (final item in shown)
+        if (now[id(item)] case final T again) again,
+    ];
+  }
+
+  static bool _hasNew<T>(
+      List<T> shown, List<T> fresh, Object? Function(T) id) {
+    final had = {for (final item in shown) id(item)};
+    return fresh.any((item) => !had.contains(id(item)));
   }
 
   /// What this Home shows, for the next one of the same session.
@@ -315,10 +333,21 @@ class HomeFeedController extends ChangeNotifier {
       if (!_current || epoch != _linkEpoch) return;
       final parsed = parseLinkRequestsResponse(raw);
       _good('links');
-      _whenAtTop('links', quiet && !mapEquals(_linkStates(_rawLinks), _linkStates(parsed.rawById)), () {
+      _whenAtTop('links',
+          quiet && parsed.rawById.keys.any((id) => !_rawLinks.containsKey(id)),
+          () {
         _incomingLinks = parsed.incoming;
         _outgoingLinks = parsed.outgoing;
         _rawLinks = parsed.rawById;
+      }, () {
+        _incomingLinks =
+            _stillThere(_incomingLinks, parsed.incoming, (link) => link.id);
+        _outgoingLinks =
+            _stillThere(_outgoingLinks, parsed.outgoing, (link) => link.id);
+        _rawLinks = {
+          for (final id in _rawLinks.keys)
+            if (parsed.rawById[id] case final again?) id: again,
+        };
       });
     } catch (_) {
       if (preloader != null) await preloader.waitUntilCanApply();
@@ -356,10 +385,12 @@ class HomeFeedController extends ChangeNotifier {
           if (row is Map && row['id'] is String)
             Map<String, dynamic>.from(row),
       ];
-      String ids(List<Map<String, dynamic>> list) =>
-          list.map((row) => row['id']).join(',');
-      _whenAtTop('confirm', quiet && ids(_toConfirm) != ids(rows),
-          () => _toConfirm = rows);
+      Object? id(Map<String, dynamic> row) => row['id'];
+      _whenAtTop(
+          'confirm',
+          quiet && _hasNew(_toConfirm, rows, id),
+          () => _toConfirm = rows,
+          () => _toConfirm = _stillThere(_toConfirm, rows, id));
       _good('confirm');
       _notify();
     } catch (_) {
@@ -470,12 +501,12 @@ class HomeFeedController extends ChangeNotifier {
       if (!_current || wipes != _wipes) return;
       _dismissedGaps = {...dismissals, ..._dismissedGaps};
       final joined = NewlyJoinedRelative.parse(raw);
-      final before = newlyJoined?.personId;
-      final after = joined
-          .where((relative) => promptDue(relative.promptId))
-          .firstOrNull
-          ?.personId;
-      _whenAtTop('joined', quiet && before != after, () => _joined = joined);
+      Object? id(NewlyJoinedRelative relative) => relative.personId;
+      _whenAtTop(
+          'joined',
+          quiet && _hasNew(_joined, joined, id),
+          () => _joined = joined,
+          () => _joined = _stillThere(_joined, joined, id));
     } catch (_) {
       // Home keeps what it showed; nothing else depends on this.
     }
@@ -665,13 +696,16 @@ class HomeFeedController extends ChangeNotifier {
       if (preloader != null) await preloader.waitUntilCanApply();
       if (!_current || epoch != _requestEpoch) return;
       final parsed = parseCultureArticles(raw);
+      Object? id(CultureArticle article) => article.id;
       if (!userInitiated &&
           _shouldBuffer &&
-          parsed.length != _cultureArticles.length) {
+          _hasNew(_cultureArticles, parsed, id)) {
+        _cultureArticles = _stillThere(_cultureArticles, parsed, id);
         _bufferedCulture = parsed;
         _hasPendingUpdates = true;
       } else {
         _cultureArticles = parsed;
+        _bufferedCulture = null;
       }
     } catch (_) {
       if (preloader != null) await preloader.waitUntilCanApply();

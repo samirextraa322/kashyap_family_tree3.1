@@ -68,7 +68,7 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
   bool _calendar = false;
   late final ScrollController _listScroll;
   final _monthScroll = ScrollController();
-  late final int _memoryEpoch;
+  late int _memoryEpoch;
   String get _memoryKey => 'events:${widget.api.familyPlaces.chosenFamilyId}';
   double _offset = 0;
   final _page = GlobalKey();
@@ -177,6 +177,7 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
         mounted &&
         request == _request &&
         widget.api.pushSessionGeneration == session;
+    final askedAt = widget.api.pageMemory.epoch;
     final asked = loadUpcomingFamilyDates(widget.api, now: widget.now?.call());
     if (_dates == null) {
       final saved =
@@ -190,6 +191,8 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
         ? await loadSavedFamilyDates(widget.api, now: widget.now?.call())
         : null;
     if (!current()) return;
+    // Asked since the last change: this may be remembered again.
+    if (!result.eventsFailed) _memoryEpoch = askedAt;
     setState(() {
       _dates = kept?.result ?? result;
       _staleAt = kept?.at;

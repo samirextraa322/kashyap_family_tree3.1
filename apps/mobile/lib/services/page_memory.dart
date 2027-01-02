@@ -11,7 +11,9 @@ class PageMemory {
   final _pages = <String, (DateTime, Object)>{};
   int _epoch = 0;
 
-  /// A page notes this when it opens and hands it back to [keep].
+  /// A page notes this when it opens and hands it back to [keep]. One that
+  /// asks the server again notes it before asking and takes it over only once
+  /// that answer is on the page.
   int get epoch => _epoch;
 
   T? read<T>(String key) {
@@ -21,15 +23,16 @@ class PageMemory {
     return value is T ? value as T : null;
   }
 
-  /// Nothing is kept from a page opened before the last [forget].
+  /// Nothing is kept from before the last [changed] or [forget].
   void keep(String key, Object value, int epoch) {
     if (epoch == _epoch) _pages[key] = (now(), value);
   }
 
-  /// Something was changed: the pages are read anew next time.
-  void changed() => _pages.clear();
+  /// Something was changed: the pages are read anew next time, and a page still
+  /// open cannot put back what it showed before.
+  void changed() => forget();
 
-  /// Sign out, another account or family, or a refusal.
+  /// Also at sign out, another account or family, or a refusal.
   void forget() {
     _epoch++;
     _pages.clear();
