@@ -25,13 +25,28 @@ interface TreePerson {
 const PEOPLE_SQL = `SELECT id, gender, generation, living_status, is_claimed, is_archived, is_minor_protected, branch_id,
   profile_visibility, claimed_user_id, birth_year_bs, birth_date_bs, birth_date_ad
   FROM persons WHERE id = ANY($1::uuid[]) AND is_archived = FALSE`;
-const NAMES_SQL = `SELECT person_id, language, full_name FROM person_names WHERE person_id = ANY($1::uuid[])
-  ORDER BY is_primary DESC, created_at ASC`;
-const LINKS_SQL = `SELECT kind, a, b FROM (
+/**
+ * The links around $1, with the records of the people in them who are not yet read ($2), and, for the last
+ * reading, the names of the people who are drawn ($3). One statement, so one trip to the database.
+ */
+const AROUND_SQL = `WITH l AS MATERIALIZED (
     SELECT 'P' AS kind, parent_id AS a, child_id AS b, created_at FROM parent_links WHERE parent_id = ANY($1::uuid[]) OR child_id = ANY($1::uuid[])
     UNION ALL SELECT 'S', person_id, spouse_id, created_at FROM spouse_links
-     WHERE (person_id = ANY($1::uuid[]) OR spouse_id = ANY($1::uuid[])) AND (status IS NULL OR status <> 'CANCELLED')) l
-  ORDER BY created_at, a, b`;
+     WHERE (person_id = ANY($1::uuid[]) OR spouse_id = ANY($1::uuid[])) AND (status IS NULL OR status <> 'CANCELLED'))
+  SELECT 'persons' AS part, NULL::text AS kind, NULL::uuid AS a, NULL::uuid AS b, NULL::timestamptz AS created_at,
+    id, gender, generation, living_status, is_claimed, is_archived, is_minor_protected, branch_id,
+    profile_visibility, claimed_user_id, birth_year_bs, birth_date_bs, birth_date_ad,
+    NULL::uuid AS person_id, NULL::text AS language, NULL::text AS full_name, NULL::bigint AS place
+    FROM persons WHERE id IN (SELECT a FROM l UNION SELECT b FROM l) AND id <> ALL($2::uuid[]) AND is_archived = FALSE
+  UNION ALL SELECT 'links', kind, a, b, created_at, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+    NULL, NULL, NULL, row_number() OVER (ORDER BY created_at, a, b) FROM l
+  UNION ALL SELECT 'names', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+    person_id, language::text, full_name::text, row_number() OVER (ORDER BY is_primary DESC, created_at ASC)
+    FROM person_names WHERE person_id = ANY($3::uuid[])
+  ORDER BY part, place`;
+
+type NameRow = { person_id: string; language: string; full_name: string };
+type AroundRow = TreePerson & NameRow & { part: 'links' | 'names' | 'persons'; kind: 'P' | 'S'; a: string; b: string };
 
 /** A person with a name in one language only is shown by that name, never as unknown. */
 function treeNames(names: ReadonlyArray<{ language: string; full_name: string }>): { nameNepali: string; nameEnglish: string } {
@@ -40,7 +55,7 @@ function treeNames(names: ReadonlyArray<{ language: string; full_name: string }>
 }
 
 /**
- * Reads one part of the tree, a generation at a time: two queries per generation however many people are in it.
+ * Reads one part of the tree, a generation at a time: one query per generation however many people are in it.
  * `viewer` already carries their circles. Only people the viewer may see are drawn or counted.
  */
 export class TreeReader {
@@ -117,11 +132,9 @@ export class TreeReader {
       if (step + 1 < down) mates(next);
       level = next;
     }
-    // Spouses have relatives of their own to count.
-    await this.loadAround([...this.shown]);
-
-    const names = new Map<string, Array<{ language: string; full_name: string }>>();
-    for (const row of (await this.db.query<{ person_id: string; language: string; full_name: string }>(NAMES_SQL, [[...this.shown]])).rows) {
+    // Spouses have relatives of their own to count; the names of everybody drawn come with them.
+    const names = new Map<string, NameRow[]>();
+    for (const row of await this.loadAround([...this.shown], [...this.shown])) {
       names.set(row.person_id, [...(names.get(row.person_id) ?? []), row]);
     }
     const draw = (id: string): TreeNodeDto => {
@@ -159,9 +172,10 @@ export class TreeReader {
     return this.visible(links, id).filter((other) => !this.shown.has(other)).length;
   }
 
-  private async loadAround(ids: string[]): Promise<void> {
+  /** Returns the name rows of `named`. */
+  private async loadAround(ids: string[], named: string[] = []): Promise<NameRow[]> {
     const missing = ids.filter((id) => !this.linked.has(id));
-    if (!missing.length) return;
+    if (!missing.length && !named.length) return [];
     const asked = new Set(missing);
     for (const id of missing) this.linked.add(id);
     const add = (map: Map<string, string[]>, id: string, other: string) => {
@@ -169,12 +183,18 @@ export class TreeReader {
       const list = map.get(id) ?? [];
       if (!list.includes(other)) map.set(id, [...list, other]);
     };
-    const rows = (await this.db.query<{ kind: 'P' | 'S'; a: string; b: string }>(LINKS_SQL, [missing])).rows;
-    for (const { kind, a, b } of rows) {
+    const rows = (await this.db.query<AroundRow>(AROUND_SQL, [missing, [...this.people.keys()], named])).rows;
+    const links = rows.filter((r) => r.part === 'links');
+    for (const { kind, a, b } of links) {
       add(kind === 'P' ? this.children : this.spouses, a, b);
       add(kind === 'P' ? this.parents : this.spouses, b, a);
     }
-    await this.loadPeople(rows.flatMap((r) => [r.a, r.b]));
+    // Somebody linked who has no record here (archived) counts as looked up and not there.
+    for (const id of links.flatMap((r) => [r.a, r.b])) if (!this.people.has(id)) this.people.set(id, null);
+    for (const p of rows) {
+      if (p.part === 'persons' && this.privacy.isRecordVisible(p, this.viewer)) this.people.set(p.id, p);
+    }
+    return rows.filter((r) => r.part === 'names');
   }
 
   private async loadPeople(ids: string[]): Promise<void> {

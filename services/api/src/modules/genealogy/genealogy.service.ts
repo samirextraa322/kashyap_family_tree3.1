@@ -1164,33 +1164,34 @@ export class GenealogyService {
       const branchName = branchRes.rows[0]?.name_nepali || undefined;
       const branchNameEnglish = branchRes.rows[0]?.name_english || undefined;
 
-      const [parentSummaries, childSummaries, spouseSummaries] = await Promise.all([
-        Promise.all(
-          parentLinks.map(async (pl) => ({
-            id: pl.id,
-            personId: pl.parent_id,
-            parentType: pl.parent_type,
-            person: (await this.getPersonSummary(pl.parent_id, viewer))!,
-          })),
-        ),
-        Promise.all(
-          childLinks.map(async (cl) => ({
-            id: cl.id,
-            personId: cl.child_id,
-            parentType: cl.parent_type,
-            person: (await this.getPersonSummary(cl.child_id, viewer))!,
-          })),
-        ),
-        Promise.all(
-          spouseLinks.map(async (sl) => ({
-            id: sl.id,
-            spousePersonId: sl.spouse_id,
-            status: sl.status,
-            marriageDateBs: sl.marriage_date_bs,
-            person: (await this.getPersonSummary(sl.spouse_id, viewer))!,
-          })),
-        ),
-      ]);
+      // Every relative is read together, siblings with them; which siblings are shown is decided below.
+      const summaries = await this.getPersonSummaries([
+        ...parentLinks.map((l) => l.parent_id), ...childLinks.map((l) => l.child_id),
+        ...spouseLinks.map((l) => l.spouse_id), ...siblingLinks.map((l) => l.child_id),
+      ], viewer);
+      const summaryOf = (personId: string): PersonSummaryDto | null => {
+        const summary = summaries.get(personId);
+        return summary ? { ...summary } : null;
+      };
+      const parentSummaries = parentLinks.map((pl) => ({
+        id: pl.id,
+        personId: pl.parent_id,
+        parentType: pl.parent_type,
+        person: summaryOf(pl.parent_id)!,
+      }));
+      const childSummaries = childLinks.map((cl) => ({
+        id: cl.id,
+        personId: cl.child_id,
+        parentType: cl.parent_type,
+        person: summaryOf(cl.child_id)!,
+      }));
+      const spouseSummaries = spouseLinks.map((sl) => ({
+        id: sl.id,
+        spousePersonId: sl.spouse_id,
+        status: sl.status,
+        marriageDateBs: sl.marriage_date_bs,
+        person: summaryOf(sl.spouse_id)!,
+      }));
 
       // Only parents the viewer may actually see (privacy engine + private branch wall) can reveal siblings.
       const hiddenPersons = new Set(behind.persons);
@@ -1207,16 +1208,12 @@ export class GenealogyService {
         seenSiblingIds.add(sl.child_id);
         return true;
       });
-      const siblingSummaries = visibleSiblingLinks.length
-        ? await Promise.all(
-            visibleSiblingLinks.map(async (sl) => ({
-              id: sl.id,
-              personId: sl.child_id,
-              parentType: sl.parent_type,
-              person: (await this.getPersonSummary(sl.child_id, viewer))!,
-            })),
-          )
-        : [];
+      const siblingSummaries = visibleSiblingLinks.map((sl) => ({
+        id: sl.id,
+        personId: sl.child_id,
+        parentType: sl.parent_type,
+        person: summaryOf(sl.child_id)!,
+      }));
 
       const detail: PersonDetailDto = {
         id: person.id,
@@ -1351,20 +1348,26 @@ export class GenealogyService {
     };
   }
 
-  private async getPersonSummary(id: string, viewer?: ViewerContext): Promise<PersonSummaryDto | null> {
-    if (this.isDatabaseAvailable) {
-      const p = await this.personRepo!.findById(id, true);
-      if (!p) return null;
-      if (this.privacyEngine && !this.privacyEngine.isRecordVisible(p, viewer)) {
-        return null;
-      }
-      const [names, branchRes] = await Promise.all([
-
-        this.personRepo!.findNamesByPersonId(id),
-        p.branch_id
-          ? this.db!.query('SELECT name_nepali FROM branches WHERE id = $1', [p.branch_id])
-          : Promise.resolve({ rows: [] }),
-      ]);
+  /**
+   * The short cards of these people, as far as the viewer may see them: one read for the records, then one each
+   * for the names and branches of those who are visible. A hidden person's name is never read.
+   */
+  private async getPersonSummaries(ids: string[], viewer?: ViewerContext): Promise<Map<string, PersonSummaryDto>> {
+    const result = new Map<string, PersonSummaryDto>();
+    if (!ids.length) return result;
+    const visible = (await this.personRepo!.findByIds([...new Set(ids)]))
+      .filter((p) => !this.privacyEngine || this.privacyEngine.isRecordVisible(p, viewer));
+    if (!visible.length) return result;
+    const branchIds = [...new Set(visible.flatMap((p) => p.branch_id ?? []))];
+    const [allNames, branches] = await Promise.all([
+      this.personRepo!.findNamesByPersonIds(visible.map((p) => p.id)),
+      branchIds.length
+        ? this.db!.query<{ id: string; name_nepali: string }>('SELECT id, name_nepali FROM branches WHERE id = ANY($1::uuid[])', [branchIds])
+        : Promise.resolve({ rows: [] }),
+    ]);
+    const branchNames = new Map(branches.rows.map((b) => [b.id, b.name_nepali]));
+    for (const p of visible) {
+      const names = allNames.filter((n) => n.person_id === p.id);
       const ne = names.find((n) => n.language === 'ne' && n.is_primary)?.full_name
         || names.find((n) => n.language === 'ne')?.full_name
         || names[0]?.full_name
@@ -1382,7 +1385,7 @@ export class GenealogyService {
         livingStatus: p.living_status,
         generation: p.generation,
         branchId: p.branch_id || undefined,
-        branchName: branchRes.rows[0]?.name_nepali || undefined,
+        branchName: (p.branch_id && branchNames.get(p.branch_id)) || undefined,
         birthYearBs: p.birth_year_bs,
         deathYearBs: p.death_year_bs,
         isClaimed: p.is_claimed,
@@ -1392,14 +1395,11 @@ export class GenealogyService {
         isMinorProtected: p.is_minor_protected,
       };
 
-      if (this.privacyEngine) {
-        return this.privacyEngine.filterPersonSummary({ ...summary, dobVisibility: p.dob_visibility }, viewer);
-      }
-      return summary;
+      result.set(p.id, this.privacyEngine
+        ? this.privacyEngine.filterPersonSummary({ ...summary, dobVisibility: p.dob_visibility }, viewer)
+        : summary);
     }
-
-    const mem = this.persons.get(id);
-    return mem || null;
+    return result;
   }
 
   async getTree(query: TreeQueryDto, viewer?: ViewerContext): Promise<TreeNodeDto> {

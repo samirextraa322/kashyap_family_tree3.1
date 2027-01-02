@@ -87,6 +87,11 @@ export class PersonRepository {
     return res.rows[0] || null;
   }
 
+  /** Several people in one read, archived ones too: the same rows as findById(id, true) for each. */
+  async findByIds(ids: string[]): Promise<PersonRecord[]> {
+    return (await this.executeQuery<PersonRecord>('SELECT * FROM persons WHERE id = ANY($1::uuid[])', [ids])).rows;
+  }
+
   /**
    * Resolves canonical Person ID traversing any historical duplicate merge chains (DUP-FR-008)
    */
@@ -128,6 +133,12 @@ export class PersonRepository {
       client,
     );
     return res.rows;
+  }
+
+  /** The names of several people in one read, each person's in the order of findNamesByPersonId. */
+  async findNamesByPersonIds(personIds: string[]): Promise<PersonNameRecord[]> {
+    return (await this.executeQuery<PersonNameRecord>(
+      'SELECT * FROM person_names WHERE person_id = ANY($1::uuid[]) ORDER BY is_primary DESC, created_at ASC', [personIds])).rows;
   }
 
   async createPerson(
