@@ -711,7 +711,7 @@ void main() {
       await _tap(
           tester,
           find.widgetWithText(
-              TextButton, words('Leave family', 'परिवार छोड्नुहोस्')));
+              FilledButton, words('Leave family', 'परिवार छोड्नुहोस्')));
       expect(s.left, isTrue);
       await snap(tester, '10-member-left');
       await closePage(tester);
@@ -724,7 +724,7 @@ void main() {
       await _tap(
           tester,
           find.widgetWithText(
-              TextButton, words('Leave family', 'परिवार छोड्नुहोस्')));
+              FilledButton, words('Leave family', 'परिवार छोड्नुहोस्')));
       expect(alone.left, isFalse);
       await _reveal(
           tester,

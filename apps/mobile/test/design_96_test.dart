@@ -55,11 +55,12 @@ Future<void> _close(WidgetTester tester) async {
 }
 
 /// The colour a text button writes in.
-Color? _ink(WidgetTester tester, String key) => tester
-    .widget<TextButton>(find.byKey(Key(key)))
+Color? _ink(WidgetTester tester, String key) => DefaultTextStyle.of(tester
+        .element(find
+            .descendant(of: find.byKey(Key(key)), matching: find.byType(Text))
+            .first))
     .style
-    ?.foregroundColor
-    ?.resolve({});
+    .color;
 
 void main() {
   setUp(() => SharedPreferencesAsyncPlatform.instance =
