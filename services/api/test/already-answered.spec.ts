@@ -17,7 +17,7 @@ describe('REPORTS-94 authorized already answered detail', () => {
       mapToDetailDto:async()=>({id,status:'APPROVED'}),
     }) as unknown as ClaimsService;
     expect(await service.getClaimById(id,actor)).toHaveProperty('alreadyAnswered',summary);
-    expect(names.reviewAnswerSummary).toHaveBeenCalledWith({},actor.id,'reviewer','YES');
+    expect(names.reviewAnswerSummary).toHaveBeenCalledWith({},actor.id,'reviewer','YES',undefined,expect.any(Function));
   });
   it('change detail returns the known answer after existing authorization', async () => {
     const service=Object.assign(Object.create(ChangeRequestsService.prototype) as object, {

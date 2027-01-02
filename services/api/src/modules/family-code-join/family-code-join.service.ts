@@ -1,3 +1,4 @@
+import { FamilyCirclesService, PrivacyEngineService, viewerOf } from '../genealogy';
 import { reviewAnswerSummary, ReviewAnswerSummary } from '../../common/names/review-answer';
 import { codeIssuerOwnsPersonSql } from '../../database/repositories/family-code-waiting';
 import { saveJoinProfile, applyRequestJoinProfile } from '../../database/repositories/join-profile';
@@ -10,6 +11,7 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  Optional,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -132,6 +134,7 @@ export class FamilyCodeJoinService {
     private readonly chat: ChatService,
     private readonly redis: RedisService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    @Optional() private readonly circles?: FamilyCirclesService,
   ) {}
 
   private hashKey(): string {
@@ -1025,7 +1028,10 @@ export class FamilyCodeJoinService {
       if (!allowed && !(row.first_approval_by && (await childConfirmers(tx, row, row.first_approval_target_person_id ?? row.target_person_id)).includes(actor.id))) throw requestNotFound();
       const detail = await this.loadRequestDto(tx, row.id, actor.id);
       const answer = row.status === 'APPROVED' ? 'YES' : row.status === 'DECLINED' ? 'NO' : undefined;
-      const alreadyAnswered = await reviewAnswerSummary(this.db, actor.id, row.decided_by, answer, tx);
+      const alreadyAnswered = await reviewAnswerSummary(this.db, actor.id, row.decided_by, answer, tx, async () => {
+        const viewer = this.circles ? await this.circles.withCircles(viewerOf(actor), tx) : viewerOf(actor);
+        return person => new PrivacyEngineService().isRecordVisible(person, viewer) ? 'NAME' : false;
+      });
       return { ...detail, ...(alreadyAnswered ? { alreadyAnswered } : {}) };
     });
   }

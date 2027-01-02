@@ -1293,7 +1293,10 @@ export class ClaimsService {
     const answer = decision === 'APPROVED' || decision === 'VOUCHED' ? 'YES'
       : decision === 'REJECTED' ? 'NO' : claim.status === 'CORRECTION_REQUESTED' ? 'ASK' : undefined;
     const alreadyAnswered = actor && actor.id !== claim.claimant_user_id
-      ? await reviewAnswerSummary(this.db, actor.id, claim.tier2_reviewed_by || claim.tier1_reviewed_by, answer) : undefined;
+      ? await reviewAnswerSummary(this.db, actor.id, claim.tier2_reviewed_by || claim.tier1_reviewed_by, answer, undefined, async () => {
+        const viewer = this.circles ? await this.circles.withCircles(viewerOf(actor)) : viewerOf(actor);
+        return person => this.privacy.isRecordVisible(person, viewer) ? 'NAME' : false;
+      }) : undefined;
     return { ...detail, ...(alreadyAnswered ? { alreadyAnswered } : {}) };
   }
 

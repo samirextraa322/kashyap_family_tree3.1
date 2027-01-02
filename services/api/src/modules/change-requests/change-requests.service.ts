@@ -1,3 +1,4 @@
+import { FamilyCirclesService, PrivacyEngineService, viewerOf } from '../genealogy';
 import { reviewAnswerSummary, ReviewAnswerSummary } from '../../common/names/review-answer';
 import { accountPersonSql } from '../../common/family/request-place';
 import { asBranchReviewer, branchHidden, namesHidden, type BranchReviewer } from '../../database/repositories/branch-wall';
@@ -5,6 +6,7 @@ import { assertSomebodyCanDecide } from '../../database/repositories/addition-re
 import { inFamilySql, requestFamilySql } from '../../database/repositories/families';
 import {
   Injectable,
+  Optional,
   Inject,
   forwardRef,
   NotFoundException,
@@ -119,6 +121,7 @@ export class ChangeRequestsService {
     private readonly linkService: LinkService,
     private readonly familyAdd: FamilyAddService,
     private readonly waiting: WaitingAdditionsService,
+    @Optional() private readonly circles?: FamilyCirclesService,
   ) {}
 
   async submitRequest(
@@ -1100,7 +1103,10 @@ export class ChangeRequestsService {
     const answer = req.status === 'APPROVED' ? 'YES' : req.status === 'REJECTED' ? 'NO'
       : req.status === 'CORRECTION_REQUESTED' ? 'ASK' : undefined;
     const alreadyAnswered = req.requester_user_id !== actor.id
-      ? await reviewAnswerSummary(this.db, actor.id, req.reviewed_by, answer) : undefined;
+      ? await reviewAnswerSummary(this.db, actor.id, req.reviewed_by, answer, undefined, async () => {
+        const viewer = this.circles ? await this.circles.withCircles(viewerOf(actor)) : viewerOf(actor);
+        return person => new PrivacyEngineService().isRecordVisible(person, viewer) ? 'NAME' : false;
+      }) : undefined;
     return { ...detail, ...(alreadyAnswered ? { alreadyAnswered } : {}) };
   }
 
