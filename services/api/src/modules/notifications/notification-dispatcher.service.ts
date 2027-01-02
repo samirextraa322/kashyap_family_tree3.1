@@ -3,7 +3,7 @@ import { registerDrainJob, isDraining } from '../../platform/runtime/drain';
 import { noticeFamilyAccessSql, ownJoinResultSql } from './notice-family';
 import { ownRequestSql } from '../../database/repositories/own-requests';
 import { isJoinReviewNotice, joinReviewReceivers } from '../family-code-join';
-import { eachFamilyJob, runFamilyJob } from '../../common/family/family-job';
+import { eachFamilyJob, runFamilyJob, runFamilylessJob } from '../../common/family/family-job';
 import { familySqlScopeEnabled, requestPlace } from '../../common/family/request-place';
 import { chatFamilySql } from '../chat';
 import { anyPrivateBranch, branchHidden } from '../../database/repositories/branch-wall';
@@ -288,6 +288,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
         COALESCE(f.name_english,f.name_nepali) AS name FROM audit_outbox o LEFT JOIN families f ON f.id=o.family_id WHERE o.id=$1`,[record.id])).rows[0];
       if(source?.family_id)return runFamilyJob(source.family_id,()=>this.processRecord({...record,family_id:source.family_id,family_name:source.name},true));
       if(record.action.startsWith('CALENDAR_') || record.action===BIRTHDAY_ACTION || isRemembranceAction(record.action))return [];
+      return runFamilylessJob(()=>this.processRecord(record,true));
     }
     const action = record.action;
     const recipientUserIds: string[] = [];
@@ -678,6 +679,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
       const source=(await this.db.query<{family_id:string|null}>('SELECT family_id FROM audit_outbox WHERE id=$1',[payload.outboxId])).rows[0];
       if(source?.family_id)return runFamilyJob(source.family_id,()=>this.deliverNotification(channel,userId,payload,dispatchId,eligibilityOnly,leaseOwner,explicitNow,true,justAsked));
       if(payload.action?.startsWith('CALENDAR_') || payload.action===BIRTHDAY_ACTION || isRemembranceAction(payload.action))return {status:'SKIPPED',reason:'Source family unavailable'};
+      return runFamilylessJob(()=>this.deliverNotification(channel,userId,payload,dispatchId,eligibilityOnly,leaseOwner,explicitNow,true,justAsked));
     }
     if (!['PUSH', 'SMS', 'EMAIL'].includes(channel)) throw new Error(DELIVERY_FAILURE);
     // Recheck at the last delivery boundary, including retries and stranded jobs.

@@ -18,18 +18,24 @@ export function registerFamilySqlPolicy(enabled: () => boolean): () => void {
   return () => { policies.delete(enabled); };
 }
 export const familySqlScopeEnabled = (): boolean => [...policies].some(enabled => enabled());
-const requests = new AsyncLocalStorage<{ place?: RequestPlace }>();
+const requests = new AsyncLocalStorage<{ place?: RequestPlace; placeless?: boolean }>();
 export const runFamilyRequest = <T>(next: () => T): T => requests.run({}, next);
 export function setRequestPlace(place: RequestPlace): void {
   const request = requests.getStore();
   if (request) request.place = place;
+}
+/** The signed-in account has a place in no family (new, or only waiting): there is no family to choose between. */
+export function setRequestPlaceless(): void {
+  const request = requests.getStore();
+  if (request) request.placeless = true;
 }
 export const requestPlace = (): RequestPlace | undefined => requests.getStore()?.place;
 
 /** SQL fragments contain only server-validated UUIDs, never request text. No extra database read. */
 export function selectedFamilySql(): string | undefined {
   const place = requestPlace();
-  if (!place && familySqlScopeEnabled()) {
+  // An account in no family is read as it is with the switch off; it belongs to nothing that could be mixed up.
+  if (!place && familySqlScopeEnabled() && !requests.getStore()?.placeless) {
     throw new ForbiddenException({ errorCode: 'FAMILY_NOT_CHOSEN', message: 'Family SQL requires an explicit family context.' });
   }
   return place ? `'${place.familyId}'::uuid` : undefined;

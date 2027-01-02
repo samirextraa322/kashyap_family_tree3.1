@@ -1,4 +1,4 @@
-import { familySqlScopeEnabled, requestPlace, runFamilyRequest, setRequestPlace } from './request-place';
+import { familySqlScopeEnabled, requestPlace, runFamilyRequest, setRequestPlace, setRequestPlaceless } from './request-place';
 
 type Queryable = { query<T extends Record<string, unknown>>(sql: string, params?: unknown[]): Promise<{rows:T[]}> };
 const SYSTEM = '00000000-0000-4000-8000-000000000000';
@@ -8,6 +8,14 @@ export function runFamilyJob<T>(familyId: string, next: () => T): T {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(familyId)) throw new Error('Invalid job family');
   return runFamilyRequest(() => {
     setRequestPlace({accountId:SYSTEM, familyId, personId:null,purpose:'JOB'});
+    return next();
+  });
+}
+
+/** A saved record of no one family (an account's own, or between two families): there is no family to choose. */
+export function runFamilylessJob<T>(next: () => T): T {
+  return runFamilyRequest(() => {
+    setRequestPlaceless();
     return next();
   });
 }
