@@ -809,7 +809,7 @@ class _HelpScreenState extends State<HelpScreen> {
                         ?.copyWith(color: colors.muted),
                   ),
                   const SizedBox(height: 12),
-                  TextButton(
+                  TextButton(style: context.redWords, 
                     key: const ValueKey('help-empty-clear'),
                     onPressed: () {
                       _search.clear();

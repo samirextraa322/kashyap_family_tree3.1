@@ -8,6 +8,7 @@ import '../../localization/launch_copy.dart';
 import '../../theme/app_theme.dart';
 import '../community/community_photo.dart';
 import '../../services/genealogy_api_service.dart';
+import '../../widgets/look/app_icon.dart';
 
 bool isChatPhoto(Object? mime) =>
     const ['image/png', 'image/jpeg', 'image/webp'].contains(mime);
@@ -198,7 +199,7 @@ class _ChatPhotoState extends State<ChatPhoto> {
       }
       if (failed == false) {
         return TextButton(
-            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+            style: TextButton.styleFrom(foregroundColor: context.colors.accent, minimumSize: const Size(48, 48)),
             onPressed: () {
               setState(() {
                 widget.photos.request(widget.id, retry: true);
@@ -212,7 +213,7 @@ class _ChatPhotoState extends State<ChatPhoto> {
           height: 180,
           width: double.infinity,
           color: context.colors.stone,
-          child: const Icon(Icons.photo_outlined));
+          child: const AppIcon(AppGlyph.photo));
     }
     return LayoutBuilder(builder: (context, constraints) {
       final width = constraints.maxWidth;
@@ -274,7 +275,7 @@ class ChatPhotoViewer extends StatelessWidget {
                   SafeArea(
                       top: false,
                       child: TextButton(
-                          style: TextButton.styleFrom(
+                          style: TextButton.styleFrom(foregroundColor: context.colors.accent, 
                               minimumSize: const Size(48, 48)),
                           onPressed: current() ? onSave : null,
                           child: Text(context.launchText(
@@ -339,7 +340,7 @@ class _ChatLocalPhotoState extends State<ChatLocalPhoto> {
       height: widget.height,
       child: LayoutBuilder(builder: (context, constraints) {
         final bytes = _bytes;
-        if (bytes == null) return const Icon(Icons.photo_outlined);
+        if (bytes == null) return const AppIcon(AppGlyph.photo);
         final width = constraints.maxWidth;
         final provider = ResizeImage(MemoryImage(bytes),
             width: (width * MediaQuery.devicePixelRatioOf(context))
@@ -357,6 +358,6 @@ class _ChatLocalPhotoState extends State<ChatLocalPhoto> {
                 height: widget.height,
                 fit: BoxFit.cover,
                 errorBuilder: (_, __, ___) =>
-                    const Icon(Icons.photo_outlined)));
+                    const AppIcon(AppGlyph.photo)));
       }));
 }

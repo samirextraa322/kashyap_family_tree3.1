@@ -94,7 +94,7 @@ class _NotificationSettingsScreenState
           Text(copy(
               ne: 'यो फोनमा एपका सूचना रोकिएका छन्।',
               en: 'App notifications are blocked on this phone.')),
-          TextButton(
+          TextButton(style: context.redWords, 
             key: const Key('allow-notices'),
             onPressed: _busy ? null : _allow,
             child: Text(copy(ne: 'अनुमति दिनुहोस्', en: 'Allow notifications')),
@@ -243,7 +243,7 @@ class _NotificationSettingsScreenState
             if (_deviceFailed)
               TextButton(
                 key: const Key('device-notifications-retry'),
-                style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                style: TextButton.styleFrom(foregroundColor: context.colors.accent, minimumSize: const Size(48, 48)),
                 onPressed: _busy ? null : _loadDevice,
                 child: Text(copy(ne: 'यो फोनको सूचना जाँच भएन। फेरि प्रयास गर्नुहोस्',
                     en: 'Could not check this phone. Try again')),
@@ -320,7 +320,7 @@ class _NotificationSettingsScreenState
             ),
             Align(
               alignment: Alignment.centerLeft,
-              child: TextButton(
+              child: TextButton(style: context.redWords, 
                 onPressed: _load,
                 child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again')),
               ),

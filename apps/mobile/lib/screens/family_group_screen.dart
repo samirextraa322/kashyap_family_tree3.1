@@ -502,7 +502,7 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
                     if (family != null)
                       ..._page(context, family)
                     else if (_problem != null)
-                      TextButton(
+                      TextButton(style: context.redWords, 
                           key: const Key('family-group-retry'),
                           onPressed: _load,
                           child: Text(copy(
@@ -776,7 +776,6 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
                           // Taking away looks plain; the page keeps red for
                           // its one main button. It still asks first.
                           style: TextButton.styleFrom(
-                              foregroundColor: colors.text,
                               minimumSize: const Size(48, 48)),
                           onPressed: _busy ? null : () => _remove(admin),
                           child: Text(copy(
@@ -800,8 +799,7 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
         const SizedBox(height: 24),
         TextButton(
             key: const Key('family-hand-over'),
-            style: TextButton.styleFrom(
-                foregroundColor: colors.text, minimumSize: _buttonSize),
+            style: TextButton.styleFrom( minimumSize: _buttonSize),
             onPressed: _busy ? null : _handOver,
             child: Text(
                 copy(
@@ -812,8 +810,7 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
       if (selfAdmin)
         TextButton(
             key: const Key('family-step-down'),
-            style: TextButton.styleFrom(
-                foregroundColor: colors.text, minimumSize: _buttonSize),
+            style: TextButton.styleFrom( minimumSize: _buttonSize),
             onPressed: _busy ? null : () => _stepDown(family.personId!),
             child: Text(
                 copy(ne: 'व्यवस्थापक पद छोड्नुहोस्', en: 'Stop being an admin'),
@@ -973,7 +970,7 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
         ),
         Align(
           alignment: AlignmentDirectional.centerStart,
-          child: TextButton(
+          child: TextButton(style: context.redWords, 
             key: const Key('family-connect-retry'),
             onPressed: _loadConnections,
             child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again')),
@@ -1017,8 +1014,8 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Icon(
-                        _earlierOpen ? Icons.expand_less : Icons.expand_more,
+                      AppIcon(
+                        _earlierOpen ? AppGlyph.collapse : AppGlyph.expand,
                         color: colors.muted,
                       ),
                     ],
@@ -1178,7 +1175,7 @@ class _MemberPickerState extends State<_MemberPicker> {
             Text(copy(
                 ne: 'परिवारका सदस्य देखाउन सकिएन।',
                 en: 'Could not show the family’s members.')),
-            TextButton(
+            TextButton(style: context.redWords, 
                 onPressed: _load,
                 child: Text(copy(
                     ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'))),

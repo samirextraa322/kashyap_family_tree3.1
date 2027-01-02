@@ -718,7 +718,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
         tooltip: copy(ne: 'साइन इन', en: 'Sign in'),
         style: roundIconStyle(context),
         onPressed: widget.onSignIn,
-        icon: const Icon(Icons.login));
+        icon: const AppIcon(AppGlyph.signIn));
   }
 
   /// Home's own search is showing, so its header is folded away.
@@ -1010,7 +1010,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
           context,
           MaterialPageRoute<bool>(
               builder: (_) => AskToBeAddedScreen(api: widget.apiService))),
-      icon: const Icon(Icons.person_add_alt),
+      icon: const AppIcon(AppGlyph.addPerson),
       label: Text(context.launchText(
           ne: 'म सूचीमा छैन, थपिदिनुहोस्',
           en: 'I am not listed: ask to be added')));
@@ -1107,7 +1107,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     final searchResultWidgets = <Widget>[
       if (discovery && !hasQuery && _needsCode != true)
         HeritageEmpty(
-            icon: Icons.person_search_outlined,
+            icon: AppGlyph.personSearch,
             message: context.launchText(
                 ne: 'नेपाली वा अङ्ग्रेजीमा नाम लेख्नुहोस्।',
                 en: 'Enter a name in Nepali or English.')),
@@ -1120,11 +1120,11 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
       // Home has its own line for a lost signal.
       if (_error != null && (!home || searching))
         HeritageEmpty(
-            icon: Icons.cloud_off_outlined,
+            icon: AppGlyph.offline,
             message: context.launchText(
                 ne: 'खोज अहिले उपलब्ध छैन।',
                 en: 'Search is temporarily unavailable.'),
-            action: TextButton(
+            action: TextButton(style: context.redWords, 
                 onPressed: () => _performSearch(_searchController.text),
                 child: Text(context.launchText(
                     ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry search')))),
@@ -1266,7 +1266,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                         alignment: AlignmentDirectional.centerStart,
                         child: TextButton.icon(
                           key: ValueKey('search-tree-${person.id}'),
-                          style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                          style: TextButton.styleFrom(foregroundColor: context.colors.accent, minimumSize: const Size(48, 48)),
                           onPressed: () => _openTree(person.id),
                           icon: const AppIcon(AppGlyph.tree, size: 22),
                           label: Text(copy(ne: 'वंशवृक्षमा हेर्नुहोस्', en: 'Show in the tree')),
@@ -1282,7 +1282,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                         padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
                         child: OutlinedButton.icon(
                           onPressed: () => _claimExistingRecord(person),
-                          icon: const Icon(Icons.assignment_ind_outlined),
+                          icon: const AppIcon(AppGlyph.idCard),
                           label: Text(context.launchText(
                               ne: 'यो मेरो अभिलेख हो',
                               en: 'This is my record')),
@@ -1295,7 +1295,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                         person.isClaimed)
                       Align(
                           alignment: AlignmentDirectional.centerStart,
-                          child: TextButton(
+                          child: TextButton(style: context.redWords, 
                               key: ValueKey('search-taken-${person.id}'),
                               onPressed: () => showOldAccountHelp(context,
                                   api: widget.apiService,
@@ -1362,7 +1362,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
           if (discovery) ...[
             HeritageHeading(
               context.launchText(ne: 'परिवार खोज्नुहोस्', en: 'Find my family'),
-              icon: Icons.account_tree_outlined,
+              icon: AppGlyph.tree,
               subtitle: _asked != null
                   ? context.launchText(
                       ne: 'हामीले ${_asked!.inviter(true)}लाई सोध्यौं। उहाँले हो भनेपछि तपाईंको परिवार यहाँ खुल्छ।',
@@ -1405,12 +1405,12 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                 child: OutlinedButton.icon(
                   key: const Key('family-search-invitation'),
                   onPressed: _acceptFamilyInvitation,
-                  icon: const Icon(Icons.link),
+                  icon: const AppIcon(AppGlyph.link),
                   label: Text(context.launchText(
                       ne: 'व्यवस्थापकको कोड प्रयोग गर्नुहोस्',
                       en: 'Use the admin’s code')),
                 )),
-            TextButton(
+            TextButton(style: context.redWords, 
               onPressed: _openWaiting,
               child: Text(context.launchText(
                   ne: 'मेरो अनुरोध हेर्नुहोस्', en: 'Check my request')),
@@ -1437,7 +1437,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                 subtitle: context.launchText(
                     ne: 'वंशवृक्ष हेर्न व्यक्ति छान्नुहोस्।',
                     en: 'Choose a person to start.'),
-                icon: Icons.account_tree_outlined),
+                icon: AppGlyph.tree),
           if (!discovery || _asked == null) ...[
             searchField,
             const SizedBox(height: 16),

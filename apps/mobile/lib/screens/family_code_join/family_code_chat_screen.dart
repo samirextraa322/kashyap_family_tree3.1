@@ -404,7 +404,7 @@ class _FamilyCodeChatScreenState extends State<FamilyCodeChatScreen> {
                                   minHeight: 48,
                                 ),
                                 onPressed: _sending ? null : _send,
-                                icon: const Icon(Icons.send_rounded, size: 20),
+                                icon: const AppIcon(AppGlyph.send, size: 20),
                               ),
                             ],
                           ),

@@ -7,6 +7,7 @@ import 'package:kashyap_mobile/screens/follow_manager_screen.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 
 import 'native_session_test.dart' show jsonResponse;
+import 'package:kashyap_mobile/widgets/look/app_icon.dart';
 
 Map<String, dynamic> _person(String id, String name) => {
       'id': id,
@@ -114,6 +115,6 @@ void main() {
     await tester.tap(find.byKey(const Key('person-finder-a')));
     await tester.pumpAndSettle();
     expect(posts.single, contains('"personId":"a"'));
-    expect(find.byIcon(Icons.check_circle_outline), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is AppIcon && w.glyph == AppGlyph.done), findsOneWidget);
   });
 }

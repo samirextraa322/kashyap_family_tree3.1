@@ -250,7 +250,7 @@ class _FamilyBranchesListScreenState extends State<FamilyBranchesListScreen> {
             key: const Key('branches-help'),
             onTap: _showHelp,
             child: Center(
-              child: Icon(Icons.help_outline, size: 22, color: colors.text),
+              child: AppIcon(AppGlyph.help, size: 22, color: colors.text),
             ),
           ),
         ),
@@ -347,7 +347,7 @@ class _FamilyBranchesListScreenState extends State<FamilyBranchesListScreen> {
       children: [
         HeritageEmpty(
           key: const Key('branches-empty'),
-          icon: Icons.account_tree_outlined,
+          icon: AppGlyph.tree,
           message: copy(
             ne: 'अहिले कुनै शाखा छैन। सानो परिवारलाई शाखा चाहिँदैन। परिवार ठूलो भएपछि पुर्खाबाट शाखा बनाउन सकिन्छ।',
             en: 'No branches yet. Small families do not need branches. When the family grows, make one from an ancestor.',
@@ -474,7 +474,7 @@ class _FamilyBranchesListScreenState extends State<FamilyBranchesListScreen> {
       ],
       const SizedBox(height: 16),
       FamilyInfoNote(
-        icon: Icons.info_outline,
+        icon: AppGlyph.info,
         text: copy(
           ne: 'प्रत्येक शाखामा दुई जना व्यवस्थापक राख्न राम्रो हुन्छ। निजी शाखा भए पनि जोडिएका नातेदारहरू एकअर्कालाई देखिरहनुहुन्छ।',
           en: 'Two admins per branch work best. Connected relatives still see each other even when a branch is private.',

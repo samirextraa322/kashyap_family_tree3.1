@@ -85,7 +85,7 @@ void main() {
               leading: const SizedBox.square(dimension: 44),
               title: 'Our roots',
               onTap: () {}),
-          LinkRow(icon: Icons.help_outline, title: 'Help', onTap: () {}),
+          LinkRow(glyph: AppGlyph.help, title: 'Help', onTap: () {}),
         ])));
     final left = tester.getTopLeft(find.text('Our roots')).dx;
     expect(tester.getTopLeft(find.text('My family')).dx, left);

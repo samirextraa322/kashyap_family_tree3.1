@@ -131,8 +131,8 @@ class _PrivateChatGroupDialogState extends State<PrivateChatGroupDialog> {
                     clearOnTap: true,
                     note: (person) => _cannotJoin(person, nepali: nepali),
                     trailing: (person) => _selected.containsKey(person.id)
-                        ? const Icon(Icons.check_circle_outline)
-                        : const Icon(Icons.add_circle_outline),
+                        ? const AppIcon(AppGlyph.done)
+                        : const AppIcon(AppGlyph.addCircle),
                   ),
                   if (_selected.length >= _limit) ...[
                     const SizedBox(height: 12),
@@ -269,8 +269,8 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(
-                    Icons.error_outline,
+                  AppIcon(
+                    AppGlyph.warning,
                     size: 20,
                     color: context.colors.accent,
                   ),
@@ -392,7 +392,7 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
               for (final p in _people)
                 Align(
                   alignment: Alignment.centerLeft,
-                  child: TextButton(
+                  child: TextButton(style: context.redWords, 
                     onPressed: _busy || _cannotJoin(p, nepali: usesNepali) != null
                         ? null
                         : () => _change('/members', 'POST', {'personId': p.id}),

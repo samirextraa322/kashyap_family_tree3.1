@@ -18,6 +18,7 @@ import '../screens/change_request_screen.dart';
 import '../screens/my_change_requests_screen.dart';
 import '../screens/cultural_content_screen.dart';
 import 'preview_repository.dart';
+import '../widgets/look/app_icon.dart';
 
 const devPreviewRequested = bool.fromEnvironment('ENABLE_DEV_PREVIEW');
 bool allowDevPreview({required bool debug, required bool requested}) =>
@@ -98,7 +99,7 @@ class _DevelopmentPreviewAppState extends State<DevelopmentPreviewApp> {
         }.entries)
           ListTile(
               title: Text(entry.key),
-              trailing: const Icon(Icons.chevron_right),
+              trailing: const AppIcon(AppGlyph.next),
               onTap: () => open(entry.value)),
         ListTile(
             title: const Text('Administration / role inspection'),
@@ -154,7 +155,7 @@ class _DevelopmentPreviewAppState extends State<DevelopmentPreviewApp> {
                                 style: const TextStyle(fontSize: 12))),
                         IconButton(
                             key: const Key('preview-switch-persona'),
-                            icon: const Icon(Icons.switch_account,
+                            icon: const AppIcon(AppGlyph.user,
                                 semanticLabel: 'Switch preview persona'),
                             onPressed: () => reset(
                                 selected: previewPersonas[
@@ -162,12 +163,12 @@ class _DevelopmentPreviewAppState extends State<DevelopmentPreviewApp> {
                                         previewPersonas.length])),
                         IconButton(
                             key: const Key('preview-reset'),
-                            icon: const Icon(Icons.restart_alt,
+                            icon: const AppIcon(AppGlyph.refresh,
                                 semanticLabel: 'Reset preview data'),
                             onPressed: () => reset()),
                         IconButton(
                             key: const Key('preview-exit'),
-                            icon: const Icon(Icons.logout,
+                            icon: const AppIcon(AppGlyph.signOut,
                                 semanticLabel: 'Exit preview'),
                             onPressed: () => reset(exit: true)),
                         if (entered)

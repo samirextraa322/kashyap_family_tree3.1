@@ -9,6 +9,7 @@ import '../../widgets/look/page_header.dart';
 import '../new_family/family_page_parts.dart';
 import 'add_yourself_screen.dart';
 import 'family_code_tree_view.dart';
+import '../../widgets/look/app_icon.dart';
 
 /// Pages 2 & 3 (`code-2-tree.png`, `code-3-me.png`):
 /// Names-only tree with Joined / Free / Waiting pills, closed private branches,
@@ -424,7 +425,7 @@ class _BottomAddSheet extends StatelessWidget {
               const SizedBox(height: 14),
               FamilySecondaryButton(
                 buttonKey: const Key('fcjoin-add-me-open'),
-                icon: Icon(Icons.add, size: 20, color: colors.text),
+                icon: AppIcon(AppGlyph.plus, size: 20, color: colors.text),
                 label: copy(
                   ne: 'म यहाँ छैन, मलाई थप्नुहोस्',
                   en: "I'm not here, add me",
@@ -523,7 +524,7 @@ class _ThisIsMeSheet extends StatelessWidget {
               const SizedBox(height: 4),
               FamilyTertiaryButton(
                 buttonKey: const Key('fcjoin-not-me'),
-                foreground: colors.accent,
+                refusal: true,
                 label: copy(
                   ne: 'होइन, अरू कोही हुनुहुन्छ',
                   en: 'No, somebody else',

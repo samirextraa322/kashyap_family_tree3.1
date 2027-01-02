@@ -21,6 +21,7 @@ import 'package:shared_preferences_platform_interface/shared_preferences_async_p
 import 'calendar_composition_test.dart' show chooseDate, titleKey;
 import 'chat_screen_test.dart' show ChatTestApi, FakeChatConnection;
 import 'native_session_test.dart' show jsonResponse;
+import 'package:kashyap_mobile/widgets/look/app_icon.dart';
 
 String _token(String user) =>
     'header.${base64Url.encode(utf8.encode(jsonEncode({'sub': user})))}.sig';
@@ -277,7 +278,7 @@ void main() {
         _Server(_event(
             {'lifecycleState': 'CANCELLED', 'cancellationReason': 'x'})));
     expect(find.text('Reason: x'), findsOneWidget);
-    expect(find.byIcon(Icons.event_busy_outlined), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is AppIcon && w.glyph == AppGlyph.eventOff), findsOneWidget);
   });
 
   test('E12: the organizer has nothing to answer on Home', () {

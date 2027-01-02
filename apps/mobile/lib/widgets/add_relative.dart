@@ -7,6 +7,8 @@ import '../screens/change_request_screen.dart';
 import '../screens/link_request_create_screen.dart';
 import '../services/friendly_error.dart';
 import '../services/genealogy_api_service.dart';
+import 'look/app_icon.dart';
+import '../theme/app_theme.dart';
 
 /// Guards one opener [BuildContext] while a sheet, lookup or dialog is active
 /// so two quick taps cannot stack two flows.
@@ -149,7 +151,7 @@ Future<void> _showNoticeDialog(
       title: Text(title),
       content: Text(message),
       actions: [
-        TextButton(
+        TextButton(style: context.redWords, 
           onPressed: () {
             if (closed) return;
             closed = true;
@@ -280,7 +282,7 @@ Future<void> _openAddSibling(
               ListTile(
                 key: ValueKey('add-sibling-parent-${parent.targetPersonId}'),
                 contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.person_outline),
+                leading: const AppIcon(AppGlyph.user),
                 title: Text(_parentLabel(dialog, parent)),
                 onTap: () {
                   if (answered) return;
@@ -393,10 +395,10 @@ class _AddRelativeSheetState extends State<_AddRelativeSheet> {
       'ADD_SIBLING' => 'दाजुभाइ वा दिदीबहिनी',
       _ => 'नातेदार',
     };
-    Widget row(String key, IconData icon, String label, VoidCallback onTap) =>
+    Widget row(String key, AppGlyph icon, String label, VoidCallback onTap) =>
         ListTile(
           key: ValueKey(key),
-          leading: Icon(icon),
+          leading: AppIcon(icon),
           title: Text(label),
           onTap: onTap,
         );
@@ -423,36 +425,36 @@ class _AddRelativeSheetState extends State<_AddRelativeSheet> {
               if (widget.closeFamily)
                 row(
                     'add-close-family',
-                    Icons.groups_outlined,
+                    AppGlyph.people,
                     copy(
                         ne: 'मेरो नजिकको परिवार थप्नुहोस्',
                         en: 'Add my close family'),
                     () => _pop(_closeFamily, false)),
-              row('add-parent', Icons.north, copy(ne: 'आमाबुबा', en: 'Parent'),
+              row('add-parent', AppGlyph.up, copy(ne: 'आमाबुबा', en: 'Parent'),
                   () => _choose('ADD_PARENT')),
-              row('add-child', Icons.south, copy(ne: 'सन्तान', en: 'Child'),
+              row('add-child', AppGlyph.down, copy(ne: 'सन्तान', en: 'Child'),
                   () => _choose('ADD_CHILD')),
               if (widget.showSibling)
                 row(
                     'add-sibling',
-                    Icons.people_outline,
+                    AppGlyph.people,
                     copy(
                         ne: 'दाजुभाइ वा दिदीबहिनी', en: 'Brother or sister'),
                     () => _choose(_addSibling)),
-              row('add-spouse', Icons.favorite_border,
+              row('add-spouse', AppGlyph.heart,
                   copy(ne: 'जीवनसाथी', en: 'Spouse'),
                   () => _choose('ADD_SPOUSE')),
             ] else ...[
               row(
                   'add-uses-app',
-                  Icons.phone_android,
+                  AppGlyph.mobile,
                   copy(
                       ne: 'उहाँ एप चलाउनुहुन्छ (सोध्नुहोस्)',
                       en: 'They use the app (ask them)'),
                   () => _pop(_type!, true)),
               row(
                   'add-no-app',
-                  Icons.edit_note,
+                  AppGlyph.edit,
                   copy(
                       ne: 'उहाँसँग एप छैन, वा दिवंगत हुनुहुन्छ',
                       en: 'They do not have the app, or have died'),

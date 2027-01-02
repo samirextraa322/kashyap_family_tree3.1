@@ -16,6 +16,7 @@ import '../widgets/language_menu.dart';
 import '../widgets/look/page_header.dart' show pageBars;
 import 'help_screen.dart';
 import 'start/qr_scan_screen.dart';
+import '../widgets/look/app_icon.dart';
 
 /// Remembered on this phone once somebody has signed in.
 const signedInBeforeKey = 'has_signed_in_before';
@@ -718,8 +719,8 @@ class _SignInScreenState extends State<SignInScreen>
             ? _tightFieldPadding
             : null,
         hintText: _email ? 'a@mail.com' : '+97798…',
-        prefixIcon: Icon(
-          _email ? Icons.mail_outline : Icons.phone_outlined,
+        prefixIcon: AppIcon(
+          _email ? AppGlyph.mail : AppGlyph.phone,
           color: context.colors.muted,
         ),
       ),
@@ -749,7 +750,7 @@ class _SignInScreenState extends State<SignInScreen>
                             const SizedBox(height: 4),
                             TextButton.icon(
                               key: const Key('sign-in-have-link'),
-                              style: TextButton.styleFrom(
+                              style: TextButton.styleFrom(foregroundColor: context.colors.accent, 
                                   minimumSize: const Size.fromHeight(48)),
                               onPressed: _busy
                                   ? null
@@ -757,7 +758,7 @@ class _SignInScreenState extends State<SignInScreen>
                                         _linkOpen = !_linkOpen;
                                         _linkError = null;
                                       }),
-                              icon: const Icon(Icons.link_outlined),
+                              icon: const AppIcon(AppGlyph.link),
                               label: Text(
                                 copy(
                                   ne: 'मसँग निम्तो लिङ्क छ',
@@ -808,7 +809,7 @@ class _SignInScreenState extends State<SignInScreen>
                                           onPressed:
                                               _busy ? null : _pasteInviteLink,
                                           icon:
-                                              const Icon(Icons.content_paste),
+                                              const AppIcon(AppGlyph.paste),
                                         ),
                                       ),
                                     ),
@@ -929,7 +930,7 @@ class _SignInScreenState extends State<SignInScreen>
             child: OutlinedButton.icon(
               key: const Key('enter-development-preview'),
               onPressed: widget.onDevelopmentPreview,
-              icon: const Icon(Icons.science_outlined),
+              icon: const AppIcon(AppGlyph.flask),
               label: const Text('Enter Development Preview'),
             ),
           ),
@@ -1017,8 +1018,8 @@ class _SignInScreenState extends State<SignInScreen>
                   onFieldSubmitted: (_) => _submit(),
                   decoration: InputDecoration(
                     contentPadding: tight ? _tightFieldPadding : null,
-                    prefixIcon: Icon(
-                      Icons.lock_outline_rounded,
+                    prefixIcon: AppIcon(
+                      AppGlyph.lock,
                       color: context.colors.muted,
                     ),
                     suffixIcon: IconButton(
@@ -1027,10 +1028,10 @@ class _SignInScreenState extends State<SignInScreen>
                           : copy(ne: 'पासवर्ड लुकाउनुहोस्', en: 'Hide password'),
                       onPressed: () => setState(
                           () => _obscurePassword = !_obscurePassword),
-                      icon: Icon(
+                      icon: AppIcon(
                         _obscurePassword
-                            ? Icons.visibility_outlined
-                            : Icons.visibility_off_outlined,
+                            ? AppGlyph.eye
+                            : AppGlyph.eyeOff,
                         color: context.colors.muted,
                       ),
                     ),
@@ -1110,8 +1111,8 @@ class _SignInScreenState extends State<SignInScreen>
           onFieldSubmitted: (_) => _submit(),
           decoration: InputDecoration(
             helperText: copy(ne: 'कम्तीमा ८ अक्षर', en: 'At least 8 characters'),
-            prefixIcon: Icon(
-              Icons.lock_outline_rounded,
+            prefixIcon: AppIcon(
+              AppGlyph.lock,
               color: context.colors.muted,
             ),
             suffixIcon: IconButton(
@@ -1120,10 +1121,10 @@ class _SignInScreenState extends State<SignInScreen>
                   : copy(ne: 'पासवर्ड लुकाउनुहोस्', en: 'Hide password'),
               onPressed: () =>
                   setState(() => _obscureNewPassword = !_obscureNewPassword),
-              icon: Icon(
+              icon: AppIcon(
                 _obscureNewPassword
-                    ? Icons.visibility_outlined
-                    : Icons.visibility_off_outlined,
+                    ? AppGlyph.eye
+                    : AppGlyph.eyeOff,
                 color: context.colors.muted,
               ),
             ),
@@ -1400,8 +1401,8 @@ class _SignInScreenState extends State<SignInScreen>
                               child: Row(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Icon(
-                                    Icons.error_outline,
+                                  AppIcon(
+                                    AppGlyph.warning,
                                     size: 18,
                                     color: context.colors.accent,
                                   ),
@@ -1442,7 +1443,7 @@ class _SignInScreenState extends State<SignInScreen>
                             alignment: WrapAlignment.center,
                             spacing: 4,
                             children: [
-                              TextButton(
+                              TextButton(style: context.redWords, 
                                 key: const Key('sign-in-create'),
                                 onPressed: _busy
                                     ? null
@@ -1454,7 +1455,7 @@ class _SignInScreenState extends State<SignInScreen>
                                   ),
                                 ),
                               ),
-                              TextButton(
+                              TextButton(style: context.redWords, 
                                 key: const Key('sign-in-forgot'),
                                 onPressed: _busy
                                     ? null
@@ -1480,7 +1481,7 @@ class _SignInScreenState extends State<SignInScreen>
                                     !_forgotFlow &&
                                     widget.apiService.joinInvitation.token !=
                                         null;
-                                return TextButton(
+                                return TextButton(style: context.redWords, 
                                   key: const Key('sign-in-back-to-password'),
                                   onPressed: _busy ? null : _backToPassword,
                                   child: Text(
@@ -1522,7 +1523,7 @@ class _SignInScreenState extends State<SignInScreen>
                             child: Wrap(
                               alignment: WrapAlignment.center,
                               children: [
-                                TextButton(
+                                TextButton(style: context.redWords, 
                                   key: const Key('sign-in-resend'),
                                   onPressed: _busy || _cooldown > 0
                                       ? null
@@ -1539,7 +1540,7 @@ class _SignInScreenState extends State<SignInScreen>
                                           ),
                                   ),
                                 ),
-                                TextButton(
+                                TextButton(style: context.redWords, 
                                   key: const Key('sign-in-change-destination'),
                                   onPressed: _busy ? null : _changeDestination,
                                   child: Text(
@@ -1565,7 +1566,7 @@ class _SignInScreenState extends State<SignInScreen>
                               style: OutlinedButton.styleFrom(
                                   minimumSize: const Size.fromHeight(56)),
                               onPressed: _busy ? null : _openQrScan,
-                              icon: const Icon(Icons.qr_code_scanner_outlined),
+                              icon: const AppIcon(AppGlyph.scan),
                               label: Text(
                                   copy(
                                       ne: 'परिवारको कोड स्क्यान गर्नुहोस्',
@@ -1585,7 +1586,7 @@ class _SignInScreenState extends State<SignInScreen>
                             ),
                           const SizedBox(height: 8),
                           _buildInlineLanguageRow(context),
-                          TextButton(
+                          TextButton(style: context.redWords, 
                             key: const ValueKey('sign-in-help'),
                             onPressed: _busy
                                 ? null

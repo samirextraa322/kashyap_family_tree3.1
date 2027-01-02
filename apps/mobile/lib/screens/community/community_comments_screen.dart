@@ -330,7 +330,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                   ),
                 ),
               ),
-              icon: const Icon(Icons.fact_check_outlined),
+              icon: const AppIcon(AppGlyph.requests),
             ),
         ],
       ),
@@ -373,7 +373,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                           ),
                           TextButton(
                             key: const ValueKey('refresh-comments'),
-                            style: TextButton.styleFrom(
+                            style: TextButton.styleFrom(foregroundColor: context.colors.accent, 
                               padding: EdgeInsets.zero,
                               minimumSize: const Size(48, 48),
                             ),
@@ -399,7 +399,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                   if (_before != null)
                     Align(
                       alignment: AlignmentDirectional.centerStart,
-                      child: TextButton(
+                      child: TextButton(style: context.redWords, 
                         onPressed:
                             _busy || _loading ? null : () => _load(older: true),
                         child: Text(
@@ -410,7 +410,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                   if (_loadedOlder)
                     Align(
                       alignment: AlignmentDirectional.centerStart,
-                      child: TextButton(
+                      child: TextButton(style: context.redWords, 
                         onPressed: _busy || _loading ? null : () => _load(),
                         child: Text(
                           copy(ne: 'नयाँ टिप्पणी', en: 'Latest comments'),
@@ -430,7 +430,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.refresh, size: 18),
+                            const AppIcon(AppGlyph.refresh, size: 18),
                             const SizedBox(width: 6),
                             Flexible(
                               child: Text(
@@ -464,7 +464,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                     if (_replyTargetId != null && _replyUnavailable)
                       Wrap(children: [
                         Text(copy(ne: 'जवाफ दिन खोजेको टिप्पणी उपलब्ध छैन।', en: 'The comment you were replying to is unavailable.')),
-                        TextButton(onPressed: _busy ? null : () {
+                        TextButton(style: context.redWords, onPressed: _busy ? null : () {
                           setState(() { _replyTargetId = null; _replyTo = null; _replyRejected = false; });
                           _draft.changed();
                         }, child: Text(copy(ne: 'नयाँ टिप्पणी बनाउनुहोस्', en: 'Make this a new comment'))),

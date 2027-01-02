@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
+import '../widgets/look/app_icon.dart';
 
 /// A date-and-time picker that looks like the other form fields.
 class CalendarDateTimeField extends StatelessWidget {
@@ -31,7 +32,7 @@ class CalendarDateTimeField extends StatelessWidget {
               helperText: helperText,
               helperMaxLines: 3,
               enabled: onTap != null,
-              prefixIcon: const Icon(Icons.calendar_today_outlined),
+              prefixIcon: const AppIcon(AppGlyph.event),
             ),
             child: Text(value ?? placeholder),
           ),
@@ -60,10 +61,10 @@ class CalendarAudienceOption extends StatelessWidget {
           contentPadding: EdgeInsets.zero,
           enabled: onTap != null,
           onTap: onTap,
-          leading: Icon(
+          leading: AppIcon(
               selected
-                  ? Icons.radio_button_checked
-                  : Icons.radio_button_unchecked,
+                  ? AppGlyph.ringChosen
+                  : AppGlyph.ring,
               color: selected && onTap != null ? context.colors.accent : null),
           title: Text(title,
               style: selected

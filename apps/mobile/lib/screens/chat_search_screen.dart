@@ -239,7 +239,7 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
                           )
                         : _lastTerm.isEmpty
                             ? _SearchHint(
-                                icon: Icons.search,
+                                icon: AppGlyph.search,
                                 message: copy(
                                   ne: 'यो कुराकानीभित्रका पुराना सन्देश खोज्नुहोस्।',
                                   en: 'Find older messages inside this chat.',
@@ -247,7 +247,7 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
                               )
                             : _results.isEmpty
                                 ? _SearchHint(
-                                    icon: Icons.chat_bubble_outline,
+                                    icon: AppGlyph.chat,
                                     message: copy(
                                       ne: 'मिल्दो सन्देश भेटिएन।',
                                       en: 'No matching messages.',
@@ -265,7 +265,7 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
                                           padding: const EdgeInsets.symmetric(
                                               vertical: 12),
                                           child: Center(
-                                            child: TextButton(
+                                            child: TextButton(style: context.redWords, 
                                               onPressed: _loading
                                                   ? null
                                                   : () => _search(
@@ -364,7 +364,7 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
 
 /// A few words at the top of the page, with no box around them.
 class _SearchHint extends StatelessWidget {
-  final IconData icon;
+  final AppGlyph icon;
   final String message;
   const _SearchHint({required this.icon, required this.message});
 
@@ -372,7 +372,7 @@ class _SearchHint extends StatelessWidget {
   Widget build(BuildContext context) => SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Column(children: [
-          Icon(icon, size: 32, color: context.colors.muted),
+          AppIcon(icon, size: 32, color: context.colors.muted),
           const SizedBox(height: 12),
           Text(message,
               textAlign: TextAlign.center,

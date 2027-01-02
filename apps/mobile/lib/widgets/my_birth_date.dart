@@ -196,8 +196,6 @@ class _MyBirthDateCardState extends State<MyBirthDateCard> {
             alignment: AlignmentDirectional.centerStart,
             child: TextButton(
               key: const Key('my-birth-date-change'),
-              style: TextButton.styleFrom(
-                  foregroundColor: context.colors.text),
               onPressed: _current ? _askToChange : null,
               child: Text(
                   copy(ne: 'सच्याउन अनुरोध गर्नुहोस्', en: 'Ask to change it')),
@@ -279,7 +277,7 @@ class _MyBirthDateCardState extends State<MyBirthDateCard> {
             ),
           ),
         if (_result == _Result.needsReview)
-          TextButton(
+          TextButton(style: context.redWords, 
             onPressed: _askToChange,
             child: Text(copy(
                 ne: 'सच्याउन अनुरोध गर्नुहोस्', en: 'Send it to an admin')),
@@ -316,7 +314,7 @@ class _MyBirthDateScreenState extends State<MyBirthDateScreen> {
             final profile = snapshot.data;
             return ListView(padding: const EdgeInsets.all(20), children: [
               if (profile == null)
-                TextButton(
+                TextButton(style: context.redWords, 
                   onPressed: () => setState(() {
                     _profile = widget.api.getMyProfile();
                   }),

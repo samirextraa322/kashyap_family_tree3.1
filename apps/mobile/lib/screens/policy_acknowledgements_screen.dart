@@ -8,6 +8,7 @@ import '../widgets/heritage.dart';
 import '../widgets/pull_to_refresh.dart';
 import '../widgets/look/look_parts.dart';
 import '../widgets/look/quiet_loading.dart';
+import '../widgets/look/app_icon.dart';
 
 class PolicyAcknowledgementsScreen extends StatefulWidget {
  final GenealogyApiService api;
@@ -71,7 +72,7 @@ class _PolicyAcknowledgementsScreenState extends State<PolicyAcknowledgementsScr
   if(_errorKey!=null&&(_errorKey!='unconfirmed'||!_documents.any((d)=>d['id']==_failedId&&d['acceptedAt']==null)))_errorBox(context,labels),
   if(_busy)const BusyLine(),
   if(_current&&!_busy&&_errorKey==null&&_documents.isEmpty)
-    HeritageEmpty(icon: Icons.policy_outlined, message: labels['noApprovedPolicy']!),
+    HeritageEmpty(icon: AppGlyph.shield, message: labels['noApprovedPolicy']!),
   for(final d in _documents)SoftCard(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
    Text('${(usesNepali ? d['titleNe'] : d['titleEn']) ?? d['titleEn'] ?? d['titleNe']}',style:Theme.of(context).textTheme.titleMedium),
    const SizedBox(height:8),

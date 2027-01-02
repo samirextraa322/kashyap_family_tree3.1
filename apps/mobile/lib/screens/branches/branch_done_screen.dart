@@ -132,7 +132,7 @@ class _BranchDoneScreenState extends State<BranchDoneScreen> {
           Semantics(liveRegion: true, child: Text(
             copy(ne: 'यो शाखा बनाउने काम फिर्ता लिइयो।', en: 'Making this branch was undone.'),
             key: const Key('branch-done-undone'))),
-          TextButton(onPressed: widget.onViewAllBranches ?? () => Navigator.maybePop(context),
+          TextButton(style: context.redWords, onPressed: widget.onViewAllBranches ?? () => Navigator.maybePop(context),
             child: Text(copy(ne: 'सबै शाखा हेर्नुहोस्', en: 'View all branches'))),
         ],
       )));
@@ -212,7 +212,7 @@ class _BranchDoneScreenState extends State<BranchDoneScreen> {
                             ? colors.stone
                             : colors.green.withValues(alpha: 0.14),
                         child: _undone
-                            ? Icon(Icons.undo, size: 32, color: colors.text)
+                            ? AppIcon(AppGlyph.undo, size: 32, color: colors.text)
                             : AppIcon(
                                 AppGlyph.check,
                                 size: 34,
@@ -276,7 +276,7 @@ class _BranchDoneScreenState extends State<BranchDoneScreen> {
                     else
                       FamilyInfoNote(
                         key: const Key('branch-done-undo-later'),
-                        icon: Icons.undo,
+                        icon: AppGlyph.undo,
                         text: copy(
                           ne: 'गल्ती भए ७ दिनभित्र शाखाको इतिहासबाट फिर्ता लिन सक्नुहुन्छ, त्यसबीच शाखा नफेरिएको भए।',
                           en: 'If something is wrong, undo it in branch history within 7 days, unless the branch has changed since.',
@@ -359,7 +359,7 @@ class _BranchDoneScreenState extends State<BranchDoneScreen> {
                       ),
                       const SizedBox(height: 14),
                       FamilyInfoNote(
-                        icon: Icons.info_outline,
+                        icon: AppGlyph.info,
                         text: copy(
                           ne: 'यो शाखा अहिले सबै परिवारका लागि खुला छ। चाहिएमा शाखाका व्यवस्थापकले निजी बनाउन सक्नुहुन्छ।',
                           en: 'This branch is open to the whole family now. Branch admins can make it private later if needed.',
@@ -489,7 +489,7 @@ class _UndoCard extends StatelessWidget {
                     children: [
                       FamilyIconCircle(
                         background: colors.raised,
-                        child: Icon(Icons.undo, size: 20, color: colors.accent),
+                        child: AppIcon(AppGlyph.undo, size: 20, color: colors.accent),
                       ),
                       const SizedBox(width: 12),
                       Expanded(child: textBlock),
@@ -504,7 +504,7 @@ class _UndoCard extends StatelessWidget {
                 children: [
                   FamilyIconCircle(
                     background: colors.raised,
-                    child: Icon(Icons.undo, size: 20, color: colors.accent),
+                    child: AppIcon(AppGlyph.undo, size: 20, color: colors.accent),
                   ),
                   const SizedBox(width: 12),
                   Expanded(child: textBlock),

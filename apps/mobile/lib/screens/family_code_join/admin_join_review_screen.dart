@@ -12,6 +12,7 @@ import '../../widgets/look/page_header.dart';
 import '../new_family/family_page_parts.dart';
 import 'family_code_chat_screen.dart';
 import 'family_code_tree_view.dart';
+import '../../widgets/look/app_icon.dart';
 
 /// Said of somebody who asks again after a refusal.
 const askedBeforeNe = 'पहिले ‘होइन’ भनिएको थियो। फेरि सोध्नुभएको छ।';
@@ -271,6 +272,7 @@ class _AdminJoinReviewScreenState extends State<AdminJoinReviewScreen> {
             child: Text(copy(ne: 'फर्कनुहोस्', en: 'Cancel')),
           ),
           FilledButton(
+            style: context.refusal,
             key: const Key('fcjoin-admin-decline-confirm'),
             onPressed: () => Navigator.pop(dialog, true),
             child: Text(copy(ne: 'अस्वीकार गर्नुहोस्', en: 'Decline')),
@@ -552,7 +554,7 @@ class _AdminJoinReviewScreenState extends State<AdminJoinReviewScreen> {
                           if (canUndoDecline) ...[
                             const SizedBox(height: 12),
                             TextButton(
-                              style: TextButton.styleFrom(
+                              style: TextButton.styleFrom(foregroundColor: context.colors.accent, 
                                   minimumSize: const Size.fromHeight(48)),
                               key: const Key('fcjoin-admin-undo-decline'),
                               onPressed: _busy ? null : _undoDecline,
@@ -838,7 +840,6 @@ class _AdminJoinReviewScreenState extends State<AdminJoinReviewScreen> {
                               ne: 'यो परिवार हेर्ने पहुँच बन्द हुन्छ',
                               en: 'Ends access to this family',
                             ),
-                            titleColor: colors.accent,
                             onTap: _busy ? null : _confirmDecline,
                           ),
                         ],
@@ -870,14 +871,12 @@ class _OptionRow extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.onTap,
-    this.titleColor,
   });
 
   final Key optionKey;
   final String title;
   final String subtitle;
   final VoidCallback? onTap;
-  final Color? titleColor;
 
   @override
   Widget build(BuildContext context) {
@@ -900,7 +899,7 @@ class _OptionRow extends StatelessWidget {
                 Text(
                   title,
                   style: theme.textTheme.titleMedium?.copyWith(
-                    color: titleColor ?? colors.text,
+                    color: colors.text,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -978,7 +977,7 @@ class _OtherPlaceSheetState extends State<_OtherPlaceSheet> {
                   children: [
                     if (face != null) ...[face, const SizedBox(width: 12)],
                     Expanded(child: Text(label)),
-                    if (chosen) Icon(Icons.check, color: colors.accent),
+                    if (chosen) AppIcon(AppGlyph.check, color: colors.accent),
                   ],
                 ),
               ),

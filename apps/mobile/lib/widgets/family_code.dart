@@ -10,6 +10,7 @@ import '../services/genealogy_api_service.dart';
 import '../services/join_invitation.dart';
 import '../theme/app_theme.dart';
 import 'notification_invite.dart';
+import 'look/app_icon.dart';
 
 /// The code inside [text], so that pasting a relative's whole message works.
 String? familyCodeIn(String text) {
@@ -201,7 +202,7 @@ class _FamilyCodeBoxState extends State<FamilyCodeBox> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.check_circle, color: context.colors.green),
+                  AppIcon(AppGlyph.done, color: context.colors.green),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
@@ -250,7 +251,7 @@ class _FamilyCodeBoxState extends State<FamilyCodeBox> {
                               widget.onRedeemed();
                             }
                           },
-                    icon: const Icon(Icons.vpn_key_outlined),
+                    icon: const AppIcon(AppGlyph.key),
                     label: Text(copy(
                         ne: 'मसँग पारिवारिक कोड छ',
                         en: 'I have a family code')),
@@ -274,7 +275,7 @@ class _FamilyCodeBoxState extends State<FamilyCodeBox> {
                       key: const Key('family-code-paste'),
                       tooltip: copy(ne: 'टाँस्नुहोस्', en: 'Paste'),
                       onPressed: _busy ? null : _paste,
-                      icon: const Icon(Icons.content_paste),
+                      icon: const AppIcon(AppGlyph.paste),
                     ),
                   ),
                 ),
@@ -387,7 +388,7 @@ class _FamilyCodeButtonState extends State<FamilyCodeButton> {
           style:
               OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
           onPressed: _ask,
-          icon: const Icon(Icons.vpn_key_outlined),
+          icon: const AppIcon(AppGlyph.key),
           label: Text(
               widget.label ??
                   context.launchText(

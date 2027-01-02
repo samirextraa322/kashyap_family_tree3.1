@@ -374,7 +374,6 @@ void main() {
       );
       final linkRow = tester.widget<LinkRow>(groupRow);
       expect(linkRow.glyph, isNotNull);
-      expect(linkRow.icon, isNull);
       await picture(tester, '$_prefix-profile-en-dark');
     });
 
@@ -397,7 +396,7 @@ void main() {
       expect(
         find.descendant(
           of: rootsTile,
-          matching: find.byIcon(Icons.menu_book_outlined),
+          matching: find.byWidgetPredicate((w) => w is AppIcon && w.glyph == AppGlyph.book),
         ),
         findsNothing,
       );

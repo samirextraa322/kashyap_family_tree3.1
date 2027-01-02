@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../localization/launch_copy.dart';
 import '../theme/app_theme.dart';
+import 'look/app_icon.dart';
 
 /// Why something is reported: the kind, and the words the admins read.
 typedef ReportReason = ({String category, String reason});
@@ -89,8 +90,8 @@ class _ContentReportDialogState extends State<_ContentReportDialog> {
         key: ValueKey('content-report-$code'),
         contentPadding: EdgeInsets.zero,
         horizontalTitleGap: 8,
-        leading: Icon(
-          chosen ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+        leading: AppIcon(
+          chosen ? AppGlyph.ringChosen : AppGlyph.ring,
           color: chosen ? context.colors.accent : context.colors.muted,
         ),
         title: Text(label),

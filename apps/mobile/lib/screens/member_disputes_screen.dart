@@ -8,6 +8,7 @@ import '../widgets/localized_counter.dart';
 import '../widgets/look/look_parts.dart';
 import '../widgets/throw_away_question.dart';
 import '../widgets/look/quiet_loading.dart';
+import '../widgets/look/app_icon.dart';
 
 const _disputeLabelsNe = <String, String>{
   'title': 'गलत व्यक्ति जोडिएको',
@@ -176,7 +177,7 @@ class _MemberDisputesScreenState extends State<MemberDisputesScreen> {
       actions: [
         IconButton(
           tooltip: labels['refresh'],
-          icon: const Icon(Icons.refresh),
+          icon: const AppIcon(AppGlyph.refresh),
           onPressed: _loading || _saving || _uploading || !_current ? null : () => _load(),
         ),
       ],
@@ -211,7 +212,7 @@ class _MemberDisputesScreenState extends State<MemberDisputesScreen> {
         const SizedBox(height:12),
         if(uploadFailed&&errorMessage!=null)errorBox(errorMessage),
         OutlinedButton(onPressed:_editable&&_notice&&_evidence.length<5?_upload:null,child:Text(cLabels['upload']!)),
-        for(final item in _evidence)ListTile(contentPadding:EdgeInsets.zero,title:Text('${evidenceTypes[item['documentType']]}'),trailing:IconButton(tooltip:cLabels['remove'],onPressed:_editable?(){if(_editable)setState(()=>_evidence.remove(item));}:null,icon:const Icon(Icons.remove_circle_outline))),
+        for(final item in _evidence)ListTile(contentPadding:EdgeInsets.zero,title:Text('${evidenceTypes[item['documentType']]}'),trailing:IconButton(tooltip:cLabels['remove'],onPressed:_editable?(){if(_editable)setState(()=>_evidence.remove(item));}:null,icon:const AppIcon(AppGlyph.removeCircle))),
         const SizedBox(height: 8),
         CheckboxListTile(key:const ValueKey('dispute-confirm'),contentPadding:EdgeInsets.zero,value:_confirm,onChanged:_editable?(value){if(_editable)setState(()=>_confirm=value??false);}:null,title:Text(labels['confirm']!)),
         const SizedBox(height: 12),

@@ -341,7 +341,7 @@ class _StartFamilyScreenState extends State<StartFamilyScreen> {
           countsAtOnce: _family?.additionsCountAtOnce ?? false,
           onSlot: _add,
           problem: _peopleFailed
-              ? TextButton(
+              ? TextButton(style: context.redWords, 
                   key: const Key('first-people-retry'),
                   onPressed: _loadPeople,
                   child: Text(
@@ -423,7 +423,7 @@ class _StartFamilyScreenState extends State<StartFamilyScreen> {
           ),
         ),
         actions: [
-          TextButton(
+          TextButton(style: context.refusal, 
             onPressed: () => Navigator.pop(dialog, false),
             child: Text(copy(ne: 'यहीँ राख्नुहोस्', en: 'Keep waiting')),
           ),

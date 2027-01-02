@@ -319,12 +319,12 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
     ]),body:PullToRefresh(onRefresh:_load,label:copy(ne:'सूचनाहरू पुनः लोड गर्नुहोस्',en:'Refresh notifications'),child:ListView(physics:const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.symmetric(vertical:8),children:[
       if(errorText!=null)Padding(padding:const EdgeInsets.symmetric(horizontal:20),child:Text(errorText,style:TextStyle(color:Theme.of(context).colorScheme.error))),
       if(_error=='load')TextButton(key:const Key('notice-retry'),
-        style:TextButton.styleFrom(minimumSize:const Size(48,48)),onPressed:_loading?null:_load,
+        style:TextButton.styleFrom(foregroundColor: context.colors.accent, minimumSize:const Size(48,48)),onPressed:_loading?null:_load,
         child:Text(copy(ne:'फेरि प्रयास गर्नुहोस्',en:'Try again'))),
-      if(_items.isEmpty&&!_loading&&_error==null)Padding(padding:const EdgeInsets.all(16),child:HeritageEmpty(icon:Icons.notifications_none,
+      if(_items.isEmpty&&!_loading&&_error==null)Padding(padding:const EdgeInsets.all(16),child:HeritageEmpty(icon:AppGlyph.bell,
         message:copy(ne:'अहिलेसम्म सूचना छैन।',en:'No notifications yet.'))),
       ..._grouped(context),
-      if(_cursor!=null)TextButton(onPressed:_loading||_busy?null:()=>_load(older:true),child:Text(copy(ne:'पुराना सूचनाहरू',en:'Load older'))),
+      if(_cursor!=null)TextButton(style: context.redWords, onPressed:_loading||_busy?null:()=>_load(older:true),child:Text(copy(ne:'पुराना सूचनाहरू',en:'Load older'))),
       if(_loading)const LoadingRows(count: 5),
     ])));
   }

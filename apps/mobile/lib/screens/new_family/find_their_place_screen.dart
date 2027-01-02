@@ -8,6 +8,7 @@ import '../../widgets/heritage.dart';
 import '../../widgets/look/look_parts.dart';
 import 'family_page_parts.dart';
 import 'family_pages_models.dart';
+import '../../widgets/look/app_icon.dart';
 
 /// Screen 19: admin queue of members who joined without a tree place yet,
 /// separating people waiting to be placed from mit or close friends.
@@ -112,7 +113,7 @@ class _FindTheirPlaceScreenState extends State<FindTheirPlaceScreen> {
               else if (members.isEmpty)
                 HeritageEmpty(
                   key: const Key('find-place-empty'),
-                  icon: Icons.check_circle_outline,
+                  icon: AppGlyph.done,
                   message: copy(
                     ne: 'सबै मिलिसक्यो। वृक्षमा स्थान खोज्न बाँकी कोही हुनुहुन्न।',
                     en: 'All caught up. No members are waiting for a place in the tree.',
@@ -191,7 +192,7 @@ class _FindTheirPlaceScreenState extends State<FindTheirPlaceScreen> {
                 ],
                 const SizedBox(height: 16),
                 FamilyInfoNote(
-                  icon: Icons.info_outline,
+                  icon: AppGlyph.info,
                   text: copy(
                     ne: 'मित, धर्मबाबा/धर्मआमा वा नजिकको साथी हुनुहुन्छ भने वृक्षमा स्थान नराखी नै जोडिएर बस्न सकिन्छ।',
                     en: 'A mit, godparent, or close friend can stay connected without a place in the tree.',

@@ -25,6 +25,7 @@ import 'native_session_test.dart' show jsonResponse;
 import 'start_family_test.dart' show family;
 import 'start_right_test.dart' show Server, press, show;
 import 'support/pictures.dart';
+import 'package:kashyap_mobile/widgets/look/app_icon.dart';
 
 /// Fictional data only.
 const _testCode = 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcde'; // 43 chars
@@ -574,7 +575,7 @@ void main() {
       expect(
         find.descendant(
           of: key('connect-copy-code'),
-          matching: find.byIcon(Icons.copy_outlined),
+          matching: find.byWidgetPredicate((w) => w is AppIcon && w.glyph == AppGlyph.copy),
         ),
         findsOneWidget,
       );

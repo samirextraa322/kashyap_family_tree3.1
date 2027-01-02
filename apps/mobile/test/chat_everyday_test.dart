@@ -15,6 +15,7 @@ import 'chat_outbox_test.dart' show MemoryChatOutboxStore, conversation;
 import 'chat_screen_test.dart' show ChatTestApi, FakeChatConnection;
 import 'native_session_test.dart' show MemorySessionStore;
 import 'support/fake_voice_audio.dart';
+import 'package:kashyap_mobile/widgets/look/app_icon.dart';
 
 const _origId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const _replyId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -304,13 +305,13 @@ void main() {
     // Conversation list shows crossed bell AND unread count 4
     await tester.pumpWidget(_wrap(ChatScreen(apiService: api)));
     await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.notifications_off_outlined), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is AppIcon && w.glyph == AppGlyph.bellOff), findsOneWidget);
     expect(find.text('4'), findsOneWidget);
 
     // Inside conversation, open Mute sheet via menu and pick 8 hours
     await tester.tap(find.text('Quiet Family Group'));
     await tester.pumpAndSettle();
-    expect(find.descendant(of: find.byType(AppBar), matching: find.byIcon(Icons.notifications_off_outlined)), findsOneWidget);
+    expect(find.descendant(of: find.byType(AppBar), matching: find.byWidgetPredicate((w) => w is AppIcon && w.glyph == AppGlyph.bellOff)), findsOneWidget);
 
     await tester.tap(find.byTooltip('Conversation options'));
     await tester.pumpAndSettle();

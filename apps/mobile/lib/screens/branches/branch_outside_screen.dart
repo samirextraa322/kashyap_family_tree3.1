@@ -370,8 +370,8 @@ class _BranchOutsideScreenState extends State<BranchOutsideScreen> {
                                 FamilyIconCircle(
                                   size: 42,
                                   background: colors.raised,
-                                  child: Icon(
-                                    Icons.visibility_off_outlined,
+                                  child: AppIcon(
+                                    AppGlyph.eyeOff,
                                     size: 20,
                                     color: colors.muted,
                                   ),

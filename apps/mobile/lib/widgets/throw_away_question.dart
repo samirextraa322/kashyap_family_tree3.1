@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../localization/launch_copy.dart';
+import '../theme/app_theme.dart';
 
 /// Asks before unsent words are lost. True means throw them away.
 Future<bool> askToThrowAway(BuildContext context) async {
@@ -14,7 +15,7 @@ Future<bool> askToThrowAway(BuildContext context) async {
           ne: 'तपाईंले लेखेको कुरा पठाइएको छैन।',
           en: 'What you wrote has not been sent.')),
       actions: [
-        TextButton(
+        TextButton(style: context.refusal, 
             onPressed: () => Navigator.pop(context, true),
             child: Text(copy(ne: 'हटाउनुहोस्', en: 'Throw away'))),
         FilledButton(

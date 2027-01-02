@@ -15,6 +15,7 @@ import '../widgets/add_relative.dart';
 import 'link_requests_screen.dart';
 import 'start/ask_to_be_added_screen.dart';
 import '../widgets/look/quiet_loading.dart';
+import '../widgets/look/app_icon.dart';
 
 /// Proposes a parent-child relationship. Pops with the resulting status, or
 /// `unconfirmed` when the request exists but the sender's side is not recorded.
@@ -351,7 +352,7 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
                         child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Icon(Icons.check_circle,
+                              AppIcon(AppGlyph.done,
                                   color: context.colors.green),
                               const SizedBox(width: 8),
                               Expanded(
@@ -441,7 +442,7 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
                           key: const Key('link-search-go'),
                           tooltip: copy(ne: 'खोज्नुहोस्', en: 'Search'),
                           onPressed: _busy || _searching ? null : _search,
-                          icon: const Icon(Icons.search)))),
+                          icon: const AppIcon(AppGlyph.search)))),
               if (_searching)
                 const Padding(
                     padding: EdgeInsets.all(16),
@@ -458,7 +459,7 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
                     child: OutlinedButton.icon(
                         key: const Key('link-not-listed'),
                         onPressed: _notListed,
-                        icon: const Icon(Icons.person_add_alt),
+                        icon: const AppIcon(AppGlyph.addPerson),
                         label: Text(copy(
                             ne: 'म सूचीमा छैन, थपिदिनुहोस्',
                             en: 'I am not listed, add me')))),
@@ -492,7 +493,7 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
                           ne: 'पुस्ता ${localDigits('${person.generation}', nepali: true)}',
                           en: 'Generation ${person.generation}')),
                   trailing: selected?.id == person.id
-                      ? const Icon(Icons.check_circle)
+                      ? const AppIcon(AppGlyph.done)
                       : null,
                   onTap: _busy
                       ? null
@@ -505,12 +506,12 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
               if (_parentChild && !_showRole)
                 Align(
                     alignment: AlignmentDirectional.centerStart,
-                    child: TextButton.icon(
+                    child: TextButton.icon(style: context.redWords, 
                         key: const Key('link-more'),
                         onPressed: _busy
                             ? null
                             : () => setState(() => _showRole = true),
-                        icon: const Icon(Icons.expand_more),
+                        icon: const AppIcon(AppGlyph.expand),
                         label: Text(copy(ne: 'थप', en: 'More')))),
               if (_parentChild && _showRole) Wrap(spacing: 8, children: [
                 choice(

@@ -140,7 +140,7 @@ class _HouseholdMapState extends State<HouseholdMapScreen> {
       if(_error!=null)Container(margin:const EdgeInsets.only(bottom:12),padding:const EdgeInsets.symmetric(horizontal:14,vertical:10),decoration:BoxDecoration(color:context.colors.softPeach,borderRadius:BorderRadius.circular(14)),child:Text(_error!,style:Theme.of(context).textTheme.bodySmall?.copyWith(color:context.colors.accent))),
       TextField(controller:_district,decoration:InputDecoration(labelText:copy(ne:'जिल्ला खोज्नुहोस्',en:'Search district')),onSubmitted:(_)=>_load()),
       const SizedBox(height: 4),
-      Align(alignment: AlignmentDirectional.centerStart, child: TextButton(onPressed:_load,child:Text(copy(ne:'देखाउनुहोस्',en:'Show areas')))),
+      Align(alignment: AlignmentDirectional.centerStart, child: TextButton(style: context.redWords, onPressed:_load,child:Text(copy(ne:'देखाउनुहोस्',en:'Show areas')))),
       const SizedBox(height: 8),
       if(groups.isEmpty)Padding(padding:const EdgeInsets.all(16),child:Text(copy(ne:'अहिलेसम्म कुनै ठाउँ साझा गरिएको छैन।',en:'No areas shared with you yet.'))),
       for (final group in groups) ...[

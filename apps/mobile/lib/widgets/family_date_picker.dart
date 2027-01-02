@@ -484,7 +484,6 @@ class _FamilyDatePickerSheetState extends State<_FamilyDatePickerSheet> {
                     child: TextButton(
                       key: const ValueKey('family-date-month'),
                       style: TextButton.styleFrom(
-                        foregroundColor: context.colors.text,
                         minimumSize: const Size(48, 48),
                       ),
                       onPressed: _toggleYearView,
@@ -500,10 +499,10 @@ class _FamilyDatePickerSheetState extends State<_FamilyDatePickerSheet> {
                               ),
                             ),
                             const SizedBox(width: 4),
-                            Icon(
+                            AppIcon(
                               _view == _PickerView.days
-                                  ? Icons.arrow_drop_down
-                                  : Icons.arrow_drop_up,
+                                  ? AppGlyph.expand
+                                  : AppGlyph.collapse,
                               color: context.colors.text,
                             ),
                           ],

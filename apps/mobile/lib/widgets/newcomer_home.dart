@@ -16,6 +16,7 @@ import '../theme/app_theme.dart';
 import 'look/look_parts.dart';
 import 'newcomer_question.dart';
 import 'old_account.dart';
+import 'look/app_icon.dart';
 
 /// Home for somebody not yet in the tree: what they asked for, and what the app
 /// already offers while they wait. No relatives and no names are shown here.
@@ -162,7 +163,7 @@ class _NewcomerHomeState extends State<NewcomerHome> {
   Widget _scanRow() => RowsCard(children: [
         LinkRow(
             key: const Key('newcomer-scan-qr'),
-            icon: Icons.qr_code_scanner_outlined,
+            glyph: AppGlyph.scan,
             title: context.launchText(
                 ne: 'परिवारको कोड स्क्यान गर्नुहोस्',
                 en: 'Scan a family member’s code'),
@@ -177,7 +178,7 @@ class _NewcomerHomeState extends State<NewcomerHome> {
   Widget _startRow() => RowsCard(children: [
         LinkRow(
             key: const Key('newcomer-start-family'),
-            icon: Icons.account_tree_outlined,
+            glyph: AppGlyph.tree,
             title: context.launchText(
                 ne: 'मेरो परिवार सुरु गर्नुहोस्', en: 'Start my family'),
             subtitle: context.launchText(
@@ -242,7 +243,7 @@ class _NewcomerHomeState extends State<NewcomerHome> {
         : RowsCard(children: [
             LinkRow(
                 key: const Key('newcomer-invited'),
-                icon: Icons.mail_outline,
+                glyph: AppGlyph.mail,
                 title: copy(
                     ne: 'परिवारले बोलाउनुभएको हो?',
                     en: 'Did your family invite you?'),
@@ -252,7 +253,7 @@ class _NewcomerHomeState extends State<NewcomerHome> {
                 onTap: _openInvited),
             LinkRow(
                 key: const Key('newcomer-ask'),
-                icon: Icons.person_add_alt,
+                glyph: AppGlyph.addPerson,
                 title: copy(ne: 'थपिदिन अनुरोध', en: 'Ask to be added'),
                 subtitle: copy(
                     ne: 'वंशावलीमा आफू नभेटिए',
@@ -280,7 +281,7 @@ class _NewcomerHomeState extends State<NewcomerHome> {
             RowsCard(children: [
               LinkRow(
                   key: const Key('newcomer-asked'),
-                  icon: Icons.hourglass_empty_rounded,
+                  glyph: AppGlyph.waiting,
                   title: copy(ne: 'मेरो अनुरोध', en: 'What I asked'),
                   subtitle: switch (first.state) {
                     'REFUSED' => copy(
@@ -359,7 +360,7 @@ class _NewcomerHomeState extends State<NewcomerHome> {
           RowsCard(children: [
             LinkRow(
                 key: const Key('newcomer-calendar'),
-                icon: Icons.calendar_month_outlined,
+                glyph: AppGlyph.event,
                 title: copy(ne: 'पात्रो', en: 'Calendar'),
                 subtitle: copy(
                     ne: 'नेपाली मिति र पारिवारिक कार्यक्रम',
@@ -367,12 +368,12 @@ class _NewcomerHomeState extends State<NewcomerHome> {
                 onTap: widget.onCalendar),
             LinkRow(
                 key: const Key('newcomer-profile'),
-                icon: Icons.account_circle_outlined,
+                glyph: AppGlyph.user,
                 title: copy(ne: 'मेरो प्रोफाइल र फोटो', en: 'My profile and photo'),
                 onTap: widget.onProfile),
             LinkRow(
                 key: const Key('newcomer-used-before'),
-                icon: Icons.history,
+                glyph: AppGlyph.history,
                 title: copy(
                     ne: 'पहिले पनि एप चलाएको थिएँ', en: 'I used the app before'),
                 subtitle: copy(

@@ -223,7 +223,7 @@ class _InviteSheetState extends State<_InviteSheet> {
                                   style:
                                       Theme.of(context).textTheme.bodyMedium),
                             ])),
-                        const Icon(Icons.chevron_right),
+                        const AppIcon(AppGlyph.next),
                       ])))));
 
   List<Widget> _ways(BuildContext context) {
@@ -354,7 +354,7 @@ class _InviteSheetState extends State<_InviteSheet> {
                   style: FilledButton.styleFrom(
                       minimumSize: const Size.fromHeight(52)),
                   onPressed: _busy ? null : () => _send(share: true),
-                  icon: const Icon(Icons.share_outlined),
+                  icon: const AppIcon(AppGlyph.share),
                   label: Text(copy(ne: 'पठाउनुहोस्', en: 'Share'))),
               const SizedBox(height: 10),
               OutlinedButton.icon(
@@ -362,7 +362,7 @@ class _InviteSheetState extends State<_InviteSheet> {
                   style: OutlinedButton.styleFrom(
                       minimumSize: const Size.fromHeight(52)),
                   onPressed: _busy ? null : () => _send(share: false),
-                  icon: const Icon(Icons.copy_outlined),
+                  icon: const AppIcon(AppGlyph.copy),
                   label: Text(copy(ne: 'कपी गर्नुहोस्', en: 'Copy'))),
               const SizedBox(height: 14),
               Text(
@@ -475,7 +475,7 @@ class _InviteRelativeBoxState extends State<InviteRelativeBox> {
       return FilledButton.icon(
           key: const Key('person-invite-app'),
           onPressed: _invite,
-          icon: const Icon(Icons.person_add_alt_outlined),
+          icon: const AppIcon(AppGlyph.addPerson),
           label: Text(
               copy(ne: '$nameलाई एपमा बोलाउनुहोस्', en: 'Invite $name to the app')));
     }
@@ -502,7 +502,7 @@ class _InviteRelativeBoxState extends State<InviteRelativeBox> {
             Text(_error!,
                 style: TextStyle(color: Theme.of(context).colorScheme.error)),
           Wrap(spacing: 8, children: [
-            TextButton(
+            TextButton(style: context.redWords, 
                 key: const Key('invite-again'),
                 onPressed: _busy ? null : _invite,
                 child: Text(copy(ne: 'फेरि पठाउनुहोस्', en: 'Send again'))),
@@ -579,7 +579,7 @@ class _InviteListState extends State<InviteList> {
                   borderRadius: BorderRadius.circular(20))));
     }
     if (_failed) {
-      return TextButton(
+      return TextButton(style: context.redWords, 
           key: const Key('invite-relatives-retry'),
           onPressed: _load,
           child: Text(context.launchText(
@@ -735,6 +735,7 @@ class _JoinReplyCardState extends State<JoinReplyCard> {
             Expanded(
                 child: OutlinedButton(
                     key: Key('join-reply-no-${reply.id}'),
+                    style: context.refusal,
                     onPressed: _busy ? null : () => _answer(false),
                     child: Text(copy(ne: 'होइन', en: 'No')))),
           ]),

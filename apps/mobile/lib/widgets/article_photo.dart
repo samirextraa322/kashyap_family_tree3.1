@@ -9,6 +9,7 @@ import '../screens/home/home_feed_models.dart' show CultureArticle;
 import '../services/event_photo_cache.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
+import 'look/app_icon.dart';
 
 /// Loads one variant of an article's picture and keeps it while drawn.
 abstract class _LoadsPicture<T extends StatefulWidget> extends State<T> {
@@ -96,7 +97,7 @@ class _ArticleThumbnailState extends _LoadsPicture<ArticleThumbnail> {
     final pixels =
         (widget.size * MediaQuery.devicePixelRatioOf(context)).round();
     final quiet = Center(
-        child: Icon(Icons.menu_book_outlined,
+        child: AppIcon(AppGlyph.book,
             size: widget.size * .4, color: context.colors.accent));
     return ExcludeSemantics(
       child: ClipRRect(
@@ -157,7 +158,7 @@ class _ArticlePictureState extends _LoadsPicture<ArticlePicture> {
           children: [
             Text(copy(ne: 'फोटो अहिले आएन।', en: 'The picture did not load.'),
                 style: small),
-            TextButton(
+            TextButton(style: context.redWords, 
                 onPressed: load,
                 child:
                     Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'))),

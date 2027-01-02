@@ -11,6 +11,7 @@ import 'start/ask_to_be_added_screen.dart';
 import 'claim_status_screen.dart';
 import 'my_claims_screen.dart';
 import '../widgets/look/look_parts.dart';
+import '../widgets/look/app_icon.dart';
 
 class ClaimProfileScreen extends StatefulWidget {
   final String personId, personName;
@@ -292,7 +293,7 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
                     child: HeritageHeading(
                       copy(
                           ne: 'अनुरोध दर्ता भयो', en: 'Request received'),
-                      icon: Icons.task_alt,
+                      icon: AppGlyph.done,
                       subtitle: copy(
                           ne: 'परिवारसँग जोडिनुभयो कि भनेर “मेरो अनुरोध हेर्नुहोस्” मा हेर्नुहोस्।',
                           en: 'Open “Check my request” to see whether you are connected with your family.'),
@@ -308,7 +309,7 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
                             ));
                           }
                         : null,
-                    icon: const Icon(Icons.fact_check_outlined),
+                    icon: const AppIcon(AppGlyph.requests),
                     label: Text(labels['check']!),
                   ),
                 ] else if (_taken) ...[
@@ -318,7 +319,7 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
                       copy(
                           ne: 'यो नाम पहिले नै जोडिएको छ',
                           en: 'This record is already joined'),
-                      icon: Icons.info_outline,
+                      icon: AppGlyph.info,
                       subtitle: copy(
                           ne: 'यो नाम एउटा खातासँग जोडिएको छ। त्यो तपाईंकै पुरानो खाता हो भने पहिलेको नम्बर वा इमेलबाट साइन इन गर्नुहोस्। होइन भने थपिदिन अनुरोध गर्नुहोस्, वा परिवारको व्यवस्थापकलाई भन्नुहोस्।',
                           en: 'An account is joined to this record. If it is your own older account, sign in with the number or e-mail you used before. If not, ask to be added, or tell the family admin.'),
@@ -336,7 +337,7 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
                   HeritageHeading(
                     copy(
                         ne: 'आफ्नो अनुरोध हेर्नुहोस्', en: 'Check your requests'),
-                    icon: Icons.fact_check_outlined,
+                    icon: AppGlyph.requests,
                     subtitle: copy(
                         ne: 'पहिलेको प्रयास जाँचिएको छ। अर्को अनुरोध पठाउनुअघि त्यसको अवस्था हेर्नुहोस्।',
                         en: 'Your earlier attempt was checked. Review its outcome before making another request.'),
@@ -364,7 +365,7 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
                       textAlign: TextAlign.center,
                     ),
                     Center(
-                      child: TextButton(
+                      child: TextButton(style: context.refusal, 
                         onPressed:
                             busy ? null : () => Navigator.maybePop(context),
                         child: Text(copy(
@@ -385,7 +386,7 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
                             ne: 'यो अनुरोध दर्ता भयो कि पुष्टि हुन बाँकी छ।',
                             en: 'We’re still waiting to confirm whether this request was received.')),
                   if (hasUnconfirmed)
-                    TextButton(
+                    TextButton(style: context.redWords, 
                       onPressed:
                           busy || _openingClaims ? null : _openEarlierClaims,
                       child: Text(copy(
@@ -432,12 +433,12 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
                   if (!_proofOpen && attachments.isEmpty)
                     Align(
                       alignment: AlignmentDirectional.centerStart,
-                      child: TextButton.icon(
+                      child: TextButton.icon(style: context.redWords, 
                         key: const Key('claim-add-proof'),
                         onPressed: editable
                             ? () => setState(() => _proofOpen = true)
                             : null,
-                        icon: const Icon(Icons.add_photo_alternate_outlined),
+                        icon: const AppIcon(AppGlyph.addPhoto),
                         label: Text(copy(
                             ne: 'फोटो थप्नुहोस् (ऐच्छिक)',
                             en: 'Add a photo (optional)')),
@@ -500,7 +501,7 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
                         title: Text(_proofName(a['documentType'])),
                         trailing: IconButton(
                             tooltip: labels['remove'],
-                            icon: const Icon(Icons.remove_circle_outline),
+                            icon: const AppIcon(AppGlyph.removeCircle),
                             onPressed: editable
                                 ? () {
                                     if (current) {

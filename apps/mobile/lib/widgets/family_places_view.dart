@@ -13,6 +13,7 @@ import '../theme/app_theme.dart';
 import '../screens/family_code_join/enter_family_code_screen.dart';
 import '../screens/start/start_family_screen.dart';
 import 'heritage.dart';
+import 'look/app_icon.dart';
 
 class FamilyPlacesView extends StatefulWidget {
   const FamilyPlacesView({super.key, required this.api, this.profile = false});
@@ -40,7 +41,7 @@ class _FamilyPlacesViewState extends State<FamilyPlacesView> {
                   TextButton(
                       onPressed: () => Navigator.pop(context, false),
                       child: Text(copy(ne: 'रद्द गर्नुहोस्', en: 'Cancel'))),
-                  TextButton(
+                  FilledButton(
                       onPressed: () => Navigator.pop(context, true),
                       child: Text(
                           copy(ne: 'परिवार छोड्नुहोस्', en: 'Leave family')))
@@ -246,7 +247,7 @@ class _FamilyPlacesViewState extends State<FamilyPlacesView> {
                               copy(ne: 'मेरा परिवारहरू', en: 'My families'),
                               style: Theme.of(context).textTheme.titleLarge),
                           if (widget.profile)
-                            TextButton(
+                            TextButton(style: context.redWords, 
                                 onPressed: _busy ? null : _join,
                                 child: Text(copy(
                                     ne: 'अर्को परिवारमा जोडिनुहोस्',
@@ -316,8 +317,8 @@ class _FamilyPlacesViewState extends State<FamilyPlacesView> {
                                             tooltip: copy(
                                                 ne: 'परिवारका विकल्प',
                                                 en: 'Family options'),
-                                            icon: const Icon(
-                                                Icons.more_horiz_outlined,
+                                            icon: const AppIcon(
+                                                AppGlyph.moreAcross,
                                                 size: 24),
                                             onSelected: (value) => value ==
                                                     'leave'
@@ -440,12 +441,12 @@ class FamilyPlaceTitle extends StatelessWidget {
                   ]);
               final switchButton = TextButton(
                   onPressed: open,
-                  style: TextButton.styleFrom(
+                  style: TextButton.styleFrom(foregroundColor: context.colors.accent, 
                       backgroundColor: context.colors.field,
                       padding: const EdgeInsets.symmetric(horizontal: 10)),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     Text(context.launchText(ne: 'बदल्नुहोस्', en: 'Switch')),
-                    const Icon(Icons.expand_more, size: 18)
+                    const AppIcon(AppGlyph.expand, size: 18)
                   ]));
               final headerRow = Row(children: [
                 if (chosen != null) _FamilyPicture(api: api, place: chosen),
@@ -855,10 +856,10 @@ class FamilyTargetPicker extends StatelessWidget {
                                 ),
                               ),
                               const SizedBox(width: 10),
-                              Icon(
+                              AppIcon(
                                 selected
-                                    ? Icons.radio_button_checked
-                                    : Icons.radio_button_unchecked,
+                                    ? AppGlyph.ringChosen
+                                    : AppGlyph.ring,
                                 color: selected ? tone.ink : colors.muted,
                                 size: 22,
                               ),
@@ -918,7 +919,7 @@ class FamilyPrivacyNotice extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(Icons.lock_outline, size: 20, color: tone.ink),
+          AppIcon(AppGlyph.lock, size: 20, color: tone.ink),
           const SizedBox(width: 10),
           Expanded(
             child: Text(

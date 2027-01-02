@@ -77,7 +77,9 @@ void main() {
       final rows = tester.widgetList<LinkRow>(find.byType(LinkRow)).toList();
       expect(rows, isNotEmpty);
       expect(
-          [for (final row in rows) if (row.icon != null) row.title], isEmpty);
+          find.descendant(
+              of: find.byType(LinkRow), matching: find.byType(Icon)),
+          findsNothing);
       await _close(tester);
     });
   }

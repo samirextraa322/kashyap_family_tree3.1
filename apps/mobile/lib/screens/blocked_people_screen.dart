@@ -160,7 +160,7 @@ class _BlockedPeopleScreenState extends State<BlockedPeopleScreen> {
                   const SizedBox(height: 8),
                   Align(
                     alignment: Alignment.centerLeft,
-                    child: TextButton(
+                    child: TextButton(style: context.redWords, 
                       onPressed: _load,
                       child: Text(
                         copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'),
@@ -200,7 +200,7 @@ class _BlockedPeopleScreenState extends State<BlockedPeopleScreen> {
                             style: Theme.of(context).textTheme.bodyLarge,
                           ),
                         ),
-                        TextButton(
+                        TextButton(style: context.redWords, 
                           key: ValueKey('unblock-${row['userId']}'),
                           onPressed: _busy ? null : () => _unblock(row),
                           child: Text(

@@ -93,12 +93,12 @@ class ElderQuestionChatCard extends StatelessWidget {
           if (answeredByMe)
             Wrap(spacing: 8, children: [
               if (voiceAvailable)
-                TextButton(
+                TextButton(style: context.redWords, 
                   key: ValueKey('elder-answer-voice-$messageId'),
                   onPressed: onAnswerByVoice,
                   child: Text(copy(ne: 'अझै बोल्नुहोस्', en: 'Say more')),
                 ),
-              TextButton(
+              TextButton(style: context.redWords, 
                 key: ValueKey('elder-answer-write-$messageId'),
                 onPressed: onWrite,
                 child: Text(copy(ne: 'अझै लेख्नुहोस्', en: 'Write more')),
@@ -112,7 +112,7 @@ class ElderQuestionChatCard extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               ),
               onPressed: onAnswerByVoice,
-              icon: const Icon(Icons.mic, size: 24),
+              icon: const AppIcon(AppGlyph.mic, size: 24),
               label: Text(
                 copy(ne: 'आवाजमा जवाफ दिनुहोस्', en: 'Answer by voice'),
                 textAlign: TextAlign.center,
@@ -568,10 +568,10 @@ class ElderStoryCard extends StatelessWidget {
             ] else if (onReport != null) ...[
               Align(
                 alignment: AlignmentDirectional.centerEnd,
-                child: TextButton.icon(
+                child: TextButton.icon(style: context.redWords, 
                   key: ValueKey('elder-story-report-${answer.id}'),
                   onPressed: busy ? null : onReport,
-                  icon: const Icon(Icons.flag_outlined, size: 16),
+                  icon: const AppIcon(AppGlyph.flag, size: 16),
                   label: Text(copy(ne: 'उजुरी', en: 'Report')),
                 ),
               ),
@@ -694,7 +694,7 @@ class _PersonStoriesSectionState extends State<PersonStoriesSection> {
                   title: Text(elderAudienceTitle(ctx, aud)),
                   subtitle: Text(elderAudienceMeaning(ctx, aud)),
                   trailing: answer.audience == aud
-                      ? Icon(Icons.check, color: ctx.colors.accent)
+                      ? AppIcon(AppGlyph.check, color: ctx.colors.accent)
                       : null,
                   onTap: () => Navigator.pop(ctx, aud),
                 ),

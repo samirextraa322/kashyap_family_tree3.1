@@ -902,7 +902,7 @@ class _SeveralFamilyHomeState extends State<SeveralFamilyHome>
     );
   }
 
-  Widget _unavailableCard(BuildContext context, IconData icon) => SoftCard(
+  Widget _unavailableCard(BuildContext context, AppGlyph icon) => SoftCard(
         margin: const EdgeInsets.only(bottom: 10),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -1084,13 +1084,12 @@ class _SeveralFamilyHomeState extends State<SeveralFamilyHome>
                       final switchBtn = TextButton.icon(
                         style: TextButton.styleFrom(
                           backgroundColor: colors.field,
-                          foregroundColor: colors.text,
                           minimumSize: const Size(48, 48),
                           padding: const EdgeInsets.symmetric(horizontal: 12),
                           shape: const StadiumBorder(),
                         ),
                         onPressed: _openFamilySwitch,
-                        icon: const Icon(Icons.expand_more, size: 18),
+                        icon: const AppIcon(AppGlyph.expand, size: 18),
                         label: Text(copy(ne: 'बदल्नुहोस्', en: 'Switch')),
                       );
                       final info = Column(
@@ -1290,7 +1289,7 @@ class _SeveralFamilyHomeState extends State<SeveralFamilyHome>
                   color: colors.marigoldSoft,
                   borderRadius: BorderRadius.circular(16),
                 ),
-                child: Icon(Icons.menu_book_outlined,
+                child: AppIcon(AppGlyph.book,
                     size: 26, color: colors.marigoldInk),
               ),
             ],
@@ -1305,7 +1304,7 @@ class _SeveralFamilyHomeState extends State<SeveralFamilyHome>
       Center(
         child: TextButton(
           key: ValueKey('more-$key'),
-          style: TextButton.styleFrom(
+          style: TextButton.styleFrom(foregroundColor: context.colors.accent, 
             minimumSize: const Size(88, 48),
             padding: const EdgeInsets.symmetric(horizontal: 18),
             shape: const StadiumBorder(),
@@ -1329,14 +1328,14 @@ class _SeveralFamilyHomeState extends State<SeveralFamilyHome>
       children: [
         HomeSectionTitle(
           copy(ne: 'आउने कार्यक्रम', en: 'Coming up'),
-          action: TextButton(
+          action: TextButton(style: context.redWords, 
             onPressed: widget.onEvents,
             child: Text(copy(ne: 'सबै कार्यक्रम', en: 'All events')),
           ),
         ),
         const SizedBox(height: 4),
         if (unavailable)
-          _unavailableCard(context, Icons.event_busy_outlined)
+          _unavailableCard(context, AppGlyph.eventOff)
         else if (rows.isEmpty)
           _emptyCard(
             context,
@@ -1381,7 +1380,7 @@ class _SeveralFamilyHomeState extends State<SeveralFamilyHome>
         const SizedBox(height: 6),
         _shareRow(context),
         if (unavailable)
-          _unavailableCard(context, Icons.article_outlined)
+          _unavailableCard(context, AppGlyph.post)
         else if (rows.isEmpty)
           _emptyCard(
             context,
@@ -1413,7 +1412,7 @@ class _SeveralFamilyHomeState extends State<SeveralFamilyHome>
         ),
         const SizedBox(height: 4),
         if (unavailable)
-          _unavailableCard(context, Icons.inbox_outlined)
+          _unavailableCard(context, AppGlyph.inbox)
         else if (rows.isEmpty)
           _emptyCard(
             context,
@@ -1469,12 +1468,12 @@ class _SeveralFamilyHomeState extends State<SeveralFamilyHome>
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: HeritageEmpty(
-                    icon: Icons.cloud_off_outlined,
+                    icon: AppGlyph.offline,
                     message: context.launchText(
                       ne: 'अहिले परिवारको जानकारी लोड हुन सकेन।',
                       en: 'Could not load your families right now.',
                     ),
-                    action: TextButton(
+                    action: TextButton(style: context.redWords, 
                       onPressed: _load,
                       child: Text(
                         context.launchText(

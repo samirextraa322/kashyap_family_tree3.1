@@ -7,6 +7,7 @@ import '../services/genealogy_api_service.dart';
 import '../services/newcomer.dart';
 import '../theme/app_theme.dart';
 import 'family_code.dart';
+import 'look/app_icon.dart';
 
 /// True when this account may not yet look in any family, and a family code
 /// would change that. False when the server does not say, so an older server
@@ -53,7 +54,7 @@ class NoFamilyYet extends StatelessWidget {
               key: const Key('ask-for-code'),
               style: button,
               onPressed: () => askRelativeForCode(context, api),
-              icon: const Icon(Icons.share_outlined),
+              icon: const AppIcon(AppGlyph.share),
               label: Text(
                   copy(
                       ne: 'आफन्तसँग कोड माग्नुहोस्',
@@ -64,7 +65,7 @@ class NoFamilyYet extends StatelessWidget {
               key: const Key('family-search-ask'),
               style: button,
               onPressed: onAddMe,
-              icon: const Icon(Icons.person_add_alt),
+              icon: const AppIcon(AppGlyph.addPerson),
               label: Text(
                   copy(
                       ne: 'म सूचीमा छैन, थपिदिनुहोस्',
@@ -191,7 +192,7 @@ class _AskSheetState extends State<_AskSheet> {
                           tooltip: copy(
                               ne: 'सन्देश बदल्नुहोस्', en: 'Change the message'),
                           onPressed: _focus.requestFocus,
-                          icon: const Icon(Icons.edit_outlined)))),
+                          icon: const AppIcon(AppGlyph.edit)))),
               if (_copied)
                 Padding(
                     padding: const EdgeInsets.only(top: 8),
@@ -206,7 +207,7 @@ class _AskSheetState extends State<_AskSheet> {
                   style: FilledButton.styleFrom(
                       minimumSize: const Size.fromHeight(48)),
                   onPressed: _share,
-                  icon: const Icon(Icons.send_outlined),
+                  icon: const AppIcon(AppGlyph.send),
                   label: Text(
                       copy(
                           ne: 'एप छानेर पठाउनुहोस्',

@@ -5,6 +5,8 @@ import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
 import '../services/relative_invitations.dart';
 import '../widgets/heritage.dart';
+import '../widgets/look/app_icon.dart';
+import '../theme/app_theme.dart';
 
 class PersonInvitationScreen extends StatefulWidget {
   const PersonInvitationScreen({super.key, required this.api, this.onLinked});
@@ -150,7 +152,7 @@ class _PersonInvitationScreenState extends State<PersonInvitationScreen> {
                       copy(
                           ne: 'परिवारसँग जोडिनुभयो',
                           en: 'Connected to the family tree'),
-                      icon: Icons.verified_outlined,
+                      icon: AppGlyph.shield,
                       subtitle: copy(
                           ne: 'तपाईंको खाता वंशवृक्षमा रहेको तपाईंको नामसँग जोडिएको छ।',
                           en: 'Your account is connected to your name in the family tree.'),
@@ -176,7 +178,7 @@ class _PersonInvitationScreenState extends State<PersonInvitationScreen> {
                   copy(
                       ne: 'आफ्नो वंशवृक्षसँग जोडिनुहोस्',
                       en: 'Connect to your family tree'),
-                  icon: Icons.link,
+                  icon: AppGlyph.link,
                   subtitle: copy(
                       ne: 'परिवारका व्यवस्थापकले यही खाताका लागि दिएको कोड राख्नुहोस्।',
                       en: 'Use the code the family admin sent you for this account.'),
@@ -206,9 +208,9 @@ class _PersonInvitationScreenState extends State<PersonInvitationScreen> {
                             copy(ne: 'व्यवस्थापकको कोड', en: 'Admin’s code'))),
                 Align(
                   alignment: AlignmentDirectional.centerStart,
-                  child: TextButton.icon(
+                  child: TextButton.icon(style: context.redWords, 
                       onPressed: _busy ? null : _paste,
-                      icon: const Icon(Icons.content_paste),
+                      icon: const AppIcon(AppGlyph.paste),
                       label:
                           Text(copy(ne: 'कोड टाँस्नुहोस्', en: 'Paste code'))),
                 ),

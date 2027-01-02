@@ -151,7 +151,7 @@ class _MyFamilyScreenState extends State<MyFamilyScreen> {
                   en: 'We could not load your family just now.'),
               textAlign: TextAlign.center,
               style: theme.bodyLarge),
-          TextButton(
+          TextButton(style: context.redWords, 
               key: const ValueKey('my-family-retry'),
               onPressed: _loadFamily,
               child:
@@ -233,7 +233,7 @@ class _MyFamilyScreenState extends State<MyFamilyScreen> {
       ),
       const SizedBox(height: 4),
       Center(
-        child: TextButton.icon(
+        child: TextButton.icon(style: context.redWords, 
           key: const Key('my-family-add-relative'),
           onPressed: () async {
             await showAddRelative(context,
@@ -290,7 +290,7 @@ class _MyFamilyScreenState extends State<MyFamilyScreen> {
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ),
-                TextButton(
+                TextButton(style: context.redWords, 
                   onPressed: _load,
                   child: Text(
                       copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again')),

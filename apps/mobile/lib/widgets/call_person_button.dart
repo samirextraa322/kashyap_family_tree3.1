@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../localization/launch_copy.dart';
+import 'look/app_icon.dart';
 
 /// Platform channel that opens the phone's own dialler with ACTION_DIAL.
 /// Never dials automatically and requires no CALL_PHONE permission.
@@ -69,7 +70,7 @@ class CallPersonButton extends StatelessWidget {
             );
         }
       },
-      icon: const Icon(Icons.call_outlined),
+      icon: const AppIcon(AppGlyph.phone),
       label: Text(copy(ne: 'फोन गर्नुहोस्', en: 'Call')),
     );
   }

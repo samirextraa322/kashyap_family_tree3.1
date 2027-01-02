@@ -222,10 +222,10 @@ class _WaitingScreenState extends State<WaitingScreen> {
                     ne: 'कसैलाई केही हुँदैन। तपाईं पछि फेरि पठाउन सक्नुहुन्छ।',
                     en: 'Nothing happens to anyone. You can send it again later.')),
                 actions: [
-                  TextButton(
+                  TextButton(style: context.refusal, 
                       onPressed: () => Navigator.pop(dialog, false),
                       child: Text(copy(ne: 'होइन', en: 'No'))),
-                  TextButton(
+                  FilledButton(
                       key: const Key('waiting-take-back-yes'),
                       onPressed: () => Navigator.pop(dialog, true),
                       child: Text(copy(ne: 'फिर्ता लिनुहोस्', en: 'Take back'))),
@@ -448,12 +448,12 @@ class _WaitingScreenState extends State<WaitingScreen> {
                                   en: 'Send them a message yourself'),
                               textAlign: TextAlign.center)),
                     if (item.kind == 'ADD_ME')
-                      TextButton(
+                      TextButton(style: context.redWords, 
                           key: const Key('waiting-change'),
                           onPressed: _busy ? null : () => _ask(item),
                           child: Text(copy(ne: 'बदल्नुहोस्', en: 'Change it'))),
                     if (item.kind == 'CLAIM')
-                      TextButton(
+                      TextButton(style: context.redWords, 
                           key: const Key('waiting-claim'),
                           onPressed: () => Navigator.push(
                               context,
@@ -493,7 +493,7 @@ class _WaitingScreenState extends State<WaitingScreen> {
                 liveRegion: true,
                 child: Text(_error!,
                     style: TextStyle(color: context.colors.muted))),
-            TextButton(
+            TextButton(style: context.redWords, 
                 onPressed: _load,
                 child:
                     Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'))),
@@ -521,7 +521,7 @@ class _WaitingScreenState extends State<WaitingScreen> {
                     en: 'Could not check your other requests.'),
                 key: const Key('waiting-others-failed'),
                 style: TextStyle(color: context.colors.muted)),
-            TextButton(
+            TextButton(style: context.redWords, 
                 onPressed: _load,
                 child:
                     Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'))),

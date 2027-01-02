@@ -339,14 +339,12 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
       (
         key: const ValueKey('profile-details'),
         glyph: AppGlyph.user,
-        icon: null,
         label: copy(ne: 'मेरो विवरण', en: 'My details'),
         onTap: _edit
       ),
       (
         key: const ValueKey('profile-family'),
         glyph: AppGlyph.family,
-        icon: null,
         label: copy(ne: 'मेरा नातेदार', en: 'My relatives'),
         onTap: () => _open(
             MyFamilyScreen(api: widget.api, canInvite: personId != null))
@@ -354,7 +352,6 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
       (
         key: const ValueKey('profile-requests'),
         glyph: AppGlyph.requests,
-        icon: null,
         label: copy(ne: 'मेरा अनुरोधहरू', en: 'My requests'),
         onTap: () => _open(MyRequestsScreen(
             api: widget.api, selectedPerson: widget.selectedPerson))
@@ -362,7 +359,6 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
       (
         key: const Key('profile-change-photo'),
         glyph: AppGlyph.camera,
-        icon: null,
         label: copy(ne: 'मेरो फोटो', en: 'My photo'),
         onTap: () => _open(MyPhotoScreen(
             api: widget.api,
@@ -371,14 +367,12 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
       (
         key: const ValueKey('profile-privacy'),
         glyph: AppGlyph.shield,
-        icon: null,
         label: copy(ne: 'गोपनीयता', en: 'Privacy'),
         onTap: () => _open(ProfilePrivacyScreen(apiService: widget.api))
       ),
       (
         key: const ValueKey('profile-settings'),
         glyph: AppGlyph.settings,
-        icon: null,
         label: copy(ne: 'सेटिङ', en: 'Settings'),
         onTap: () => _open(SettingsScreen(
               api: widget.api,
@@ -475,12 +469,12 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       HeritageEmpty(
-                        icon: Icons.person_outline,
+                        icon: AppGlyph.user,
                         message: copy(
                           ne: 'आफ्नो प्रोफाइल हेर्न साइन इन गर्नुहोस्।',
                           en: 'Sign in to view your profile.',
                         ),
-                        action: TextButton(
+                        action: TextButton(style: context.redWords, 
                           onPressed: widget.onSignIn,
                           child: Text(
                             copy(ne: 'साइन इन गर्नुहोस्', en: 'Sign in'),
@@ -568,7 +562,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                             ),
                             textAlign: TextAlign.center),
                         Center(
-                          child: TextButton(
+                          child: TextButton(style: context.redWords, 
                             onPressed: _load,
                             child: Text(copy(
                               ne: 'फेरि प्रयास गर्नुहोस्',
@@ -702,7 +696,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                                   _detail(
                                     copy(ne: 'फोन नम्बर', en: 'Phone number'),
                                     _showPhone ? phone : '••••••••',
-                                    trailing: TextButton(
+                                    trailing: TextButton(style: context.redWords, 
                                       onPressed: () {
                                         if (_current &&
                                             _api.authToken != null) {

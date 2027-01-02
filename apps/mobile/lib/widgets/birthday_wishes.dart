@@ -304,7 +304,7 @@ class _WishesSheetState extends State<_WishesSheet> {
               key: const Key('wishes-send'),
               onPressed: _busy ? null : () => _send(wishes[_chosen]),
               child: Text(copy(ne: 'पठाउनुहोस्', en: 'Send'))),
-          TextButton(
+          TextButton(style: context.redWords, 
               key: const Key('wishes-own'),
               onPressed:
                   _busy ? null : () => Navigator.pop(context, wishes[_chosen]),

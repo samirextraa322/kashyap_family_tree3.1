@@ -176,7 +176,7 @@ class _CalendarRecurrenceScreenState extends State<CalendarRecurrenceScreen> wit
         const SizedBox(height: 8),
         Align(
           alignment: AlignmentDirectional.centerStart,
-          child: TextButton(onPressed: _busy ? null : () => _run(() => _load()), child: Text(copy(ne: 'फेरि लोड गर्नुहोस्', en: 'Reload proposals'))),
+          child: TextButton(style: context.redWords, onPressed: _busy ? null : () => _run(() => _load()), child: Text(copy(ne: 'फेरि लोड गर्नुहोस्', en: 'Reload proposals'))),
         ),
         ..._items.map((row) => Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('${friendlyDateTime(row['source_date'], nepali: usesNepali)} · ${row['local_time']} ${copy(ne: 'नेपाल समय', en: 'Nepal time')} · ${_leapText(context, row['leap_policy'])} · ${_stateText(context, row['state'])} · ${copy(ne: 'संस्करण', en: 'Version')} ${row['version']}'),
@@ -185,17 +185,17 @@ class _CalendarRecurrenceScreenState extends State<CalendarRecurrenceScreen> wit
           if (_preview != null && _previewRow == row['id']) Text('${_preview!['year']}: ${_preview!['startsAt'] ?? copy(ne: 'यो वर्ष सम्झना छैन', en: 'No occurrence')} · Asia/Kathmandu · ${_preview!['deliveryEnabled'] == true ? copy(ne: 'पठाउन योग्य', en: 'Delivery eligible') : copy(ne: 'पठाइँदैन', en: 'Delivery blocked')}', key: const ValueKey('recurrence-preview')),
           if (errorMessage != null && _at == row['id']) errorBox(),
           Wrap(children: [
-            TextButton(onPressed: _busy ? null : () => _run(() async {
+            TextButton(style: context.redWords, onPressed: _busy ? null : () => _run(() async {
               final year = _year.text.trim();
               if (!RegExp(r'^\d{4}$').hasMatch(year) || int.parse(year) < 2000 || int.parse(year) > 2090) throw const FormatException('Supported AD year required');
               final preview = await _request('/${row['id']}/preview?year=$year') as Map;
               if (_current()) setState(() { _preview = preview; _previewRow = row['id']; });
             }, row['id']), child: Text(copy(ne: 'पूर्वावलोकन', en: 'Preview'))),
-            if (_queue) ...['APPROVED', 'REJECTED'].map((decision) => TextButton(onPressed: _busy ? null : () => _run(() => _decide(row as Map, decision), row['id']), child: Text(decision == 'APPROVED' ? copy(ne: 'स्वीकृत', en: 'Approve') : copy(ne: 'अस्वीकृत', en: 'Reject'))))
+            if (_queue) ...['APPROVED', 'REJECTED'].map((decision) => (decision == 'APPROVED' ? FilledButton.new : TextButton.new)(style: decision == 'APPROVED' ? null : context.refusal, onPressed: _busy ? null : () => _run(() => _decide(row as Map, decision), row['id']), child: Text(decision == 'APPROVED' ? copy(ne: 'स्वीकृत', en: 'Approve') : copy(ne: 'अस्वीकृत', en: 'Reject'))))
             else if (['PENDING', 'APPROVED'].contains(row['state'])) TextButton(onPressed: _busy ? null : () => _run(() => _decide(row as Map, 'WITHDRAWN'), row['id']), child: Text(copy(ne: 'सहमति फिर्ता', en: 'Withdraw'))),
           ]),
         ])))),
-        if (_next != null) TextButton(onPressed: _busy ? null : () => _run(() => _load(more: true)), child: Text(copy(ne: 'थप प्रस्ताव', en: 'More proposals'))),
+        if (_next != null) TextButton(style: context.redWords, onPressed: _busy ? null : () => _run(() => _load(more: true)), child: Text(copy(ne: 'थप प्रस्ताव', en: 'More proposals'))),
       ],
     ]),
   );

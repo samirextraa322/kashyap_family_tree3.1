@@ -1498,7 +1498,7 @@ class _HomeDashboardState extends State<HomeDashboard>
                           ne: 'परिवारको नयाँ जानकारी अहिले आएन।',
                           en: 'We could not get the newest family details.'),
                       style: Theme.of(context).textTheme.bodySmall),
-                  TextButton(
+                  TextButton(style: context.redWords, 
                       onPressed: _checkingFamily ? null : _refreshDashboard,
                       child: Text(context.launchText(
                           ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'))),
@@ -1613,7 +1613,7 @@ class _HomeDashboardState extends State<HomeDashboard>
       if (_isFamilyAdmin(_activeFamily) &&
           _reviewFailedFamily == _activeFamily?.id &&
           !_reviewOld) {
-        topBlocks.add(TextButton(
+        topBlocks.add(TextButton(style: context.redWords, 
           key: const ValueKey('review-count-unavailable'),
           onPressed: _openToReview,
           child: Text(context.launchText(ne: 'अनुरोधहरू जाँच गर्न सकिएन', en: 'Could not check requests')),
@@ -1900,7 +1900,7 @@ class _HomeDashboardState extends State<HomeDashboard>
                       en: 'We could not get the newest family details.'),
                   style: theme.textTheme.bodySmall)),
         if (pending || _profileFailed)
-          TextButton(
+          TextButton(style: context.redWords, 
               onPressed: _checkingFamily ? null : _refreshDashboard,
               child: Text(context.launchText(
                   ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'))),
@@ -2175,11 +2175,11 @@ class _HomeDashboardState extends State<HomeDashboard>
                   : copy(ne: 'सबै हेर्नुहोस्', en: 'See all')))),
       if (dates != null && dates.eventsFailed)
         HeritageEmpty(
-            icon: Icons.event_busy_outlined,
+            icon: AppGlyph.eventOff,
             message: copy(
                 ne: 'पात्रो अहिले उपलब्ध छैन।',
                 en: 'Calendar is temporarily unavailable.'),
-            action: TextButton(
+            action: TextButton(style: context.redWords, 
                 onPressed: () {
                   setState(() => _dates = null);
                   _loadDates();
@@ -2261,7 +2261,7 @@ class _HomeDashboardState extends State<HomeDashboard>
           : asks
           ? TextButton(
               key: const ValueKey('home-next-action'),
-              style: TextButton.styleFrom(padding: EdgeInsets.zero),
+              style: TextButton.styleFrom(foregroundColor: context.colors.accent, padding: EdgeInsets.zero),
               onPressed: () => _openEvent(item),
               child: Text(copy(ne: 'कार्यक्रम हेर्नुहोस्', en: 'See event')))
           : _cardButton(
@@ -2338,19 +2338,19 @@ class _HomeDashboardState extends State<HomeDashboard>
         // Not answered is not the same as nobody there.
         Column(children: [
           HeritageEmpty(
-              icon: Icons.cloud_off_outlined,
+              icon: AppGlyph.offline,
               message: copy(
                   ne: 'तपाईंको परिवार अहिले देखाउन सकिएन।',
                   en: 'We could not load your family just now.')),
-          TextButton.icon(
+          TextButton.icon(style: context.redWords, 
               key: const ValueKey('home-family-retry'),
               onPressed: () => _loadProfile(),
-              icon: const Icon(Icons.refresh),
+              icon: const AppIcon(AppGlyph.refresh),
               label: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'))),
         ])
       else if (people.isEmpty)
         HeritageEmpty(
-            icon: Icons.account_tree_outlined,
+            icon: AppGlyph.tree,
             message: linked
                 ? copy(
                     ne: 'यहाँ देखाउने आफन्त छैनन्। तपाईं आमाबुबा, जीवनसाथी वा सन्तान थप्न सक्नुहुन्छ।',
@@ -2449,7 +2449,7 @@ class _HomeDashboardState extends State<HomeDashboard>
                     errorBuilder: (_, __, ___) => const SizedBox(
                         height: 100,
                         child: Center(
-                            child: Icon(Icons.menu_book_outlined, size: 44)))),
+                            child: AppIcon(AppGlyph.book, size: 44)))),
                 Padding(
                     padding: const EdgeInsets.all(18),
                     child: Column(

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../services/friendly_time.dart';
 import '../theme/app_theme.dart';
+import 'look/app_icon.dart';
 
 /// Minimum and maximum people allowed from one house, including the guest.
 const int minPartySize = 1;
@@ -94,7 +95,7 @@ class EventPartySizePicker extends StatelessWidget {
                 onPressed: !enabled || current == null || current <= minPartySize
                     ? null
                     : () => onChanged(current - 1),
-                icon: const Icon(Icons.remove),
+                icon: const AppIcon(AppGlyph.minus),
               ),
               ConstrainedBox(
                 constraints: const BoxConstraints(minWidth: 44),
@@ -111,7 +112,7 @@ class EventPartySizePicker extends StatelessWidget {
                 onPressed: !enabled || (current != null && current >= maxPartySize)
                     ? null
                     : () => onChanged(current == null ? 1 : current + 1),
-                icon: const Icon(Icons.add),
+                icon: const AppIcon(AppGlyph.plus),
               ),
               if (current != null)
                 TextButton(
@@ -198,7 +199,7 @@ class EventPartyTotalBanner extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.info_outline,
+                AppIcon(AppGlyph.info,
                     size: 18, color: context.colors.accent),
                 const SizedBox(width: 8),
                 Expanded(

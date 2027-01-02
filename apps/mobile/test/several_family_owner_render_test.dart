@@ -19,6 +19,7 @@ import 'package:kashyap_mobile/screens/family_code_join/family_code_tree_view.da
 import 'tree_navigation_test.dart' show TreeApi, node;
 import 'support/pictures.dart';
 import 'native_session_test.dart' show jsonResponse;
+import 'package:kashyap_mobile/widgets/look/app_icon.dart';
 
 Future<void> ownerDirectory(GenealogyApiService api) async {
   await api.familyPlaces.capability(true);
@@ -155,7 +156,7 @@ void main() {
           if (entry.key == 'switch') {
             expect(find.text(ne ? 'अहिले खुला' : 'Open now'), findsOneWidget);
             expect(find.text(ne ? 'पर्खँदै' : 'Waiting'), findsOneWidget);
-            expect(find.byIcon(Icons.check), findsNothing);
+            expect(find.byWidgetPredicate((w) => w is AppIcon && w.glyph == AppGlyph.check), findsNothing);
             expect(find.byType(FamilyCodeFaceCircle), findsOneWidget);
             final scroll = tester.widget<SingleChildScrollView>(find
                 .ancestor(

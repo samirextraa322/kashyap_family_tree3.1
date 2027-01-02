@@ -9,7 +9,7 @@ import 'look/arch_frame.dart';
 class HeritageHeading extends StatelessWidget {
   final String title;
   final String? subtitle;
-  final IconData? icon;
+  final AppGlyph? icon;
   final Widget? action;
   const HeritageHeading(this.title,
       {super.key, this.subtitle, this.icon, this.action});
@@ -20,7 +20,7 @@ class HeritageHeading extends StatelessWidget {
         if (icon != null)
           Padding(
               padding: const EdgeInsets.only(right: 8, top: 3),
-              child: Icon(icon, size: 19, color: context.colors.accent)),
+              child: AppIcon(icon!, size: 19, color: context.colors.accent)),
         Expanded(
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -206,7 +206,7 @@ class HeritageAvatar extends StatelessWidget {
 /// Nothing here yet: an empty window, one friendly line and one thing to do.
 /// Without [icon], as after a search, only the words.
 class HeritageEmpty extends StatelessWidget {
-  final IconData? icon;
+  final AppGlyph? icon;
   final String message;
   final Widget? action;
 

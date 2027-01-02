@@ -10,6 +10,7 @@ import '../services/genealogy_api_service.dart';
 import '../services/waiting_additions.dart';
 import '../theme/app_theme.dart';
 import 'heritage.dart';
+import 'look/app_icon.dart';
 
 /// The face of somebody who is not in the tree yet: initials in a dotted ring.
 class WaitingFace extends StatelessWidget {
@@ -542,9 +543,9 @@ class _WaitingSheetState extends State<_WaitingSheet> {
                   return ListTile(
                     key: ValueKey('waiting-remind-${person.personId}'),
                     minTileHeight: 48,
-                    leading: Icon(disabled
-                        ? Icons.check_circle_outline
-                        : Icons.notifications_none_outlined),
+                    leading: AppIcon(disabled
+                        ? AppGlyph.done
+                        : AppGlyph.bell),
                     title: Text(disabled
                         ? copy(ne: 'सम्झाइयो', en: 'Reminded')
                         : copy(ne: '$whoलाई सम्झाउनुहोस्', en: 'Remind $who')),
@@ -563,7 +564,7 @@ class _WaitingSheetState extends State<_WaitingSheet> {
                 ListTile(
                   key: ValueKey('waiting-message-${person.personId}'),
                   minTileHeight: 48,
-                  leading: const Icon(Icons.chat_bubble_outline),
+                  leading: const AppIcon(AppGlyph.chat),
                   title: Text(copy(
                       ne: '$whoलाई सन्देश लेख्नुहोस्', en: 'Message $who')),
                   onTap: _busy ? null : () => _message(person),
@@ -572,7 +573,7 @@ class _WaitingSheetState extends State<_WaitingSheet> {
             ListTile(
               key: const Key('waiting-add-relative'),
               minTileHeight: 48,
-              leading: const Icon(Icons.person_add_alt),
+              leading: const AppIcon(AppGlyph.addPerson),
               title: Text(copy(
                   ne: '$nameको नातेदार थप्नुहोस्',
                   en: 'Add a relative of $name')),
@@ -583,7 +584,7 @@ class _WaitingSheetState extends State<_WaitingSheet> {
             ListTile(
               key: const Key('waiting-take-back'),
               minTileHeight: 48,
-              leading: const Icon(Icons.undo),
+              leading: const AppIcon(AppGlyph.undo),
               title: Text(copy(ne: 'फिर्ता लिनुहोस्', en: 'Take back')),
               onTap: _busy ? null : _takeBack,
             ),

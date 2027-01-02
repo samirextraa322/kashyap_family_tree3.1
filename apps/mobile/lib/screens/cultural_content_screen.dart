@@ -139,7 +139,7 @@ class _CulturalContentScreenState extends State<CulturalContentScreen> {
                       style: Theme.of(context).textTheme.bodySmall
                           ?.copyWith(color: context.colors.accent),
                     ),
-                    TextButton(
+                    TextButton(style: context.redWords, 
                       key: const ValueKey('culture-retry'),
                       onPressed: _loading ? null : _load,
                       child: Text(
@@ -154,7 +154,7 @@ class _CulturalContentScreenState extends State<CulturalContentScreen> {
             Padding(
               padding: const EdgeInsets.only(top: 16),
               child: HeritageEmpty(
-                icon: Icons.menu_book_outlined,
+                icon: AppGlyph.book,
                 message: _searched
                     ? copy(
                         ne: 'केही भेटिएन। अर्को शब्दले खोज्नुहोस्।',

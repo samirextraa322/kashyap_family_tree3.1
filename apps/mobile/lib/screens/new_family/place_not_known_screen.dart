@@ -80,7 +80,7 @@ class _PlaceNotKnownScreenState extends State<PlaceNotKnownScreen> {
         ),
         actions: [
           TextButton(
-            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+            style: TextButton.styleFrom(foregroundColor: context.colors.accent, minimumSize: const Size(48, 48)),
             onPressed: () => Navigator.pop(dialog),
             child: Text(copy(ne: 'ठीक छ', en: 'OK')),
           ),
@@ -124,8 +124,8 @@ class _PlaceNotKnownScreenState extends State<PlaceNotKnownScreen> {
                   constraints:
                       const BoxConstraints(minWidth: 48, minHeight: 48),
                   onPressed: () => _showHelp(context),
-                  icon: Icon(
-                    Icons.help_outline,
+                  icon: AppIcon(
+                    AppGlyph.help,
                     size: 24,
                     color: colors.text,
                   ),
@@ -161,7 +161,7 @@ class _PlaceNotKnownScreenState extends State<PlaceNotKnownScreen> {
                   else if (info == null)
                     HeritageEmpty(
                       key: const Key('place-not-known-empty'),
-                      icon: Icons.person_outline,
+                      icon: AppGlyph.user,
                       message: copy(
                         ne: 'अहिले विवरण उपलब्ध छैन।',
                         en: 'No details are available right now.',
@@ -248,7 +248,7 @@ class _PlaceNotKnownScreenState extends State<PlaceNotKnownScreen> {
                         child: Padding(
                           padding: const EdgeInsets.all(14),
                           child: FamilyInfoNote(
-                            icon: Icons.info_outline,
+                            icon: AppGlyph.info,
                             text: inviterName == null
                                 ? copy(
                                     ne: 'निम्ता पठाउने व्यक्ति अहिले उपलब्ध हुनुहुन्न। मद्दतका लागि परिवारका व्यवस्थापकलाई सन्देश पठाउनुहोस्।',
@@ -352,8 +352,8 @@ class _PlaceNotKnownScreenState extends State<PlaceNotKnownScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             FamilyIconCircle(
-                              child: Icon(
-                                Icons.visibility_off_outlined,
+                              child: AppIcon(
+                                AppGlyph.eyeOff,
                                 size: 22,
                                 color: colors.muted,
                               ),

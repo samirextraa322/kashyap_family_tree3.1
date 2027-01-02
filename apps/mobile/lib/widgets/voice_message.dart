@@ -6,6 +6,7 @@ import '../services/friendly_time.dart';
 import '../services/voice_audio.dart';
 import '../services/voice_controller.dart';
 import '../theme/app_theme.dart';
+import 'look/app_icon.dart';
 
 /// "0:42", in the reader's digits.
 String voiceClock(BuildContext context, int seconds) {
@@ -55,10 +56,10 @@ class VoiceBubble extends StatelessWidget {
               ),
               icon: state == PlayState.loading
                   ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
-                  : Icon(switch (state) {
-                      PlayState.playing => Icons.pause_rounded,
-                      PlayState.failed => Icons.refresh,
-                      _ => Icons.play_arrow_rounded,
+                  : AppIcon(switch (state) {
+                      PlayState.playing => AppGlyph.pause,
+                      PlayState.failed => AppGlyph.refresh,
+                      _ => AppGlyph.play,
                     }),
             ),
             const SizedBox(width: 10),
@@ -121,7 +122,7 @@ class VoiceRecorderBar extends StatelessWidget {
           crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 10,
           children: [
-            Icon(recording ? Icons.fiber_manual_record : Icons.mic, size: 18, color: context.colors.accent),
+            AppIcon(recording ? AppGlyph.record : AppGlyph.mic, size: 18, color: context.colors.accent),
             ExcludeSemantics(child: Text(title, style: Theme.of(context).textTheme.titleMedium)),
             Text(time, style: Theme.of(context).textTheme.titleLarge),
           ],
@@ -132,9 +133,11 @@ class VoiceRecorderBar extends StatelessWidget {
         Expanded(
           child: OutlinedButton(
             key: const Key('voice-delete'),
-            style: OutlinedButton.styleFrom(minimumSize: size, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8), foregroundColor: context.colors.text),
+            style: context.refusal.copyWith(
+                minimumSize: const WidgetStatePropertyAll(size),
+                padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 8, vertical: 8))),
             onPressed: sending ? null : voice.discard,
-            child: _label(Icons.delete_outline, copy(ne: 'हटाउनुहोस्', en: 'Delete')),
+            child: _label(AppGlyph.bin, copy(ne: 'हटाउनुहोस्', en: 'Delete')),
           ),
         ),
         const SizedBox(width: 12),
@@ -143,7 +146,7 @@ class VoiceRecorderBar extends StatelessWidget {
             key: const Key('voice-send'),
             style: FilledButton.styleFrom(minimumSize: size, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8), backgroundColor: AppTheme.sindoor),
             onPressed: sending || !ready ? null : onSend,
-            child: _label(Icons.send_rounded, copy(ne: 'पठाउनुहोस्', en: 'Send')),
+            child: _label(AppGlyph.send, copy(ne: 'पठाउनुहोस्', en: 'Send')),
           ),
         ),
       ]),
@@ -151,11 +154,11 @@ class VoiceRecorderBar extends StatelessWidget {
   }
 
   // Wraps under the icon instead of overflowing with large text on a narrow phone.
-  Widget _label(IconData icon, String text) => Wrap(
+  Widget _label(AppGlyph icon, String text) => Wrap(
         alignment: WrapAlignment.center,
         crossAxisAlignment: WrapCrossAlignment.center,
         spacing: 6,
-        children: [Icon(icon, size: 20), Text(text, textAlign: TextAlign.center)],
+        children: [AppIcon(icon, size: 20), Text(text, textAlign: TextAlign.center)],
       );
 }
 

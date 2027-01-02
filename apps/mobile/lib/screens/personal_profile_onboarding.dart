@@ -420,11 +420,11 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
                 padding: const EdgeInsets.all(24),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                         Text(_error!),
-                        TextButton(
+                        TextButton(style: context.redWords, 
                             onPressed: _load,
                             child: Text(context.launchText(
                                 ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry'))),
-                        TextButton(
+                        TextButton(style: context.redWords, 
                             onPressed: widget.onSignOut,
                             child: Text(context.launchText(
                                 ne: 'साइन आउट', en: 'Sign out')))
@@ -851,7 +851,7 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
                 key: const Key('onboarding-birth-date-pick'),
                 tooltip:
                     copy(ne: 'पात्रोबाट छान्नुहोस्', en: 'Pick from calendar'),
-                icon: const Icon(Icons.calendar_today_outlined),
+                icon: const AppIcon(AppGlyph.event),
                 onPressed: _busy ? null : _pickBirthDate,
               )),
           validator: _validateBirth),
@@ -916,8 +916,8 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
                                   api: widget.api,
                                   onLanguageSelected: widget.onLanguageSelected,
                                   onSignOut: widget.onSignOut))),
-                  icon: const Icon(Icons.manage_accounts_outlined)),
-              TextButton(
+                  icon: const AppIcon(AppGlyph.idCard)),
+              TextButton(style: context.redWords, 
                   onPressed: _busy ? null : widget.onSignOut,
                   child: Text(copy(ne: 'साइन आउट', en: 'Sign out')))
             ]),
@@ -1015,7 +1015,7 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
                                       size: 20,
                                       color: Colors.white,
                                     )
-                                  : const Icon(Icons.arrow_forward),
+                                  : const AppIcon(AppGlyph.forward),
                               label: Text(!last
                                   ? copy(ne: 'अगाडि', en: 'Next')
                                   : _busy
@@ -1029,7 +1029,7 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
                           // e-mail has made a new, empty account.
                           if (_step == 0) ...[
                             const SizedBox(height: 8),
-                            TextButton(
+                            TextButton(style: context.redWords, 
                                 key: const Key('onboarding-used-before'),
                                 onPressed: _busy
                                     ? null

@@ -10,6 +10,7 @@ import '../services/friendly_error.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../widgets/content_report_dialog.dart';
+import '../widgets/look/app_icon.dart';
 
 /// Full-screen swipeable viewer for an event's photos.
 class EventPhotoViewer extends StatefulWidget {
@@ -115,7 +116,7 @@ class _EventPhotoViewerState extends State<EventPhotoViewer> {
             onPressed: () => Navigator.of(dialogContext).pop(false),
             child: Text(dialogContext.launchText(ne: 'रद्द गर्नुहोस्', en: 'Cancel')),
           ),
-          TextButton(
+          FilledButton(
             key: const ValueKey('event-photo-confirm-remove'),
             onPressed: () => Navigator.of(dialogContext).pop(true),
             child: Text(dialogContext.launchText(ne: 'हटाउनुहोस्', en: 'Remove')),
@@ -227,14 +228,14 @@ class _EventPhotoViewerState extends State<EventPhotoViewer> {
               key: const ValueKey('event-photo-report'),
               tooltip: copy(ne: 'फोटो रिपोर्ट गर्नुहोस्', en: 'Report photo'),
               onPressed: _busy ? null : _reportPhoto,
-              icon: const Icon(Icons.flag_outlined, color: Colors.white),
+              icon: const AppIcon(AppGlyph.flag, color: Colors.white),
             ),
           if (canRemove)
             IconButton(
               key: const ValueKey('event-photo-delete'),
               tooltip: copy(ne: 'फोटो हटाउनुहोस्', en: 'Remove photo'),
               onPressed: _busy ? null : _confirmAndDelete,
-              icon: const Icon(Icons.delete_outline, color: Colors.white),
+              icon: const AppIcon(AppGlyph.bin, color: Colors.white),
             ),
         ],
       ),
@@ -263,10 +264,10 @@ class _EventPhotoViewerState extends State<EventPhotoViewer> {
                       final status = item['status'];
                       if (photoId is! String || status != 'READY') {
                         return Center(
-                          child: Icon(
+                          child: AppIcon(
                             status == 'FAILED'
-                                ? Icons.broken_image_outlined
-                                : Icons.hourglass_empty_rounded,
+                                ? AppGlyph.photoOff
+                                : AppGlyph.waiting,
                             color: Colors.white70,
                             size: 40,
                           ),
@@ -403,8 +404,8 @@ class _EventPhotoFullImageState extends State<_EventPhotoFullImage> {
           : Center(
               key: ValueKey('pending-${widget.photoId}'),
               child: _failed
-                  ? const Icon(
-                      Icons.broken_image_outlined,
+                  ? const AppIcon(
+                      AppGlyph.photoOff,
                       color: Colors.white70,
                       size: 40,
                     )

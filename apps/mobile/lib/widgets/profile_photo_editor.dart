@@ -10,6 +10,7 @@ import '../services/families.dart';
 import '../theme/app_theme.dart';
 import 'heritage.dart';
 import 'look/arch_frame.dart';
+import 'look/app_icon.dart';
 
 class ProfilePhotoEditor extends StatefulWidget {
   final GenealogyApiService api;
@@ -255,7 +256,7 @@ class _ProfilePhotoEditorState extends State<ProfilePhotoEditor> {
                 if (_status == 'FAILED' ||
                     _status == 'NOT_SCHEDULED' ||
                     _errorKey != null)
-                  TextButton(
+                  TextButton(style: context.redWords, 
                     onPressed: _busy ? null : _retry,
                     child: Text(
                       copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry processing'),
@@ -372,7 +373,7 @@ class _ProfilePhotoEditorState extends State<ProfilePhotoEditor> {
                 if (_status == 'FAILED' ||
                     _status == 'NOT_SCHEDULED' ||
                     _errorKey != null)
-                  TextButton(
+                  TextButton(style: context.redWords, 
                     onPressed: _busy ? null : _retry,
                     child: Text(
                       copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry processing'),
@@ -402,7 +403,7 @@ class _ProfilePhotoEditorState extends State<ProfilePhotoEditor> {
         spacing: 8,
         runSpacing: 4,
         children: [
-          TextButton(
+          TextButton(style: context.redWords, 
             onPressed: _busy
                 ? null
                 : () => setState(() {
@@ -415,7 +416,7 @@ class _ProfilePhotoEditorState extends State<ProfilePhotoEditor> {
                     }),
             child: Text(copy(ne: 'पूरै फोटो', en: 'Reset crop')),
           ),
-          TextButton(
+          TextButton(style: context.redWords, 
             key: const Key('save-profile-photo'),
             onPressed: _busy ? null : _upload,
             child: Text(
@@ -468,7 +469,7 @@ class _ProfilePhotoEditorState extends State<ProfilePhotoEditor> {
                 behavior:HitTestBehavior.opaque,onPanUpdate:_busy?null:(event)=>
                   _adjustCrop(event.delta,width,height,x,y),
                 child:const SizedBox(width:32,height:32,
-                  child:Center(child:Icon(Icons.circle,color:Colors.white,size:15))))),
+                  child:Center(child:AppIcon(AppGlyph.record,color:Colors.white,size:15))))),
       ]),
     );
   });

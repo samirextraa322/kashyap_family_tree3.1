@@ -243,8 +243,8 @@ class _FollowManagerScreenState extends State<FollowManagerScreen> {
                       'personId': person.id
                     }) !=
                             null
-                        ? const Icon(Icons.check_circle_outline)
-                        : const Icon(Icons.add_circle_outline),
+                        ? const AppIcon(AppGlyph.done)
+                        : const AppIcon(AppGlyph.addCircle),
                   ),
                   const SizedBox(height: 24),
                   Text(copy(ne: 'मेरो परिवार', en: 'My family'),
@@ -275,7 +275,7 @@ class _FollowManagerScreenState extends State<FollowManagerScreen> {
                       style: theme.textTheme.titleMedium),
                   if (_follows.isEmpty && !_failed)
                     HeritageEmpty(
-                      icon: Icons.notifications_none,
+                      icon: AppGlyph.bell,
                       message: copy(
                           ne: 'तपाईंले अहिलेसम्म कसैलाई अनुसरण गर्नुभएको छैन। माथिबाट व्यक्ति, परिवार वा शाखा छान्नुहोस्।',
                           en: 'You are not following anyone yet. Choose a person, family or branch above.'),

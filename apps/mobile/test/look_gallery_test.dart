@@ -84,6 +84,7 @@ import 'support/fake_voice_audio.dart';
 import 'support/book_families.dart';
 import 'support/gallery_api.dart';
 import 'support/our_roots_api.dart';
+import 'package:kashyap_mobile/widgets/look/app_icon.dart';
 
 const _snapshotDir = String.fromEnvironment('UI_SNAPSHOT_DIR');
 const _captureKey = Key('gallery-capture');
@@ -1743,7 +1744,7 @@ void main() {
                 body: Builder(
                     builder: (context) => ListView(children: [
                           const HeritageEmpty(
-                              icon: Icons.inbox_outlined, message: 'Nothing'),
+                              icon: AppGlyph.inbox, message: 'Nothing'),
                           TextButton(
                               key: const Key('show-snack'),
                               onPressed: () =>

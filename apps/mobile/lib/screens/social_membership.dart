@@ -5,6 +5,7 @@ import '../theme/app_theme.dart';
 import 'my_claims_screen.dart';
 import '../widgets/when_code_waits.dart';
 import 'person_invitation_screen.dart';
+import '../widgets/look/app_icon.dart';
 
 enum SocialAccess {
   checking,
@@ -139,8 +140,8 @@ class SocialMembershipCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(16),
                 ),
                 alignment: Alignment.center,
-                child: Icon(
-                  pending ? Icons.schedule : Icons.lock_outline,
+                child: AppIcon(
+                  pending ? AppGlyph.waiting : AppGlyph.lock,
                   color: context.colors.accent,
                   size: 22,
                 ),
@@ -198,7 +199,7 @@ class SocialMembershipCard extends StatelessWidget {
                     en: 'Check my request',
                   )),
                 ),
-              TextButton(
+              TextButton(style: context.redWords, 
                 onPressed: onRefresh,
                 child: Text(context.launchText(
                   ne: 'फेरि हेर्नुहोस्',

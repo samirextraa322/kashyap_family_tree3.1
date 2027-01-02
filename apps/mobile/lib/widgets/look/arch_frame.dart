@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
+import 'app_icon.dart';
 
 /// A photo in an arch with thin gold lines around it, echoing a carved Nepali
 /// window. For places and things; a person's photo is round ([RoundFrame]).
@@ -130,7 +131,7 @@ class _ArchLines extends CustomPainter {
 class EmptyArch extends StatelessWidget {
   const EmptyArch({super.key, required this.icon});
 
-  final IconData icon;
+  final AppGlyph icon;
 
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
@@ -139,7 +140,7 @@ class EmptyArch extends StatelessWidget {
           child: SizedBox(
             width: 88,
             height: 112,
-            child: Icon(icon, size: 32, color: context.colors.muted),
+            child: AppIcon(icon, size: 32, color: context.colors.muted),
           ),
         ),
       );

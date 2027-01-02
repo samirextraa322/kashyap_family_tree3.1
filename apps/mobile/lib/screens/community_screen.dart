@@ -941,7 +941,7 @@ class _CommunityScreenState extends State<CommunityScreen>
                 ne: 'राखिएका शब्द र फोटो मेटिन्छन्। फेरि प्रयास गर्न सकिने छैन।',
                 en: 'The kept words and photo will be removed. You will no longer be able to retry this post.')),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialog, false),
+          TextButton(style: context.refusal, onPressed: () => Navigator.pop(dialog, false),
               child: Text(copy(ne: 'राख्नुहोस्', en: 'Keep it'))),
           FilledButton(
             key: const ValueKey('outgoing-discard-confirm'),
@@ -1054,11 +1054,11 @@ class _CommunityScreenState extends State<CommunityScreen>
                   ),
                 ),
                 if (!wordsSent && outgoing.data['audience'] != null)
-                  TextButton(
+                  TextButton(style: context.redWords, 
                     onPressed: () => _changeUnsentAudience(outgoing),
                     child: Text(copy(ne: 'कसले देख्ने', en: 'Who can see it')),
                   ),
-                TextButton(
+                TextButton(style: context.redWords, 
                   onPressed: () => _deliver(outgoing),
                   child: Text(
                     copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'),
@@ -1201,7 +1201,7 @@ class _CommunityScreenState extends State<CommunityScreen>
             onPressed: () => Navigator.pop(dialog),
             child: Text(copy(ne: 'रद्द', en: 'Cancel')),
           ),
-          TextButton(
+          FilledButton(
             onPressed: () => Navigator.pop(dialog, <String, dynamic>{}),
             child: Text(copy(ne: 'हटाउनुहोस्', en: 'Remove')),
           ),
@@ -1282,7 +1282,7 @@ class _CommunityScreenState extends State<CommunityScreen>
             onPressed: () => Navigator.pop(ctx, false),
             child: Text(copy(ne: 'रद्द', en: 'Cancel')),
           ),
-          TextButton(
+          FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
             child: Text(copy(ne: 'हटाउनुहोस्', en: 'Remove')),
           ),
@@ -1600,9 +1600,9 @@ class _CommunityScreenState extends State<CommunityScreen>
                                   padding:
                                       const EdgeInsets.fromLTRB(20, 4, 20, 12),
                                   child: HeritageEmpty(
-                                    icon: Icons.info_outline,
+                                    icon: AppGlyph.info,
                                     message: _error!,
-                                    action: TextButton(
+                                    action: TextButton(style: context.redWords, 
                                       onPressed: _busy ? null : _load,
                                       child: Text(
                                         _reels
@@ -1698,9 +1698,9 @@ class _CommunityScreenState extends State<CommunityScreen>
                                   padding:
                                       const EdgeInsets.fromLTRB(20, 4, 20, 4),
                                   child: HeritageEmpty(
-                                    icon: Icons.info_outline,
+                                    icon: AppGlyph.info,
                                     message: _listError!,
-                                    action: TextButton(
+                                    action: TextButton(style: context.redWords, 
                                       key: const ValueKey(
                                           'community-list-retry'),
                                       onPressed: _load,
@@ -1721,8 +1721,8 @@ class _CommunityScreenState extends State<CommunityScreen>
                                   ),
                                   child: HeritageEmpty(
                                     icon: _reels
-                                        ? Icons.video_library_outlined
-                                        : Icons.forum_outlined,
+                                        ? AppGlyph.video
+                                        : AppGlyph.chat,
                                     action: _reels || _queue
                                         ? null
                                         : _writeFirst(context),
@@ -1794,7 +1794,7 @@ class _CommunityScreenState extends State<CommunityScreen>
                                     if (_loadingMore)
                                       Text(copy(ne: 'पुराना पोस्ट आउँदैछन्…', en: 'Loading older posts…'))
                                     else
-                                      TextButton(
+                                      TextButton(style: context.redWords, 
                                         key: const ValueKey('community-more'),
                                         onPressed: _loadMore,
                                         child: Text(_moreFailed

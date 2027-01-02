@@ -13,6 +13,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/heritage.dart';
 import '../../widgets/look/arch_frame.dart';
 import '../../widgets/look/quiet_loading.dart';
+import '../../widgets/look/app_icon.dart';
 
 enum _Step { opening, asking, waiting, notMe, noLongerWorks, alreadyIn, failed }
 
@@ -189,8 +190,9 @@ class _JoinInvitationScreenState extends State<JoinInvitationScreen> {
       const SizedBox(height: 12),
       OutlinedButton(
           key: const Key('join-no'),
-          style:
-              OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(56)),
+          style: context.refusal.copyWith(
+              minimumSize:
+                  const WidgetStatePropertyAll(Size.fromHeight(56))),
           onPressed: _busy ? null : () => _answer(false),
           child: Text(copy(ne: 'यो म होइन', en: 'This is not me'))),
       const SizedBox(height: 16),
@@ -210,33 +212,33 @@ class _JoinInvitationScreenState extends State<JoinInvitationScreen> {
     final person = _preview?.person(context.usesNepali) ?? '';
     final (icon, title, body) = switch (_step) {
       _Step.waiting => (
-          Icons.hourglass_top,
+          AppGlyph.waiting,
           copy(ne: 'हामीले $inviterलाई सोध्यौं', en: 'We asked $inviter'),
           copy(
               ne: 'उहाँले हो भनेपछि तपाईंको परिवार यहाँ खुल्छ। अहिले एप बन्द गरे पनि हुन्छ।',
               en: 'Once they say yes, your family opens here. You can close the app for now.')
         ),
       _Step.notMe => (
-          Icons.check_circle_outline,
+          AppGlyph.done,
           copy(ne: 'धन्यवाद', en: 'Thank you'),
           copy(
               ne: 'यो निम्तो $personको लागि हो। तपाईंको आफन्तले तपाईंकै नामको लिङ्क पठाउन सक्नुहुन्छ।',
               en: 'This invitation is for $person. A relative can send you a link with your own name.')
         ),
       _Step.alreadyIn => (
-          Icons.check_circle_outline,
+          AppGlyph.done,
           copy(ne: 'तपाईं पहिल्यै परिवारमा हुनुहुन्छ', en: 'You are already in the family'),
           copy(ne: 'तपाईंलाई निम्तो चाहिँदैन।', en: 'You do not need an invitation.')
         ),
       _Step.failed => (
-          Icons.wifi_off,
+          AppGlyph.offline,
           copy(ne: 'निम्तो खोल्न सकिएन', en: 'Could not open the invitation'),
           copy(
               ne: 'इन्टरनेट जाँचेर फेरि प्रयास गर्नुहोस्।',
               en: 'Check your internet and try again.')
         ),
       _ => (
-          Icons.link_off,
+          AppGlyph.linkOff,
           copy(ne: 'यो निम्तो अब चल्दैन', en: 'This invitation no longer works'),
           copy(
               ne: 'आफन्तलाई नयाँ निम्तो पठाउन भन्नुहोस्।',
@@ -245,7 +247,7 @@ class _JoinInvitationScreenState extends State<JoinInvitationScreen> {
     };
     return [
       const SizedBox(height: 40),
-      Icon(icon, size: 64, color: context.colors.accent),
+      AppIcon(icon, size: 64, color: context.colors.accent),
       const SizedBox(height: 20),
       Semantics(
           liveRegion: true,
@@ -275,7 +277,7 @@ class _JoinInvitationScreenState extends State<JoinInvitationScreen> {
               style: OutlinedButton.styleFrom(
                   minimumSize: const Size.fromHeight(56)),
               onPressed: _tell,
-              icon: const Icon(Icons.share_outlined),
+              icon: const AppIcon(AppGlyph.share),
               label: Text(
                   copy(ne: '$inviterलाई भन्नुहोस्', en: 'Tell $inviter'))),
           const SizedBox(height: 12),

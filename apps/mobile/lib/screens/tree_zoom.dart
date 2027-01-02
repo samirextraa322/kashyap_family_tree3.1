@@ -785,7 +785,7 @@ class TreeOverview extends StatelessWidget {
       onPressed: () => onOpen(!open),
       icon: open
           ? const AppIcon(AppGlyph.close, size: 18)
-          : const Icon(Icons.map_outlined, size: 20),
+          : const AppIcon(AppGlyph.map, size: 20),
     );
   }
 

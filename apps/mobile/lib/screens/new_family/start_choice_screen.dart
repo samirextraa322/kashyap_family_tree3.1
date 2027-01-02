@@ -116,8 +116,8 @@ class StartChoiceScreen extends StatelessWidget {
                             children: [
                               Padding(
                                 padding: const EdgeInsets.only(top: 2),
-                                child: Icon(
-                                  Icons.wifi_off,
+                                child: AppIcon(
+                                  AppGlyph.offline,
                                   size: 20,
                                   color: colors.accent,
                                 ),
@@ -219,8 +219,8 @@ class StartChoiceScreen extends StatelessWidget {
                           ),
                         ),
                         onPressed: onChangeLanguage,
-                        icon: Icon(
-                          Icons.language,
+                        icon: AppIcon(
+                          AppGlyph.globe,
                           size: 20,
                           color: colors.text,
                         ),

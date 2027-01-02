@@ -734,7 +734,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                         onPressed: busy || submitted
                                             ? null
                                             : choosePeople,
-                                        icon: const Icon(Icons.group_add_outlined),
+                                        icon: const AppIcon(AppGlyph.addPerson),
                                         label: Text(audience == null
                                             ? copy(
                                                 ne: 'मानिस छान्नुहोस्',
@@ -820,13 +820,13 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                           const SizedBox(height: 8),
                           Align(
                               alignment: AlignmentDirectional.centerStart,
-                              child: TextButton.icon(
+                              child: TextButton.icon(style: context.redWords, 
                                   key: const ValueKey('calendar-more-options'),
                                   onPressed: () =>
                                       update(() => moreOpen = !moreOpen),
-                                  icon: Icon(moreOpen
-                                      ? Icons.expand_less
-                                      : Icons.expand_more),
+                                  icon: AppIcon(moreOpen
+                                      ? AppGlyph.collapse
+                                      : AppGlyph.expand),
                                   label: Text(copy(
                                       ne: 'थप विकल्प', en: 'More options')))),
                           if (moreOpen) ...[
@@ -928,7 +928,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                           if (submitted)
-                            TextButton(
+                            TextButton(style: context.redWords, 
                                 onPressed: busy
                                     ? null
                                     : () async {
@@ -1262,10 +1262,10 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
               decoration: InputDecoration(labelText: labels['location'], errorText: locationError, errorMaxLines: 3, border: const OutlineInputBorder()))),
             const SizedBox(height: 8),
             Text(labels['detailsAudience']!),
-            TextButton.icon(
+            TextButton.icon(style: context.redWords, 
               key: const ValueKey('calendar-more-options'),
               onPressed: () => update(() => moreOpen = !moreOpen),
-              icon: Icon(moreOpen ? Icons.expand_less : Icons.expand_more),
+              icon: AppIcon(moreOpen ? AppGlyph.collapse : AppGlyph.expand),
               label: Text(copy(ne: 'थप विकल्प', en: 'More options'))),
             if(moreOpen) ...[
             const SizedBox(height: 8),
@@ -1287,9 +1287,9 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
             Text(copy(
                 ne: 'यो कार्यक्रम अरू कसैले बदलेको हुन सक्छ। तपाईंले लेखेको यहीँ छ। कपी गरेर राख्न सक्नुहुन्छ।',
                 en: 'Someone else may have changed this event. What you typed is still here, so you can copy it.')),
-            TextButton.icon(
+            TextButton.icon(style: context.redWords, 
               key: const ValueKey('calendar-copy-typed'),
-              icon: const Icon(Icons.copy_outlined),
+              icon: const AppIcon(AppGlyph.copy),
               onPressed: () async {
                 final typed = [
                   title.text.trim(),
@@ -1360,6 +1360,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
               ? copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again')
               : cancel ? copy(ne: 'कार्यक्रम रद्द गर्नुहोस्', en: 'Cancel the event') : labels['save']!)),
           TextButton(onPressed: busy ? null : () {if(dialogContext.mounted && checkCalendarSession() && !busy && _activeDialog?.isCurrent == true) Navigator.maybePop(dialogContext);},
+              style: cancel ? dialogContext.refusal : null,
               child: Text(cancel ? copy(ne: 'रद्द नगर्ने', en: 'Keep it') : labels['close']!)),
           if(needsReload) TextButton(onPressed: busy ? null : () async {
             if(!dialogContext.mounted || !checkCalendarSession() || busy || _activeDialog?.isCurrent != true) return;
@@ -1518,7 +1519,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
           PopupMenuButton<String>(
             key: const ValueKey('calendar-more'),
             tooltip: copy(ne: 'थप विकल्प', en: 'More options'),
-            icon: const Icon(Icons.more_vert),
+            icon: const AppIcon(AppGlyph.more),
             enabled: calendarSessionCurrent,
             onSelected: _more,
             itemBuilder: (_) => [
@@ -1832,7 +1833,7 @@ class _CalendarBrowseScreenState extends State<CalendarBrowseScreen>
                       },
               ),
               const SizedBox(height: 12),
-              TextButton(
+              TextButton(style: context.redWords, 
                 onPressed: _busy ? null : () => _load(),
                 child: Text(context.launchText(
                     ne: 'कार्यक्रम देखाउनुहोस्', en: 'Show events')),
@@ -1852,12 +1853,12 @@ class _CalendarBrowseScreenState extends State<CalendarBrowseScreen>
                 Text(context.launchText(
                     ne: 'कार्यक्रम लोड गर्न सकिएन।',
                     en: 'Could not load events.')),
-                TextButton(
+                TextButton(style: context.redWords, 
                     onPressed: () => _load(_cursor),
                     child: Text(context.launchText(
                         ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'))),
               ] else if (_next != null)
-                TextButton(
+                TextButton(style: context.redWords, 
                     onPressed: () => _load(_next),
                     child: Text(context.launchText(
                         ne: 'थप देखाउनुहोस्', en: 'Show more'))),
@@ -1878,7 +1879,7 @@ class _CalendarBrowseScreenState extends State<CalendarBrowseScreen>
                   fontWeight: FontWeight.w700)),
         Text(_eventDate(event)),
       ]),
-      trailing: const Icon(Icons.chevron_right),
+      trailing: const AppIcon(AppGlyph.next),
       onTap: () {
         if (!checkCalendarSession()) return;
         Navigator.of(context).push(MaterialPageRoute(

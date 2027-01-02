@@ -4,6 +4,7 @@ import '../services/genealogy_api_service.dart';
 import '../services/home_preloader.dart';
 import '../theme/app_theme.dart';
 import '../widgets/look/quiet_loading.dart';
+import '../widgets/look/app_icon.dart';
 
 /// Keeps authenticator material in this route's memory only.
 class AuthenticatorScreen extends StatefulWidget {
@@ -128,7 +129,7 @@ class _AuthenticatorScreenState extends State<AuthenticatorScreen> {
       appBar: AppBar(title: Text(copy(ne: 'थप सुरक्षा जाँच', en: 'Extra sign-in check')), actions: [
         IconButton(tooltip: copy(ne: 'साइन आउट', en: 'Sign out'), onPressed: _busy ? null : () async {
           try { await widget.apiService.logout(); } catch (_) { /* Local session is cleared by the service. */ }
-        }, icon: const Icon(Icons.logout)),
+        }, icon: const AppIcon(AppGlyph.signOut)),
       ]),
       body: ListView(padding: const EdgeInsets.all(20), children: [
         if (_busy) const BusyLine(),
@@ -166,7 +167,7 @@ class _AuthenticatorScreenState extends State<AuthenticatorScreen> {
           if (_secret != null) ...[
             Text(copy(ne: 'यो कुञ्जी कोड बनाउने एपमा लेख्नुहोस्। यो काम १० मिनेटभित्र पूरा गर्नुहोस्।', en: 'Enter this setup key in your authenticator. Setup expires after 10 minutes.')),
             Text(_secret!),
-            TextButton(onPressed: _busy ? null : () {
+            TextButton(style: context.redWords, onPressed: _busy ? null : () {
               _code.clear();
               setState(() => _secret = null);
               if (_replacement) { _replacement = false; _load(); } else { _submit(); }
@@ -176,7 +177,7 @@ class _AuthenticatorScreenState extends State<AuthenticatorScreen> {
             keyboardType: _recovery ? TextInputType.text : TextInputType.number,
             decoration: InputDecoration(labelText: _recovery ? copy(ne: 'रिकभरी कोड', en: 'Recovery code') : copy(ne: '६ अङ्कको प्रमाणीकरणकर्ता कोड', en: '6-digit authenticator code')),
             onChanged: (_) => setState(() {})),
-          if (!setup && _secret == null) TextButton(onPressed: _busy ? null : () { _code.clear(); setState(() => _recovery = !_recovery); },
+          if (!setup && _secret == null) TextButton(style: context.redWords, onPressed: _busy ? null : () { _code.clear(); setState(() => _recovery = !_recovery); },
             child: Text(_recovery ? copy(ne: 'प्रमाणीकरणकर्ता प्रयोग गर्नुहोस्', en: 'Use authenticator') : copy(ne: 'रिकभरी कोड प्रयोग गर्नुहोस्', en: 'Use recovery code'))),
           ElevatedButton(onPressed: _busy || ((!setup || _secret != null) && !valid) ? null : _submit,
             child: Text(setup && _secret == null ? copy(ne: 'प्रमाणीकरणकर्ता सेटअप गर्नुहोस्', en: 'Set up authenticator') : copy(ne: 'प्रमाणीकरण गर्नुहोस्', en: 'Verify'))),

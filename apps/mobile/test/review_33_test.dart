@@ -14,6 +14,7 @@ import 'chat_outbox_test.dart' show MemoryChatOutboxStore, conversation;
 import 'claim_correction_test.dart' show detail;
 import 'native_session_test.dart' show jsonResponse;
 import 'chat_screen_test.dart' show ChatTestApi, FakeChatConnection;
+import 'package:kashyap_mobile/widgets/look/app_icon.dart';
 
 // Repairs after the four-person review. Made-up data only.
 
@@ -57,7 +58,7 @@ void main() {
                 child: const Text('Family home')))));
     await tester.tap(find.text('Family home'));
     await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.refresh), findsNothing);
+    expect(find.byWidgetPredicate((w) => w is AppIcon && w.glyph == AppGlyph.refresh), findsNothing);
     await tester.tap(find.text('See my family'));
     await tester.pumpAndSettle();
     expect(find.text('Family home'), findsOneWidget);

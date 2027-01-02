@@ -432,7 +432,7 @@ class _ConnectAnswerFlowScreenState extends State<ConnectAnswerFlowScreen> {
               FamilySecondaryButton(
                 buttonKey: const Key('connect-code-paste'),
                 label: copy(ne: 'टाँस्नुहोस्', en: 'Paste'),
-                icon: const Icon(Icons.content_paste_outlined, size: 20),
+                icon: const AppIcon(AppGlyph.paste, size: 20),
                 onPressed: _busy ? null : _pasteCode,
               ),
               if (_error != null) ...[
@@ -553,8 +553,8 @@ class _ConnectAnswerFlowScreenState extends State<ConnectAnswerFlowScreen> {
                 onBack: () => setState(() => _step = _Step.enter),
               ),
               const SizedBox(height: 24),
-              Icon(
-                Icons.no_photography_outlined,
+              AppIcon(
+                AppGlyph.cameraOff,
                 size: 56,
                 color: context.colors.accent,
               ),
@@ -786,8 +786,8 @@ class _ConnectAnswerFlowScreenState extends State<ConnectAnswerFlowScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Center(
-                  child: Icon(
-                    Icons.check_circle_outline,
+                  child: AppIcon(
+                    AppGlyph.done,
                     size: 48,
                     color: context.colors.muted,
                   ),

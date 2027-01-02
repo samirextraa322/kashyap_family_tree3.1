@@ -1259,7 +1259,7 @@ class _UnplacedChatScreenState extends State<UnplacedChatScreen> {
                 ),
                 textAlign: TextAlign.center,
               ),
-              TextButton(
+              TextButton(style: context.redWords, 
                 key: const Key('unplaced-chat-unblock'),
                 onPressed: _toggleBlock,
                 child: Text(copy(ne: 'फेरि खोल्नुहोस्', en: 'Unblock')),
@@ -1460,8 +1460,8 @@ class _UnplacedChatScreenState extends State<UnplacedChatScreen> {
                                           padding: EdgeInsets.zero,
                                           iconSize: 18,
                                           onPressed: () => _reportMessage(m.id),
-                                          icon: Icon(
-                                            Icons.flag_outlined,
+                                          icon: AppIcon(
+                                            AppGlyph.flag,
                                             color: colors.muted,
                                           ),
                                         ),

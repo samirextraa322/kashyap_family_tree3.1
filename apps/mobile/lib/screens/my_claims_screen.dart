@@ -11,6 +11,7 @@ import '../services/genealogy_api_service.dart';
 import 'claim_status_screen.dart';
 import 'member_disputes_screen.dart';
 import '../widgets/look/quiet_loading.dart';
+import '../widgets/look/app_icon.dart';
 
 class MyClaimsScreen extends StatefulWidget {
   final GenealogyApiService api;
@@ -271,7 +272,7 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
                   TextButton(
                       onPressed: () => answer(dialogContext, false),
                       child: Text(dialogLabels['resolveCancel']!)),
-                  TextButton(
+                  TextButton(style: context.redWords, 
                       key: const ValueKey('confirm-claim-resolution'),
                       onPressed: () => answer(dialogContext, true),
                       child: Text(dialogLabels['resolveConfirm']!)),
@@ -330,7 +331,7 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
             const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         leading: MediaQuery.textScalerOf(context).scale(16) > 21
             ? null
-            : Icon(claimStatusIcon(claim.status),
+            : AppIcon(claimStatusIcon(claim.status),
                 color: context.colors.accent),
         title: name != null
             ? Text(
@@ -384,14 +385,14 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
           actions: [
             IconButton(
                 tooltip: labels['reload'],
-                icon: const Icon(Icons.refresh),
+                icon: const AppIcon(AppGlyph.refresh),
                 onPressed: _current && !_loading && !_opening && !_recovering
                     ? _reload
                     : null),
             IconButton(
                 tooltip: copy(
                     ne: 'गलत व्यक्ति जोडिएको', en: 'Wrong person linked'),
-                icon: const Icon(Icons.flag_outlined),
+                icon: const AppIcon(AppGlyph.flag),
                 onPressed: _current
                     ? () => Navigator.push(
                         context,
@@ -463,7 +464,7 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
                     copy(
                         ne: 'पेश भएको पुष्टि बाँकी',
                         en: 'We could not check if it was sent'),
-                    icon: Icons.sync_problem,
+                    icon: AppGlyph.warning,
                     subtitle: copy(
                         ne: 'पहिलेको अनुरोध पुग्यो कि पुगेन जाँच्नुहोस्। त्यसपछि अर्को अनुरोध पठाउन सक्नुहुन्छ।',
                         en: 'Check whether your earlier request was received before sending another.'),
@@ -490,7 +491,7 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
                     _claims.isEmpty &&
                     !_api.hasPendingProfileClaim)
                   HeritageEmpty(
-                    icon: Icons.fact_check_outlined,
+                    icon: AppGlyph.requests,
                     message: labels['empty']!,
                     action: Text(
                       copy(

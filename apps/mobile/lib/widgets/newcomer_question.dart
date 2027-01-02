@@ -6,6 +6,7 @@ import '../services/family_code_join.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import 'family_code.dart';
+import 'look/app_icon.dart';
 
 /// Where "Later" is remembered on this phone, so Home asks quietly after it.
 const newcomerLaterKey = '/newcomer/later';
@@ -119,7 +120,7 @@ class _InvitedQuestionState extends State<InvitedQuestion> {
               key: const Key('family-step-have-code'),
               style: FilledButton.styleFrom(minimumSize: size),
               onPressed: _openFamilyCodeJoin,
-              icon: const Icon(Icons.vpn_key_outlined),
+              icon: const AppIcon(AppGlyph.key),
               label: Text(
                 copy(
                   ne: 'मसँग पारिवारिक कोड छ',
@@ -154,7 +155,7 @@ class _InvitedQuestionState extends State<InvitedQuestion> {
                 key: const Key('family-step-find'),
                 style: quiet,
                 onPressed: widget.onFind,
-                icon: const Icon(Icons.person_search_outlined),
+                icon: const AppIcon(AppGlyph.personSearch),
                 label: Text(
                     copy(ne: 'मेरो नाम खोज्नुहोस्', en: 'Look for my name'),
                     textAlign: TextAlign.center)),
@@ -164,7 +165,7 @@ class _InvitedQuestionState extends State<InvitedQuestion> {
               key: const Key('family-step-not-listed'),
               style: quiet,
               onPressed: widget.onAddMe,
-              icon: const Icon(Icons.person_add_alt),
+              icon: const AppIcon(AppGlyph.addPerson),
               label: Text(copy(ne: 'मलाई थपिदिनुहोस्', en: 'Add me'),
                   textAlign: TextAlign.center)),
           if (widget.showLater) ...[

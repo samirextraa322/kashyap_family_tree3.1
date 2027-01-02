@@ -57,7 +57,7 @@ class BranchAdminWebsiteNote extends StatelessWidget {
     final copy = context.launchText;
     return FamilyInfoNote(
       key: const Key('branch-admin-website-note'),
-      icon: Icons.info_outline,
+      icon: AppGlyph.info,
       text: copy(
         ne: 'शाखा जोड्ने, हटाएर राख्ने र ठूला शाखा टुक्र्याउने काम व्यवस्थापक वेबसाइटबाट गरिन्छ।',
         en: 'Joining, archiving, and splitting large branches are done on the admin website.',
@@ -151,8 +151,8 @@ class BranchNeedsSecondAdminCard extends StatelessWidget {
           children: [
             Padding(
               padding: const EdgeInsets.only(top: 2),
-              child: Icon(
-                Icons.info_outline,
+              child: AppIcon(
+                AppGlyph.info,
                 size: 18,
                 color: colors.marigoldInk,
               ),

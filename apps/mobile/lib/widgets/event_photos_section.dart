@@ -509,7 +509,6 @@ class _EventPhotosSectionState extends State<EventPhotosSection> {
               child: TextButton(
                 style: TextButton.styleFrom(
                   minimumSize: const Size(48, 48),
-                  foregroundColor: context.colors.text,
                 ),
                 onPressed: _loadingMore ? null : _loadMore,
                 child: Text(copy(ne: 'थप देखाउनुहोस्', en: 'Show more')),
@@ -612,8 +611,8 @@ class _EventPhotoTileState extends State<_EventPhotoTile> {
         child: Center(
           child: Semantics(
             label: copy(ne: 'फोटो तयार हुँदैछ', en: 'Photo processing'),
-            child: Icon(
-              Icons.hourglass_empty_rounded,
+            child: AppIcon(
+              AppGlyph.waiting,
               size: 22,
               color: context.colors.muted,
             ),
@@ -625,8 +624,8 @@ class _EventPhotoTileState extends State<_EventPhotoTile> {
       content = ColoredBox(
         color: context.colors.stone,
         child: Center(
-          child: Icon(
-            Icons.broken_image_outlined,
+          child: AppIcon(
+            AppGlyph.photoOff,
             size: 22,
             color: context.colors.muted,
           ),

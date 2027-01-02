@@ -17,6 +17,7 @@ import '../widgets/own_profile_avatar.dart';
 import '../widgets/person_avatar.dart';
 import '../widgets/qr_joins_card.dart';
 import 'qr_show_screen.dart' show trialWords;
+import '../widgets/look/app_icon.dart';
 
 /// Asks for spouse, brother and sister requests too; the server sends them only
 /// to an app that knows them.
@@ -577,6 +578,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
               child: Text(copy(ne: 'पछाडि', en: 'Back'))),
           FilledButton(
               key: const Key('link-dialog-yes'),
+              style: action == 'decline' ? context.refusal : null,
               onPressed: () => Navigator.pop(dialog, true),
               child: Text(yes)),
         ],
@@ -824,7 +826,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
               ),
               Align(
                 alignment: AlignmentDirectional.centerStart,
-                child: TextButton(
+                child: TextButton(style: context.refusal, 
                     key: Key('add-object-${item['id']}'),
                     onPressed: _busy ? null : () => _answer(item, false),
                     child: Text(copy(ne: 'सही होइन', en: 'Not right'))),
@@ -906,6 +908,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
               child: Text(copy(ne: 'पछाडि', en: 'Back'))),
           FilledButton(
               key: const Key('add-dialog-yes'),
+              style: confirm ? null : context.refusal,
               onPressed: () => Navigator.pop(dialog, true),
               child: Text(confirm
                   ? copy(ne: 'पुष्टि गर्नुहोस्', en: 'Confirm')
@@ -961,7 +964,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
                     key: Key('add-confirm-${item['id']}'),
                     onPressed: _busy ? null : () => _answer(item, true),
                     child: Text(copy(ne: 'पुष्टि गर्नुहोस्', en: 'Confirm'))),
-                TextButton(
+                TextButton(style: context.refusal, 
                     key: Key('add-object-${item['id']}'),
                     onPressed: _busy ? null : () => _answer(item, false),
                     child: Text(copy(ne: 'सही होइन', en: 'Not right'))),
@@ -1042,7 +1045,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
                         child:
                             Text(copy(ne: 'पुष्टि गर्नुहोस्', en: 'Confirm'))),
                   if (incoming)
-                    TextButton(
+                    TextButton(style: context.refusal, 
                         key: Key('link-decline-${request.id}'),
                         onPressed:
                             _busy ? null : () => _act(request, 'decline'),
@@ -1101,7 +1104,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
               FilledButton.icon(
                   key: const Key('link-add'),
                   onPressed: _loaded && !_busy ? () => _add() : null,
-                  icon: const Icon(Icons.person_add_alt),
+                  icon: const AppIcon(AppGlyph.addPerson),
                   label: Text(copy(ne: 'नातेदार थप्नुहोस्', en: 'Add a relative'))),
               if (_loaded && _personId != null)
                 FamilyCodeButton(
@@ -1160,7 +1163,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
                 Text(copy(
                     ne: 'अनुरोधहरू देखाउन सकिएन।',
                     en: 'Could not show your requests.')),
-                TextButton(
+                TextButton(style: context.redWords, 
                     key: const Key('link-retry'),
                     onPressed: _load,
                     child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'))),

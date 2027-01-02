@@ -287,7 +287,7 @@ class _EventCardPreviewSheetState extends State<EventCardPreviewSheet> {
           tooltip: copy(ne: 'बन्द गर्नुहोस्', en: 'Close'),
           onPressed: _busy ? null : () => Navigator.of(context).pop(),
           constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-          icon: Icon(Icons.close, color: context.colors.text),
+          icon: AppIcon(AppGlyph.close, color: context.colors.text),
         ),
       ],
     );

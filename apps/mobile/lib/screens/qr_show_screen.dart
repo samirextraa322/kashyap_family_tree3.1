@@ -12,6 +12,7 @@ import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/quiet_loading.dart';
 import '../widgets/qr_picture.dart';
+import '../widgets/look/app_icon.dart';
 
 enum _Step {
   making,
@@ -351,11 +352,16 @@ class _QrShowScreenState extends State<QrShowScreen>
           color: color, borderRadius: BorderRadius.circular(999)),
       child: child);
 
-  Widget _secondary(String key, String label, VoidCallback? onPressed) =>
+  Widget _secondary(String key, String label, VoidCallback? onPressed,
+          {bool refusal = false}) =>
       OutlinedButton(
           key: Key(key),
-          style:
-              OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(56)),
+          style: refusal
+              ? context.refusal.copyWith(
+                  minimumSize:
+                      const WidgetStatePropertyAll(Size.fromHeight(56)))
+              : OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(56)),
           onPressed: onPressed,
           child: Text(label, textAlign: TextAlign.center));
 
@@ -365,8 +371,8 @@ class _QrShowScreenState extends State<QrShowScreen>
     final name = widget.name;
     Widget say(String text, TextStyle? style) =>
         Text(text, textAlign: TextAlign.center, style: style);
-    Widget icon(IconData data) =>
-        Icon(data, size: 64, color: context.colors.accent);
+    Widget icon(AppGlyph data) =>
+        AppIcon(data, size: 64, color: context.colors.accent);
     switch (_step) {
       case _Step.making:
         return [
@@ -405,7 +411,7 @@ class _QrShowScreenState extends State<QrShowScreen>
             _pill(
                 context.colors.softPeach,
                 Row(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(Icons.schedule, color: context.colors.accent),
+                  AppIcon(AppGlyph.waiting, color: context.colors.accent),
                   const SizedBox(width: 8),
                   Flexible(
                       child: Text(copy(ne: '$time बाँकी', en: '$time left'),
@@ -416,7 +422,7 @@ class _QrShowScreenState extends State<QrShowScreen>
           ])),
           const SizedBox(height: 12),
           _card(Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Icon(Icons.verified_user_outlined, color: context.colors.accent),
+            AppIcon(AppGlyph.shield, color: context.colors.accent),
             const SizedBox(width: 12),
             Expanded(
                 child: Column(
@@ -439,7 +445,7 @@ class _QrShowScreenState extends State<QrShowScreen>
           _secondary('qr-new', copy(ne: 'नयाँ कोड बनाउनुहोस्', en: 'Make a new code'),
               _busy ? null : _again),
           const SizedBox(height: 4),
-          TextButton(
+          TextButton(style: context.redWords, 
               key: const Key('qr-another-way'),
               onPressed: () => Navigator.pop(context, false),
               child: Text(
@@ -486,7 +492,8 @@ class _QrShowScreenState extends State<QrShowScreen>
               _busy ? null : () => _answer(true)),
           const SizedBox(height: 12),
           _secondary('qr-match-no', copy(ne: 'मिल्दैन', en: 'No, it does not match'),
-              _busy ? null : () => _answer(false)),
+              _busy ? null : () => _answer(false),
+              refusal: true),
         ];
       case _Step.joining:
         return [
@@ -501,7 +508,7 @@ class _QrShowScreenState extends State<QrShowScreen>
       case _Step.refused:
         return [
           const SizedBox(height: 24),
-          icon(Icons.shield_outlined),
+          icon(AppGlyph.shield),
           const SizedBox(height: 16),
           Semantics(
               liveRegion: true,
@@ -525,7 +532,7 @@ class _QrShowScreenState extends State<QrShowScreen>
             .join(', ');
         return [
           const SizedBox(height: 24),
-          icon(Icons.check_circle_outline),
+          icon(AppGlyph.done),
           const SizedBox(height: 16),
           Semantics(
               liveRegion: true,
@@ -557,7 +564,7 @@ class _QrShowScreenState extends State<QrShowScreen>
             _secondary(
                 'qr-undo',
                 copy(ne: 'यो गलत भयो, हटाउनुहोस्', en: 'This is wrong, undo'),
-                _busy ? null : _undo),
+                _busy ? null : _undo, refusal: true),
             const SizedBox(height: 8),
             say(
                 copy(
@@ -575,7 +582,7 @@ class _QrShowScreenState extends State<QrShowScreen>
       case _Step.undone:
         return [
           const SizedBox(height: 24),
-          icon(Icons.undo),
+          icon(AppGlyph.undo),
           const SizedBox(height: 16),
           Semantics(
               liveRegion: true,
@@ -592,7 +599,7 @@ class _QrShowScreenState extends State<QrShowScreen>
       case _Step.failed:
         return [
           const SizedBox(height: 24),
-          icon(_step == _Step.over ? Icons.timer_off_outlined : Icons.error_outline),
+          icon(_step == _Step.over ? AppGlyph.clockOff : AppGlyph.warning),
           const SizedBox(height: 16),
           Semantics(
               liveRegion: true,

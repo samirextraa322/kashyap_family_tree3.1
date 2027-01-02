@@ -7,6 +7,7 @@ import 'package:kashyap_mobile/screens/official_notices_screen.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'native_session_test.dart' show MemorySessionStore, jsonResponse;
 import 'chat_outbox_test.dart' show MemoryChatOutboxStore;
+import 'package:kashyap_mobile/widgets/look/app_icon.dart';
 
 const noticeId = 'b273ab63-11f7-45da-bd31-dcdeef9d8e34';
 const otherId = 'c273ab63-11f7-45da-bd31-dcdeef9d8e35';
@@ -182,7 +183,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('No official notices available'), findsOneWidget);
     // No button in the bar: pull down, or the screen reader's action.
-    expect(find.byIcon(Icons.refresh), findsNothing);
+    expect(find.byWidgetPredicate((w) => w is AppIcon && w.glyph == AppGlyph.refresh), findsNothing);
     tester.widget<Semantics>(find.byKey(const ValueKey('refresh-action'))).properties.onTap!();
     await tester.pumpAndSettle();
     expect(calls, 2);

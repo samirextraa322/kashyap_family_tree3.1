@@ -561,12 +561,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 children: [
                   if (_access == SocialAccess.failed)
                     HeritageEmpty(
-                      icon: Icons.cloud_off_outlined,
+                      icon: AppGlyph.offline,
                       message: context.launchText(
                         ne: 'सन्देश लोड हुन सकेन। फेरि प्रयास गर्नुहोस्।',
                         en: 'Messages could not load. Please try again.',
                       ),
-                      action: TextButton(
+                      action: TextButton(style: context.redWords, 
                         onPressed: _load,
                         child: Text(context.launchText(
                             ne: 'फेरि प्रयास गर्नुहोस्',
@@ -616,7 +616,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     if (matching.isEmpty)
                       HeritageEmpty(
                         icon: _conversations.isEmpty
-                            ? Icons.chat_bubble_outline
+                            ? AppGlyph.chat
                             : null,
                         message: _conversations.isEmpty
                             ? context.launchText(
@@ -654,7 +654,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.error_outline, size: 20, color: context.colors.accent),
+          AppIcon(AppGlyph.warning, size: 20, color: context.colors.accent),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
@@ -762,7 +762,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         ? Row(mainAxisSize: MainAxisSize.min, children: [
             Semantics(
               label: context.launchText(ne: 'म्युट गरिएको', en: 'Muted'),
-              child: Icon(Icons.notifications_off_outlined,
+              child: AppIcon(AppGlyph.bellOff,
                   size: 16, color: context.colors.muted),
             ),
             if (count != null) ...[const SizedBox(width: 6), count],
@@ -1434,21 +1434,22 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
       Text('$media · $label · ${offlineReview ? copy(ne: 'नमूना कल', en: 'Simulated call') : copy(ne: 'संकेत परीक्षण', en: 'Signaling test')}'),
       if (callError != null) Text(callError),
       if (open) Wrap(children: [
-        if (offlineReview && ringing && joined) TextButton(
+        if (offlineReview && ringing && joined) TextButton(style: context.redWords, 
           onPressed: _callBusy ? null : () => _refreshCall('JOIN'),
           child: Text(copy(ne: 'प्राप्तकर्ताले उठाएको नमूना', en: 'Simulate recipient answering')),
         ),
-        if (!joined) TextButton(
+        if (!joined) FilledButton(
           onPressed: _callBusy ? null : () => _refreshCall('JOIN'),
           child: Text(ringing
               ? copy(ne: 'कल उठाउनुहोस्', en: 'Accept call')
               : copy(ne: 'कलमा सामेल हुनुहोस्', en: 'Join call')),
         ),
         if (ringing && !joined) TextButton(
+          style: context.refusal,
           onPressed: _callBusy ? null : () => _refreshCall('DECLINE'),
           child: Text(copy(ne: 'कल अस्वीकार', en: 'Decline call')),
         ),
-        if (joined) TextButton(
+        if (joined) TextButton(style: context.redWords, 
           onPressed: _callBusy ? null : () => _refreshCall('LEAVE'),
           child: Text(widget.conversation['type'] == 'DIRECT'
               ? copy(ne: 'कल समाप्त', en: 'End call')
@@ -1761,7 +1762,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
         ),
         child: Row(
           children: [
-            Icon(Icons.event_busy_outlined,
+            AppIcon(AppGlyph.eventOff,
                 size: 20, color: context.colors.muted),
             const SizedBox(width: 10),
             Expanded(
@@ -2020,25 +2021,25 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     return [
       ChatMessageAction(
         label: copy(ne: 'जवाफ दिनुहोस्', en: 'Reply'),
-        icon: Icons.reply_outlined,
+        icon: AppGlyph.reply,
         run: () => _startReply(m),
       ),
       if (content.isNotEmpty && !isVoice && !isVoicePlaceholder(content))
         ChatMessageAction(
           label: copy(ne: 'कपी गर्नुहोस्', en: 'Copy'),
-          icon: Icons.copy_outlined,
+          icon: AppGlyph.copy,
           run: () => _copyMessage(content),
         ),
       if (m['senderUserId'] == widget.userId)
         ChatMessageAction(
           label: copy(ne: 'सन्देश हटाउनुहोस्', en: 'Remove message'),
-          icon: Icons.delete_outline,
+          icon: AppGlyph.bin,
           run: () => _removeMessage(m['id'] as String),
         )
       else
         ChatMessageAction(
           label: copy(ne: 'उजुरी', en: 'Report message'),
-          icon: Icons.flag_outlined,
+          icon: AppGlyph.flag,
           run: () => _report(m['id'] as String),
         ),
     ];
@@ -2148,7 +2149,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
               minimumSize: const Size(48, 48),
             ),
             onPressed: () => _downloadAttachment(m),
-            icon: const Icon(Icons.download_outlined, size: 18),
+            icon: const AppIcon(AppGlyph.download, size: 18),
             label: Text(copy(ne: 'डाउनलोड', en: 'Download attachment')),
           ),
       ],
@@ -2388,7 +2389,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.reply_outlined,
+                      AppIcon(AppGlyph.reply,
                           size: 14, color: context.colors.muted),
                       const SizedBox(width: 4),
                       Flexible(
@@ -2418,8 +2419,8 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
               const SizedBox(height: 6),
               Row(
                 children: [
-                  Icon(
-                    failed ? Icons.error_outline : Icons.schedule,
+                  AppIcon(
+                    failed ? AppGlyph.warning : AppGlyph.waiting,
                     size: 18,
                     color: failed ? context.colors.accent : context.colors.muted,
                   ),
@@ -2440,7 +2441,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                       constraints:
                           const BoxConstraints(minWidth: 48, minHeight: 48),
                       onPressed: () => _queuedAction(row, false),
-                      icon: Icon(Icons.refresh,
+                      icon: AppIcon(AppGlyph.refresh,
                           size: 20, color: context.colors.text),
                     ),
                     IconButton(
@@ -2460,7 +2461,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                   children: [
                     TextButton(
                       key: ValueKey('queued-retry-${row.id}'),
-                      style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                      style: TextButton.styleFrom(foregroundColor: context.colors.accent, minimumSize: const Size(48, 48)),
                       onPressed: () => _queuedAction(row, false),
                       child: Text(outboxLabels['again']!),
                     ),
@@ -2500,7 +2501,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                     en: 'You blocked $name.'),
             textAlign: TextAlign.center,
           ),
-          TextButton(
+          TextButton(style: context.redWords, 
             key: const Key('chat-unblock'),
             onPressed: () => _action('Unblock'),
             child: Text(copy(ne: 'फेरि खोल्नुहोस्', en: 'Unblock')),
@@ -2578,7 +2579,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                         foregroundColor: Colors.white,
                         minimumSize: const Size(50, 50),
                       ),
-                      icon: const Icon(Icons.mic, size: 24),
+                      icon: const AppIcon(AppGlyph.mic, size: 24),
                     );
                   }
                   return IconButton(
@@ -2648,8 +2649,8 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                 const SizedBox(width: 6),
                 Semantics(
                   label: copy(ne: 'म्युट गरिएको', en: 'Muted'),
-                  child: Icon(
-                    Icons.notifications_off_outlined,
+                  child: AppIcon(
+                    AppGlyph.bellOff,
                     size: 18,
                     color: context.colors.muted,
                   ),
@@ -2678,7 +2679,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
             tooltip:
                 copy(ne: 'भिडियो कल सुरु गर्नुहोस्', en: 'Start video call'),
             onPressed: _callBusy ? null : () => _refreshCall('START', 'VIDEO'),
-            icon: Icon(Icons.videocam, color: context.colors.text),
+            icon: AppIcon(AppGlyph.video, color: context.colors.text),
           ),
         ],
         Padding(
@@ -2778,7 +2779,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
               ),
               child: Row(
                 children: [
-                  Icon(Icons.error_outline,
+                  AppIcon(AppGlyph.warning,
                       size: 18, color: context.colors.accent),
                   const SizedBox(width: 8),
                   Expanded(
@@ -2804,7 +2805,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                   children: [
                     if (_messages.length >= 100 && _canLoadOlder)
                       Center(
-                        child: TextButton(
+                        child: TextButton(style: context.redWords, 
                           key: const ValueKey('chat-older'),
                           onPressed: _loadingOlder ? null : _older,
                           child: Text(copy(

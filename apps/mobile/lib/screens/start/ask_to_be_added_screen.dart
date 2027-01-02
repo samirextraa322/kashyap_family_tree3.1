@@ -12,6 +12,7 @@ import '../../widgets/family_date_picker.dart';
 import '../../widgets/gender_choice.dart';
 import '../../widgets/person_avatar.dart';
 import '../link_request_create_screen.dart';
+import '../../widgets/look/app_icon.dart';
 
 /// "I could not find myself": name one relative, or the parents, check your own
 /// name and birth date, and somebody who can answer gets it. Pops true once sent.
@@ -346,7 +347,7 @@ class _AskToBeAddedScreenState extends State<AskToBeAddedScreen> {
               if (_relativeId != null) ...[
                 ListTile(
                     contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.check_circle_outline,
+                    leading: AppIcon(AppGlyph.done,
                         color: context.colors.green),
                     title: Text(_relativeName ??
                         copy(ne: 'रोजिएको आफन्त', en: 'The relative you chose')),
@@ -354,7 +355,7 @@ class _AskToBeAddedScreenState extends State<AskToBeAddedScreen> {
                         key: const Key('ask-relative-drop'),
                         tooltip: copy(ne: 'हटाउनुहोस्', en: 'Remove'),
                         onPressed: _busy ? null : _drop,
-                        icon: const Icon(Icons.close))),
+                        icon: const AppIcon(AppGlyph.close))),
                 if (_relativeUsesApp && widget.waiting == null) ...[
                   Text(
                       copy(
@@ -479,7 +480,7 @@ class _AskToBeAddedScreenState extends State<AskToBeAddedScreen> {
                             style: TextStyle(
                                 color: theme.colorScheme.error)))),
               if (_profile == null && _error != null)
-                TextButton(
+                TextButton(style: context.redWords, 
                     onPressed: _loadProfile,
                     child: Text(copy(
                         ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'))),

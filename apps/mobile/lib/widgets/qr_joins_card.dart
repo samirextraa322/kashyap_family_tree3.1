@@ -97,7 +97,7 @@ class _QrJoinsCardState extends State<QrJoinsCard> {
     final person = join.person(context.usesNepali);
     final inviter = join.inviter(context.usesNepali);
     Widget button(String key, String label, VoidCallback onPressed,
-            {bool strong = false}) =>
+            {bool strong = false, bool refusal = false}) =>
         Padding(
             padding: const EdgeInsets.only(top: 10),
             child: strong
@@ -107,6 +107,7 @@ class _QrJoinsCardState extends State<QrJoinsCard> {
                     child: Text(label, textAlign: TextAlign.center))
                 : OutlinedButton(
                     key: Key('$key-${join.id}'),
+                    style: refusal ? context.refusal : null,
                     onPressed: _busy ? null : onPressed,
                     child: Text(label, textAlign: TextAlign.center)));
     Widget note(String text) => Padding(
@@ -186,7 +187,7 @@ class _QrJoinsCardState extends State<QrJoinsCard> {
                                 en: 'That phone is signed out and the place of $person is free again.'),
                             yes: copy(ne: 'हटाउनुहोस्', en: 'Undo'),
                             run: () => widget.api.undoQrJoin(join.id),
-                            done: copy(ne: 'हटाइयो।', en: 'Undone.')))
+                            done: copy(ne: 'हटाइयो।', en: 'Undone.')), refusal: true)
                   else
                     button(
                         'qr-wrong',
@@ -196,7 +197,7 @@ class _QrJoinsCardState extends State<QrJoinsCard> {
                             MaterialPageRoute<void>(
                                 builder: (_) => MemberDisputesScreen(
                                     api: widget.api,
-                                    personId: join.personId)))),
+                                    personId: join.personId))), refusal: true),
                 ])));
   }
 

@@ -15,6 +15,7 @@ import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'package:kashyap_mobile/screens/family_code_join/enter_family_code_screen.dart';
 import 'several_family_foundation_test.dart' as foundation;
 import 'support/pictures.dart';
+import 'package:kashyap_mobile/widgets/look/app_icon.dart';
 
 class SlowSelectionStore extends MemoryFamilyPlacesStore {
   Completer<void>? pending;
@@ -221,12 +222,12 @@ void main() {
         tester, Scaffold(body: FamilyPlacesView(api: api, profile: true)),
         language: 'en', dark: false, scale: 1);
     await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.more_horiz_outlined).last);
+    await tester.tap(find.byWidgetPredicate((w) => w is AppIcon && w.glyph == AppGlyph.moreAcross).last);
     await tester.pumpAndSettle();
     expect(find.text('Family photo'), findsNothing);
     Navigator.pop(tester.element(find.text('Leave family')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.more_horiz_outlined).first);
+    await tester.tap(find.byWidgetPredicate((w) => w is AppIcon && w.glyph == AppGlyph.moreAcross).first);
     await tester.pumpAndSettle();
     expect(find.text('Family photo'), findsOneWidget);
     await tester.tap(find.text('Remove photo'));
@@ -481,12 +482,12 @@ void main() {
           dark: false,
           scale: 1);
       expect(find.text('Leave family'), findsNothing);
-      await tester.tap(find.byIcon(Icons.more_horiz_outlined).first);
+      await tester.tap(find.byWidgetPredicate((w) => w is AppIcon && w.glyph == AppGlyph.moreAcross).first);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Leave family').first);
       await tester.pumpAndSettle();
       expect(find.textContaining('Your posts stay'), findsOneWidget);
-      await tester.tap(find.widgetWithText(TextButton, 'Leave family').last);
+      await tester.tap(find.widgetWithText(FilledButton, 'Leave family').last);
       await tester.pumpAndSettle();
       if (refused) {
         expect(
