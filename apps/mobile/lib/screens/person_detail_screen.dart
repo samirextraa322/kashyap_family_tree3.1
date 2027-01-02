@@ -4,6 +4,7 @@ import '../localization/birth_date_words.dart';
 import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
 import '../models/person.dart';
+import '../services/families.dart';
 import '../services/genealogy_api_service.dart';
 import '../services/bs_calendar.dart';
 import '../services/friendly_time.dart';
@@ -23,6 +24,9 @@ import 'change_request_screen.dart';
 import 'chat_screen.dart';
 import 'choose_person_screen.dart';
 import 'same_person_screen.dart';
+import 'joins/join_parts.dart' show mayJoinFamilies;
+import 'joins/join_start_screen.dart';
+import 'joins/joins_screen.dart' show joinTitleEn, joinTitleNe;
 import 'kinship_path_sheet.dart';
 import 'link_requests_screen.dart';
 import 'member_disputes_screen.dart';
@@ -59,6 +63,9 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
   late final GenealogyApiService _api;
   late final int _generation;
   FamilyOperation? _familyOp;
+
+  /// The family this member may join to others, when that is offered.
+  String? _joinFamilyId;
 
   Future<T> _inFamily<T>(Future<T> Function() work) {
     final op = _familyOp;
@@ -116,6 +123,22 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
     _fetchDetail();
     _loadMine();
     _loadReach();
+    _loadMayJoin();
+  }
+
+  Future<void> _loadMayJoin() async {
+    if (_api.authToken == null) return;
+    try {
+      if (!(await _api.capabilities()).familyCommonAncestor) return;
+      final mine = await loadMyFamilies(_api);
+      final family = widget.familyId == null
+          ? mine.active
+          : mine.families.where((f) => f.id == widget.familyId).firstOrNull;
+      if (!_current || family == null || !mayJoinFamilies(family)) return;
+      setState(() => _joinFamilyId = family.id);
+    } catch (_) {
+      // The page is complete without it; My family offers the same.
+    }
   }
 
   Future<void> _loadReach() async {
@@ -478,6 +501,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
             _header(context, p, displayName),
             const SizedBox(height: 20),
             ..._actions(context, p, displayName),
+            ..._joinAction(context, p),
             if (isDeceased && !p.fromConnectedFamily)
               ShraddhaSection(
                   api: _api,
@@ -716,6 +740,34 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
 
   /// One filled button at most: Message, or on my own page the tree. Someone
   /// who has died gets a quiet page without red.
+  /// For the family's owner or admin: start from this person as the ancestor.
+  List<Widget> _joinAction(BuildContext context, PersonDetail p) {
+    final familyId = _joinFamilyId;
+    if (familyId == null || p.fromConnectedFamily || p.isMinorProtected) {
+      return const [];
+    }
+    return [
+      const SizedBox(height: 12),
+      SoftCard(
+        margin: EdgeInsets.zero,
+        clipBehavior: Clip.antiAlias,
+        child: LinkRow(
+          key: const Key('person-action-ancestor'),
+          glyph: AppGlyph.family,
+          title: context.launchText(ne: joinTitleNe, en: joinTitleEn),
+          subtitle: context.launchText(
+              ne: 'उहाँलाई साझा पुर्खा मानेर',
+              en: 'With this person as the shared ancestor'),
+          onTap: () => Navigator.push<void>(
+              context,
+              MaterialPageRoute<void>(
+                  builder: (_) => JoinStartScreen(
+                      api: _api, familyId: familyId, person: p))),
+        ),
+      ),
+    ];
+  }
+
   List<Widget> _actions(
     BuildContext context,
     PersonDetail p,

@@ -38,6 +38,9 @@ class Capabilities {
   /// CODE-50: join with a family code + half-approved stage (decisions 23 & 24).
   final bool familyCodeJoin;
 
+  /// Several families joined through a shared ancestor.
+  final bool familyCommonAncestor;
+
   /// Signing in needs an invite, so a member can allow a relative by email.
   /// A server that does not say so has open sign-in.
   final bool accessInvitesEnforced;
@@ -62,6 +65,7 @@ class Capabilities {
     this.familyBranches = false,
     this.familyDistantJoin = false,
     this.familyCodeJoin = false,
+    this.familyCommonAncestor = false,
     this.accessInvitesEnforced = false,
     this.publicHelpEmail,
     this.shraddhaReminders = false,
@@ -86,6 +90,7 @@ class Capabilities {
       familyBranches: body['familyBranches'] == true,
       familyDistantJoin: body['familyDistantJoin'] == true,
       familyCodeJoin: body['familyCodeJoin'] == true,
+      familyCommonAncestor: body['familyCommonAncestor'] == true,
       accessInvitesEnforced: body['accessInvitesEnforced'] == true,
       publicHelpEmail: help,
       shraddhaReminders: body['shraddhaReminders'] == true,
@@ -109,6 +114,7 @@ class Capabilities {
           familyBranches == other.familyBranches &&
           familyDistantJoin == other.familyDistantJoin &&
           familyCodeJoin == other.familyCodeJoin &&
+          familyCommonAncestor == other.familyCommonAncestor &&
           accessInvitesEnforced == other.accessInvitesEnforced &&
           publicHelpEmail == other.publicHelpEmail &&
           shraddhaReminders == other.shraddhaReminders &&
@@ -128,6 +134,7 @@ class Capabilities {
         familyBranches,
         familyDistantJoin,
         familyCodeJoin,
+        familyCommonAncestor,
         accessInvitesEnforced,
         publicHelpEmail,
         shraddhaReminders,
