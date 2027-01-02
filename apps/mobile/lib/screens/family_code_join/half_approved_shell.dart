@@ -1450,7 +1450,8 @@ class _EndedOutcomeScreen extends StatelessWidget {
   }
 
   Future<void> _useInvitation(BuildContext context) async {
-    final controller = TextEditingController();
+    // Kept here and not in a controller: the dialog still draws its field while it fades out.
+    var typed = '';
     String? error;
     final token = await showDialog<String>(
       context: context,
@@ -1471,7 +1472,7 @@ class _EndedOutcomeScreen extends StatelessWidget {
               children: [
                 TextField(
                   key: const Key('fcjoin-ended-invite-input'),
-                  controller: controller,
+                  onChanged: (value) => typed = value,
                   minLines: 1,
                   maxLines: 3,
                   decoration: InputDecoration(
@@ -1492,8 +1493,7 @@ class _EndedOutcomeScreen extends StatelessWidget {
               FilledButton(
                 key: const Key('fcjoin-ended-invite-open'),
                 onPressed: () {
-                  final raw = controller.text.trim();
-                  final parsed = joinTokenIn(raw);
+                  final parsed = joinTokenIn(typed.trim());
                   if (parsed == null) {
                     setDialogState(() {
                       error = copy(
@@ -1512,7 +1512,6 @@ class _EndedOutcomeScreen extends StatelessWidget {
         },
       ),
     );
-    controller.dispose();
     if (token == null || !context.mounted) return;
     await Navigator.push<bool>(
       context,

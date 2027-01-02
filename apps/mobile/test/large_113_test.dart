@@ -160,6 +160,7 @@ void main() {
             tester.element(find.byType(BarTitle))), isA<Text>());
         }
         expect(tester.takeException(), isNull);
+        debugDisableShadows = true;
       });
     }
 
@@ -198,6 +199,7 @@ void main() {
       expect(find.byType(AppDialog), findsNothing);
       expect(tester.takeException(), isNull);
       tester.view.resetViewInsets();
+      debugDisableShadows = true;
     });
 
     testWidgets('FIX-118 invitation dialog scrolls with keyboard and error, $language 320 2.0', (tester) async {
@@ -233,6 +235,7 @@ void main() {
       expect(find.byType(AppDialog), findsNothing);
       expect(tester.takeException(), isNull);
       tester.view.resetViewInsets();
+      debugDisableShadows = true;
     });
 
     for (final scale in [1.6, 2.0]) {
