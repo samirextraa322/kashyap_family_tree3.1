@@ -131,7 +131,7 @@ class SettingsScreen extends StatelessWidget {
           RowsCard(title: copy(ne: 'एप', en: 'App'), children: [
             LinkRow(
               key: const ValueKey('settings-help'),
-              icon: Icons.help_outline,
+              glyph: AppGlyph.help,
               title: copy(ne: 'मद्दत', en: 'Help'),
               onTap: () => open(HelpScreen(
                 api: api,
@@ -170,13 +170,13 @@ class SettingsScreen extends StatelessWidget {
               onTap: () => open(ProfilePrivacyScreen(apiService: api)),
             ),
             LinkRow(
-              icon: Icons.devices_outlined,
+              glyph: AppGlyph.devices,
               title: copy(ne: 'मेरा फोन र यन्त्र', en: 'My devices'),
               onTap: () => open(DeviceSessionsScreen(apiService: api)),
             ),
             if (api.chatAccountId != null)
               LinkRow(
-                icon: Icons.block_outlined,
+                glyph: AppGlyph.block,
                 title: copy(ne: 'रोकिएका व्यक्ति', en: 'Blocked people'),
                 onTap: () => open(BlockedPeopleScreen(api: api)),
               ),
@@ -185,7 +185,7 @@ class SettingsScreen extends StatelessWidget {
             if (api.chatAccountId != null) ...[
               _EmailRow(api: api),
               LinkRow(
-                icon: Icons.password_outlined,
+                glyph: AppGlyph.password,
                 title: copy(ne: 'पासवर्ड', en: 'Password'),
                 onTap: () => open(ChangePasswordScreen(api: api)),
               ),
@@ -194,21 +194,21 @@ class SettingsScreen extends StatelessWidget {
             _ExtraCheckRow(
                 key: ValueKey('extra-check-${api.chatAccountId}'), api: api),
             LinkRow(
-              icon: Icons.description_outlined,
+              glyph: AppGlyph.document,
               title: copy(ne: 'नियम र गोपनीयता', en: 'Rules and privacy'),
               onTap: () => open(PolicyAcknowledgementsScreen(api: api)),
             ),
             if (onSignOut != null)
               LinkRow(
                 key: const ValueKey('settings-logout'),
-                icon: Icons.logout,
+                glyph: AppGlyph.signOut,
                 title: copy(ne: 'साइन आउट', en: 'Log out'),
                 arrow: false,
                 onTap: () => _logOut(context),
               ),
             LinkRow(
               key: const Key('settings-account-copy'),
-              icon: Icons.download_outlined,
+              glyph: AppGlyph.download,
               title: copy(ne: 'मेरो विवरणको प्रति', en: 'A copy of my information'),
               onTap: () => open(AccountCopyScreen(api: api)),
             ),
@@ -320,7 +320,7 @@ class _EmailRowState extends State<_EmailRow> {
       if (goes != null)
         LinkRow(
           key: const Key('settings-keep-account'),
-          icon: Icons.undo,
+          glyph: AppGlyph.undo,
           title: copy(
               ne: 'खाता ${_day(goes)} मा हट्छ। राख्न यहाँ थिच्नुहोस्',
               en: 'Your account will be deleted on ${_day(goes)}. Tap here to keep it'),
@@ -399,7 +399,7 @@ class _ExtraCheckRowState extends State<_ExtraCheckRow> {
   Widget build(BuildContext context) => _offered
       ? LinkRow(
           key: const ValueKey('settings-extra-sign-in-check'),
-          icon: Icons.verified_user_outlined,
+          glyph: AppGlyph.shield,
           title: context.launchText(
               ne: 'थप सुरक्षा जाँच', en: 'Extra sign-in check'),
           onTap: () => Navigator.push(context, securityRoute(widget.api)),

@@ -672,6 +672,18 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
         icon: const Icon(Icons.login));
   }
 
+  /// Home's own search is showing, so its header is folded away.
+  bool get _searchingHome =>
+      _tab == AppTab.home &&
+      (_homeSearchOpen || _searchController.text.trim().isNotEmpty);
+
+  void _closeHomeSearch() {
+    _searchController.clear();
+    _searchFocusNode.unfocus();
+    setState(() => _homeSearchOpen = false);
+    _performSearch('');
+  }
+
   Widget _homeSearchButton() {
     final copy = context.launchText;
     return IconButton(
@@ -712,11 +724,13 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
   @override
   Widget build(BuildContext context) {
     // Back returns to Home, and leaves the app only from there. On the tree it
-    // first walks back through the people looked at.
+    // first walks back through the people looked at; on Home it first closes
+    // the search.
     return PopScope(
-      canPop: _tab == AppTab.home || !_shows(AppTab.home),
+      canPop: (_tab == AppTab.home || !_shows(AppTab.home)) && !_searchingHome,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
+        if (_searchingHome) return _closeHomeSearch();
         final back = _tab == AppTab.tree ? _treeBack.goBack : null;
         back == null ? _selectTab(AppTab.home) : back();
       },

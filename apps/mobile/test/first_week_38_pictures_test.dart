@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kashyap_mobile/widgets/look/app_icon.dart';
 import 'package:kashyap_mobile/screens/access_invite_screen.dart';
 import 'package:kashyap_mobile/screens/community/community_audience.dart';
 import 'package:kashyap_mobile/screens/family_book_screen.dart';
@@ -175,7 +176,7 @@ void main() {
           focusId: 'm',
           loaderPause: Duration.zero,
           now: DateTime.utc(2026, 12, 24, 12)));
-      await see(find.byIcon(Icons.download_outlined));
+      await see(find.byWidgetPredicate((w) => w is AppIcon && w.glyph == AppGlyph.download));
       await take('12a-book-button');
 
       await open(signIn(Server(signedIn: false)));

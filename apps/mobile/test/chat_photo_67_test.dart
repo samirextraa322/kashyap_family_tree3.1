@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:kashyap_mobile/widgets/look/app_icon.dart';
 import 'package:kashyap_mobile/screens/chat_screen.dart';
 import 'package:kashyap_mobile/screens/chat/chat_photo.dart';
 import 'package:kashyap_mobile/widgets/chat_parts.dart';
@@ -313,7 +314,7 @@ void main() {
         .setMockMethodCallHandler(channel, null));
     final page =
         await _open(tester, response: (_) async => http.Response('{}', 503));
-    await tester.tap(find.byIcon(Icons.attach_file).first);
+    await tester.tap(find.byWidgetPredicate((w) => w is AppIcon && w.glyph == AppGlyph.clip).first);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('chat-attach-photo')));
     await _loaded(tester);

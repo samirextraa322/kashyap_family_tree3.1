@@ -691,6 +691,7 @@ class _BranchDetailScreenState extends State<BranchDetailScreen> {
                         child: TextButton(
                           key: Key('branch-remove-admin-${admin.personId}'),
                           style: TextButton.styleFrom(
+                            foregroundColor: context.colors.text,
                             minimumSize: const Size(48, 48),
                           ),
                           onPressed: _busy ? null : () => _removeAdmin(admin),

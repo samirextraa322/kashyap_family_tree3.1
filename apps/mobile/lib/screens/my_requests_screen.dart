@@ -29,9 +29,9 @@ class MyRequestsScreen extends StatelessWidget {
     void open(Widget page) => Navigator.push(
         context, MaterialPageRoute<void>(builder: (_) => page));
     final large = MediaQuery.textScalerOf(context).scale(16) > 21;
-    Widget link(IconData icon, String title, VoidCallback onTap,
+    Widget link(AppGlyph glyph, String title, VoidCallback onTap,
             {String? subtitle}) =>
-        LinkRow(icon: icon, title: title, subtitle: subtitle, onTap: onTap);
+        LinkRow(glyph: glyph, title: title, subtitle: subtitle, onTap: onTap);
     return Scaffold(
       appBar: AppBar(
         title: Text(copy(ne: 'मेरा अनुरोधहरू', en: 'My requests')),
@@ -40,14 +40,14 @@ class MyRequestsScreen extends StatelessWidget {
         if (api.authToken != null) ...[
           RowsCard(children: [
           link(
-              Icons.assignment_ind_outlined,
+              AppGlyph.idCard,
               myClaimLabels(nepali: nepali)['title']!,
               () => open(MyClaimsScreen(api: api)),
               subtitle: copy(
                   ne: 'कुनै प्रोफाइल आफ्नो हो भनी पठाएका अनुरोध',
                   en: 'Where you asked to be linked to a profile')),
           link(
-              Icons.edit_note,
+              AppGlyph.edit,
               copy(ne: 'थप र सच्याउने अनुरोध', en: 'Additions and changes'),
               () => open(MyChangeRequestsScreen(api: api)),
               subtitle: copy(
@@ -56,7 +56,7 @@ class MyRequestsScreen extends StatelessWidget {
           ]),
           RowsCard(children: [
           link(
-              Icons.person_off_outlined,
+              AppGlyph.personOff,
               copy(ne: 'म गलत व्यक्तिसँग जोडिएँ', en: 'I am joined to the wrong person'),
               () => open(MemberDisputesScreen(api: api)),
               subtitle: copy(
@@ -97,7 +97,7 @@ class MyRequestsScreen extends StatelessWidget {
           const SizedBox(height: 8),
           RowsCard(children: [
           link(
-              Icons.verified_user_outlined,
+              AppGlyph.shield,
               copy(ne: 'यो म हुँ', en: 'This is me'),
               () => open(ClaimProfileScreen(
                   personId: person.id,
@@ -105,7 +105,7 @@ class MyRequestsScreen extends StatelessWidget {
                   personName: person.displayName(nepali),
                   apiService: api))),
           link(
-              Icons.edit_note,
+              AppGlyph.edit,
               copy(ne: 'विवरण सच्याउनुहोस्', en: 'Correct a detail'),
               () => open(ChangeRequestScreen(
                   personId: person.id,

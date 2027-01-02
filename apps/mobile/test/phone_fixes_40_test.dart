@@ -8,6 +8,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:kashyap_mobile/widgets/look/app_icon.dart';
 import 'package:kashyap_mobile/screens/connect/connect_answer_screen.dart';
 import 'package:kashyap_mobile/screens/connect/connect_ask_screen.dart';
 import 'package:kashyap_mobile/screens/connect/connect_detail_screen.dart';
@@ -693,7 +694,7 @@ void main() {
   });
 
   group('Step 5: Family book row icon weight', () {
-    testWidgets('uses Icons.menu_book_outlined like other book rows',
+    testWidgets('wears the slim book icon',
         (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(800, 2000);
@@ -717,10 +718,10 @@ void main() {
 
         final row = find.byKey(const ValueKey('profile-family-book'));
         expect(row, findsOneWidget);
-        final icon = tester.widget<Icon>(
-          find.descendant(of: row, matching: find.byType(Icon)).first,
+        final icon = tester.widget<AppIcon>(
+          find.descendant(of: row, matching: find.byType(AppIcon)).first,
         );
-        expect(icon.icon, Icons.menu_book_outlined);
+        expect(icon.glyph, AppGlyph.book);
       } finally {
         debugDefaultTargetPlatformOverride = null;
       }

@@ -423,7 +423,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
               !p.fromConnectedFamily &&
               widget.apiService.authToken != null)
             IconButton(
-              icon: const Icon(Icons.flag_outlined),
+              icon: const AppIcon(AppGlyph.flag),
               tooltip: copy(
                   ne: 'गलत व्यक्ति जोडिएको', en: 'Wrong person linked'),
               onPressed: () {
@@ -580,11 +580,13 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
           alignment: AlignmentDirectional.centerStart,
           child: TextButton.icon(
             key: const Key('person-fix-details'),
-            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+            style: TextButton.styleFrom(
+                foregroundColor: context.colors.text,
+                minimumSize: const Size(48, 48)),
             onPressed: () => Navigator.push(context, MaterialPageRoute<void>(
               builder: (_) => ChangeRequestScreen(personId: p.id,
                   personName: displayName, apiService: _api))),
-            icon: const Icon(Icons.edit_outlined),
+            icon: const AppIcon(AppGlyph.edit, size: 20),
             label: Text(copy(ne: 'विवरण सच्याउन अनुरोध गर्नुहोस्', en: 'Ask to fix details')),
           ),
         ),
@@ -595,6 +597,8 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
             padding: const EdgeInsets.only(top: 8),
             child: TextButton.icon(
               key: const Key('person-add-relative'),
+              style: TextButton.styleFrom(
+                  foregroundColor: context.colors.text),
               onPressed: () => showAddRelative(context,
                   api: _api, personId: p.id, personName: displayName, isMe: _isSelf(p)),
               icon: const AppIcon(AppGlyph.plus),

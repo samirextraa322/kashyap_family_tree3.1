@@ -147,6 +147,8 @@ class _MyGenderCardState extends State<MyGenderCard> {
           alignment: AlignmentDirectional.centerStart,
           child: TextButton(
               key: const Key('my-gender-change'),
+              style: TextButton.styleFrom(
+                  foregroundColor: context.colors.text),
               onPressed: _current ? _askToChange : null,
               child: Text(
                   copy(ne: 'सच्याउन अनुरोध गर्नुहोस्', en: 'Ask to change it'))),

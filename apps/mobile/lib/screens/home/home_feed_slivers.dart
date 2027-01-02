@@ -3,7 +3,6 @@ import 'package:flutter/semantics.dart';
 
 import '../../localization/launch_copy.dart';
 import '../../theme/app_theme.dart';
-import '../../widgets/look/app_icon.dart';
 import '../home_cards.dart';
 import 'home_feed_cards.dart';
 import 'home_feed_controller.dart';
@@ -44,18 +43,15 @@ class HomeFeedTopBlock extends StatelessWidget {
         HomeSectionTitle(
           copy(ne: 'पारिवारिक समाचार', en: 'Family news'),
           action: showShareButton
-              ? TextButton.icon(
+              ? TextButton(
                   key: const ValueKey('home-news-share'),
+                  // Plain, like the action of every other section title.
                   style: TextButton.styleFrom(
-                    backgroundColor: colors.softPeach,
-                    foregroundColor: colors.accent,
+                    foregroundColor: colors.muted,
                     minimumSize: const Size(48, 48),
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    shape: const StadiumBorder(),
                   ),
                   onPressed: onCompose,
-                  icon: AppIcon(AppGlyph.plus, size: 16, color: colors.accent),
-                  label: Text(copy(ne: 'साझा गर्नुहोस्', en: 'Share')),
+                  child: Text(copy(ne: 'साझा गर्नुहोस्', en: 'Share')),
                 )
               : null,
         ),

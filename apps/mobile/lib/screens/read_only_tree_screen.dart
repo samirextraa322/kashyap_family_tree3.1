@@ -1407,7 +1407,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         if (defaultTargetPlatform == TargetPlatform.android)
           item(
               const ValueKey('tree-book'),
-              const Icon(Icons.menu_book_outlined),
+              const AppIcon(AppGlyph.book),
               copy(ne: 'वंशावली पुस्तक बनाउनुहोस्', en: 'Make a family book'),
               () => _open(FamilyBookScreen(
                   apiService: widget.apiService, focusId: _focusId))),

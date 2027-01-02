@@ -1229,8 +1229,8 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
       ..._tellOthers(context, event),
       const SizedBox(height: 20),
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(
-            scope == 'PRIVATE' ? Icons.lock_outline : Icons.visibility_outlined,
+        AppIcon(
+            scope == 'PRIVATE' ? AppGlyph.lock : AppGlyph.eye,
             size: 20,
             color: context.colors.muted),
         const SizedBox(width: 12),

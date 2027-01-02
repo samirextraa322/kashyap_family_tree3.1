@@ -11,6 +11,7 @@ import '../services/qr_join.dart';
 import '../services/relative_invitations.dart';
 import '../theme/app_theme.dart';
 import 'heritage.dart';
+import 'look/app_icon.dart';
 
 /// Writes and sends the invitation for one relative. True once a link was made.
 Future<bool> showInviteRelative(
@@ -178,7 +179,7 @@ class _InviteSheetState extends State<_InviteSheet> {
 
   Widget _choice(
           {required String key,
-          required IconData icon,
+          required AppGlyph glyph,
           required String title,
           String? badge,
           required String body,
@@ -195,7 +196,7 @@ class _InviteSheetState extends State<_InviteSheet> {
                   child: Padding(
                       padding: const EdgeInsets.all(16),
                       child: Row(children: [
-                        Icon(icon, size: 30, color: context.colors.accent),
+                        AppIcon(glyph, size: 30, color: context.colors.accent),
                         const SizedBox(width: 14),
                         Expanded(
                             child: Column(
@@ -256,7 +257,7 @@ class _InviteSheetState extends State<_InviteSheet> {
       const SizedBox(height: 10),
       _choice(
           key: 'invite-qr',
-          icon: Icons.qr_code_2_outlined,
+          glyph: AppGlyph.qr,
           title: copy(ne: 'QR कोड देखाउनुहोस्', en: 'Show a QR code'),
           badge: copy(ne: 'सँगै बसेको बेला', en: 'Sitting together'),
           body: copy(
@@ -265,7 +266,7 @@ class _InviteSheetState extends State<_InviteSheet> {
           onTap: _showQr),
       _choice(
           key: 'invite-link-only',
-          icon: Icons.link,
+          glyph: AppGlyph.link,
           title: copy(ne: 'लिङ्क मात्र पठाउनुहोस्', en: 'Share a link only'),
           body: copy(
               ne: 'कुनै पनि च्याट एपमा पठाउनुहोस्। $nameले खोलेपछि तपाईंले पक्का गर्नुहुन्छ।',
@@ -274,7 +275,7 @@ class _InviteSheetState extends State<_InviteSheet> {
       Padding(
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Icon(Icons.verified_user_outlined, size: 20),
+            const AppIcon(AppGlyph.shield, size: 20),
             const SizedBox(width: 10),
             Expanded(
                 child: Text(

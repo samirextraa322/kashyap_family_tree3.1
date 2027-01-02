@@ -409,6 +409,8 @@ class _FamilyBookScreenState extends State<FamilyBookScreen> {
             if (_starts.length > 1)
               TextButton(
                 key: const ValueKey('book-change-start'),
+                style: TextButton.styleFrom(
+                    foregroundColor: context.colors.text),
                 onPressed: writing == null ? _chooseStart : null,
                 child: Text(copy(ne: 'बदल्नुहोस्', en: 'Change')),
               ),
@@ -459,6 +461,8 @@ class _FamilyBookScreenState extends State<FamilyBookScreen> {
           children: [
             TextButton(
               key: const ValueKey('book-previous-page'),
+              style: TextButton.styleFrom(
+                  foregroundColor: context.colors.text),
               onPressed: writing == null && _page > 0
                   ? () => _pages.jumpToPage(_page - 1)
                   : null,
@@ -466,6 +470,8 @@ class _FamilyBookScreenState extends State<FamilyBookScreen> {
             ),
             TextButton(
               key: const ValueKey('book-next-page'),
+              style: TextButton.styleFrom(
+                  foregroundColor: context.colors.text),
               onPressed: writing == null && _page + 1 < count
                   ? () => _pages.jumpToPage(_page + 1)
                   : null,
@@ -473,6 +479,8 @@ class _FamilyBookScreenState extends State<FamilyBookScreen> {
             ),
             TextButton(
               key: const ValueKey('book-enlarge-page'),
+              style: TextButton.styleFrom(
+                  foregroundColor: context.colors.text),
               onPressed: writing == null ? _enlargePage : null,
               child:
                   Text(copy(ne: 'पृष्ठ ठूलो पार्नुहोस्', en: 'Enlarge page')),
@@ -522,7 +530,7 @@ class _FamilyBookScreenState extends State<FamilyBookScreen> {
           FilledButton.icon(
             key: const ValueKey('book-save'),
             onPressed: () => _make(_Output.save),
-            icon: const Icon(Icons.download_outlined),
+            icon: const AppIcon(AppGlyph.download),
             label:
                 Text(copy(
                     ne: 'किताब सुरक्षित गर्नुहोस् (PDF)', en: 'Save PDF')),

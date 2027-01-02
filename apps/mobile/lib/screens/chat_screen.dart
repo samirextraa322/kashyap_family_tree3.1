@@ -2529,7 +2529,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                 tooltip: copy(ne: 'संलग्न फाइल', en: 'Attach file'),
                 constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                 onPressed: _sending ? null : _pickAttachment,
-                icon: Icon(Icons.attach_file, color: context.colors.text),
+                icon: AppIcon(AppGlyph.clip, color: context.colors.text),
               ),
               const SizedBox(width: 4),
               Expanded(
@@ -2923,7 +2923,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                 children: [
                   if (isChatPhoto(_attachment?['mimeType']))
                     ChatLocalPhoto(dataBase64: _attachment!['dataBase64']!, width: 72, height: 72)
-                  else Icon(Icons.attach_file, size: 18, color: context.colors.muted),
+                  else AppIcon(AppGlyph.clip, size: 18, color: context.colors.muted),
                   const SizedBox(width: 8),
                   Expanded(
                     child: isChatPhoto(_attachment?['mimeType'])

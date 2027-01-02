@@ -473,7 +473,7 @@ Future<String?> showChatAttachSheet(BuildContext context) {
               key: const ValueKey('chat-attach-file'),
               minTileHeight: 56,
               leading:
-                  Icon(Icons.attach_file, color: sheetContext.colors.text),
+                  AppIcon(AppGlyph.clip, color: sheetContext.colors.text),
               title: Text(copy(ne: 'PDF फाइल', en: 'PDF file')),
               onTap: () => Navigator.pop(sheetContext, 'pick'),
             ),

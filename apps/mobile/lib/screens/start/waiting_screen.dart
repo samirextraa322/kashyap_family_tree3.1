@@ -11,6 +11,7 @@ import '../../services/genealogy_api_service.dart';
 import '../../services/newcomer.dart';
 import '../../services/waiting_additions.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/look/app_icon.dart';
 import '../../widgets/look/look_parts.dart';
 import '../../widgets/look/quiet_loading.dart';
 import '../access_invite_screen.dart' show inviteShareChannel;
@@ -182,7 +183,7 @@ class _WaitingScreenState extends State<WaitingScreen> {
               if (other.row case final row?)
                 LinkRow(
                     key: ValueKey('waiting-other-${row['id']}'),
-                    icon: Icons.edit_note,
+                    glyph: AppGlyph.edit,
                     title: '${changeTypeLabel(context, row['type'])}${name(row)}',
                     subtitle: _changeSubtitle(context, row),
                     onTap: () => open(MyChangeRequestsScreen(
@@ -190,7 +191,7 @@ class _WaitingScreenState extends State<WaitingScreen> {
             if (links > 0)
               LinkRow(
                   key: const Key('waiting-other-links'),
-                  icon: Icons.family_restroom_outlined,
+                  glyph: AppGlyph.family,
                   title: copy(ne: 'पारिवारिक सम्बन्ध', en: 'Family connections'),
                   subtitle: copy(
                       ne: '${context.bsNumber(links)} वटा अनुरोध पर्खाइमा',
@@ -201,7 +202,7 @@ class _WaitingScreenState extends State<WaitingScreen> {
             if (claims > 0)
               LinkRow(
                   key: const Key('waiting-other-claims'),
-                  icon: Icons.person_search_outlined,
+                  glyph: AppGlyph.search,
                   title: copy(ne: '"यो म हुँ" अनुरोध', en: '“This is me”'),
                   subtitle: copy(ne: 'पर्खाइमा', en: 'Waiting'),
                   onTap: () => open(MyClaimsScreen(api: widget.api))),
@@ -533,14 +534,14 @@ class _WaitingScreenState extends State<WaitingScreen> {
                 children: [
                   LinkRow(
                       key: const Key('waiting-calendar'),
-                      icon: Icons.calendar_month_outlined,
+                      glyph: AppGlyph.event,
                       title: copy(
                           ne: 'पात्रो हेर्नुहोस्', en: 'Look at the calendar'),
                       onTap: () => _open(
                           CalendarEventsScreen(apiService: widget.api))),
                   LinkRow(
                       key: const Key('waiting-photo'),
-                      icon: Icons.add_a_photo_outlined,
+                      glyph: AppGlyph.camera,
                       title:
                           copy(ne: 'आफ्नो फोटो राख्नुहोस्', en: 'Add your photo'),
                       onTap: () => _open(MyPhotoScreen(api: widget.api))),

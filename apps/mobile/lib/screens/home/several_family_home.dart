@@ -1367,18 +1367,15 @@ class _SeveralFamilyHomeState extends State<SeveralFamilyHome>
       children: [
         HomeSectionTitle(
           copy(ne: 'परिवारका खबर', en: 'Family news'),
-          action: TextButton.icon(
+          action: TextButton(
             key: const ValueKey('home-news-share'),
+            // Plain, like the action of every other section title.
             style: TextButton.styleFrom(
-              backgroundColor: colors.softPeach,
-              foregroundColor: colors.accent,
+              foregroundColor: colors.muted,
               minimumSize: const Size(48, 48),
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              shape: const StadiumBorder(),
             ),
             onPressed: widget.onCommunity,
-            icon: AppIcon(AppGlyph.plus, size: 16, color: colors.accent),
-            label: Text(copy(ne: 'साझा गर्नुहोस्', en: 'Share')),
+            child: Text(copy(ne: 'साझा गर्नुहोस्', en: 'Share')),
           ),
         ),
         const SizedBox(height: 6),

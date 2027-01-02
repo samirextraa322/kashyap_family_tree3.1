@@ -13,6 +13,7 @@ import 'account_deletion_screen.dart';
 import 'change_request_screen.dart';
 import '../widgets/look/quiet_loading.dart';
 import '../widgets/look/look_parts.dart';
+import '../widgets/look/app_icon.dart';
 
 class ProfilePrivacyScreen extends StatefulWidget {
   final GenealogyApiService apiService;
@@ -669,7 +670,7 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
             _detailsSection(context),
             const SizedBox(height: 20),
             LinkRow(
-              icon: Icons.lock_outline,
+              glyph: AppGlyph.lock,
               title: copy(
                   ne: 'मेरो विवरण कसले देख्छ', en: 'Who can see my details'),
               onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
@@ -686,13 +687,14 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
             alignment: AlignmentDirectional.centerStart,
             child: TextButton.icon(
               key: const Key('account-deletion-open'),
+              style: TextButton.styleFrom(foregroundColor: context.colors.text),
               onPressed: () {
                 if (!_current) return;
                 Navigator.of(context).push(MaterialPageRoute<void>(
                   builder: (_) => AccountDeletionScreen(api: _api),
                 ));
               },
-              icon: const Icon(Icons.delete_outline),
+              icon: const AppIcon(AppGlyph.bin),
               label: Text(
                   copy(ne: 'मेरो खाता मेटाउनुहोस्', en: 'Delete my account')),
             ),
@@ -781,7 +783,9 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
               alignment: AlignmentDirectional.centerStart,
               child: TextButton(
                 key: const Key('profile-name-change'),
-                style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                style: TextButton.styleFrom(
+                    foregroundColor: context.colors.text,
+                    padding: EdgeInsets.zero),
                 onPressed: _editable ? _askToChangeName : null,
                 child: Text(copy(
                     ne: 'सच्याउन अनुरोध गर्नुहोस्', en: 'Ask to change it')),

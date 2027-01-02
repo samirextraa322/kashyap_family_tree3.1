@@ -530,7 +530,7 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
                         _connectActionTile(
                           context,
                           tileKey: const Key('family-connect-have-code'),
-                          icon: Icons.qr_code_scanner_outlined,
+                          glyph: AppGlyph.qr,
                           label: copy(
                             ne: 'मसँग जीवनसाथीको कोड छ',
                             en: 'I have a code from my spouse',
@@ -773,7 +773,10 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
                       alignment: AlignmentDirectional.centerEnd,
                       child: TextButton(
                           key: Key('family-remove-${admin.personId}'),
+                          // Taking away looks plain; the page keeps red for
+                          // its one main button. It still asks first.
                           style: TextButton.styleFrom(
+                              foregroundColor: colors.text,
                               minimumSize: const Size(48, 48)),
                           onPressed: _busy ? null : () => _remove(admin),
                           child: Text(copy(
@@ -797,7 +800,8 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
         const SizedBox(height: 24),
         TextButton(
             key: const Key('family-hand-over'),
-            style: TextButton.styleFrom(minimumSize: _buttonSize),
+            style: TextButton.styleFrom(
+                foregroundColor: colors.text, minimumSize: _buttonSize),
             onPressed: _busy ? null : _handOver,
             child: Text(
                 copy(
@@ -808,7 +812,8 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
       if (selfAdmin)
         TextButton(
             key: const Key('family-step-down'),
-            style: TextButton.styleFrom(minimumSize: _buttonSize),
+            style: TextButton.styleFrom(
+                foregroundColor: colors.text, minimumSize: _buttonSize),
             onPressed: _busy ? null : () => _stepDown(family.personId!),
             child: Text(
                 copy(ne: 'व्यवस्थापक पद छोड्नुहोस्', en: 'Stop being an admin'),
@@ -828,7 +833,7 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
   Widget _connectActionTile(
     BuildContext context, {
     required Key tileKey,
-    required IconData icon,
+    required AppGlyph glyph,
     required String label,
     required VoidCallback? onTap,
   }) {
@@ -849,7 +854,7 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
                   children: [
                     Align(
                       alignment: AlignmentDirectional.centerStart,
-                      child: Icon(icon, color: colors.accent, size: 24),
+                      child: AppIcon(glyph, color: colors.text, size: 24),
                     ),
                     const SizedBox(height: 8),
                     Text(label, style: theme.titleMedium),
@@ -857,7 +862,7 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
                 )
               : Row(
                   children: [
-                    Icon(icon, color: colors.accent),
+                    AppIcon(glyph, color: colors.text),
                     const SizedBox(width: 14),
                     Expanded(child: Text(label, style: theme.titleMedium)),
                     AppIcon(AppGlyph.next, size: 18, color: colors.muted),
@@ -1040,7 +1045,7 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
       _connectActionTile(
         context,
         tileKey: const Key('family-connect-ask'),
-        icon: Icons.link,
+        glyph: AppGlyph.link,
         label: copy(
           ne: 'जीवनसाथीको परिवारसँग जोड्नुहोस्',
           en: "Connect with my spouse's family",
@@ -1051,7 +1056,7 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
       _connectActionTile(
         context,
         tileKey: const Key('family-connect-have-code'),
-        icon: Icons.qr_code_scanner_outlined,
+        glyph: AppGlyph.qr,
         label: copy(
           ne: 'मसँग जीवनसाथीको कोड छ',
           en: 'I have a code from my spouse',

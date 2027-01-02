@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 /// The app's own icons: slim rounded lines with a light tint inside.
-enum AppGlyph { home, event, tree, people, user, chat, bell, pin, clock, share, heart, bowl, gather, search, target, plus, check, back, more, diyo, close, next, lock, settings, edit, addPerson, phone, mail, photo, send, family, follow, post, requests, camera, shield, eventAdd }
+enum AppGlyph { home, event, tree, people, user, chat, bell, pin, clock, share, heart, bowl, gather, search, target, plus, check, back, more, diyo, close, next, lock, settings, edit, addPerson, phone, mail, photo, send, family, follow, post, requests, camera, shield, eventAdd, book, devices, block, password, download, help, signOut, document, flag, bin, link, qr, personOff, idCard, clip, eye, undo, battery }
 
 /// Draws an [AppGlyph]. Colour and size follow the [IconTheme] like [Icon].
 /// Decorative: put the words beside it, or a tooltip on the button around it.
@@ -98,6 +98,268 @@ RRect _box(double left, double top, double right, double bottom) =>
 
 /// Outline shape (tinted) and extra lines, in a 24 by 24 box.
 final Map<AppGlyph, (Path?, Path?)> _paths = {
+  // An open book.
+  AppGlyph.book: (
+    Path()
+      ..moveTo(12, 6.5)
+      ..cubicTo(9.8, 4.8, 6.8, 4.5, 3.5, 5.2)
+      ..lineTo(3.5, 18.4)
+      ..cubicTo(6.8, 17.7, 9.8, 18, 12, 19.7)
+      ..cubicTo(14.2, 18, 17.2, 17.7, 20.5, 18.4)
+      ..lineTo(20.5, 5.2)
+      ..cubicTo(17.2, 4.5, 14.2, 4.8, 12, 6.5)
+      ..close(),
+    Path()
+      ..moveTo(12, 6.5)
+      ..lineTo(12, 19.5),
+  ),
+  // A phone standing in front of a screen.
+  AppGlyph.devices: (
+    Path()..addRRect(_box(14, 9.5, 20.5, 20)),
+    Path()
+      ..moveTo(18.5, 6.8)
+      ..lineTo(18.5, 6.5)
+      ..quadraticBezierTo(18.5, 4.5, 16.5, 4.5)
+      ..lineTo(5.5, 4.5)
+      ..quadraticBezierTo(3.5, 4.5, 3.5, 6.5)
+      ..lineTo(3.5, 13.5)
+      ..quadraticBezierTo(3.5, 15.5, 5.5, 15.5)
+      ..lineTo(11, 15.5)
+      ..moveTo(6.5, 19.5)
+      ..lineTo(11, 19.5)
+      ..moveTo(17.25, 17)
+      ..lineTo(17.26, 17),
+  ),
+  // A person, and beside them the sign for no.
+  AppGlyph.block: (
+    Path()
+      ..addOval(Rect.fromCircle(center: const Offset(9.5, 8), radius: 3.5))
+      ..moveTo(3, 19.5)
+      ..cubicTo(3, 16, 5.8, 14, 9.5, 14)
+      ..cubicTo(10.4, 14, 11.2, 14.1, 11.9, 14.4)
+      ..lineTo(11.4, 19.5)
+      ..close(),
+    Path()
+      ..addOval(Rect.fromCircle(center: const Offset(17, 16.5), radius: 4.3))
+      ..moveTo(14, 13.5)
+      ..lineTo(20, 19.5),
+  ),
+  // A box with three hidden letters.
+  AppGlyph.password: (
+    Path()..addRRect(_box(3, 7, 21, 17)),
+    Path()
+      ..addOval(Rect.fromCircle(center: const Offset(7.5, 12), radius: .7))
+      ..addOval(Rect.fromCircle(center: const Offset(12, 12), radius: .7))
+      ..addOval(Rect.fromCircle(center: const Offset(16.5, 12), radius: .7)),
+  ),
+  // An arrow down into a tray.
+  AppGlyph.download: (
+    null,
+    Path()
+      ..moveTo(12, 4)
+      ..lineTo(12, 14.5)
+      ..moveTo(7.8, 10.5)
+      ..lineTo(12, 14.7)
+      ..lineTo(16.2, 10.5)
+      ..moveTo(4.5, 15.5)
+      ..lineTo(4.5, 17.5)
+      ..quadraticBezierTo(4.5, 20, 7, 20)
+      ..lineTo(17, 20)
+      ..quadraticBezierTo(19.5, 20, 19.5, 17.5)
+      ..lineTo(19.5, 15.5),
+  ),
+  AppGlyph.help: (
+    Path()..addOval(Rect.fromCircle(center: const Offset(12, 12), radius: 8.5)),
+    Path()
+      ..moveTo(9.5, 9.6)
+      ..cubicTo(9.5, 6.4, 14.5, 6.4, 14.5, 9.6)
+      ..cubicTo(14.5, 11.6, 12, 11.6, 12, 13.8)
+      ..moveTo(12, 16.8)
+      ..lineTo(12.01, 16.8),
+  ),
+  // A door, and an arrow going out of it.
+  AppGlyph.signOut: (
+    null,
+    Path()
+      ..moveTo(10.5, 4.5)
+      ..lineTo(7, 4.5)
+      ..quadraticBezierTo(4.5, 4.5, 4.5, 7)
+      ..lineTo(4.5, 17)
+      ..quadraticBezierTo(4.5, 19.5, 7, 19.5)
+      ..lineTo(10.5, 19.5)
+      ..moveTo(9.5, 12)
+      ..lineTo(20, 12)
+      ..moveTo(16.3, 8.3)
+      ..lineTo(20, 12)
+      ..lineTo(16.3, 15.7),
+  ),
+  // A sheet with a folded corner.
+  AppGlyph.document: (
+    Path()
+      ..moveTo(7.5, 3.5)
+      ..lineTo(14, 3.5)
+      ..lineTo(19, 8.5)
+      ..lineTo(19, 18)
+      ..quadraticBezierTo(19, 20.5, 16.5, 20.5)
+      ..lineTo(7.5, 20.5)
+      ..quadraticBezierTo(5, 20.5, 5, 18)
+      ..lineTo(5, 6)
+      ..quadraticBezierTo(5, 3.5, 7.5, 3.5)
+      ..close(),
+    Path()
+      ..moveTo(14, 3.8)
+      ..lineTo(14, 8.5)
+      ..lineTo(18.8, 8.5)
+      ..moveTo(8.5, 13)
+      ..lineTo(15.5, 13)
+      ..moveTo(8.5, 16.5)
+      ..lineTo(13, 16.5),
+  ),
+  AppGlyph.flag: (
+    Path()
+      ..moveTo(6, 4.8)
+      ..cubicTo(9, 3.3, 11, 5, 13.2, 5.8)
+      ..cubicTo(15.2, 6.5, 17, 6, 18.8, 5.2)
+      ..lineTo(18.8, 13.4)
+      ..cubicTo(17, 14.2, 15.2, 14.7, 13.2, 14)
+      ..cubicTo(11, 13.2, 9, 11.5, 6, 13)
+      ..close(),
+    Path()
+      ..moveTo(6, 4.8)
+      ..lineTo(6, 20.5),
+  ),
+  AppGlyph.bin: (
+    Path()
+      ..moveTo(6.3, 7)
+      ..lineTo(17.7, 7)
+      ..lineTo(16.8, 18.3)
+      ..quadraticBezierTo(16.6, 20.5, 14.5, 20.5)
+      ..lineTo(9.5, 20.5)
+      ..quadraticBezierTo(7.4, 20.5, 7.2, 18.3)
+      ..close(),
+    Path()
+      ..moveTo(4.5, 7)
+      ..lineTo(19.5, 7)
+      ..moveTo(9.3, 7)
+      ..lineTo(9.3, 3.8)
+      ..lineTo(14.7, 3.8)
+      ..lineTo(14.7, 7)
+      ..moveTo(10, 10.8)
+      ..lineTo(10, 16.6)
+      ..moveTo(14, 10.8)
+      ..lineTo(14, 16.6),
+  ),
+  // Two links of a chain.
+  AppGlyph.link: (
+    null,
+    Path()
+      ..moveTo(10, 14)
+      ..cubicTo(11.5, 16, 14, 16, 15.6, 14.4)
+      ..lineTo(18.8, 11.2)
+      ..cubicTo(20.5, 9.5, 20.5, 6.8, 18.8, 5.2)
+      ..cubicTo(17.2, 3.5, 14.5, 3.5, 12.8, 5.2)
+      ..lineTo(11.5, 6.5)
+      ..moveTo(14, 10)
+      ..cubicTo(12.5, 8, 10, 8, 8.4, 9.6)
+      ..lineTo(5.2, 12.8)
+      ..cubicTo(3.5, 14.5, 3.5, 17.2, 5.2, 18.8)
+      ..cubicTo(6.8, 20.5, 9.5, 20.5, 11.2, 18.8)
+      ..lineTo(12.5, 17.5),
+  ),
+  // The three corner squares of a QR code.
+  AppGlyph.qr: (
+    Path()
+      ..addRRect(_box(4, 4, 10, 10))
+      ..addRRect(_box(14, 4, 20, 10))
+      ..addRRect(_box(4, 14, 10, 20)),
+    Path()
+      ..moveTo(7, 7)
+      ..lineTo(7.01, 7)
+      ..moveTo(17, 7)
+      ..lineTo(17.01, 7)
+      ..moveTo(7, 17)
+      ..lineTo(7.01, 17)
+      ..moveTo(14, 14)
+      ..lineTo(16.5, 14)
+      ..lineTo(16.5, 16.5)
+      ..moveTo(20, 14)
+      ..lineTo(20, 16)
+      ..moveTo(14, 19.5)
+      ..lineTo(14, 20)
+      ..moveTo(17.5, 20)
+      ..lineTo(20, 20)
+      ..lineTo(20, 19),
+  ),
+  // A person, crossed out beside the shoulder: not this one.
+  AppGlyph.personOff: (
+    Path()
+      ..addOval(Rect.fromCircle(center: const Offset(9.5, 8), radius: 3.5))
+      ..moveTo(3, 19.5)
+      ..cubicTo(3, 16, 5.8, 14, 9.5, 14)
+      ..cubicTo(13.2, 14, 16, 16, 16, 19.5)
+      ..close(),
+    Path()
+      ..moveTo(15.5, 6)
+      ..lineTo(21, 11.5)
+      ..moveTo(21, 6)
+      ..lineTo(15.5, 11.5),
+  ),
+  // A card with a face on it: who somebody is.
+  AppGlyph.idCard: (
+    Path()..addRRect(_box(3, 5, 21, 19)),
+    Path()
+      ..addOval(Rect.fromCircle(center: const Offset(8.5, 10), radius: 2))
+      ..moveTo(5.8, 15.8)
+      ..cubicTo(6.6, 13.5, 10.4, 13.5, 11.2, 15.8)
+      ..moveTo(14, 10)
+      ..lineTo(18, 10)
+      ..moveTo(14, 14)
+      ..lineTo(18, 14),
+  ),
+  // A paper clip.
+  AppGlyph.clip: (
+    null,
+    Path()
+      ..moveTo(18, 7.5)
+      ..lineTo(18, 15)
+      ..cubicTo(18, 22.5, 6.5, 22.5, 6.5, 15)
+      ..lineTo(6.5, 7)
+      ..cubicTo(6.5, 2, 14, 2, 14, 7)
+      ..lineTo(14, 14.5)
+      ..cubicTo(14, 17.3, 10.5, 17.3, 10.5, 14.5)
+      ..lineTo(10.5, 7.5),
+  ),
+  AppGlyph.eye: (
+    Path()
+      ..moveTo(2.8, 12)
+      ..cubicTo(7, 4.5, 17, 4.5, 21.2, 12)
+      ..cubicTo(17, 19.5, 7, 19.5, 2.8, 12)
+      ..close(),
+    Path()..addOval(Rect.fromCircle(center: const Offset(12, 12), radius: 3)),
+  ),
+  // A phone's battery, standing.
+  AppGlyph.battery: (
+    Path()..addRRect(_box(6.5, 5.5, 17.5, 20.5)),
+    Path()
+      ..moveTo(10, 3.5)
+      ..lineTo(14, 3.5)
+      ..moveTo(9.5, 16.5)
+      ..lineTo(14.5, 16.5)
+      ..moveTo(9.5, 13)
+      ..lineTo(14.5, 13),
+  ),
+  // An arrow turning back.
+  AppGlyph.undo: (
+    null,
+    Path()
+      ..moveTo(8.5, 4.5)
+      ..lineTo(4.5, 8.8)
+      ..lineTo(8.5, 13)
+      ..moveTo(4.8, 8.8)
+      ..lineTo(14, 8.8)
+      ..cubicTo(21.5, 8.8, 21.5, 19.5, 14, 19.5)
+      ..lineTo(9, 19.5),
+  ),
   // A sheet on a clipboard.
   AppGlyph.requests: (
     Path()..addRRect(_box(5, 5, 19, 20.5)),

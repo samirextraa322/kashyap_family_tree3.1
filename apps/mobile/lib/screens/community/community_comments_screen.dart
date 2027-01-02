@@ -711,8 +711,8 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                         ),
                         onPressed:
                             _busy || _loading ? null : () => _report(comment),
-                        icon: Icon(
-                          Icons.flag_outlined,
+                        icon: AppIcon(
+                          AppGlyph.flag,
                           size: 20,
                           color: context.colors.muted,
                         ),
@@ -751,8 +751,8 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                         ),
                         onPressed:
                             _busy || _loading ? null : () => _remove(comment),
-                        icon: Icon(
-                          Icons.delete_outline,
+                        icon: AppIcon(
+                          AppGlyph.bin,
                           size: 20,
                           color: context.colors.muted,
                         ),

@@ -215,7 +215,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
       if (_familiesOn && personId != null) _familyGroupRow(context),
       FamilyPlacesView(api: widget.api, profile: true),
       LinkRow(
-        icon: Icons.assignment_outlined,
+        glyph: AppGlyph.requests,
         title: copy(
             ne: 'मेरा अनुरोधहरू', en: 'My requests'),
         onTap: () =>
@@ -225,7 +225,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                     widget.selectedPerson)),
       ),
       LinkRow(
-        icon: Icons.menu_book_outlined,
+        glyph: AppGlyph.book,
         title: copy(ne: 'हाम्रो वंश', en: 'Our roots'),
         onTap: () => _open(OurRootsScreen(api: widget.api)),
       ),
@@ -242,7 +242,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
       ),
       LinkRow(
         key: const ValueKey('profile-help'),
-        icon: Icons.help_outline,
+        glyph: AppGlyph.help,
         title: copy(ne: 'मद्दत', en: 'Help'),
         onTap: () => _open(HelpScreen(
           api: widget.api,
@@ -412,7 +412,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
       if (personId != null && defaultTargetPlatform == TargetPlatform.android)
         LinkRow(
           key: const ValueKey('profile-family-book'),
-          icon: Icons.menu_book_outlined,
+          glyph: AppGlyph.book,
           title: copy(ne: 'वंशावली पुस्तक', en: 'Family book'),
           onTap: () => _open(FamilyBookScreen(
             apiService: widget.api,
@@ -421,7 +421,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
         ),
       LinkRow(
         key: const ValueKey('profile-help'),
-        icon: Icons.help_outline,
+        glyph: AppGlyph.help,
         title: copy(ne: 'मद्दत', en: 'Help'),
         onTap: () => _open(HelpScreen(
           api: widget.api,
@@ -502,7 +502,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                       RowsCard(children: [
                         LinkRow(
                           key: const ValueKey('profile-help'),
-                          icon: Icons.help_outline,
+                          glyph: AppGlyph.help,
                           title: copy(ne: 'मद्दत', en: 'Help'),
                           onTap: () => Navigator.push(
                             context,
@@ -630,7 +630,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                                   WhenCodeWaits(
                                       api: widget.api,
                                       child: LinkRow(
-                                        icon: Icons.link,
+                                        glyph: AppGlyph.link,
                                         title: copy(
                                           ne: 'व्यवस्थापकको कोड प्रयोग गर्नुहोस्',
                                           en: 'Use the admin’s code',
@@ -640,7 +640,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                                                 api: widget.api)),
                                       )),
                                   LinkRow(
-                                    icon: Icons.assignment_ind_outlined,
+                                    glyph: AppGlyph.idCard,
                                     title: copy(
                                       ne: 'मेरो अनुरोध हेर्नुहोस्',
                                       en: 'Check my request',

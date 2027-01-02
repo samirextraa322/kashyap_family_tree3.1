@@ -370,6 +370,13 @@ class _HomeDashboardState extends State<HomeDashboard>
     }
   }
 
+  /// While names are searched the header is only the room under the phone's
+  /// own top line, so that more of them show. It follows the search, never the
+  /// keyboard, so nothing jumps as that opens or closes.
+  Widget _foldedHeader(BuildContext context) => SizedBox(
+      key: const ValueKey('home-header-folded'),
+      height: MediaQuery.paddingOf(context).top + 8);
+
   @override
   DateTime nepalNow() => widget.now?.call() ?? DateTime.now();
 
@@ -1102,16 +1109,29 @@ class _HomeDashboardState extends State<HomeDashboard>
   Widget build(BuildContext context) {
     if (!_current) return const SizedBox.shrink();
     if ((_severalHome == true || (_severalHome == null && _profile == null)) && widget.api.authToken != null) {
-      final header = PageHeader(
-        actions: widget.headerActions ?? const [],
-        below: _dateHero(context), child: const AppLogo.brand());
+      final header = widget.searching
+          ? _foldedHeader(context)
+          : PageHeader(
+              actions: widget.headerActions ?? const [],
+              below: _dateHero(context),
+              child: const AppLogo.brand());
       if (_severalHome == null) return Column(children: [header, const QuietLoading(child: LoadingShape.line())]);
       if (widget.searching) {
-        return Column(children: [
+        final found = [
           header,
-          if (widget.searchField != null) widget.searchField!,
-          ...?widget.searchResultWidgets,
-        ]);
+          for (final child in [
+            if (widget.searchField != null) widget.searchField!,
+            ...?widget.searchResultWidgets,
+          ])
+            Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: child),
+        ];
+        // Many names scroll, as they do on Home with one family.
+        return widget.useSliverList
+            ? ListView(
+                padding: pageInsets(context, EdgeInsets.zero), children: found)
+            : Column(children: found);
       }
       return SeveralFamilyHome(
         api: widget.api,
@@ -1278,10 +1298,12 @@ class _HomeDashboardState extends State<HomeDashboard>
         key: const ValueKey('home-header'),
         padding: EdgeInsets.only(
             bottom: MediaQuery.textScalerOf(context).scale(10) > 12 ? 0 : 6),
-        child: PageHeader(
-            actions: widget.headerActions ?? const [],
-            below: _dateHero(context),
-            child: const AppLogo.brand()));
+        child: widget.searching
+            ? _foldedHeader(context)
+            : PageHeader(
+                actions: widget.headerActions ?? const [],
+                below: _dateHero(context),
+                child: const AppLogo.brand()));
     final topBlocks = <Widget>[
       if (quietGreeting && _profileFailed)
         Padding(

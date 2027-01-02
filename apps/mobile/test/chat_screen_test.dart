@@ -7,6 +7,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:kashyap_mobile/widgets/look/app_icon.dart';
 import 'package:kashyap_mobile/screens/chat_screen.dart';
 import 'package:kashyap_mobile/services/chat_connection.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
@@ -215,7 +216,7 @@ void main(){
     final requests = await _openChat(tester, type: 'DIRECT', messages: [
       _message('v1', 'viewer', 1, 'My own words'),
     ]);
-    expect(find.byIcon(Icons.delete_outline), findsNothing);
+    expect(find.byWidgetPredicate((w) => w is AppIcon && w.glyph == AppGlyph.bin), findsNothing);
 
     await tester.longPress(find.text('My own words'));
     await tester.pumpAndSettle();
@@ -251,7 +252,7 @@ void main(){
       _message('a1', 'asha', 1, 'Words from Asha', name: 'Asha Test'),
       _message('a2', 'asha', 2, '', deleted: true, name: 'Asha Test'),
     ]);
-    expect(find.byIcon(Icons.flag_outlined), findsNothing);
+    expect(find.byWidgetPredicate((w) => w is AppIcon && w.glyph == AppGlyph.flag), findsNothing);
 
     // Screen readers get the same actions without a long press.
     final labels = tester

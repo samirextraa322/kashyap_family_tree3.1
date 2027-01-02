@@ -7,6 +7,7 @@ import '../services/oem_battery_service.dart';
 import '../theme/app_theme.dart';
 import 'oem_battery_checklist_screen.dart';
 import '../widgets/look/look_parts.dart';
+import '../widgets/look/app_icon.dart';
 
 /// Device notifications, the background checklist and inbox preferences.
 class NotificationSettingsScreen extends StatefulWidget {
@@ -281,8 +282,8 @@ class _NotificationSettingsScreenState
             ListTile(
               key: const ValueKey('oem-battery-checklist-tile'),
               contentPadding: EdgeInsets.zero,
-              leading: Icon(
-                Icons.battery_saver_outlined,
+              leading: AppIcon(
+                AppGlyph.battery,
                 color: context.colors.text,
               ),
               title: Text(copy(
