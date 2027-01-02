@@ -61,3 +61,15 @@ number now include the applicant's own result.
 - Inbox lines already recorded for reminders and family-code reviews stay listed (general wording only).
 - The batched calendar push does not ask the actor wall at its first sending; it checks the host, and retries are covered.
 - A birthday is not sent to people of a connected family that the family wall already keeps the person from.
+
+## The unexplained failure, explained
+
+`UPDATE ... WHERE id IN (SELECT ... LIMIT 1 FOR UPDATE SKIP LOCKED)` may be answered as a nested loop that asks the subquery
+again for every row. Each time it skips the row already taken and locks the next, so the claim takes **all** waiting rows
+while the code handles only the first. The others stay `PROCESSING` until their lease ends (60 s) and go out late. PostgreSQL
+chooses this plan by itself when it believes the table is nearly empty. On a temporary table 5 of 28 plans did it;
+`id = ANY(ARRAY(SELECT ...))` is asked once in every plan (0 of 10).
+
+Repaired in seven statements: retry and recovery of messages, the calendar push batch, event audiences, analytics, retention
+(two places). `notice-walls` forces that plan (the old claim reaches 1 of 4 receivers, the new one all 4), and
+`architecture/ratchets` refuses the old form anywhere in `src`.

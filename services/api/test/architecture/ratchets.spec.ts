@@ -34,6 +34,22 @@ describe('Architecture ratchets (E0-4)', () => {
   });
 });
 
+describe('Claims with a limit (NOTICE-112)', () => {
+  // "id IN (SELECT ... LIMIT n FOR UPDATE SKIP LOCKED)" may be answered as a join that asks the subquery once for every
+  // row, and then changes more than n rows. "id = ANY(ARRAY(SELECT ...))" asks it once in every plan.
+  const claim = /\b(?:UPDATE|DELETE\s+FROM)\b[^;]{0,600}?\bIN\s*\(\s*(?:SELECT\b[^;]{0,900}?\bLIMIT\b|\$\{pick\})/i;
+
+  it('knows the form it forbids', () => {
+    expect(claim.test('UPDATE t SET a=1 WHERE id IN (SELECT id FROM t ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED)')).toBe(true);
+    expect(claim.test('UPDATE t SET a=1 WHERE id = ANY(ARRAY(SELECT id FROM t ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED))')).toBe(false);
+  });
+
+  it('no statement changes rows picked by a limited IN subquery', () => {
+    const found = sourceFiles().flatMap((f) => [...readFileSync(f, 'utf8').matchAll(/`[^`]*`/g)].filter((m) => claim.test(m[0])).map(() => rel(f)));
+    expect(found).toEqual([]);
+  });
+});
+
 describe('Module public surfaces (E0-4)', () => {
   it('lets other modules import auth through its index without adding a boundary edge', () => {
     const { crossModuleEdges: edges } = require('./scan');

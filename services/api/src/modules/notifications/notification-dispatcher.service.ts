@@ -604,7 +604,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
          SET worker_id = $1,
              lease_expires_at = clock_timestamp() + INTERVAL '60 seconds',
              delivery_status = 'PROCESSING'
-         WHERE id IN (
+         WHERE id = ANY(ARRAY(
            SELECT id FROM notification_dispatches
            WHERE delivery_status = 'FAILED'
              AND retry_count < $2
@@ -613,7 +613,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
            ORDER BY created_at ASC,id
            LIMIT 1
            FOR UPDATE SKIP LOCKED
-         )
+         ))
          RETURNING *`,
         [claimId, maxRetries],
       );
@@ -928,7 +928,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
          SET worker_id = $1,
              lease_expires_at = clock_timestamp() + INTERVAL '60 seconds',
              delivery_status = 'PROCESSING'
-         WHERE id IN (
+         WHERE id = ANY(ARRAY(
            SELECT id FROM notification_dispatches
            WHERE (delivery_status = 'PROCESSING' AND lease_expires_at < clock_timestamp())
               OR (delivery_status = 'PENDING' AND (next_retry_at IS NULL OR next_retry_at<=COALESCE($2::timestamptz,clock_timestamp()))
@@ -937,7 +937,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
            ORDER BY created_at ASC,id
            LIMIT 1
            FOR UPDATE SKIP LOCKED
-         )
+         ))
          RETURNING *`,
         [claimId, refIso],
       );

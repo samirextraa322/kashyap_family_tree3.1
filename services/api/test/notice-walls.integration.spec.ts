@@ -174,6 +174,26 @@ describe('NOTICE-112 background notices keep the walls', () => {
       expect(made).toEqual(['Prvadmin', 'Prvcousin']);
     });
 
+    it('a retry claims one message at a time, whichever way the database answers the claim', async () => {
+      await clear();
+      const outboxId = await emit();
+      await q("UPDATE pg_class SET reltuples=1, relpages=1 WHERE oid='notification_dispatches'::regclass");
+      const query = t.db.query.bind(t.db);
+      // In a table believed to be nearly empty the old claim, "id IN (SELECT ... LIMIT 1 FOR UPDATE SKIP LOCKED)", took every waiting message.
+      let claims = 0;
+      const spy = jest.spyOn(t.db, 'query').mockImplementation(((sql: string, params?: unknown[]) => {
+        if (!/^\s*UPDATE notification_dispatches\s+SET worker_id/.test(sql)) return query(sql, params);
+        claims++;
+        return t.db.transaction(async (tx) => {
+          for (const way of ['indexscan', 'bitmapscan', 'hashjoin', 'mergejoin', 'material']) await tx.query(`SET LOCAL enable_${way}=off`);
+          return tx.query(sql, params);
+        });
+      }) as never);
+      try { expect(among(await retried(outboxId, async () => undefined))).toEqual(everybody); } finally { spy.mockRestore(); }
+      expect(claims).toBeGreaterThan(everybody.length);
+      expect((await q("SELECT 1 FROM notification_dispatches WHERE delivery_status='PROCESSING'")).rows).toEqual([]);
+    });
+
     it('asks again at the first sending, at a retry and at the device', async () => {
       for (const change of changes) {
         await clear();
