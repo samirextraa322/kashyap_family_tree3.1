@@ -11,6 +11,8 @@ import { requestQueryBudget } from '../src/database/request-query-budget';
 import { writeFileSync, readFileSync } from 'fs';
 
 const paths = ['/calendar/events','/families/mine','/community/posts','/profile/me','/auth/mfa/status','/chat/conversations','/capabilities','/fictional-missing'];
+// TRIPS-99 lowered four stored counts (bodies unchanged): /community/posts by one (family circles in one
+// statement) and /families/mine by two (no BEGIN and COMMIT around two reads).
 describe('SPEED-59 HTTP statements and parity', () => {
  let f: Awaited<ReturnType<typeof privacyApp>>;
  let account: string, token: string;

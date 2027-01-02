@@ -126,7 +126,8 @@ two old statements and now compares the answer with the old one and expects one 
 `several-feed` give their pretend database `reading` where it had only `transaction`; `calendar-page` "bulk circles"
 answers the one bulk statement instead of the two old ones. The stored call counts of
 `several-family-off-parity` (T15) are lower for six requests (7→5, 28→27, 29→28, 5→4, 11→10, 8→7); its stored
-answers are unchanged.
+answers are unchanged. `speed-59` counts: community posts 8→7,
+families mine 5→3 and 6→4 (bodies unchanged); `several-r14` families mine 8→6.
 
 ## Proposals (not done; each needs a decision)
 
