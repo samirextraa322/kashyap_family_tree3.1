@@ -848,19 +848,26 @@ class _PersonFaceNode extends StatelessWidget {
                   selected: selected,
                 ),
                 const SizedBox(height: 5),
-                Text(
-                  shortName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: isSelfWaiting
-                            ? context.colors.text
-                            : context.colors.text,
-                      ),
-                ),
+                LayoutBuilder(builder: (context, box) {
+                  final style =
+                      Theme.of(context).textTheme.titleSmall?.copyWith(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: context.colors.text,
+                          );
+                  return Text(
+                    shortName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: style,
+                    // A very long name takes smaller letters, not a cut.
+                    textScaler: style == null
+                        ? null
+                        : treeWholeWords(shortName, style,
+                            MediaQuery.textScalerOf(context), box.maxWidth),
+                  );
+                }),
                 const SizedBox(height: 3),
                 FamilyCodeStatusPill(state: node.state),
               ],

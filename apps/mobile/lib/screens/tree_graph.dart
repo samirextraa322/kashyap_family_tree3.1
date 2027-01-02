@@ -66,7 +66,7 @@ double _twoLines(String text, TextStyle style, TextScaler scaler,
 
 /// The letters for [text] in a room [width] wide: the phone's own size, or the
 /// next smaller one in which its longest word fits whole. Null leaves them be.
-TextScaler? _wholeWords(
+TextScaler? treeWholeWords(
     String text, TextStyle style, TextScaler scaler, double width) {
   if (!treeLargeWords(scaler) || !width.isFinite) return null;
   var widest = 0.0;
@@ -989,7 +989,7 @@ class TreePerson extends StatelessWidget {
           maxLines: isAddPlace ? null : (treeLargeWords(scaler) ? 2 : 4),
           overflow: isAddPlace ? TextOverflow.visible : TextOverflow.ellipsis,
           style: nameStyle,
-          textScaler: _wholeWords(name, base.merge(nameStyle), scaler, room),
+          textScaler: treeWholeWords(name, base.merge(nameStyle), scaler, room),
         ),
         for (final line in lines)
           Text(
@@ -1001,14 +1001,14 @@ class TreePerson extends StatelessWidget {
               color: colors.muted,
             ),
             textScaler:
-                _wholeWords(line, base.merge(_lineWords), scaler, room),
+                treeWholeWords(line, base.merge(_lineWords), scaler, room),
           ),
         if (isYou)
           _pill(you!, colors.accent, colors.background,
-              _wholeWords(you!, base.merge(_pillWords), scaler, room - 20)),
+              treeWholeWords(you!, base.merge(_pillWords), scaler, room - 20)),
         if (memory != null)
           _pill(memory!, colors.field, colors.muted,
-              _wholeWords(memory!, base.merge(_pillWords), scaler, room - 20)),
+              treeWholeWords(memory!, base.merge(_pillWords), scaler, room - 20)),
       ],
     );
     final words = treeLargeWords(scaler)
