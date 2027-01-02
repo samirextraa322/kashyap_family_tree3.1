@@ -28,7 +28,7 @@ export function choosePortalFamily(families: PortalFamily[], requested: string |
 }
 
 export function isSystemPage(path: string): boolean {
-  return ['/members', '/invitations', '/settings', '/media-operations'].some(base => path === base || path.startsWith(`${base}/`));
+  return ['/members', '/invitations', '/settings', '/media-operations', '/audit', '/removal-requests', '/how-it-is-going'].some(base => path === base || path.startsWith(`${base}/`));
 }
 
 export function isAccountRequest(input: string): boolean {

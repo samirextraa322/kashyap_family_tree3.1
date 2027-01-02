@@ -1,6 +1,6 @@
 import { setRequestPlace, setRequestPlaceless } from '../../../common/family/request-place';
 import { APP_CONFIG, AppConfig, severalFamiliesEnabled } from '../../../platform/config/app-config';
-import { accountContextOnly, readFamilyContext } from '../family-context';
+import { accountContextOnly, wholeAppRequest, readFamilyContext } from '../family-context';
 import { MfaService } from '../mfa.service';
 import { Injectable, UnauthorizedException, ForbiddenException, Inject, Optional } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
@@ -118,7 +118,8 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       });
     }
 
-    const familyContext = severalFamiliesEnabled(this.config) && request && !accountContextOnly(request)
+    const wholeApp = severalFamiliesEnabled(this.config) && !!request && wholeAppRequest(request, roleRecords.map((r) => r.role));
+    const familyContext = severalFamiliesEnabled(this.config) && request && !accountContextOnly(request) && !wholeApp
       ? await readFamilyContext(this.db, user.id, request, signin.places) : undefined;
 
     if (familyContext) setRequestPlace(familyContext);

@@ -88,6 +88,18 @@ export function accountContextOnly(request: FamilyScopeRequest): boolean {
   return /^(?:\/api(?:\/v1)?)?\/(?:capabilities|auth\/(?:me|logout|logout-all|sessions(?:\/[^/]+\/revoke)?|mfa\/.*)|(?:me|profile)\/(?:export|sessions(?:\/[^/]+)?|delete(?:\/keep)?|delete-challenge)|me\/families)$/.test(path);
 }
 
+/**
+ * The pages about the whole app (members, settings, audit, privacy removals and the like). A Super or Central Admin
+ * who names no family uses them as their account, not as a member of the one family they have a place in.
+ */
+export function wholeAppRequest(request: FamilyScopeRequest, accountRoles: readonly Role[]): boolean {
+  if (!accountRoles.some((role) => role === Role.SUPER_ADMIN || role === Role.CENTRAL_ADMIN)) return false;
+  if ([request.params?.familyId, field(request.query), field(request.body), request.headers?.['x-family-id']].some((v) => v !== undefined)) return false;
+  const path = (typeof request.route?.path === 'string' ? request.route.path : request.originalUrl ?? request.url ?? '')
+    .split('?')[0].replace(/\/$/, '');
+  return /^(?:\/api(?:\/v1)?)?\/(?:admin\/(?:members|settings|relative-invitations|removal-requests|retention|capability-cohorts)|analytics|audit(?!\/(?:attention|dashboard)(?:\/|$))|auth\/roles)(?:\/|$)/.test(path);
+}
+
 export function personalChatSelectors(request: FamilyScopeRequest): [string | null, string | null] {
   const path = (request.originalUrl ?? request.url ?? '').split('?')[0];
   const conversation = path.match(/^(?:\/api(?:\/v1)?)?\/chat\/conversations\/([0-9a-f-]{36})(?:\/|$)/i)?.[1];
