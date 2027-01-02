@@ -3,7 +3,7 @@ import { familiesConnectEnabled } from '../../platform/config/families-connect';
 import { hiddenIds } from '../auth';
 import { inFamilySql } from '../../database/repositories/families';
 import { branchHidden } from '../../database/repositories/branch-wall';
-import { accountsWalledFrom } from '../auth/family-wall';
+import { accountsWalledFrom } from '../auth';
 import { highestRole } from '../auth';
 import { isLivingMinor, MinorFacts } from '../../common/privacy/known-minor';
 import { assertLifeDates, isoDay } from './life-dates';

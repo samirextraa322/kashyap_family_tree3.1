@@ -3,12 +3,10 @@ import { BadRequestException, ForbiddenException, HttpException, Injectable, Not
 import { Role } from '@kashyap/contracts';
 import { DatabaseService } from '../../database/database.service';
 import { GenealogyService } from '../genealogy/genealogy.service';
-import type { ViewerContext } from '../genealogy';
-import { viewerOf } from '../genealogy/viewer-of';
+import { viewerOf, type ViewerContext } from '../genealogy';
 import { AuthenticatedUser } from '../auth';
 import { uuid, allowedFields } from '../../common/validation/request-fields';
-import { member } from '../auth';
-import { hiddenIds } from '../auth/family-wall';
+import { hiddenIds, member } from '../auth';
 import { connectedPeople } from '../../database/repositories/family-door';
 
 type TargetType='PERSON'|'IMMEDIATE_FAMILY'|'BRANCH'|'GENERATION'|'RELATIONSHIP_GROUP';
