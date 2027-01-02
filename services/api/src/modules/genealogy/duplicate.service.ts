@@ -588,7 +588,7 @@ export class DuplicateService {
         });
       }
 
-      if (familySqlScopeEnabled()) {
+      if (selectedFamilySql()) {
         // Hold current place and role rows until the merge commits; authentication is not lasting authority.
         const place=await client.query(`SELECT m.id FROM family_memberships m JOIN user_accounts u ON u.id=m.account_id
           WHERE m.account_id=$1 AND m.family_id=${selectedFamilySql()} AND m.status='ACTIVE'

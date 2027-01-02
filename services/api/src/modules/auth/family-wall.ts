@@ -1,6 +1,7 @@
 import { pureRequestRead, requestOtherFamilies } from '../../database/request-query-budget';
 import { connectedEventSql, connectedPostSql } from '../../database/repositories/connected-content';
 import { familySqlScopeEnabled, requestPlace } from '../../common/family/request-place';
+import { runFamilyJob } from '../../common/family/family-job';
 import { accountContextOnly } from './family-context';
 import { createHmac, randomBytes } from 'crypto';
 import { DatabaseService } from '../../database/database.service';
@@ -248,6 +249,20 @@ function eachString(value: unknown, change: (text: string) => string, depth = 0)
   return value;
 }
 
+/** For a login page, where no family is chosen: what the private branches of each of the account's families hide. */
+async function hiddenInEveryFamily(db: DatabaseService, accountId: string | null, anyPrivate?: boolean): Promise<BranchHidden> {
+  const all: BranchHidden = { persons: [], accounts: [] };
+  if (!accountId || !(anyPrivate ?? (await anyPrivateBranch(db)))) return all;
+  const places = (await db.query<{ family_id: string }>(
+    "SELECT family_id FROM family_memberships WHERE account_id = $1 AND status = 'ACTIVE' ORDER BY family_id", [accountId])).rows;
+  for (const place of places) {
+    const hidden = await runFamilyJob(place.family_id, () => branchHidden(db, accountId, true));
+    all.persons.push(...hidden.persons);
+    all.accounts.push(...hidden.accounts);
+  }
+  return all;
+}
+
 /** Puts the wall around one request. Safe to call again for the same request. `anyPrivate`: see branchHidden. */
 export async function wallRequest(db: DatabaseService, accountId: string | null, request: Request, anyPrivate?: boolean): Promise<void> {
   // R13 performs independent live scope checks; never mask a second owned place.
@@ -293,7 +308,7 @@ export async function wallRequest(db: DatabaseService, accountId: string | null,
   // A login page (sign-out, my data, my account) has no family chosen: there is no branch wall to ask, and asking
   // would refuse the request. The pages about several families check their own family themselves.
   const behind = familySqlScopeEnabled() && !requestPlace() && accountContextOnly(request)
-    ? { persons: [], accounts: [] } : await branchHidden(db, accountId, anyPrivate);
+    ? await hiddenInEveryFamily(db, accountId, anyPrivate) : await branchHidden(db, accountId, anyPrivate);
   const writing = !!request.method && !['GET', 'HEAD', 'OPTIONS'].includes(request.method);
   hidden = [...new Set([...hidden, ...await branchHiddenIds(db, accountId, ids, behind, writing)])];
   const res = request.res;
