@@ -309,6 +309,8 @@ class _DayCardState extends State<_DayCard> {
                 key: ValueKey('day-name-$i'),
                 controller: _name,
                 enabled: enabled,
+                minLines: 1,
+                maxLines: 4,
                 onChanged: (value) {
                   day.rename(value, nepali);
                   widget.onChanged();

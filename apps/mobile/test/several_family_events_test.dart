@@ -897,6 +897,11 @@ void main() {
           request.method == 'POST') {
         return f.answer({'id': 'new-ev-b'});
       }
+      // The form asks what the server can do (DAYS-116); a server with
+      // several families on says so in the same answer.
+      if (request.url.path.endsWith('/capabilities')) {
+        return f.answer({'severalFamilies': true});
+      }
       return f.answer([]);
     });
     await _enableTwo(api);
