@@ -1,9 +1,21 @@
+import { Type } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import * as request from 'supertest';
-import { ImageDerivativesService } from '../src/media/image-derivatives.service';
-import { NotificationDispatcherService } from '../src/modules/notifications/notification-dispatcher.service';
 import { APP_CONFIG, AppConfig } from '../src/platform/config/app-config';
 import { startedFamilies, StartedFamilies, Who } from './helpers/started-families';
+import { ImageDerivativesService } from '../src/media/image-derivatives.service';
+import { TestSmsProviderAdapter } from '../src/modules/auth/sms/test-sms-provider.adapter';
+import { AnalyticsService } from '../src/modules/analytics/analytics.service';
+import { AuditDeliveryService } from '../src/modules/audit/audit-delivery.service';
+import { LinkSampleEscalationPollerService } from '../src/modules/genealogy/link-sample-review.service';
+import { AccountDeletionService } from '../src/modules/profile/account-deletion.service';
+import { LinkExpiryPollerService } from '../src/modules/genealogy/link.service';
+import { RetentionService } from '../src/modules/retention/retention.service';
+import { CommunityReelWorkerService } from '../src/modules/community/community-reel-worker.service';
+import { ProfileService } from '../src/modules/profile/profile.service';
+import { CalendarDeliveryService } from '../src/modules/calendar/calendar-delivery.service';
+import { BirthdayService } from '../src/modules/calendar/birthday.service';
+import { NotificationDispatcherService } from '../src/modules/notifications/notification-dispatcher.service';
 
 /**
  * Switching several families on over data saved with the switch off, then off again. One database, one server,
@@ -42,6 +54,7 @@ describe('Switching several families on and off over saved data', () => {
   };
   const deliver = async () => { for (let i = 0; i < 4; i++) await dispatcher.processOutboxBatch(50); };
 
+  const SYSTEM_PAGES = ['/auth/me', '/admin/members', '/admin/settings', '/admin/relative-invitations', '/audit', '/audit/delivery'];
   /** Every main page a member's phone opens, for the account's own family. */
   const pages = (who: Who, family: Family): string[] => [
     '/auth/me', '/profile/me', '/families/mine', `/families/${family.family}`, '/community/posts', '/calendar/events',
@@ -95,6 +108,12 @@ describe('Switching several families on and off over saved data', () => {
   const snapshotAll = async () => {
     const out: Record<string, Record<string, unknown>> = {};
     for (const [label, who, family] of singles()) out[label] = await snapshot(who, family);
+    // The app owner's own account: a place in a family and the whole app's administration. The portal sends
+    // these with no family chosen.
+    for (const url of SYSTEM_PAGES) {
+      const res = await http(C.who, 'get', url);
+      (out.ownerC ??= {})[url] = { status: res.status, body: url === '/admin/members' ? plain(res.body) : null };
+    }
     out.askingOnly = await accountPages(waiting);
     out.noFamily = await accountPages(alone);
     return out;
@@ -130,6 +149,7 @@ describe('Switching several families on and off over saved data', () => {
     A = await t.start('Anu Zalkul');
     B = await t.start('Bikram Bemrai');
     C = await t.start('Chandra Dorvan');
+    await t.db.query("INSERT INTO user_roles (user_id, role, branch_id) VALUES ($1, 'SUPER_ADMIN', NULL)", [C.who.userId]);
     admin2 = await t.member(A.branch, 'Asmi Zalkul', '1981-01-01');
     member3 = await t.member(A.branch, 'Arun Zalkul', '1982-01-01');
     const elder = await t.person(A.branch, 'Abu Zalkul', '1950-01-01');
@@ -211,7 +231,10 @@ describe('Switching several families on and off over saved data', () => {
 
   it('answers a member of one family the same the moment the switch is on', async () => {
     switchTo(true);
-    expect(differences(before, await snapshotAll())).toEqual([]);
+    // Meant to differ: inside a family the Super Admin holds that family's rights and sees that family's branches
+    // and waiting work. The whole-app pages, above, answer as before.
+    const meant = ['ownerC /profile/me', 'ownerC /genealogy/branches', 'ownerC /audit/attention'];
+    expect(differences(before, await snapshotAll()).filter(d => !meant.includes(d.split('\n')[0]))).toEqual([]);
   }, 120000);
 
   it('sends what was still waiting to be sent when the switch was turned', async () => {
@@ -347,6 +370,33 @@ describe('Switching several families on and off over saved data', () => {
     expect((await t.db.query("SELECT 1 FROM audit_outbox WHERE notification_status='FAILED'")).rows).toEqual([]);
   }, 60000);
 
+  it('runs every timed job with the switch on and a private branch, none of them failing', async () => {
+    const job = <T>(type: Type<T>) => t.f.app.get(type, { strict: false }) as unknown as Record<string, (at?: Date) => Promise<unknown>>;
+    const later = new Date(Date.now() + 40 * 86400000);
+    const calendar = job(CalendarDeliveryService);
+    const birthdays = job(BirthdayService);
+    const failed: string[] = [];
+    const run = async (name: string, work: () => Promise<unknown>) => {
+      try { await work(); } catch (error) { failed.push(`${name}: ${(error as Error).message}`); }
+    };
+    await run('reminders', () => calendar.emitDueReminders(later));
+    await run('event day', () => calendar.emitDueEventDayReminders(later));
+    await run('answers', () => calendar.emitDueRsvpNotices(later));
+    await run('birthdays made', () => birthdays.materializeToday(new Date()));
+    await run('birthdays sent', () => birthdays.emitDue(later));
+    await run('deletions', () => job(AccountDeletionService).runDue(later));
+    await run('link requests', () => job(LinkExpiryPollerService).expireDueRequests());
+    await run('samples', () => job(LinkSampleEscalationPollerService).escalateOverdueSamples());
+    await run('retention', () => job(RetentionService).tick());
+    await run('analytics', () => job(AnalyticsService).purgeExpired());
+    await run('audit', () => job(AuditDeliveryService).tick());
+    await run('reels', () => job(CommunityReelWorkerService).processPending());
+    await run('media', () => job(ProfileService).processMediaDeletionQueue());
+    await deliver();
+    expect(failed).toEqual([]);
+    expect((await t.db.query("SELECT action, entity_type FROM audit_outbox WHERE status = 'FAILED'")).rows).toEqual([]);
+  }, 120000);
+
   it('can be switched off again: everybody still gets in, nothing is gone, and no rights cross', async () => {
     const counts = async () => (await t.db.query(`SELECT
       (SELECT count(*) FROM persons)::int AS persons, (SELECT count(*) FROM family_memberships WHERE status='ACTIVE')::int AS places,
@@ -370,6 +420,20 @@ describe('Switching several families on and off over saved data', () => {
     // A person in two families who was admin only in one gains nothing in the other.
     expect((await http(admin2, 'post', `/families/${B.family}/admins`, { personId: B.who.personId })).status).toBeGreaterThanOrEqual(400);
     expect((await http(admin2, 'get', `/family-code-join/admin/families/${B.family}/requests`)).status).toBeGreaterThanOrEqual(400);
+    // People with two families sign in for real, and what they do by themselves still saves.
+    const sms = t.f.moduleRef.get(TestSmsProviderAdapter, { strict: false });
+    const twice = (await t.db.query(`SELECT u.phone_number FROM user_accounts u WHERE u.deleted_at IS NULL
+      AND (SELECT count(*) FROM family_memberships m WHERE m.account_id = u.id AND m.status = 'ACTIVE' AND m.person_id IS NOT NULL) > 1`)).rows;
+    expect(twice.length).toBeGreaterThan(0);
+    const anonymous = { token: '' };
+    for (const { phone_number: phoneNumber } of twice) {
+      const asked = await ok(anonymous, 'post', '/auth/otp/request', { phoneNumber });
+      const session = await ok(anonymous, 'post', '/auth/otp/verify', { otpSessionId: asked.otpSessionId, code: sms.getLastOtp(phoneNumber) });
+      const signedIn = { token: session.accessToken as string };
+      await ok(signedIn, 'patch', '/profile', { occupation: 'Fictional work' });
+      await ok(signedIn, 'post', '/notifications/read-all', {});
+      await ok(signedIn, 'post', '/community/posts', { title: 'Made up', content: 'Written while switched off', category: 'DISCUSSION', audience: 'EVERYONE', clientPostId: randomUUID() });
+    }
     // What is written while it is off is still there when it is turned on again.
     const groupB = (await ok(B.who, 'post', '/chat/conversations',
       { type: 'GROUP', title: 'Bem cousins', memberPersonIds: [(await t.member(B.branch, 'Bina Bemrai')).personId] })).id;
