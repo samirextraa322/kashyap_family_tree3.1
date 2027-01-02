@@ -290,7 +290,7 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
             child: Semantics(header: true, child: Text(title,
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(color: context.colors.muted)))),
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(color: context.colors.muted)))),
           for (final row in rows) _row(context, row),
         ],
     ];

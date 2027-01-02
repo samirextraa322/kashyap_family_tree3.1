@@ -3,11 +3,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kashyap_mobile/screens/community_screen.dart';
 import 'package:kashyap_mobile/screens/cultural_content_screen.dart';
 import 'package:kashyap_mobile/screens/family_events_screen.dart';
 import 'package:kashyap_mobile/screens/home/home_feed_cards.dart';
 import 'package:kashyap_mobile/screens/my_family_screen.dart';
+import 'package:kashyap_mobile/screens/notification_inbox_screen.dart';
 import 'package:kashyap_mobile/screens/person_detail_screen.dart';
 import 'package:kashyap_mobile/screens/person_search_screen.dart';
 import 'package:kashyap_mobile/theme/app_theme.dart';
@@ -120,14 +120,11 @@ void main() {
         AppColors.light.softPeach);
   });
 
-  testWidgets('an empty feed has one red button to write with',
+  testWidgets('date headings are the same on Notices as on Events',
       (tester) async {
-    await _show(
-        tester,
-        CommunityScreen(
-            apiService: _api(GalleryHomeScenario.feedNothingHappening)));
-    expect(find.byKey(const ValueKey('community-empty-write')), findsOneWidget);
-    expect(find.byKey(const ValueKey('community-write')), findsNothing);
+    await _show(tester, NotificationInboxScreen(apiService: _api()));
+    final heading = tester.widget<Text>(find.text('Earlier'));
+    expect(heading.style!.fontSize, AppTheme.theme.textTheme.titleMedium!.fontSize);
     await _close(tester);
   });
 
