@@ -15,6 +15,7 @@ import { CalendarAudienceService } from '../src/modules/calendar/calendar-audien
 import { KinshipReadPort, LinkService } from '../src/modules/genealogy';
 import { NotificationDispatcherService } from '../src/modules/notifications/notification-dispatcher.service';
 import { assertDatabaseIsolation, createDisposableDatabase, DisposableDatabase } from './helpers/disposable-db';
+import { duringTreeChange } from './helpers/tree-change';
 
 describe('E3-4 Mutual-consent linking commit, duplicate stop & fault injection (hosted integration)', () => {
   let isoDb: DisposableDatabase;
@@ -759,6 +760,24 @@ describe('E3-4 Mutual-consent linking commit, duplicate stop & fault injection (
       )
     ).rows[0];
     expect(edge).toEqual({ parent_id: parent2PersonId, child_id: childPersonId, trust: 'mutual_consent' });
+  });
+
+  it('the second yes holds the tree before the people, so a change of the tree at the same moment makes no circle', async () => {
+    const childId = await makeAccount('+9779844000090', { role: Role.VERIFIED_MEMBER, branchId: branch1Id });
+    const childPerson = await makePerson('Queued Child', { generation: 5, gender: Gender.FEMALE,
+      birthDateAd: '2000-01-01', visibility: PrivacyVisibility.PUBLIC, claimedUserId: childId });
+    const parentId = await makeAccount('+9779844000091', { role: Role.VERIFIED_MEMBER, branchId: branch1Id });
+    await makePerson('Queued Parent', { generation: 4, gender: Gender.FEMALE,
+      birthDateAd: '1975-01-01', visibility: PrivacyVisibility.PUBLIC, claimedUserId: parentId });
+    const parentToken = await tokenFor(parentId), childToken = await tokenFor(childId);
+    const send = (path: string, token: string) => request(app.getHttpServer()).post(path).set('Authorization', `Bearer ${token}`);
+    const asked = await send('/genealogy/link-requests', parentToken)
+      .send({ targetPersonId: childPerson, relation: 'CHILD_OF_ME' }).expect(201);
+    await send(`/genealogy/link-requests/${asked.body.id}/accept`, parentToken).expect(200);
+
+    const done = await duringTreeChange(db, 'SELECT 1 FROM persons WHERE id=$1 FOR UPDATE', [childPerson],
+      async () => send(`/genealogy/link-requests/${asked.body.id}/accept`, childToken));
+    expect([done.status, done.body.status]).toEqual([200, 'committed']);
   });
 
   it('re-runs cycle, parent count < 2, same-sex parent, and age-gap checks inside commit transaction -> needs_review with nothing written', async () => {

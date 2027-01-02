@@ -13,6 +13,7 @@ import { RETENTION_CATEGORIES } from '../src/modules/retention/retention.categor
 import { accountFamiliesSql } from '../src/database/repositories/families';
 import { moveRecordsForMerge } from '../src/database/repositories/person-merge';
 import { RedisService } from '../src/redis/redis.service';
+import { duringTreeChange } from './helpers/tree-change';
 
 const DB_NAME = process.env.TEST_DB_NAME || 'kashyap_test';
 
@@ -534,6 +535,19 @@ describe('CODE-50 family code join + half-approved stage (integration)', () => {
     });
     expect(sibApprove.status).toBe(409);
     expect(sibApprove.body.errorCode).toBe('NO_VERIFIED_PARENT_FOR_SIBLING');
+  });
+
+  it('an admin’s yes that adds somebody holds the tree before the family, so merging at that moment makes no circle', async () => {
+    const { code } = await makeCode(bf.who.Pokowner);
+    const newcomer = await newUnlinkedAccount('QueuedChild');
+    await bf.call(newcomer, 'post', '/family-code-join/preview', { code });
+    const asked = await bf.call(newcomer, 'post', '/family-code-join/requests', {
+      kind: 'ADD_SELF', relativePersonId: bf.p.Pokowner, relationToRelative: 'CHILD', proposedName: 'Queued Fictional', proposedNameLanguage: 'en',
+    });
+    expect(asked.status).toBe(201);
+    const done = await duringTreeChange(bf.db, 'SELECT 1 FROM families WHERE id = $1 FOR UPDATE', [bf.family],
+      () => bf.call(bf.who.Pokowner, 'post', `/family-code-join/admin/requests/${asked.body.id}/decide`, { decision: 'APPROVE' }));
+    expect(done.status).toBe(200);
   });
 
   it('DECLINE revokes open sessions/push tokens at once and leaves nothing in tree', async () => {

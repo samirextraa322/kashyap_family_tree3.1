@@ -17,6 +17,7 @@ import { NotificationDispatcherService } from '../src/modules/notifications/noti
 import { NotificationInboxService } from '../src/modules/notifications/notification-inbox.service';
 import { ProfileService } from '../src/modules/profile/profile.service';
 import { assertDatabaseIsolation, createDisposableDatabase, DisposableDatabase } from './helpers/disposable-db';
+import { duringTreeChange } from './helpers/tree-change';
 
 type Account = AuthenticatedUser & { token: string; email: string };
 const KIND = { status: 404, response: { errorCode: 'RELATIVE_INVITE_UNAVAILABLE' } };
@@ -84,6 +85,15 @@ describe('INVITE-LINK: a relative invites, a link asks, only the inviter lets in
   });
   afterEach(() => { process.env.RELATIVE_INVITES_ENABLED = 'true'; });
   afterAll(async () => { delete process.env.RELATIVE_INVITES_ENABLED; if (app) await app.close(); if (isolated) await isolated.drop(); });
+
+  it('the yes holds the tree before any row, so a change of the tree at the same moment makes no circle', async () => {
+    const { hari, sitaPerson } = await family();
+    const issued = await service.issue(hari, { personId: sitaPerson });
+    const sita = await account({ name: 'Sita Newcomer' });
+    await service.answer(sita, { token: tokenOf(issued), isMe: true });
+    expect(await duringTreeChange(db, 'SELECT 1 FROM persons WHERE id=$1 FOR UPDATE', [sitaPerson],
+      () => service.confirm(hari, issued.id, { isThem: true }))).toEqual({ status: 'JOINED' });
+  });
 
   it('goes from link to question to yes: only the yes joins, with member access and nothing more', async () => {
     const { hari, sitaPerson } = await family();

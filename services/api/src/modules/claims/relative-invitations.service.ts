@@ -262,6 +262,9 @@ export class RelativeInvitationsService {
     const isThem = (body as { isThem?: unknown }).isThem;
     if (typeof isThem !== 'boolean') throw new BadRequestException('Choose yes or no');
     const outcome = await identityTransaction(this.db, async (tx) => {
+      // The tree before any row, as every change of the tree takes them. It also keeps the right to invite
+      // from being lost between the check and the join.
+      if (isThem) await this.graph.acquireGraphMutationLock(tx);
       const row = await this.lockOwn(tx, id, actor.id);
       if (row.status === (isThem ? 'JOINED' : 'DECLINED')) return { status: row.status as 'JOINED' | 'DECLINED', joined: null };
       if (row.status !== 'WAITING' || expired(row) || !row.opened_by) throw conflict('RELATIVE_INVITE_CLOSED', 'This invitation is already finished');
@@ -272,8 +275,6 @@ export class RelativeInvitationsService {
       }
 
       const { user, person } = await lockAccountAndPerson(tx, row.opened_by, row.target_person_id);
-      // Family links change under this lock, so the right to invite cannot be lost between the check and the join.
-      await this.graph.acquireGraphMutationLock(tx);
       const { inviterPersonId } = await this.assertMayInvite(tx, actor.id, row.target_person_id);
       if (inviterPersonId !== row.inviter_person_id) throw notYourRelative();
       if (!user?.is_active || user.is_suspended || user.deleted_at || !(await this.verified(tx, user.id))) {

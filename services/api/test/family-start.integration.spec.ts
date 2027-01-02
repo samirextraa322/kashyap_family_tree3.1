@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import { startedFamilies, StartedFamilies } from './helpers/started-families';
+import { duringTreeChange } from './helpers/tree-change';
 
 /** Starting a family: who may, what is made, twice, limits, switch off. Every name is made up. */
 describe('Starting a family', () => {
@@ -124,6 +125,15 @@ describe('Starting a family', () => {
       const res = await t.must(who, 'post', '/change-requests/family-sending', body);
       expect(res.people).toEqual([expect.objectContaining({ key: 'f-1', status: 'SENT', added: true })]);
     }
+  });
+
+  it('a founder’s sending and a single addition at once take the tree and the member in one order', async () => {
+    const { who } = await t.start('Queued Madeup');
+    const body = { sendingId: randomUUID(), people: [{ key: 'f-1', relation: 'PARENT', primaryNameEnglish: 'Queued Father', livingStatus: 'LIVING', gender: 'MALE' }] };
+    // What a single addition by the same member does: the tree, then the member's own lock.
+    const res = await duringTreeChange(t.db, "SELECT pg_advisory_xact_lock(hashtext('family-add:' || $1))", [who.userId],
+      () => t.must(who, 'post', '/change-requests/family-sending', body));
+    expect(res.people).toEqual([expect.objectContaining({ key: 'f-1', status: 'SENT', added: true })]);
   });
 
   it('an ordinary member of the first family still waits', async () => {

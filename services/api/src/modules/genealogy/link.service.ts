@@ -1317,6 +1317,9 @@ export class LinkService {
     const payloadHash = hashPayload({ action: 'accept', requestId });
 
     const { dto, committedChildAccountId } = await this.transaction(async (tx) => {
+      // The second yes changes the tree, and the tree is held before any row. Which yes this is shows only
+      // under the row lock, so both take it.
+      await this.linkRepo.acquireGraphMutationLock(tx);
       const replay = await this.checkIdempotencyReplay<LinkRequestDto>(tx, actor.id, route, idempotencyKey, payloadHash);
       if (replay) {
         return { dto: await this.hydrateChildName(tx, replay), committedChildAccountId: null as string | null };
@@ -1456,6 +1459,7 @@ export class LinkService {
       return this.mapDto(result.row, result.row.proposer_account_id, result.childName);
     }
     const { dto, committedChildAccountId } = await this.transaction(async (tx) => {
+      await this.linkRepo.acquireGraphMutationLock(tx);
       const result = await this.commitInTransaction(tx, requestId, options?.acceptorId ?? null, now);
       return {
         dto: this.mapDto(result.row, result.row.proposer_account_id, result.childName),

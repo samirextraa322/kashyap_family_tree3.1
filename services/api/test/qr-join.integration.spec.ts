@@ -28,6 +28,7 @@ import { NewcomersService } from '../src/modules/newcomers/newcomers.service';
 import { laterThrough } from '../src/database/repositories/later-joins';
 import { qrJoinEnabled } from '../src/platform/config/qr-join';
 import { assertDatabaseIsolation, createDisposableDatabase, DisposableDatabase } from './helpers/disposable-db';
+import { duringTreeChange } from './helpers/tree-change';
 
 type Account = AuthenticatedUser & { token: string; email: string };
 const GONE = { status: 404, response: { errorCode: 'QR_CODE_UNAVAILABLE' } };
@@ -120,6 +121,31 @@ describe('QR-JOIN: a relative shows a code, both phones show one number, and the
   }, 60000);
   afterEach(() => { process.env.RELATIVE_INVITES_ENABLED = 'true'; delete process.env.QR_JOIN_ENABLED; });
   afterAll(async () => { delete process.env.RELATIVE_INVITES_ENABLED; if (app) await app.close(); if (isolated) await isolated.drop(); });
+
+  // What a merge of two records does to a code, and what a change of the tree does to the person.
+  const CODE_ROW = 'UPDATE qr_join_codes SET status=status WHERE id=$1';
+
+  it('asking with a code holds the tree before the code, so a change of the tree makes no circle', async () => {
+    const { sita, hari } = await family();
+    const code = await show(sita, hari);
+    await expect(duringTreeChange(db, CODE_ROW, [code.id], () => ask(code.token))).resolves.toHaveProperty('requestToken');
+  });
+
+  it('the inviter’s yes holds the tree before the code', async () => {
+    const { sita, hari } = await family();
+    const code = await show(sita, hari);
+    await ask(code.token);
+    await expect(duringTreeChange(db, CODE_ROW, [code.id], () => yes(sita, code.id))).resolves.toMatchObject({ status: 'MATCHED' });
+  });
+
+  it('the join holds the tree before the person', async () => {
+    const { sita, hari } = await family();
+    const code = await show(sita, hari);
+    const { requestToken } = await ask(code.token);
+    await yes(sita, code.id);
+    await expect(duringTreeChange(db, 'SELECT 1 FROM persons WHERE id=$1 FOR UPDATE', [hari],
+      () => service.finish({ requestToken }, FROM))).resolves.toMatchObject({ status: 'JOINED' });
+  });
 
   it('signs a signed-out phone in as that person, with a member account like an invited one and no email or phone', async () => {
     const { sita, hari } = await family();

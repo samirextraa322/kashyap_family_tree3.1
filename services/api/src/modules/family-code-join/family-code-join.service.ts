@@ -1139,6 +1139,8 @@ export class FamilyCodeJoinService {
     const reason = cleanOptionalText(input.reason, FCJOIN_REASON_MAX_LENGTH, 'REASON_TOO_LONG');
 
     await identityTransaction(this.db, async (tx) => {
+      // A yes may add to the tree, so the tree is held before any row, as every change of it does.
+      if (input.decision !== 'DECLINE') await this.links.acquireGraphMutationLock(tx);
       await assertAccountActive(tx, actor.id, true);
       const family = (await tx.query<{ family_id: string }>('SELECT family_id FROM family_code_join_requests WHERE id = $1', [requestId])).rows[0];
       if (!family) throw requestNotFound();

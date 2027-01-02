@@ -8,6 +8,7 @@ import { AloneDecisionsService } from '../src/modules/claims/alone-decisions.ser
 import { DuplicateService } from '../src/modules/genealogy/duplicate.service';
 import { additionReviewers } from '../src/database/repositories/addition-reviewers';
 import { familyFixture, FamilyFixture, Member } from './helpers/family-fixture';
+import { duringTreeChange } from './helpers/tree-change';
 
 // PARENTS-92: a child added with both parents (real PostgreSQL). Made-up people only.
 describe('PARENTS-92: a child with both parents', () => {
@@ -53,6 +54,16 @@ describe('PARENTS-92: a child with both parents', () => {
     'SELECT p.id FROM persons p JOIN person_names n ON n.person_id = p.id WHERE n.full_name = $1', [name])).rows.map((r) => r.id);
   const status = async (id: string) =>
     (await f.db.query('SELECT status FROM genealogy_change_requests WHERE id = $1', [id])).rows[0].status;
+
+  it('a corrected request sent again holds the tree before the request, as reviewing does', async () => {
+    const { me, spouse, tag } = await couple();
+    const request = await submit(me, me.personId, newChild(`Again${tag} Test`, spouse));
+    await cr.requestCorrection(request.id, await admin(), 'Fictional: please check the date');
+    // What a review of the same request does: the tree, then the request's row.
+    await expect(duringTreeChange(f.db, 'SELECT 1 FROM genealogy_change_requests WHERE id=$1 FOR UPDATE', [request.id],
+      () => cr.resubmit(request.id, me.userId, { proposedChanges: newChild(`Again${tag} Test`, spouse) } as never)))
+      .resolves.toMatchObject({ status: 'PENDING' });
+  });
 
   it('adds both links on approval, and one link for an app without the field', async () => {
     const { me, spouse, tag } = await couple();

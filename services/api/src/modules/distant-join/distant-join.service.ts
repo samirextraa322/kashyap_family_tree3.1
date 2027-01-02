@@ -479,6 +479,8 @@ export class DistantJoinService {
     const moveToUnplaced = input.moveToUnplaced === true;
 
     return identityTransaction(this.db, async (tx) => {
+      // The tree before the request and the family's admins: a change of the tree may need both.
+      await this.graph.acquireGraphMutationLock(tx);
       const row = (await tx.query<DistantJoinRow>(
         'SELECT * FROM distant_relative_joins WHERE id = $1 FOR UPDATE',
         [id],
@@ -805,6 +807,8 @@ export class DistantJoinService {
     const steps = normalizePathSteps(input.steps, true);
 
     return identityTransaction(this.db, async (tx) => {
+      // Placing somebody may change the tree at once: the tree is then held before any row.
+      if (forcedUnplacedId) await this.graph.acquireGraphMutationLock(tx);
       const inviter = await this.requireLinkedAdultMember(tx, actor.id);
       const behind = await branchHidden(tx, actor.id);
       await this.assertPathPeopleVisible(tx, actor.id, inviter.familyId, steps, behind.persons);
@@ -830,7 +834,6 @@ export class DistantJoinService {
         )).rows[0];
         if (waiting?.family_id !== inviter.familyId) throw new NotFoundException('Unplaced member not found');
         await holdFamilyAdmins(tx, inviter.familyId);
-        await this.graph.acquireGraphMutationLock(tx);
       }
       // A brother or sister is a child of the parent, never a child of the person named before.
       if (missingSteps.some(({ step }) => step.relation === 'SELF')) {
@@ -1695,15 +1698,15 @@ export class DistantJoinService {
     const personId = uuid((body as { personId?: unknown }).personId, 'personId').toLowerCase();
 
     return identityTransaction(this.db, async (tx) => {
+      // The tree first, then the rows: the order in which a change of the tree takes them.
+      await this.graph.acquireGraphMutationLock(tx);
       const row = (await tx.query<UnplacedRow>(
         'SELECT * FROM unplaced_memberships WHERE id = $1 FOR UPDATE',
         [id],
       )).rows[0];
       if (!row) throw new NotFoundException('Unplaced member not found');
       await this.assertCanAdminUnplaced(tx, actor, row);
-      // Admins first, then the tree: the order in which whoever decides alone takes them.
       await holdFamilyAdmins(tx, row.family_id);
-      await this.graph.acquireGraphMutationLock(tx);
       if (row.status !== 'WAITING' && row.status !== 'MIT_FRIEND') {
         throw new ConflictException({
           errorCode: 'UNPLACED_ALREADY_HANDLED',

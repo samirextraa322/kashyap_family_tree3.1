@@ -155,6 +155,8 @@ export class QrJoinService {
     const { matches, matchNumber } = body as { matches?: unknown; matchNumber?: unknown };
     if (typeof matches !== 'boolean' || typeof matchNumber !== 'string') throw new BadRequestException('Say whether the numbers match');
     const row = await identityTransaction(this.db, async (tx) => {
+      // The tree before any row, as every change of the tree takes them.
+      if (matches) await this.graph.acquireGraphMutationLock(tx);
       const seen = await this.own(tx, id, actor.id, true);
       if (seen.status !== 'WAITING' || seen.expired) return seen;
       if (seen.match_number !== matchNumber) throw conflict('QR_JOIN_CHANGED', 'The number has changed. Look at both phones again.');
@@ -227,7 +229,7 @@ export class QrJoinService {
   /** "Yes, this is me" on a signed-out phone. It only asks: no account, no sign-in. The first phone to ask is the only one. */
   async ask(body: unknown): Promise<QrJoinRequestDto> {
     const token = this.token(body, ['token', 'ofAge']);
-    return identityTransaction(this.db, async (tx) => this.waitFor(tx, await this.lockCode(tx, token), (body as { ofAge?: unknown }).ofAge === true, null));
+    return identityTransaction(this.db, async (tx) => this.waitFor(tx, await this.lockOpenCode(tx, token), (body as { ofAge?: unknown }).ofAge === true, null));
   }
 
   /** The same from somebody already signed in without a place. */
@@ -236,7 +238,7 @@ export class QrJoinService {
     return identityTransaction(this.db, async (tx) => {
       await this.assertOwnAccountMayJoin(tx, actor);
       assertAccountCanJoin((await tx.query<JoiningAccount>('SELECT * FROM user_accounts WHERE id = $1', [actor.id])).rows[0]);
-      return this.waitFor(tx, await this.lockCode(tx, token), (body as { ofAge?: unknown }).ofAge === true, actor.id);
+      return this.waitFor(tx, await this.lockOpenCode(tx, token), (body as { ofAge?: unknown }).ofAge === true, actor.id);
     });
   }
 
@@ -261,7 +263,7 @@ export class QrJoinService {
     const token = this.token(body, ['requestToken', 'deviceInfo'], 'requestToken');
     const device = this.device((body as { deviceInfo?: unknown }).deviceInfo);
     const outcome = await identityTransaction(this.db, async (tx) => {
-      const row = await this.asked(tx, token, null);
+      const row = await this.askedBeforeJoin(tx, token, null);
       if (row.status === 'WAITING') return { left: row.seconds_left };
       const person = await this.neutral(async () => {
         const found = await this.lockPerson(tx, row.target_person_id);
@@ -290,7 +292,7 @@ export class QrJoinService {
   async finishAsMember(actor: AuthenticatedUser, body: unknown): Promise<QrJoinFinishDto> {
     const token = this.token(body, ['requestToken'], 'requestToken');
     const left = await identityTransaction(this.db, async (tx) => {
-      const row = await this.asked(tx, token, actor.id);
+      const row = await this.askedBeforeJoin(tx, token, actor.id);
       if (row.status === 'WAITING') return row.seconds_left;
       const { user, person } = await this.neutral(async () => {
         const found = await lockAccountAndPerson(tx, actor.id, row.target_person_id);
@@ -342,6 +344,18 @@ export class QrJoinService {
     return row;
   }
 
+  /**
+   * The request of a phone that may now be joined, with the tree held before any row. Only once the inviter has
+   * said yes: the waiting phone asks again and again, and must not hold the tree each time.
+   */
+  private async askedBeforeJoin(tx: PoolClient, requestToken: string, accountId: string | null): Promise<CodeRow> {
+    const matched = (await tx.query("SELECT 1 FROM qr_join_codes WHERE request_hash = $1 AND status = 'MATCHED'", [hash(requestToken)])).rows.length > 0;
+    if (matched) await this.graph.acquireGraphMutationLock(tx);
+    const row = await this.asked(tx, requestToken, accountId);
+    // The yes came between the two looks: the phone hears it the next time it asks.
+    return row.status === 'MATCHED' && !matched ? { ...row, status: 'WAITING' } : row;
+  }
+
   private async join(tx: PoolClient, row: CodeRow, accountId: string, person: JoiningPerson, newAccount: boolean): Promise<void> {
     const claimId = await this.invitations.joinInvited(tx, accountId, person, row.inviter_user_id, 'Scanned a QR code beside a close relative, who checked the number');
     await tx.query(
@@ -387,6 +401,13 @@ export class QrJoinService {
     const row = (await tx.query<CodeRow>(`${CODE} WHERE token_hash = $1 FOR UPDATE`, [hash(token)])).rows[0];
     if (!row || row.status !== 'OPEN' || row.expired) throw unavailable();
     return row;
+  }
+
+  /** The same, to ask with it: the tree first. A code that is no longer open never holds the tree. */
+  private async lockOpenCode(tx: PoolClient, token: string): Promise<CodeRow> {
+    const open = await tx.query("SELECT 1 FROM qr_join_codes WHERE token_hash = $1 AND status = 'OPEN'", [hash(token)]);
+    if (open.rows.length) await this.graph.acquireGraphMutationLock(tx);
+    return this.lockCode(tx, token);
   }
 
   /** An open code whose inviter may still invite this person. */

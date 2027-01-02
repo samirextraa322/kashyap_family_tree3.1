@@ -5,6 +5,7 @@ import { Role } from '@kashyap/contracts';
 import { syncFamilyAdminRoles, startMembership } from '../src/database/repositories/families';
 import { branchFamily, BranchFamily, Who } from './helpers/branch-family';
 import { readSurface } from './helpers/read-surface';
+import { duringTreeChange } from './helpers/tree-change';
 
 const UNKNOWN = '00000000-0000-4000-8000-0000000000ff';
 
@@ -441,6 +442,48 @@ describe('SOLO-50: a single admin decides alone', () => {
       const second = await f.member('Secondadmin', 'ADMIN');
       expect((await undo(second, decision.id)).status).toBe(201);
       expect((await account(c.who)).person_id).toBeNull();
+    });
+  });
+
+  // Rows a change of the tree takes after the tree: the family's (merging two records) and a request it moves.
+  describe('beside a change of the tree', () => {
+    const FAMILY_ROW = 'SELECT 1 FROM families WHERE id = $1 FOR UPDATE';
+
+    it('placing an existing person makes no circle', async () => {
+      const f = await soloFamily();
+      const w = await f.waiting();
+      const done = await duringTreeChange(t.db, FAMILY_ROW, [f.family], () => place(f.owner, w.id, f.spot));
+      expect([done.status, done.body.status]).toEqual([200, 'JOINED']);
+    });
+
+    it('placing with relatives makes no circle', async () => {
+      const f = await soloFamily();
+      const w = await f.waiting();
+      const done = await duringTreeChange(t.db, FAMILY_ROW, [f.family], () => path(f.owner, w.id, f.owner.personId));
+      expect(done.status).toBeLessThan(300);
+    });
+
+    const distant = async () => {
+      const f = await soloFamily();
+      const issued = await t.must(f.owner, 'post', '/distant-join/invites', { targetPersonId: f.spot });
+      const who = await newAccount('Queued Madeup');
+      const accepted = await t.must(who, 'post', '/distant-join/invites/accept', { token: issued.token });
+      const answer = () => t.call(f.owner, 'post', `/distant-join/second-yes/${accepted.id}/answer`, { decision: 'YES' });
+      return { ...f, request: accepted.id as string, answer };
+    };
+
+    it('the second yes makes no circle', async () => {
+      const f = await distant();
+      const yes = await duringTreeChange(t.db, 'UPDATE distant_relative_joins SET status = status WHERE id = $1', [f.request], f.answer);
+      expect(yes.status).toBe(200);
+    });
+
+    it('taking a decision back makes no circle', async () => {
+      const f = await distant();
+      expect((await f.answer()).status).toBe(200);
+      const [decision] = await decisions(f.family);
+      const back = await duringTreeChange(t.db, FAMILY_ROW, [f.family], () => undo(f.owner, decision.id));
+      expect(back.status).toBe(201);
     });
   });
 

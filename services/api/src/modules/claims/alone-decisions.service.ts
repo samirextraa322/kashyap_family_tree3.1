@@ -92,8 +92,9 @@ export class AloneDecisionsService {
     return this.db.transaction(async (client) => {
       const seen = (await client.query<DecisionRow>('SELECT * FROM sole_admin_decisions WHERE id = $1', [id])).rows[0];
       if (!seen) throw missing();
-      await holdFamilyAdmins(client, seen.family_id);
+      // The tree before the family's row: merging two records takes them in this order.
       await client.query("SELECT pg_advisory_xact_lock(hashtext('kashyap_lineage_graph'))");
+      await holdFamilyAdmins(client, seen.family_id);
       const claim = (await client.query('SELECT * FROM profile_claims WHERE id = $1 FOR UPDATE', [seen.claim_id])).rows[0];
       const row = (await client.query<DecisionRow & { open: boolean }>(
         `SELECT *, (${OPEN}) AS open FROM sole_admin_decisions WHERE id = $1 FOR UPDATE`, [id])).rows[0];
