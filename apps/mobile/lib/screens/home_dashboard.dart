@@ -181,7 +181,13 @@ class _HomeDashboardState extends State<HomeDashboard>
   JoinProgress? _join;
   late final HomeFeedController _feed;
   late final HomePreloader _preloader;
-  final ScrollController _scrollController = ScrollController();
+  late final ScrollController _scrollController;
+
+  /// Set when this Home opened with what the last one showed.
+  bool _remembered = false;
+  late final int _memoryEpoch;
+  String get _memoryKey => 'home:${widget.api.familyPlaces.chosenFamilyId}';
+  double _offset = 0;
   final _away = AwayTime();
   // While the opening curtain plays, build Home section by section over a few
   // frames so no single build/layout stalls the animation:
@@ -208,6 +214,14 @@ class _HomeDashboardState extends State<HomeDashboard>
     super.initState();
     _session = widget.api.pushSessionGeneration;
     _preloader = HomePreloader.of(widget.api);
+    _memoryEpoch = widget.api.pageMemory.epoch;
+    final memory = widget.api.authToken == null
+        ? null
+        : widget.api.pageMemory.read<_HomeMemory>(_memoryKey);
+    _scrollController =
+        ScrollController(initialScrollOffset: memory?.offset ?? 0)
+          ..addListener(() => _offset = _scrollController.offset);
+    _offset = memory?.offset ?? 0;
     _feed = HomeFeedController(
       api: widget.api,
       elderQuestionSource: widget.elderQuestionSource ??
@@ -220,6 +234,7 @@ class _HomeDashboardState extends State<HomeDashboard>
       isScrolledDown: () =>
           _scrollController.hasClients && _scrollController.offset > 80,
     )..addListener(_onFeedChanged);
+    if (memory != null) _restore(memory);
     _preloader.canApplyResults.addListener(_onCanApplyChanged);
     widget.api.sessionChanges.addListener(_sessionChanged);
     WidgetsBinding.instance.addObserver(this);
@@ -231,6 +246,68 @@ class _HomeDashboardState extends State<HomeDashboard>
       // Messages still waiting go out from any screen, not only from a chat.
       widget.api.chatOutbox.start();
     }
+  }
+
+  void _restore(_HomeMemory memory) {
+    _remembered = true;
+    _profile = memory.profile;
+    _profileAt = memory.profileAt;
+    _dates = memory.dates;
+    _datesAt = memory.datesAt;
+    _family = memory.family;
+    _roles = memory.roles;
+    _myPhoto = memory.myPhoto;
+    _familyKnown = memory.familyKnown;
+    _hasParent = memory.hasParent;
+    _activeFamily = memory.activeFamily;
+    _reviewItems = memory.reviewItems;
+    _codeJoinCount = memory.codeJoins;
+    _reportedCount = memory.reported;
+    _distantReviewCount = memory.distant;
+    _reviewFamilyId = memory.reviewFamilyId;
+    _remembrances = memory.remembrances;
+    _feed.restore(memory.feed);
+    final id = memory.profile['personId'] as String;
+    // The page around Home is still being built.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_current) widget.onMyPersonId?.call(id);
+    });
+  }
+
+  /// Only a linked member's page is kept, and only for this session.
+  void _rememberPage() {
+    final profile = _profile;
+    if (!_current ||
+        profile == null ||
+        _severalHome == true ||
+        _profileStale ||
+        _datesStale ||
+        _profileFailed ||
+        !HomePreloader.isLinkedProfile(profile)) {
+      return;
+    }
+    widget.api.pageMemory.keep(
+        _memoryKey,
+        _HomeMemory(
+            offset: _offset,
+            profile: profile,
+            profileAt: _profileAt,
+            dates: _dates,
+            datesAt: _datesAt,
+            family: _family,
+            roles: _roles,
+            myPhoto: _myPhoto,
+            familyKnown: _familyKnown,
+            hasParent: _hasParent,
+            activeFamily: _activeFamily,
+            reviewItems: _reviewItems,
+            codeJoins: _codeJoinCount,
+            reported: _reportedCount,
+            distant: _distantReviewCount,
+            reviewFamilyId: _reviewFamilyId,
+            remembrances: _remembrances,
+            feed: _feed.remember()),
+        _memoryEpoch);
   }
 
   Future<void> _startHome() async {
@@ -252,9 +329,9 @@ class _HomeDashboardState extends State<HomeDashboard>
     final first = _preloader.takeFirstView();
     _loadProfile(initial: first);
     _loadDates(initial: first);
-    _feed.loadLinkRequests(usePreloader: first);
+    _feed.loadLinkRequests(usePreloader: first, quiet: _remembered);
     _feed.loadInvitations(usePreloader: first);
-    _feed.loadNewlyJoined(usePreloader: first);
+    _feed.loadNewlyJoined(usePreloader: first, quiet: _remembered);
   }
 
   void _onCanApplyChanged() {
@@ -352,6 +429,7 @@ class _HomeDashboardState extends State<HomeDashboard>
 
   @override
   void dispose() {
+    _rememberPage();
     _feed.removeListener(_onFeedChanged);
     _feed.dispose();
     _scrollController.dispose();
@@ -399,6 +477,12 @@ class _HomeDashboardState extends State<HomeDashboard>
       _loadDates();
       _askForStory();
       _feed.loadInvitations();
+      // What waits for this member's yes is never left as it was.
+      _feed.loadLinkRequests(quiet: true);
+      final family = _activeFamily;
+      if (family != null && _isFamilyAdmin(family)) {
+        unawaited(_loadReviewCount(family.id));
+      }
       // The relative may have said yes meanwhile.
       if (_join?.status == 'WAITING') _loadProfile();
       _reloadFamily();
@@ -437,7 +521,6 @@ class _HomeDashboardState extends State<HomeDashboard>
 
   /// Posts, relatives' requests and who joined, without moving the page.
   void _refreshNews() {
-    _feed.loadLinkRequests(quiet: true);
     _feed.loadNewlyJoined(quiet: true);
     final id = _profile?['personId'];
     if (id is String && id.isNotEmpty) {
@@ -577,6 +660,15 @@ class _HomeDashboardState extends State<HomeDashboard>
           : _preloader.myProfile(refresh: true))
         ..ignore();
       if (_profile == null) await _showSavedProfile();
+      // A remembered page knows whose it is: nothing waits for the profile.
+      final knownId =
+          !initial && _remembered ? (_profile?['personId'] as String?) : null;
+      Future<PersonDetail>? early;
+      if (knownId != null) {
+        early = _preloader.person(knownId, refresh: true)..ignore();
+        unawaited(_loadSoloFamily());
+        _feed.loadFeed(linked: true, myPersonId: knownId, quiet: true);
+      }
       final profile = await asked;
       if (initial) await _preloader.waitUntilCanApply();
       if (!_current) return;
@@ -586,15 +678,19 @@ class _HomeDashboardState extends State<HomeDashboard>
       if (id is String && id.isNotEmpty) {
         setState(() => _claimStatus = null);
         // Feed, families, and person details all load in parallel.
-        _loadSoloFamily(initial: initial);
-        _feed.loadFeed(
-          linked: true,
-          myPersonId: id,
-          usePreloader: initial,
-        );
-        final me = await (initial
-            ? _preloader.person(id)
-            : _preloader.person(id, refresh: true));
+        if (id != knownId) {
+          _loadSoloFamily(initial: initial);
+          _feed.loadFeed(
+            linked: true,
+            myPersonId: id,
+            usePreloader: initial,
+          );
+        }
+        final me = await (id == knownId
+            ? early!
+            : initial
+                ? _preloader.person(id)
+                : _preloader.person(id, refresh: true));
         if (initial) await _preloader.waitUntilCanApply();
         if (!_current) return;
         setState(() {
@@ -2304,4 +2400,41 @@ class _HomeDashboardState extends State<HomeDashboard>
                         ])),
               ])));
   }
+}
+
+/// What Home showed when it was left, held in memory for the session.
+class _HomeMemory {
+  const _HomeMemory(
+      {required this.offset,
+      required this.profile,
+      required this.profileAt,
+      required this.dates,
+      required this.datesAt,
+      required this.family,
+      required this.roles,
+      required this.myPhoto,
+      required this.familyKnown,
+      required this.hasParent,
+      required this.activeFamily,
+      required this.reviewItems,
+      required this.codeJoins,
+      required this.reported,
+      required this.distant,
+      required this.reviewFamilyId,
+      required this.remembrances,
+      required this.feed});
+  final double offset;
+  final Map<String, dynamic> profile;
+  final DateTime? profileAt, datesAt;
+  final FamilyDatesLoadResult? dates;
+  final List<PersonSummary> family;
+  final Map<String, RelationToMe> roles;
+  final String? myPhoto, reviewFamilyId;
+  final bool familyKnown;
+  final bool? hasParent;
+  final Family? activeFamily;
+  final List<ReviewItem> reviewItems;
+  final int codeJoins, reported, distant;
+  final List<ShraddhaDay> remembrances;
+  final Object feed;
 }

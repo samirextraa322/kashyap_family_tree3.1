@@ -25,6 +25,7 @@ import 'sign_in_draft.dart';
 import 'qr_join.dart';
 import 'temp_sweep.dart';
 import 'server_wait.dart';
+import 'page_memory.dart';
 
 class ApiRequestException implements Exception {
   const ApiRequestException(this.statusCode, this.message,
@@ -178,6 +179,8 @@ class GenealogyApiService {
 
   void _familyChanged() {
     if (_disposed) return;
+    pageMemory.forget();
+    _asking.clear();
     for (final data in _phoneData.values) {
       if (data.familyId != null && (familyPlaces.ended(data.familyId!) || familyPlaces.invalidatedFamilyIds.contains(data.familyId))) {
         data.chat.stop();
@@ -287,9 +290,17 @@ class GenealogyApiService {
     if (!isUsableApiEndpoint(baseUrl)) {
       throw const FormatException('Mobile API endpoint unavailable');
     }
+    // Read messages: a count asked for before now is already old.
+    chatReads.addListener(_asking.clear);
   }
 
   final DateTime Function() _now;
+  late final PageMemory pageMemory = PageMemory(now: _now);
+
+  /// Questions on their way to the server, by everything that shapes the
+  /// answer. A second one asked at the same moment shares the first.
+  final _asking = <String, (DateTime, Future<http.Response>)>{};
+  static const _sameMoment = Duration(milliseconds: 500);
   final serverWait = ServerWait();
   DateTime? _lastAnswer;
   Duration get _patience {
@@ -315,6 +326,8 @@ class GenealogyApiService {
     _pendingProfileClaim = null;
     _pendingDispute = null;
     _clearCapabilities();
+    pageMemory.forget();
+    _asking.clear();
     final generation = ++_sessionGeneration;
     if (!_disposed) { _sessionChanges.value = generation; }
     return generation;
@@ -628,6 +641,8 @@ class GenealogyApiService {
   /// Clears every locally cached copy of family content (last seen, photos,
   /// RSVPs, queued chat messages, and temporary files) without signing out.
   Future<void> clearLocalFamilyData() async {
+    pageMemory.forget();
+    _asking.clear();
     if (!_disposed) {
       _localDataCleared.value++;
     }
@@ -718,7 +733,65 @@ class GenealogyApiService {
     }
   }
 
-  Future<http.Response> _send(String method, Uri uri, {String? body, bool authenticated = true, String? boundAccountId, int? boundSessionGeneration, Map<String, String>? headers, List<int>? bytes, bool offUiThread = false,
+  Future<http.Response> _send(String method, Uri uri,
+      {String? body,
+      bool authenticated = true,
+      String? boundAccountId,
+      int? boundSessionGeneration,
+      Map<String, String>? headers,
+      List<int>? bytes,
+      bool offUiThread = false,
+      String? familyId,
+      bool accountWide = false}) {
+    Future<http.Response> ask() => _sendNow(method, uri,
+        body: body,
+        authenticated: authenticated,
+        boundAccountId: boundAccountId,
+        boundSessionGeneration: boundSessionGeneration,
+        headers: headers,
+        bytes: bytes,
+        offUiThread: offUiThread,
+        familyId: familyId,
+        accountWide: accountWide);
+    if (method != 'GET') {
+      // A change: what was asked before it may answer with the old state, and
+      // so may what pages remember. Asking how people are related changes
+      // nothing.
+      if (!uri.path.endsWith('/genealogy/relations')) {
+        _asking.clear();
+        pageMemory.changed();
+      }
+      return ask();
+    }
+    // A page that may leave keeps its own request; so does anything unusual.
+    if (!authenticated ||
+        body != null ||
+        headers != null ||
+        bytes != null ||
+        boundSessionGeneration != null ||
+        Zone.current[_requestLifetime] != null ||
+        (boundAccountId != null && boundAccountId != chatAccountId)) {
+      return ask();
+    }
+    final binding = Zone.current[_familyZone] as _FamilyBinding?;
+    final key = '$_sessionGeneration|${binding == null ? 'page' : binding.accountWide ? 'account' : 'family'}'
+        '|${familyId ?? (binding == null ? familyPlaces.chosenFamilyId : binding.familyId)}'
+        '|${familyPlaces.epoch}|$accountWide|$uri';
+    final waiting = _asking[key];
+    if (waiting != null && _now().difference(waiting.$1).abs() < _sameMoment) {
+      return waiting.$2;
+    }
+    final asked = ask();
+    _asking[key] = (_now(), asked);
+    void done() {
+      if (identical(_asking[key]?.$2, asked)) _asking.remove(key);
+    }
+
+    asked.then<void>((_) => done(), onError: (Object _) => done());
+    return asked;
+  }
+
+  Future<http.Response> _sendNow(String method, Uri uri, {String? body, bool authenticated = true, String? boundAccountId, int? boundSessionGeneration, Map<String, String>? headers, List<int>? bytes, bool offUiThread = false,
       String? familyId,
       bool accountWide = false}) async {
     // Rotation preserves this generation; replacement sign-in, restore and
@@ -890,6 +963,7 @@ class GenealogyApiService {
   Future<void> forgetPost(String postId, {bool gone = true}) async {
     _dropPhotos.add(postId);
     if (gone) _gonePosts.add(postId);
+    pageMemory.forget();
     await photoDiskCache.forget(postId);
     if (gone) await lastSeen.forget(postId);
   }
@@ -907,6 +981,13 @@ class GenealogyApiService {
         full.substring(baseUrl.length).replaceFirst(RegExp(r'\?$'), ''));
     try {
       final status = response.statusCode;
+      // Refused: no page may show what it remembered.
+      if (method == 'GET' &&
+          (status == 403 ||
+              status == 404 &&
+                  (lastSeenSubject(path) ?? postSubject(path)) != null)) {
+        pageMemory.forget();
+      }
       if (status == 403 || status == 404) {
         final refused = response.body.isEmpty ? null : _errorCode(response.body);
         if (refused == 'MFA_REQUIRED') { await lastSeen.remove('/auth/mfa/status'); return; }

@@ -876,6 +876,9 @@ class _HomeElderStoryCardState extends State<HomeElderStoryCard> {
   late final VoiceController _voice =
       VoiceController(widget.voiceAudio ?? NativeVoiceAudio());
   ElderAnswer? _answer;
+  late final int _memoryEpoch = widget.api.pageMemory.epoch;
+  String get _memoryKey =>
+      'elder-story:${widget.api.familyPlaces.chosenFamilyId}';
 
   bool get _current =>
       mounted && widget.api.pushSessionGeneration == _session;
@@ -886,6 +889,11 @@ class _HomeElderStoryCardState extends State<HomeElderStoryCard> {
   void initState() {
     super.initState();
     widget.api.sessionChanges.addListener(_onSession);
+    _memoryEpoch;
+    // The story the last Home showed, while the server is asked again.
+    if (widget.api.authToken != null) {
+      _answer = widget.api.pageMemory.read<ElderAnswer>(_memoryKey);
+    }
     _load(initial: true);
   }
 
@@ -944,6 +952,11 @@ class _HomeElderStoryCardState extends State<HomeElderStoryCard> {
       unawaited(_voice.stopPlayback());
     }
     setState(() => _answer = answer);
+    if (answer != null) {
+      widget.api.pageMemory.keep(_memoryKey, answer, _memoryEpoch);
+    } else if (before != null) {
+      widget.api.pageMemory.changed();
+    }
   }
 
   Future<void> _play(ElderAnswer answer) {

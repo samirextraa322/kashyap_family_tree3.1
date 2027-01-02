@@ -66,7 +66,11 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
   DateTime? _staleAt;
   int _request = 0;
   bool _calendar = false;
-  final _listScroll = ScrollController(), _monthScroll = ScrollController();
+  late final ScrollController _listScroll;
+  final _monthScroll = ScrollController();
+  late final int _memoryEpoch;
+  String get _memoryKey => 'events:${widget.api.familyPlaces.chosenFamilyId}';
+  double _offset = 0;
   final _page = GlobalKey();
   final _addButton = GlobalKey<PageActionButtonState>();
 
@@ -84,6 +88,16 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
         defaultSeveralEventsMonths(widget.now?.call() ?? DateTime.now());
     _fromMonth = range.fromMonth;
     _toMonth = range.toMonth;
+    // The list as it was left, while the server is asked again.
+    _memoryEpoch = widget.api.pageMemory.epoch;
+    final memory = widget.api.authToken == null || _useSeveral
+        ? null
+        : widget.api.pageMemory
+            .read<(FamilyDatesLoadResult, double)>(_memoryKey);
+    _dates = memory?.$1;
+    _offset = memory?.$2 ?? 0;
+    _listScroll = ScrollController(initialScrollOffset: _offset)
+      ..addListener(() => _offset = _listScroll.offset);
     widget.api.sessionChanges.addListener(_sessionChanged);
     widget.api.familyPlaces.addListener(_placesChanged);
     WidgetsBinding.instance.addObserver(this);
@@ -92,6 +106,15 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
 
   @override
   void dispose() {
+    final dates = _dates;
+    if (dates != null &&
+        !dates.eventsFailed &&
+        _staleAt == null &&
+        !_useSeveral &&
+        widget.api.pushSessionGeneration == _session) {
+      widget.api.pageMemory
+          .keep(_memoryKey, (dates, _offset), _memoryEpoch);
+    }
     widget.api.sessionChanges.removeListener(_sessionChanged);
     widget.api.familyPlaces.removeListener(_placesChanged);
     WidgetsBinding.instance.removeObserver(this);

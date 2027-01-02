@@ -2510,8 +2510,6 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
   Widget _buildComposer(BuildContext context) {
     if (_blockedByMe) return _blockedLine(context);
     final copy = context.launchText;
-    final canSend =
-        !_sending && (_text.text.trim().isNotEmpty || _attachment != null);
     return DecoratedBox(
       decoration: BoxDecoration(
         color: context.colors.background,
@@ -2551,7 +2549,6 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                     ),
                   ),
                   onChanged: (_) {
-                    setState(() {});
                     final now = DateTime.now().millisecondsSinceEpoch;
                     if (_live && now - _lastTyping > 1500) {
                       _lastTyping = now;
@@ -2561,30 +2558,39 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                 ),
               ),
               const SizedBox(width: 10),
-              if (_voiceAllowed && !_sending && _text.text.trim().isEmpty && _attachment == null)
-                IconButton(
-                  key: const Key('voice-record'),
-                  tooltip: copy(ne: 'आवाज सन्देश रेकर्ड गर्नुहोस्', en: 'Record voice message'),
-                  onPressed: _record,
-                  style: IconButton.styleFrom(
-                    backgroundColor: AppTheme.sindoor,
-                    foregroundColor: Colors.white,
-                    minimumSize: const Size(50, 50),
-                  ),
-                  icon: const Icon(Icons.mic, size: 24),
-                )
-              else
-              IconButton(
-                tooltip: copy(ne: 'सन्देश पठाउनुहोस्', en: 'Send message'),
-                onPressed: canSend ? _send : null,
-                style: IconButton.styleFrom(
-                  backgroundColor: canSend ? AppTheme.sindoor : context.colors.field,
-                  disabledBackgroundColor: context.colors.field,
-                  foregroundColor: Colors.white,
-                  disabledForegroundColor: context.colors.muted,
-                  minimumSize: const Size(50, 50),
-                ),
-                icon: const AppIcon(AppGlyph.send, size: 22),
+              // Typing redraws this button only, never the messages.
+              ValueListenableBuilder<TextEditingValue>(
+                valueListenable: _text,
+                builder: (context, typed, _) {
+                  final empty = typed.text.trim().isEmpty;
+                  final canSend =
+                      !_sending && (!empty || _attachment != null);
+                  if (_voiceAllowed && !_sending && empty && _attachment == null) {
+                    return IconButton(
+                      key: const Key('voice-record'),
+                      tooltip: copy(ne: 'आवाज सन्देश रेकर्ड गर्नुहोस्', en: 'Record voice message'),
+                      onPressed: _record,
+                      style: IconButton.styleFrom(
+                        backgroundColor: AppTheme.sindoor,
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size(50, 50),
+                      ),
+                      icon: const Icon(Icons.mic, size: 24),
+                    );
+                  }
+                  return IconButton(
+                    tooltip: copy(ne: 'सन्देश पठाउनुहोस्', en: 'Send message'),
+                    onPressed: canSend ? _send : null,
+                    style: IconButton.styleFrom(
+                      backgroundColor: canSend ? AppTheme.sindoor : context.colors.field,
+                      disabledBackgroundColor: context.colors.field,
+                      foregroundColor: Colors.white,
+                      disabledForegroundColor: context.colors.muted,
+                      minimumSize: const Size(50, 50),
+                    ),
+                    icon: const AppIcon(AppGlyph.send, size: 22),
+                  );
+                },
               ),
             ],
           ),

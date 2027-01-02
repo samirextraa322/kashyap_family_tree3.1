@@ -373,29 +373,32 @@ class HomePreloader {
     }
 
     // Round 2 (parallel): start every Home request immediately without waiting
-    // for getPerson(id) or HomeDashboard mount.
+    // for getPerson(id) or HomeDashboard mount. What fills the first screen
+    // is asked first: on a slow line only so many travel at once.
     final coreFutures = <Future<void>>[
-      _settle(person(id).then((me) {
-        if (!_isCurrent(epoch, owner, generation)) return;
-        _prefetchFacePhotos(epoch, owner, generation, me);
-      })),
       _settle(birthdays().then((raw) {
         if (!_isCurrent(epoch, owner, generation)) return;
         _prefetchBirthdayFace(epoch, owner, generation, raw);
       })),
       _settle(calendarEvents()),
       _settle(linkRequests()),
+      _settle(person(id).then((me) {
+        if (!_isCurrent(epoch, owner, generation)) return;
+        _prefetchFacePhotos(epoch, owner, generation, me);
+      })),
+    ];
+    unawaited(_settle(toConfirm()));
+    unawaited(_settle(relativeInvitations()));
+    coreFutures.addAll([
       _settle(postsPage().then((raw) {
         if (!_isCurrent(epoch, owner, generation)) return;
         _prefetchFirstPostPhoto(epoch, owner, generation, raw);
       })),
       _settle(cultureArticles()),
       _settle(tree(id)),
-    ];
+    ]);
 
     // Secondary requests run in parallel without holding the opening curtain.
-    unawaited(_settle(toConfirm()));
-    unawaited(_settle(relativeInvitations()));
     unawaited(_settle(newlyJoined()));
     unawaited(_settle(myFamilies()));
     unawaited(_settle(elderHome()));

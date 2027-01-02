@@ -71,7 +71,13 @@ class _CommunityScreenState extends State<CommunityScreen>
 
   /// Newer posts waiting for a tap while the reader is further down.
   List<Map>? _newer;
-  final _scroll = ScrollController();
+  late final ScrollController _scroll;
+  late final int _memoryEpoch;
+  double _offset = 0;
+
+  /// The everyday news page is kept; a page opened for one thing is not.
+  bool get _remembers => !widget.reelsOnly && widget.draft == null;
+  String get _memoryKey => 'community:${_family.familyId}';
   final _away = AwayTime();
   late final StreamSubscription<String> _gone;
 
@@ -159,9 +165,33 @@ class _CommunityScreenState extends State<CommunityScreen>
     WidgetsBinding.instance.addObserver(this);
     _gone = widget.apiService.gonePosts.listen(_dropPost);
     _reels = widget.reelsOnly;
+    // The news as it was left, in its place, while the server is asked again.
+    _memoryEpoch = widget.apiService.pageMemory.epoch;
+    final memory = _remembers && widget.apiService.authToken != null
+        ? widget.apiService.pageMemory.read<_CommunityMemory>(_memoryKey)
+        : null;
+    _offset = memory?.offset ?? 0;
+    _scroll = ScrollController(initialScrollOffset: _offset)
+      ..addListener(() => _offset = _scroll.offset);
+    if (memory != null) {
+      _posts = memory.posts;
+      _next = memory.next;
+      _filter = memory.filter;
+      _savedAt = memory.savedAt;
+      _canCompose = memory.canCompose;
+      _canModerate = memory.canModerate;
+      _canAnnounce = memory.canAnnounce;
+      _reelsEnabled = memory.reelsEnabled;
+      _access = SocialAccess.admitted;
+      _loading = false;
+    }
     unawaited(_loadCapabilities());
     if (!widget.reelsOnly) unawaited(_loadRoles());
-    _load();
+    if (memory == null) {
+      _load();
+    } else {
+      unawaited(_refreshQuietly());
+    }
     final draft = widget.draft;
     if (draft != null) {
       final copy = Map<String, dynamic>.from(draft);
@@ -418,6 +448,29 @@ class _CommunityScreenState extends State<CommunityScreen>
 
   @override
   void dispose() {
+    if (_remembers &&
+        _current &&
+        _access == SocialAccess.admitted &&
+        !_queue &&
+        !_reels &&
+        _posts.isNotEmpty &&
+        _error == null &&
+        _listError == null &&
+        _staleAt == null) {
+      widget.apiService.pageMemory.keep(
+          _memoryKey,
+          _CommunityMemory(
+              posts: _posts,
+              next: _next,
+              filter: _filter,
+              offset: _offset,
+              savedAt: _savedAt,
+              canCompose: _canCompose,
+              canModerate: _canModerate,
+              canAnnounce: _canAnnounce,
+              reelsEnabled: _reelsEnabled),
+          _memoryEpoch);
+    }
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_gone.cancel());
     _scroll.dispose();
@@ -942,6 +995,9 @@ class _CommunityScreenState extends State<CommunityScreen>
                     photo.bytes,
                     width: 56,
                     height: 56,
+                    // The shorter side is what the square needs.
+                    cacheHeight:
+                        (56 * MediaQuery.devicePixelRatioOf(context)).ceil(),
                     fit: BoxFit.cover,
                     errorBuilder: (_, __, ___) => const SizedBox(
                       width: 56,
@@ -1765,6 +1821,25 @@ class _CommunityScreenState extends State<CommunityScreen>
             ),
         ],
       );
+}
+
+class _CommunityMemory {
+  const _CommunityMemory(
+      {required this.posts,
+      required this.next,
+      required this.filter,
+      required this.offset,
+      required this.savedAt,
+      required this.canCompose,
+      required this.canModerate,
+      required this.canAnnounce,
+      required this.reelsEnabled});
+  final List<dynamic> posts;
+  final String? next;
+  final CommunityFilter filter;
+  final double offset;
+  final DateTime? savedAt;
+  final bool canCompose, canModerate, canAnnounce, reelsEnabled;
 }
 
 class _AudienceRefused implements Exception {

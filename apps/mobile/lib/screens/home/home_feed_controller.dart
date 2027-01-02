@@ -180,6 +180,38 @@ class HomeFeedController extends ChangeNotifier {
     _notify();
   }
 
+  /// What this Home shows, for the next one of the same session.
+  Object remember() => _FeedMemory(
+      incoming: _incomingLinks,
+      outgoing: _outgoingLinks,
+      rawLinks: _rawLinks,
+      toConfirm: _toConfirm,
+      posts: _posts,
+      cursor: _postsNextCursor,
+      culture: _cultureArticles,
+      question: _elderQuestion,
+      tree: _tree,
+      dismissed: _dismissedGaps,
+      invitations: _invitations,
+      joined: _joined);
+
+  /// The first picture of a Home opened again; every part is then asked anew.
+  void restore(Object memory) {
+    if (memory is! _FeedMemory) return;
+    _incomingLinks = memory.incoming;
+    _outgoingLinks = memory.outgoing;
+    _rawLinks = memory.rawLinks;
+    _toConfirm = memory.toConfirm;
+    _posts = memory.posts;
+    _postsNextCursor = memory.cursor;
+    _cultureArticles = memory.culture;
+    _elderQuestion = memory.question;
+    _tree = memory.tree;
+    _dismissedGaps = memory.dismissed;
+    _invitations = memory.invitations;
+    _joined = memory.joined;
+  }
+
   /// Reads cached Home data already in memory for the very first frame,
   /// respecting the same account and linked-only privacy rules.
   void startWithSaved({required bool linked, String? myPersonId}) {
@@ -773,4 +805,30 @@ class HomeFeedController extends ChangeNotifier {
     api.sessionChanges.removeListener(_onSessionChanged);
     super.dispose();
   }
+}
+
+class _FeedMemory {
+  const _FeedMemory(
+      {required this.incoming,
+      required this.outgoing,
+      required this.rawLinks,
+      required this.toConfirm,
+      required this.posts,
+      required this.cursor,
+      required this.culture,
+      required this.question,
+      required this.tree,
+      required this.dismissed,
+      required this.invitations,
+      required this.joined});
+  final List<LinkRequest> incoming, outgoing;
+  final Map<String, Map<String, dynamic>> rawLinks;
+  final List<Map<String, dynamic>> toConfirm, posts;
+  final String? cursor;
+  final List<CultureArticle> culture;
+  final ElderQuestion? question;
+  final TreeNode? tree;
+  final Map<String, int> dismissed;
+  final RelativeInvitations invitations;
+  final List<NewlyJoinedRelative> joined;
 }

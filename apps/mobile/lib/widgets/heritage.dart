@@ -169,7 +169,12 @@ class HeritageAvatar extends StatelessWidget {
                             fontSize: size < 40 ? 14 : size * .36,
                             height: 1.2,
                             fontWeight: FontWeight.w600)))));
-    final image = photo;
+    // A photo given whole is decoded no bigger than the circle it fills.
+    final whole = photo;
+    final image = whole is MemoryImage
+        ? ResizeImage(whole,
+            width: (size * MediaQuery.devicePixelRatioOf(context)).round())
+        : whole;
     final circle = Container(
         width: size,
         height: size,

@@ -88,6 +88,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
   bool _isLoading = false;
   String? _error;
   int _searchVersion = 0;
+  Future<void>? _searchOnItsWay;
   AppTab _tab = AppTab.home;
   int _unread = 0;
   int _unreadSession = -1;
@@ -96,6 +97,9 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
   int? _noticeCount;
   int _noticeSession = -1;
   int _noticeRequest = 0;
+
+  /// Goes up when an unread number changes: only the two buttons are redrawn.
+  final _badges = ValueNotifier<int>(0);
   String? _treeId;
 
   /// The relative the Tree tab was opened on from Home, and a count that draws
@@ -187,7 +191,13 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     } else if (widget.findFamilyOnOpen && _shows(AppTab.tree)) {
       _tab = AppTab.tree;
     }
-    if (!widget.findFamilyOnOpen && pendingTree == null) _performSearch('');
+    // Signed in, Home shows no list of names: it is asked for when the search
+    // or the chooser opens.
+    if (!widget.findFamilyOnOpen &&
+        pendingTree == null &&
+        (widget.apiService.authToken == null || _tab != AppTab.home)) {
+      _performSearch('');
+    }
     if (widget.findFamilyOnOpen && pendingTree == null) _lookForMyName();
     _loadNeedsCode();
     _loadUnread();
@@ -256,6 +266,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
 
   void _familyDataChanged() {
     _searchVersion++;
+    _searchOnItsWay = null;
     _treeVisit++;
     _error = null;
     _isLoading = false;
@@ -311,13 +322,12 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     final unread = HomePreloader.of(api).severalUnread.value;
     final available = unread != null && unread['status'] == 'available';
     final notices = available ? unread['notifications'] : null;
-    setState(() {
-      _unread = available && unread['chat'] is int
-          ? unread['chat'] as int : 0;
-      _noticeCount = notices is int ? notices : null;
-      _unreadNotices = notices is int && notices > 0;
-      _unreadSession = _noticeSession = api.pushSessionGeneration;
-    });
+    _unread =
+        available && unread['chat'] is int ? unread['chat'] as int : 0;
+    _noticeCount = notices is int ? notices : null;
+    _unreadNotices = notices is int && notices > 0;
+    _unreadSession = _noticeSession = api.pushSessionGeneration;
+    _badges.value++;
   }
 
   Future<bool> _usesAggregateUnread() async {
@@ -356,11 +366,10 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
         session != api.pushSessionGeneration) {
       return;
     }
-    setState(() {
-      _unreadNotices = waiting;
-      _noticeCount = null;
-      _noticeSession = session;
-    });
+    _unreadNotices = waiting;
+    _noticeCount = null;
+    _noticeSession = session;
+    _badges.value++;
   }
 
   /// Loaded on opening, on return from Messages and on resume; never polled.
@@ -392,10 +401,9 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
         session != api.pushSessionGeneration) {
       return;
     }
-    setState(() {
-      _unread = count;
-      _unreadSession = session;
-    });
+    _unread = count;
+    _unreadSession = session;
+    _badges.value++;
   }
 
   Future<void> _performSearch(String query) async {
@@ -416,8 +424,22 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
       _error = null;
     });
 
+    // On a slow line only the newest words travel: what is typed while one
+    // search is out waits for it, and all but the last are dropped.
+    while (_searchOnItsWay != null) {
+      await _searchOnItsWay;
+      if (!mounted || version != _searchVersion) return;
+    }
+    final out = Completer<void>();
+    _searchOnItsWay = out.future;
+    void landed() {
+      if (identical(_searchOnItsWay, out.future)) _searchOnItsWay = null;
+      if (!out.isCompleted) out.complete();
+    }
+
     try {
       final items = await widget.apiService.searchPersons(query: normalized);
+      landed();
       if (!mounted ||
           version != _searchVersion ||
           session != widget.apiService.pushSessionGeneration) {
@@ -462,6 +484,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
         _error = 'search';
       });
     } finally {
+      landed();
       if (mounted &&
           version == _searchVersion &&
           session == widget.apiService.pushSessionGeneration) {
@@ -482,15 +505,19 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     widget.apiService.treeTabRequests.removeListener(_onTreeTabRequested);
     _searchController.dispose();
     _searchFocusNode.dispose();
+    _badges.dispose();
     super.dispose();
   }
 
-  Widget _messagesButton() => MessagesIconButton(
-      unreadCount: _unreadSession == widget.apiService.pushSessionGeneration &&
-              widget.apiService.authToken != null
-          ? _unread
-          : 0,
-      onPressed: _openMessages);
+  Widget _messagesButton() => ValueListenableBuilder<int>(
+      valueListenable: _badges,
+      builder: (_, __, ___) => MessagesIconButton(
+          unreadCount:
+              _unreadSession == widget.apiService.pushSessionGeneration &&
+                      widget.apiService.authToken != null
+                  ? _unread
+                  : 0,
+          onPressed: _openMessages));
 
   Future<void> _openMessages() async {
     final api = widget.apiService;
@@ -554,7 +581,18 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
       _loadMyPersonIdForTree();
     }
     if (tab == AppTab.home &&
+        widget.apiService.authToken == null &&
         _directory.isEmpty &&
+        _searchController.text.isEmpty) {
+      _performSearch('');
+    }
+    if (tab == AppTab.tree && _treeId == null) _searchIfEmpty();
+  }
+
+  /// The names for an open search box or chooser, if not asked for yet.
+  void _searchIfEmpty() {
+    if (_results.isEmpty &&
+        !_isLoading &&
         _searchController.text.isEmpty) {
       _performSearch('');
     }
@@ -588,6 +626,15 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
 
   /// The notifications button, or sign in for a visitor.
   Widget? _accountButton() {
+    if (widget.apiService.authToken == null && widget.onSignIn == null) {
+      return null;
+    }
+    return ValueListenableBuilder<int>(
+        valueListenable: _badges,
+        builder: (_, __, ___) => _noticesButton()!);
+  }
+
+  Widget? _noticesButton() {
     final copy = context.launchText;
     if (widget.apiService.authToken != null) {
       const badgeColor = AppTheme.sindoor;
@@ -694,6 +741,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
       onPressed: () {
         setState(() => _homeSearchOpen = !_homeSearchOpen);
         if (_homeSearchOpen) {
+          _searchIfEmpty();
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) _searchFocusNode.requestFocus();
           });
