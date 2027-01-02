@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 import 'package:http/http.dart' as http;
 import 'package:kashyap_mobile/screens/new_family/distant_join_flows.dart';
+import 'package:kashyap_mobile/screens/new_family/family_pages_models.dart';
 import 'package:kashyap_mobile/screens/family_code_join/half_approved_shell.dart';
 import 'package:kashyap_mobile/services/distant_join.dart';
 import 'package:kashyap_mobile/widgets/app_dialog.dart';
