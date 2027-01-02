@@ -25,6 +25,7 @@ import { accountBirthRange, DuplicateService, isMinorProtectedOnCreate, LinkServ
 import { runsBackgroundJobs } from '../../platform/runtime/process-role';
 import { selfReportedAdBirthDate, todayInNepal } from '../profile';
 import { applyAddition, finalizeApproval, type AdditionChanges } from './apply-addition';
+import { secondParentUnavailable } from './second-parent';
 import { personSnapshot } from './person-snapshot';
 import type { ChangeRequestRecord } from './change-requests.service';
 
@@ -253,8 +254,12 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
       `SELECT id, proposed_changes FROM genealogy_change_requests
         WHERE requester_user_id = $1 AND request_type = $2
           AND ((target_person_id = $3 AND status IN ('PENDING', 'CORRECTION_REQUESTED', 'RESUBMITTED', 'ESCALATED'))
-            OR (waits_for_id = $4 AND status = 'ON_HOLD'))`,
-      [requesterUserId, type, targetPersonId ?? null, waitsForId ?? null],
+            OR (waits_for_id = $4 AND status = 'ON_HOLD')
+            -- The same child asked under the other parent.
+            OR ((proposed_changes->>'secondParentPersonId' = $5 OR target_person_id = $6)
+                AND status IN ('PENDING', 'CORRECTION_REQUESTED', 'RESUBMITTED', 'ESCALATED')))`,
+      [requesterUserId, type, targetPersonId ?? null, waitsForId ?? null, targetPersonId ?? null,
+        type === 'ADD_CHILD' ? changes.secondParentPersonId ?? null : null],
     );
     const same = waiting.rows.find(({ proposed_changes: old }) =>
       ['primaryNameNepali', 'primaryNameEnglish'].every((key, index) =>
@@ -518,6 +523,7 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
         });
       }
       const own = requestId === requestIds[requestIds.length - 1] ? await this.ownDate(client, ownerAccountId) : null;
+      if (changes.secondParentPersonId && !(await this.canSee(client, row.requester_user_id, changes.secondParentPersonId))) throw secondParentUnavailable();
       const addedId = await applyAddition(client, this.linkRepo, {
         requestType: type, changes: { ...changes, ...own }, targetPerson: target, changeRequestId: row.id,
         actor: { id: actorId, roles: [Role.BRANCH_ADMIN], roleAssignments: [{ role: Role.BRANCH_ADMIN, branchId: target.branch_id }] },
@@ -809,6 +815,7 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
       }
 
       const changes = proposal.changes;
+      if (changes.secondParentPersonId && !(await this.canSee(client, row.requester_user_id, changes.secondParentPersonId))) throw secondParentUnavailable();
       const addedId = await applyAddition(client, this.linkRepo, {
         requestType: proposal.type,
         changes,
@@ -1076,6 +1083,11 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
       [p.targetPersonId, role],
     )).rows;
     if (close.some((row) => wanted.has(nameKey(row.full_name)))) return false;
+
+    // The other parent's link is held to the same rules as the first one's.
+    if (p.type === 'ADD_CHILD' && changes.secondParentPersonId && !(await this.allowedInTree(client, {
+      ...p, targetPersonId: changes.secondParentPersonId, changes: { ...changes, secondParentPersonId: undefined },
+    }))) return false;
 
     // Refused or objected to before: sending it again does not go round that.
     const earlier = (await client.query(

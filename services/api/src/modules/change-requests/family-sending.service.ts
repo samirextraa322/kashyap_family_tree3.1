@@ -30,7 +30,7 @@ const TYPES = {
 } as const;
 const EXISTING_KEY = { PARENT: 'parentPersonId', SPOUSE: 'spousePersonId' } as const;
 const FACTS = [
-  'primaryNameNepali', 'primaryNameEnglish', 'gender', 'livingStatus', 'birthDateBs', 'birthYearBs', 'birthDateAd',
+  'primaryNameNepali', 'primaryNameEnglish', 'gender', 'livingStatus', 'birthDateBs', 'birthYearBs', 'birthDateAd', 'secondParentPersonId',
 ] as const;
 const ROW_FIELDS = ['key', 'relation', 'of', 'existingPersonId', 'notTheSame', ...FACTS];
 /** Stands for "the person this hangs on" while only the shape of a row is checked. */

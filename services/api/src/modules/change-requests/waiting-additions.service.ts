@@ -82,6 +82,7 @@ export class WaitingAdditionsService {
     options: { firstId: string; clientRequestId: string | null; familySendingId?: string },
   ): Promise<ChangeRequestRecord> {
     const { firstId, clientRequestId } = options;
+    if (changes.secondParentPersonId != null) throw new BadRequestException('The first parent must already be in the tree');
     await this.familyAdd.assertUnderLimit(client, userId);
     const first = await this.lockChain(client, firstId, userId);
     await this.familyAdd.assertNotWaiting(client, userId, dto.type, undefined, changes, first.id);

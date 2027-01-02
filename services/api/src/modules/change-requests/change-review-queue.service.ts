@@ -83,6 +83,10 @@ export class ChangeReviewQueueService {
       relativeName = await this.familyAdd.names(client, relativeId);
       relativeChild = !!(await client.query('SELECT 1 FROM persons WHERE id = $1 AND is_minor_protected', [relativeId])).rowCount;
     }
+    const secondId = changes.secondParentPersonId;
+    // A name this admin may not see is left out, never the request: it still has to be answered.
+    const secondParentName = typeof secondId === 'string' && await this.familyAdd.canSee(client, actor.id, secondId)
+      ? await this.familyAdd.names(client, secondId) : {};
     const added: Name = {
       ...(typeof changes.primaryNameNepali === 'string' ? { ne: changes.primaryNameNepali } : {}),
       ...(typeof changes.primaryNameEnglish === 'string' ? { en: changes.primaryNameEnglish } : {}),
@@ -100,11 +104,13 @@ export class ChangeReviewQueueService {
       personName: row.target_person_id ? await this.familyAdd.names(client, row.target_person_id) : added,
       linksExisting: !!relativeId,
       relativeName,
+      ...(secondId ? { secondParentName } : {}),
       addedName: added,
       // Old and new, only what differs, and only for somebody who may decide it.
       changes: mayDecide
         ? Object.entries(changes)
             .filter(([key, value]) => !(EXISTING_RELATIVE_KEYS as readonly string[]).includes(key)
+              && key !== 'secondParentPersonId'
               && !(ADDITIONS.includes(type) && key.startsWith('primaryName'))
               && (ADDITIONS.includes(type) ? value != null && value !== '' : (snapshot[key] ?? '') !== (value ?? '')))
             .map(([field, value]) => ({ field, old: ADDITIONS.includes(type) ? null : snapshot[field] ?? null, new: value ?? null }))

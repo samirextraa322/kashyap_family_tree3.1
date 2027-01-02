@@ -131,6 +131,8 @@ export const FAMILY_SENDING_LIMIT = 12;
 
 /** One row of "Add my close family". Without `of` it is the sender's own parent, spouse or child. */
 export interface FamilySendingPersonDto {
+  /** Explicitly chosen recorded spouse of the first parent; never inferred. */
+  secondParentPersonId?: string;
   /** The row on the page; a mistake or a possible duplicate is reported against it. */
   key: string;
   relation: 'PARENT' | 'SPOUSE' | 'CHILD';

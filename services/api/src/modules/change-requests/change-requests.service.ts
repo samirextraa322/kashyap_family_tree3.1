@@ -45,6 +45,7 @@ import {
   LinkService,
 } from '../genealogy';
 import { EXISTING_RELATIVE_KEYS, isAddRelativeType, validateProposal } from './proposal-validation';
+import { assertSecondParent, secondParentUnavailable } from './second-parent';
 import { applyAddition, finalizeApproval } from './apply-addition';
 import { applyPersonEdit } from './apply-edit';
 import { administersOwnFamily, appliesWithoutSecondAdmin, type Decides } from './sole-admin';
@@ -193,6 +194,7 @@ export class ChangeRequestsService {
   ): Promise<ChangeRequestDetailDto> {
     const { memorialPayload = null, clientRequestId } = options;
     await this.assertSeesNamedPeople(client, requesterUserId, dto.targetPersonId, changes);
+    if (changes.secondParentPersonId != null) await assertSecondParent(client, this.linkRepo, dto.targetPersonId!, changes);
     const founding = isAddRelativeType(dto.type) && !!dto.targetPersonId && await this.familyAdd.foundingAlone(client, requesterUserId);
     const ownEdit = (dto.type as string) === 'EDIT_PERSON' && await administersOwnFamily(client, requesterUserId, dto.targetPersonId!);
     // The same order of locks as an approval, which this then is.
@@ -383,7 +385,7 @@ export class ChangeRequestsService {
       });
     }
     // The same for the relative a request names: nobody can link, or feel out, a person they may not see.
-    for (const key of [...EXISTING_RELATIVE_KEYS, 'secondaryPersonId', 'mergedPersonId']) {
+    for (const key of [...EXISTING_RELATIVE_KEYS, 'secondaryPersonId', 'mergedPersonId', 'secondParentPersonId']) {
       const named = changes[key];
       if (typeof named === 'string' && named && !(await this.linkService.canSeePerson(client, requesterUserId, named))) {
         throw new NotFoundException({ errorCode: ErrorCode.PERSON_NOT_FOUND, message: 'That person was not found' });
@@ -535,6 +537,7 @@ export class ChangeRequestsService {
       await this.assertSeesNamedPeople(client, requesterUserId, gcr.target_person_id, dto.proposedChanges);
 
       let refreshedBaseVersion = gcr.base_version;
+      if (dto.proposedChanges.secondParentPersonId != null) await assertSecondParent(client, this.linkRepo, gcr.target_person_id!, dto.proposedChanges);
       let snapshot = gcr.current_snapshot;
       if (gcr.target_person_id) {
         const pRes = await client.query('SELECT * FROM persons WHERE id = $1', [gcr.target_person_id]);
@@ -966,6 +969,9 @@ export class ChangeRequestsService {
           [changes.deathDateBs || null, changes.deathYearBs || null, targetPerson.id],
         );
       } else if (isAddRelativeType(requestType)) {
+        if (changes.secondParentPersonId && !(await this.linkService.canSeePerson(client, gcr.requester_user_id, changes.secondParentPersonId))) {
+          throw secondParentUnavailable();
+        }
         addedId = await applyAddition(client, this.linkRepo, {
           requestType, changes, targetPerson, changeRequestId: id, actor: reviewer, notes: dto.reviewNotes,
         });
@@ -1385,7 +1391,7 @@ export class ChangeRequestsService {
   private async validateFamilyRecusal(client: any, actor: AuthenticatedUser, req: ChangeRequestRecord) {
     // Everyone the request is about: its own person, and the one it would link or merge with them.
     const changes = (req.proposed_changes ?? {}) as Record<string, unknown>;
-    const about = [reviewPersonId(req), ...[...EXISTING_RELATIVE_KEYS, 'secondaryPersonId', 'mergedPersonId'].map((key) => changes[key])]
+    const about = [reviewPersonId(req), ...[...EXISTING_RELATIVE_KEYS, 'secondaryPersonId', 'mergedPersonId', 'secondParentPersonId'].map((key) => changes[key])]
       .filter((id): id is string => typeof id === 'string' && isUuid(id));
     if (!about.length) return;
     const actorUserRes = await client.query(`SELECT ${accountPersonSql('local_account')} AS person_id FROM user_accounts local_account WHERE id = $1`, [actor.id]);

@@ -7,6 +7,7 @@ import { mayAdminister } from '../../common/authority/may-administer';
 import { familyOfPersonSql } from '../../database/repositories/families';
 import { alignGenerations } from '../../database/repositories/generations';
 import { isMinorProtectedOnCreate } from '../genealogy';
+import { assertSecondParent } from './second-parent';
 import type { ChangeRequestRecord } from './change-requests.service';
 
 /**
@@ -27,6 +28,7 @@ export interface AdditionChanges {
   deathYearBs?: number;
   isChild?: boolean;
   childPersonId?: string;
+  secondParentPersonId?: string;
   parentPersonId?: string;
   parentId?: string;
   spousePersonId?: string;
@@ -110,6 +112,7 @@ export async function applyAddition(
   const { requestType, changes, targetPerson, changeRequestId, actor: reviewer } = input;
   const origin = input.origin ?? ADMIN_ORIGIN;
   if (requestType === 'ADD_CHILD' || (requestType === 'ADD_PARENT_LINK' && changes.isChild)) {
+    await assertSecondParent(client, linkRepo, targetPerson.id, changes);
     let childId = changes.childPersonId;
     if (!childId) {
       // Every route that adds a child applies the same minor-protection default (isMinorProtectedOnCreate).
@@ -171,6 +174,17 @@ export async function applyAddition(
       });
     }
 
+    // The other parent's link needs the same authority as the first one's.
+    if (changes.secondParentPersonId) {
+      const other = (await client.query('SELECT branch_id FROM persons WHERE id = $1', [changes.secondParentPersonId])).rows[0];
+      if (!mayLink(reviewer, other?.branch_id, childBranchId)) {
+        throw new ForbiddenException({
+          errorCode: ErrorCode.BRANCH_MISMATCH,
+          message: 'Cross-branch relationship links require administrative authority for both branches',
+        });
+      }
+    }
+
     // Insert parent_links
     await client.query(
       `INSERT INTO parent_links (parent_id, child_id, parent_type, confidence, created_by, trust, family_id)
@@ -179,6 +193,16 @@ export async function applyAddition(
       [targetPerson.id, childId, reviewer.id, origin.trust],
     );
     await alignGenerations(client, targetPerson.id, childId, 1);
+    if (changes.secondParentPersonId) {
+      await client.query(
+        `INSERT INTO parent_links (parent_id, child_id, parent_type, confidence, created_by, trust, family_id)
+         VALUES ($1, $2, 'BIOLOGICAL', 'VERIFIED', $3, $4, ${familyOfPersonSql('$1')})
+         ON CONFLICT (parent_id, child_id) DO NOTHING`,
+        [changes.secondParentPersonId, childId, reviewer.id, origin.trust],
+      );
+      await alignGenerations(client, changes.secondParentPersonId, childId, 1);
+      await client.query('UPDATE persons SET version = version + 1, updated_at = NOW() WHERE id = $1', [changes.secondParentPersonId]);
+    }
 
     await client.query('UPDATE persons SET version = version + 1, updated_at = NOW() WHERE id = $1', [targetPerson.id]);
     return childId ?? null;
@@ -359,15 +383,17 @@ export async function finalizeApproval(
 
   // Other additions waiting for a relative on the same person are not made stale by this one. Nor are the
   // others of the same family sending, wherever they wait: else an admin could approve only one parent.
+  // The other parent of a child has a new version too.
+  const second = (gcr.proposed_changes as AdditionChanges | undefined)?.secondParentPersonId;
   if (gcr.target_person_id && /^ADD_(PARENT|CHILD|SPOUSE)/.test(requestType)) {
-    await client.query(
+    for (const changedId of second ? [gcr.target_person_id, second] : [gcr.target_person_id]) await client.query(
       `UPDATE genealogy_change_requests r SET base_version = p.version
          FROM persons p
         WHERE p.id = r.target_person_id AND r.target_person_id = $1 AND r.id <> $2
           AND r.base_version = p.version - 1
           AND ((r.status = 'PENDING' AND r.relative_state = 'OPEN')
             OR (r.status IN ('PENDING', 'RESUBMITTED', 'ESCALATED') AND r.family_sending_id = $3 AND r.requester_user_id = $4))`,
-      [gcr.target_person_id, gcr.id, gcr.family_sending_id ?? null, gcr.requester_user_id],
+      [changedId, gcr.id, gcr.family_sending_id ?? null, gcr.requester_user_id],
     );
   }
   return updated;

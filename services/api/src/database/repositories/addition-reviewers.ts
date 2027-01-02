@@ -52,6 +52,14 @@ export async function additionReviewers(db: Query, requestId: string): Promise<s
         AND NOT EXISTS (SELECT 1 FROM spouse_links s
               WHERE (s.person_id = ${accountPersonSql('u')} AND s.spouse_id = r.decides_id)
                  OR (s.person_id = r.decides_id AND s.spouse_id = ${accountPersonSql('u')}))
+        -- Nor the other parent of a child being added, nor that person's parent, child or spouse.
+        AND COALESCE(${accountPersonSql('u')}::text <> r.proposed_changes->>'secondParentPersonId', TRUE)
+        AND NOT EXISTS (SELECT 1 FROM parent_links l
+              WHERE (l.parent_id = ${accountPersonSql('u')} AND l.child_id::text = r.proposed_changes->>'secondParentPersonId')
+                 OR (l.parent_id::text = r.proposed_changes->>'secondParentPersonId' AND l.child_id = ${accountPersonSql('u')}))
+        AND NOT EXISTS (SELECT 1 FROM spouse_links s
+              WHERE (s.person_id = ${accountPersonSql('u')} AND s.spouse_id::text = r.proposed_changes->>'secondParentPersonId')
+                 OR (s.person_id::text = r.proposed_changes->>'secondParentPersonId' AND s.spouse_id = ${accountPersonSql('u')}))
         AND NOT (r.request_type = 'ADD_ME' AND EXISTS (SELECT 1 FROM parent_links a JOIN parent_links b ON a.parent_id = b.parent_id
               WHERE a.child_id = ${accountPersonSql('u')} AND b.child_id = r.decides_id))
       ORDER BY u.id`,

@@ -223,7 +223,7 @@ export const guardedAncestorsSql = (account: string): string => `WITH RECURSIVE
 /** Keys of a change request's proposal that name a person already in the tree. */
 export const NAMING_KEYS = [
   'childPersonId', 'parentPersonId', 'parentId', 'spousePersonId', 'spouseId', 'secondaryPersonId', 'mergedPersonId',
-  'invitedPersonId', 'relativePersonId',
+  'invitedPersonId', 'relativePersonId', 'secondParentPersonId',
 ] as const;
 
 /** What the admins of a private branch may decide about their own people: what concerns those people only. */
