@@ -124,6 +124,7 @@ function requestSummarySentence(
   req: ChangeRequestDetailDto,
   requesterName?: string,
   relativeName?: string,
+  secondParentName?: string,
 ): string {
   const who = requesterName || 'A family member';
   const target = personTargetName(req);
@@ -137,7 +138,9 @@ function requestSummarySentence(
     case 'ADD_ME':
       return `${who} asks to be added to the family tree as ${added}.`;
     case 'ADD_CHILD':
-      return `${who} asks to add ${added} as a child of ${target}.`;
+      return req.proposedChanges?.secondParentPersonId
+        ? `${who} asks to add ${added} as a child of ${target} and ${secondParentName || 'the other parent'}.`
+        : `${who} asks to add ${added} as a child of ${target}.`;
     case 'ADD_PARENT':
       return `${who} asks to add ${added} as a parent of ${target}.`;
     case 'ADD_SPOUSE':
@@ -512,7 +515,7 @@ export default function ChangeRequestsAdminPage() {
                     </div>
                     {/* One plain sentence first: who asks, who is added, and to whom */}
                     <h2 className="break-words text-lg font-bold leading-snug text-slate-900">
-                      {requestSummarySentence(activeRequest, names.requester, names.relative)}
+                      {requestSummarySentence(activeRequest, names.requester, names.relative, names.secondParent)}
                     </h2>
                     <p className="text-xs text-slate-600">
                       {formatEnumLabel(activeRequest.type)} · Asked on{' '}
