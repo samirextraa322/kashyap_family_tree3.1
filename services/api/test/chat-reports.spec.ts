@@ -32,7 +32,8 @@ describe('Chat report disclosure and independent review',()=>{
   expect(audit.recordAuditIntent).not.toHaveBeenCalled();
  });
  it('refuses a second resolution',async()=>{
-  client.query.mockResolvedValueOnce({rows:[{status:'DISMISSED'}]});
+  // The walls are asked before the state (TRIPS-103): the report, its message, no private branch, inside the walls.
+  client.query.mockResolvedValueOnce({rows:[{status:'DISMISSED'}]}).mockResolvedValueOnce({rows:[{sender_id:randomUUID()}]}).mockResolvedValueOnce({rows:[{found:false}]}).mockResolvedValueOnce({rows:[{}]});
   await expect(service.resolveReport(randomUUID(),admin,{decision:'REMOVED',note:'Reviewed'})).rejects.toThrow('already resolved');
  });
 });

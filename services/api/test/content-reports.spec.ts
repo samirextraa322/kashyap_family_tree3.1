@@ -83,6 +83,7 @@ describe('ContentReportsService (PLAY-READY)', () => {
 
   it('removes the reported photo when an admin marks an EVENT_PHOTO report ACTIONED', async () => {
     const query = jest.fn()
+      .mockResolvedValueOnce({ rows: [{ found: false }] }) // TRIPS-103: is any branch private?
       .mockResolvedValueOnce({
         rows: [{ id: REPORT_ID, target_type: 'EVENT_PHOTO', target_id: PHOTO_ID, event_id: EVENT_ID, branch_id: null, status: 'OPEN' }],
       })
@@ -91,7 +92,7 @@ describe('ContentReportsService (PLAY-READY)', () => {
     const { service, audit } = makeService(query);
     const res = await service.resolveReport(REPORT_ID, ADMIN, { decision: 'ACTIONED' });
     expect(res).toEqual({ id: REPORT_ID, status: 'ACTIONED' });
-    expect(query.mock.calls[1][0]).toContain('UPDATE calendar_event_photos');
+    expect(query.mock.calls[2][0]).toContain('UPDATE calendar_event_photos');
     expect(audit.recordAuditIntent).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'CONTENT_REPORT_RESOLVED', newValue: { reportId: REPORT_ID, decision: 'ACTIONED', targetType: 'EVENT_PHOTO' } }),
       expect.anything(),

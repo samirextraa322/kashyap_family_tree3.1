@@ -80,6 +80,18 @@ function moderatedPlaces(user: AuthenticatedUser): string[] {
     .map((a) => a.branchId as string), ...administeredFamilies(user)];
 }
 
+/**
+ * The walls of the review list, on `content_reports r` joined to `calendar_events e`. A decision stands behind the
+ * same ones, so a report the list would not show is answered as one that does not exist. Each argument is the
+ * parameter that holds: whether this is a main admin, their places, their account, the hosts hidden from them.
+ */
+const reviewWalls = (main: string, places: string, reviewer: string, hiddenHosts: string): string =>
+  `(${main} OR COALESCE(e.branch_id, e.family_id) = ANY(${places}::uuid[]))
+   AND ${inFamilySql(`${reviewer}::uuid`, 'e.family_id')}
+   -- A private repeating reminder is never here.
+   AND e.recurrence_rule_id IS NULL
+   AND NOT (e.host_user_id = ANY(${hiddenHosts}::uuid[]))`;
+
 @Injectable()
 export class ContentReportsService {
   constructor(
@@ -211,9 +223,10 @@ export class ContentReportsService {
       return { items: [] };
     }
     // One case: every report of the same thing as report `id`, under the walls of the list and no others. The
-    // reader's own report is left out (they cannot decide it), and so is a host hidden from them.
+    // reader's own report is left out (they cannot decide it).
     const one = idParam === undefined || idParam === '' ? null : uuid(idParam, 'report').toLowerCase();
-    const behind = one === null ? null : await branchHidden(this.db, user.id);
+    // A host hidden from the reader is left out. The main admin's whole list stays as it was; one case never shows it.
+    const behind = one === null && global ? [] : (await branchHidden(this.db, user.id)).accounts;
 
     const result = await this.db.query<ReportRow>(
       `SELECT r.id, r.target_type, r.target_id, r.event_id, e.title AS event_title,
@@ -223,15 +236,12 @@ export class ContentReportsService {
        FROM content_reports r
        JOIN calendar_events e ON e.id = r.event_id
        WHERE ($1 = 'ALL' OR r.status = $1)
-         AND ($2 OR COALESCE(e.branch_id, e.family_id) = ANY($3::uuid[]))
-         AND ${inFamilySql('$4::uuid', 'e.family_id')}
-         -- A private repeating reminder is never here.
-         AND e.recurrence_rule_id IS NULL
-         ${one === null ? '' : `AND (r.target_type, r.target_id) IN (SELECT target_type, target_id FROM content_reports WHERE id = $5)
-         AND r.reporter_user_id IS DISTINCT FROM $4 AND NOT (e.host_user_id = ANY($6::uuid[]))`}
+         AND ${reviewWalls('$2', '$3', '$4', '$5')}
+         ${one === null ? '' : `AND (r.target_type, r.target_id) IN (SELECT target_type, target_id FROM content_reports WHERE id = $6)
+         AND r.reporter_user_id IS DISTINCT FROM $4`}
        ORDER BY CASE WHEN r.status = 'OPEN' THEN 0 ELSE 1 END, r.created_at DESC
        LIMIT 100`,
-      [status, global, branchIds, user.id, ...(behind ? [one, behind.accounts] : [])],
+      [status, global, branchIds, user.id, behind, ...(one === null ? [] : [one])],
     );
 
     return {
@@ -275,30 +285,31 @@ export class ContentReportsService {
     const branchIds = moderatedPlaces(user);
 
     return this.db.transaction(async (client) => {
+      // The main admin too: the route wall (family-wall.ts) already answers them "not found" for such a host.
+      const behind = (await branchHidden(client, user.id)).accounts;
       const row = (
         await client.query<{
           id: string;
           target_type: ContentReportTargetType;
           target_id: string;
           event_id: string;
-          place_id: string;
           status: ContentReportStatus;
           reporter_user_id: string | null;
           host_user_id: string;
           uploader_user_id: string | null;
         }>(
-          `SELECT r.id, r.target_type, r.target_id, r.event_id, COALESCE(e.branch_id, e.family_id) AS place_id, r.status, r.reporter_user_id, e.host_user_id,
+          `SELECT r.id, r.target_type, r.target_id, r.event_id, r.status, r.reporter_user_id, e.host_user_id,
                   (SELECT ph.uploader_user_id FROM calendar_event_photos ph
                     WHERE r.target_type = 'EVENT_PHOTO' AND ph.id = r.target_id) AS uploader_user_id
            FROM content_reports r
            JOIN calendar_events e ON e.id = r.event_id
-           WHERE r.id = $1
+           WHERE r.id = $1 AND ${reviewWalls('$2', '$3', '$4', '$5')}
            FOR UPDATE OF r`,
-          [reportId],
+          [reportId, global, branchIds, user.id, behind],
         )
       ).rows[0];
 
-      if (!row || (!global && !branchIds.includes(row.place_id))) {
+      if (!row) {
         throw new NotFoundException('Report not found');
       }
       if (row.reporter_user_id === user.id) {

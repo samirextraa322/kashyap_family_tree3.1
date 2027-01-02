@@ -646,16 +646,23 @@ export class CommunityService {
     return value||null;
   }
 
+  /** Authors a private branch hides from this moderator: their cases are not here, as in /me/open-reports. Not for the main admin. */
+  private async hiddenCommenters(user:AuthenticatedUser,client:PoolClient):Promise<string[]> {
+    return globalAdmin(user) ? [] : (await branchHidden(client,user.id)).accounts;
+  }
+
   async commentReports(id:string,user:AuthenticatedUser,before?:string) {
     const cursor=this.commentCaseCursor(before);
     return this.db.transaction(async client=>{
       const post=await this.visiblePost(id,user,client);
       if(!canModerate(user,post.branch_id,post.family_id)||post.author_user_id===user.id)throw new ForbiddenException('Independent scoped moderator required');
+      const behind=await this.hiddenCommenters(user,client);
       const rows=(await client.query(`SELECT r.sequence::text, r.comment_id AS "commentId", r.category,r.reason,r.status,r.review_notes AS "reviewNotes",r.created_at AS "createdAt",r.resolved_at AS "resolvedAt",c.content,c.deleted_at IS NOT NULL AS removed,c.moderation_version AS "moderationVersion",c.removal_kind AS "removalKind",
         (c.deleted_at IS NOT NULL AND c.removal_kind='CASE' AND NOT EXISTS(SELECT 1 FROM community_comment_reports other WHERE other.comment_id=c.id AND other.reporter_user_id=$2)) AS "canRestore"
         FROM community_comment_reports r JOIN community_comments c ON c.id=r.comment_id
         WHERE c.post_id=$1 AND c.author_user_id<>$2 AND r.reporter_user_id IS DISTINCT FROM $2 AND ($3::bigint IS NULL OR r.sequence<$3)
-        ORDER BY r.sequence DESC LIMIT 51`,[id,user.id,cursor])).rows;
+          AND NOT (c.author_user_id=ANY($4::uuid[]))
+        ORDER BY r.sequence DESC LIMIT 51`,[id,user.id,cursor,behind])).rows;
       return {items:rows.slice(0,50),nextBefore:rows.length>50?rows[49].sequence:null};
     });
   }
@@ -686,7 +693,7 @@ export class CommunityService {
       const post=await this.visiblePost(id,user,client);
       if(!canModerate(user,post.branch_id,post.family_id)||post.author_user_id===user.id)throw new ForbiddenException('Independent scoped moderator required');
       const row=(await client.query(`SELECT r.*,c.author_user_id,c.deleted_at FROM community_comment_reports r JOIN community_comments c ON c.id=r.comment_id WHERE r.sequence=$1 AND c.post_id=$2 FOR UPDATE OF r,c`,[sequence,id])).rows[0];
-      if(!row)throw new NotFoundException('Case not found');
+      if(!row||(await this.hiddenCommenters(user,client)).includes(row.author_user_id))throw new NotFoundException('Case not found');
       if(row.author_user_id===user.id||row.reporter_user_id===user.id)throw new ForbiddenException('Authors and reporters cannot review their case');
       if(row.status!=='OPEN'||row.deleted_at)throw new ConflictException('Case changed; reload before reviewing');
       if(body.decision==='REMOVE'){
