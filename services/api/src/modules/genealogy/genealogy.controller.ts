@@ -19,7 +19,7 @@ import {
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
-import { ArrayMaxSize, IsArray, IsOptional, IsString, MaxLength } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsOptional, IsString, isUUID, MaxLength } from 'class-validator';
 import { randomUUID } from 'crypto';
 import type { Request, Response } from 'express';
 import { GenealogyService, ActorContext } from './genealogy.service';
@@ -469,6 +469,35 @@ export class GenealogyController {
       body.parentId,
       childId,
       body.parentType || ParentType.BIOLOGICAL,
+      this.extractActor(user, req),
+    );
+    return { success: true };
+  }
+
+  @Post('people/:id/parents/replace')
+  @HttpCode(200)
+  @UseGuards(JwtAuthGuard, RolesGuard, BranchGuard)
+  @Roles(Role.SUPER_ADMIN, Role.CENTRAL_ADMIN, Role.BRANCH_ADMIN, Role.BRANCH_VERIFIER)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Replace one parent link with another in one step (Admin only)' })
+  async replaceParent(
+    @Param('id') childId: string,
+    @Body() body: { oldParentId: string; newParentId: string; parentType?: ParentType; oldParentType?: ParentType },
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req: any,
+  ): Promise<{ success: true }> {
+    allowedFields(body, ['oldParentId', 'newParentId', 'parentType', 'oldParentType']);
+    const types = Object.values(ParentType) as string[];
+    if (!isUUID(body.oldParentId) || !isUUID(body.newParentId) ||
+        [body.parentType, body.oldParentType].some((type) => type !== undefined && !types.includes(type))) {
+      throw new BadRequestException('Choose the wrong parent and the correct parent');
+    }
+    await this.genealogyService.replaceParentLink(
+      childId,
+      body.oldParentId.toLowerCase(),
+      body.newParentId.toLowerCase(),
+      body.parentType || ParentType.BIOLOGICAL,
+      body.oldParentType,
       this.extractActor(user, req),
     );
     return { success: true };

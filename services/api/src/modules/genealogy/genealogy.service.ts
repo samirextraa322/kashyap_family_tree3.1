@@ -251,22 +251,7 @@ export class GenealogyService {
 
         await this.linkRepo!.addParentLink(parentId, childId, parentType, client);
 
-        if (this.auditOutboxRepo && actor) {
-          await this.auditOutboxRepo.recordAuditIntent(
-            {
-              actorId: actor.id,
-              actorRole: highestRole(actor.roles, Role.BRANCH_ADMIN),
-              ipAddress: actor.ipAddress || '127.0.0.1',
-              userAgent: actor.userAgent || 'system',
-              action: 'GENEALOGY_ADD_PARENT_LINK',
-              entityType: 'parent_link',
-              entityId: `${parentId}_${childId}`,
-              oldValue: null,
-              newValue: { parentId, childId, parentType },
-            },
-            client,
-          );
-        }
+        if (actor) await this.recordParentAdded(actor, parentId, childId, parentType, client);
       });
     }
 
@@ -320,27 +305,104 @@ export class GenealogyService {
           });
         }
 
-        if (this.auditOutboxRepo && actor) {
-          await this.auditOutboxRepo.recordAuditIntent(
-            {
-              actorId: actor.id,
-              actorRole: highestRole(actor.roles, Role.BRANCH_ADMIN),
-              ipAddress: actor.ipAddress || '127.0.0.1',
-              userAgent: actor.userAgent || 'system',
-              action: 'GENEALOGY_REMOVE_PARENT_LINK',
-              entityType: 'parent_link',
-              entityId: `${parentId}_${childId}`,
-              oldValue: { parentId, childId },
-              newValue: null,
-            },
-            client,
-          );
-        }
+        if (actor) await this.recordParentRemoved(actor, parentId, childId, client);
       });
     }
 
     this.parentLinks.get(parentId)?.delete(childId);
     this.childLinks.get(childId)?.delete(parentId);
+  }
+
+  /**
+   * One parent put right: the link the admin saw is removed and the right one added, both or neither. Sent again
+   * after a lost answer, it finds the work done and writes nothing.
+   */
+  async replaceParentLink(
+    childId: string,
+    oldParentId: string,
+    newParentId: string,
+    parentType: ParentType,
+    oldParentType: ParentType | undefined,
+    actor: ActorContext,
+  ): Promise<void> {
+    if (newParentId === childId) {
+      throw new BadRequestException({ errorCode: ErrorCode.SELF_LINK_PROHIBITED, message: 'A person cannot be linked as their own parent' });
+    }
+    if (newParentId === oldParentId) {
+      throw new BadRequestException({ errorCode: ErrorCode.DUPLICATE_PARENT_LINK, message: 'Choose a different person as the correct parent' });
+    }
+    if (!this.isDatabaseAvailable) throw new BadRequestException('Replacing a parent requires the database');
+
+    await this.db!.transaction(async (client: PoolClient) => {
+      await this.linkRepo!.acquireGraphMutationLock(client);
+      const child = await this.personRepo!.findById(childId, false, client);
+      // The wrong parent may be archived, as when a link alone is removed. The right one may not.
+      const oldParent = await this.personRepo!.findById(oldParentId, true, client);
+      const newParent = await this.personRepo!.findById(newParentId, false, client);
+      if (!child || !oldParent || !newParent) {
+        throw new NotFoundException({ errorCode: ErrorCode.PERSON_NOT_FOUND, message: 'Parent or Child person record not found' });
+      }
+      // What removing asks and what adding asks.
+      this.checkDualBranchAuthority(actor, oldParent.branch_id, child.branch_id);
+      this.checkDualBranchAuthority(actor, newParent.branch_id, child.branch_id);
+
+      const links = await this.linkRepo!.getParentsByChildId(childId, client);
+      const old = links.find((link) => link.parent_id === oldParentId);
+      const added = links.find((link) => link.parent_id === newParentId);
+      if (!old && added?.parent_type === parentType) return;
+      if (!old || (oldParentType && old.parent_type !== oldParentType)) {
+        throw new ConflictException({ errorCode: 'PARENT_LINK_CHANGED', message: 'Somebody else corrected this meanwhile. Please look again.' });
+      }
+      if (added) {
+        throw new BadRequestException({ errorCode: ErrorCode.DUPLICATE_PARENT_LINK, message: 'Parent link already exists' });
+      }
+      if (await this.linkRepo!.checkWouldCreateCycle(newParentId, childId, client)) {
+        throw new BadRequestException({
+          errorCode: ErrorCode.CYCLE_DETECTED,
+          message: 'Cannot link parent: this would create an impossible ancestry loop (cycle)',
+        });
+      }
+
+      // Removed first, so that the child never has one parent too many.
+      await this.linkRepo!.removeParentLink(oldParentId, childId, client);
+      await this.recordParentRemoved(actor, oldParentId, childId, client);
+      await this.linkRepo!.addParentLink(newParentId, childId, parentType, client);
+      await this.recordParentAdded(actor, newParentId, childId, parentType, client);
+    });
+  }
+
+  private async recordParentAdded(actor: ActorContext, parentId: string, childId: string, parentType: ParentType, client: PoolClient): Promise<void> {
+    await this.auditOutboxRepo?.recordAuditIntent(
+      {
+        actorId: actor.id,
+        actorRole: highestRole(actor.roles, Role.BRANCH_ADMIN),
+        ipAddress: actor.ipAddress || '127.0.0.1',
+        userAgent: actor.userAgent || 'system',
+        action: 'GENEALOGY_ADD_PARENT_LINK',
+        entityType: 'parent_link',
+        entityId: `${parentId}_${childId}`,
+        oldValue: null,
+        newValue: { parentId, childId, parentType },
+      },
+      client,
+    );
+  }
+
+  private async recordParentRemoved(actor: ActorContext, parentId: string, childId: string, client: PoolClient): Promise<void> {
+    await this.auditOutboxRepo?.recordAuditIntent(
+      {
+        actorId: actor.id,
+        actorRole: highestRole(actor.roles, Role.BRANCH_ADMIN),
+        ipAddress: actor.ipAddress || '127.0.0.1',
+        userAgent: actor.userAgent || 'system',
+        action: 'GENEALOGY_REMOVE_PARENT_LINK',
+        entityType: 'parent_link',
+        entityId: `${parentId}_${childId}`,
+        oldValue: { parentId, childId },
+        newValue: null,
+      },
+      client,
+    );
   }
 
   public isDescendantOf(candidateDescendantId: string, ancestorId: string): boolean {
