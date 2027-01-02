@@ -46,6 +46,9 @@ class Capabilities {
   final String? publicHelpEmail;
   /// The yearly remembrance day. While off the app shows none of it.
   final bool shraddhaReminders;
+
+  /// DAYS-116: events with a list of days or programs.
+  final bool eventDays;
   const Capabilities({
     this.communityReels = false,
     this.chatCalls = false,
@@ -62,6 +65,7 @@ class Capabilities {
     this.accessInvitesEnforced = false,
     this.publicHelpEmail,
     this.shraddhaReminders = false,
+    this.eventDays = false,
   });
   static const none = Capabilities();
 
@@ -85,6 +89,7 @@ class Capabilities {
       accessInvitesEnforced: body['accessInvitesEnforced'] == true,
       publicHelpEmail: help,
       shraddhaReminders: body['shraddhaReminders'] == true,
+      eventDays: body['eventDays'] == true,
     );
   }
 
@@ -106,7 +111,8 @@ class Capabilities {
           familyCodeJoin == other.familyCodeJoin &&
           accessInvitesEnforced == other.accessInvitesEnforced &&
           publicHelpEmail == other.publicHelpEmail &&
-          shraddhaReminders == other.shraddhaReminders;
+          shraddhaReminders == other.shraddhaReminders &&
+          eventDays == other.eventDays;
 
   @override
   int get hashCode => Object.hashAll([
@@ -125,5 +131,6 @@ class Capabilities {
         accessInvitesEnforced,
         publicHelpEmail,
         shraddhaReminders,
+        eventDays,
       ]);
 }

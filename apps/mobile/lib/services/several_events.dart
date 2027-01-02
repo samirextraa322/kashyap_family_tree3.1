@@ -1,6 +1,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'bs_calendar.dart';
+import 'event_days.dart';
 import 'family_dates.dart';
 import 'friendly_error.dart';
 import 'friendly_time.dart';
@@ -20,7 +21,15 @@ class SeveralEventItem {
     this.location,
     this.dateBs,
     this.lifecycleState,
+    this.scheduleJson,
   });
+
+  /// DAYS-116: as the server sent it, for an event of several days.
+  final Map<dynamic, dynamic>? scheduleJson;
+
+  EventSchedule? get schedule => scheduleJson == null
+      ? null
+      : EventSchedule.of({'schedule': scheduleJson});
 
   final String id;
   final String familyId;
@@ -44,6 +53,9 @@ class SeveralEventItem {
 
   /// Civil Nepal calendar date (`YYYY-MM-DD`), or null if unparseable/undated.
   String? get nepalDateYmd {
+    // Several days: where the reader's next program stands.
+    final days = schedule;
+    if (days != null) return _ymd(days.upcoming()?.date ?? days.last);
     final raw = date;
     if (raw == null || raw.isEmpty) {
       final bs = dateBs == null ? null : BsDay.parse(dateBs!);
@@ -65,7 +77,7 @@ class SeveralEventItem {
   }
 
   BsDay? get bsDay {
-    final recorded = dateBs == null ? null : BsDay.parse(dateBs!);
+    final recorded = dateBs == null || scheduleJson != null ? null : BsDay.parse(dateBs!);
     if (recorded != null) return recorded;
     final ymd = nepalDateYmd;
     if (ymd == null) return null;
@@ -80,7 +92,13 @@ class SeveralEventItem {
     final day = DateTime.tryParse('${ymd}T00:00:00Z');
     if (day == null) return null;
     final today = nepalTodayDate(now);
-    final startsAt = isEvent && date != null && date!.contains('T') ? date : null;
+    final days = schedule;
+    final next = days?.upcoming();
+    final startsAt = days != null
+        ? (next?.time == null ? null : next?.startsAt)
+        : isEvent && date != null && date!.contains('T')
+            ? date
+            : null;
     return FamilyDateItem(
       kind: isBirthday ? FamilyDateKind.birthday : FamilyDateKind.event,
       id: id,
@@ -88,9 +106,10 @@ class SeveralEventItem {
       nepalDateYmd: ymd,
       daysAway: day.difference(today).inDays,
       startsAt: startsAt,
-      solarDate: dateBs,
+      solarDate: days == null ? dateBs : next?.solarDate,
+      rawEvent: days == null ? null : {'schedule': scheduleJson},
       isAllDay: isRemembrance || startsAt == null,
-      venue: location,
+      venue: days == null ? location : next?.place,
       familyId: familyId,
       familyName: familyName,
     );
@@ -110,6 +129,7 @@ class SeveralEventItem {
         if (location != null) 'location': location,
         if (dateBs != null) 'dateBs': dateBs,
         if (lifecycleState != null) 'lifecycleState': lifecycleState,
+        if (scheduleJson != null) 'schedule': scheduleJson,
       };
 
   static SeveralEventItem? fromJson(Object? raw) {
@@ -141,6 +161,7 @@ class SeveralEventItem {
       title: title != null && title.isNotEmpty ? title : null,
       location: location != null && location.isNotEmpty ? location : null,
       dateBs: raw['dateBs'] is String ? raw['dateBs'] as String : null,
+      scheduleJson: raw['schedule'] is Map ? raw['schedule'] as Map : null,
       lifecycleState:
           raw['lifecycleState'] is String ? raw['lifecycleState'] as String : null,
     );

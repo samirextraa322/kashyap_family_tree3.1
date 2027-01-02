@@ -4,12 +4,16 @@ import '../../localization/bs_calendar_labels.dart';
 import '../../localization/launch_copy.dart';
 import '../../services/bs_calendar.dart';
 import '../../services/calendar_time.dart';
+import '../../services/event_days.dart';
 import '../../services/friendly_time.dart';
 import '../access_invite_screen.dart';
 import '../calendar_event_card.dart';
 
 /// The event's recorded date and time. An all-day event never shows a time.
 String eventDateText(BuildContext context, Map<dynamic, dynamic> event) {
+  if (EventSchedule.of(event) != null) {
+    return calendarEventDateLine(context, event);
+  }
   final start = event['startsAt'];
   final instant = start is String ? DateTime.tryParse(start) : null;
   if (event['isAllDay'] != true || instant == null || !instant.isUtc) {
@@ -88,7 +92,8 @@ String buildEventShareText(
 }) {
   final copy = context.launchText;
   final title = event['title'];
-  final location = event['location'];
+  // With days the event's own place is only the first day's.
+  final location = EventSchedule.of(event) == null ? event['location'] : null;
   final link = normalizedInviteDownloadUrl(downloadUrl);
   return [
     if (title is String) title,

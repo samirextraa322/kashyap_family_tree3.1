@@ -17,6 +17,9 @@ import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
 import '../widgets/messages_icon_button.dart';
 import '../widgets/stale_notice.dart';
+import '../services/event_days.dart';
+import 'events/days/event_days_edit_screen.dart';
+import 'events/days/event_days_section.dart';
 import '../services/event_rsvp_outbox.dart';
 import '../services/last_seen.dart';
 import '../widgets/notification_invite.dart';
@@ -209,6 +212,8 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     if (now['lifecycleState'] == 'CANCELLED') {
       return old['lifecycleState'] == 'CANCELLED' ? null : 'cancelled';
     }
+    // With a list of days the event's own time is only the first of them.
+    if (EventSchedule.of(now) != null) return null;
     DateTime? at(Object? value) {
       final instant = value is String ? DateTime.tryParse(value) : null;
       return instant == null ? null : nepalWallClock(instant);
@@ -271,11 +276,15 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
         });
       }
       // The server says who manages the event; yearly events have no list.
-      if (event['canManage'] == true && event['recurrenceRuleId'] == null) {
+      // An event with days has its own list, read only when it is opened.
+      if (event['canManage'] == true &&
+          event['recurrenceRuleId'] == null &&
+          EventSchedule.of(event) == null) {
         unawaited(_loadRoster());
       }
       if (widget.openAnswerFor &&
           !_autoOpenedAnswerFor &&
+          EventSchedule.of(event) == null &&
           event['lifecycleState'] != 'CANCELLED' &&
           !calendarEventIsOver(event) &&
           parseProxyTargets(event).isNotEmpty) {
@@ -749,6 +758,10 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
         _manage(widget.onCancel ??
             (event) =>
                 manageCalendarEvent(context, widget.api, event, cancel: true, family: _familyOp));
+      case 'days':
+        _manage((event) => Navigator.of(context).push<void>(MaterialPageRoute(
+            builder: (_) => EventDaysEditScreen(
+                api: widget.api, event: event, family: _familyOp))));
       case 'history':
         Navigator.of(context).push(MaterialPageRoute<void>(
             builder: (_) => CalendarEventHistoryScreen(
@@ -831,6 +844,11 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
                 if (event['canManage'] == true && !cancelled)
                   _menuItem('edit', AppGlyph.edit,
                       copy(ne: 'सम्पादन', en: 'Edit event')),
+                if (event['canManage'] == true &&
+                    !cancelled &&
+                    EventSchedule.of(event) != null)
+                  _menuItem('days', AppGlyph.list,
+                      copy(ne: 'कार्यक्रमको सूची बदल्ने', en: 'Change the programs')),
                 if (event['canManage'] == true && !cancelled)
                   _menuItem('cancel', AppGlyph.eventOff,
                       copy(ne: 'रद्द गर्नुहोस्', en: 'Cancel event')),
@@ -1064,10 +1082,12 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     final proxyTotal = parseProxyTargetsTotal(event, proxyTargets);
     final ownProxyNote = proxiedOwnReplyNote(context, event);
     final over = calendarEventIsOver(event);
+    final schedule = EventSchedule.of(event);
     // A private event with nobody invited has nothing to list.
     final showRoster = _rosterAsked &&
         !(scope == 'PRIVATE' && (_roster == null || _roster!.total == 0));
-    final canReply = !cancelled &&
+    final canReply = schedule == null &&
+        !cancelled &&
         scope != 'PRIVATE' &&
         !over &&
         // Nobody is asked to reply to their own event.
@@ -1177,7 +1197,8 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
         replyButtons!,
       ],
       if (canReply) ...replyExtras
-      else if (!cancelled &&
+      else if (schedule == null &&
+          !cancelled &&
           scope != 'PRIVATE' &&
           widget.api.chatAccountId != null &&
           event['createdByUserId'] == widget.api.chatAccountId) ...[
@@ -1193,7 +1214,10 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
           ),
         ),
       ],
-      if (!cancelled && !over && proxyTargets.isNotEmpty) ...[
+      if (schedule == null &&
+          !cancelled &&
+          !over &&
+          proxyTargets.isNotEmpty) ...[
         const SizedBox(height: 12),
         AnswerForRow(
           targets: proxyTargets,
@@ -1201,7 +1225,25 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
           onTap: _busy ? null : _openAnswerFor,
         ),
       ],
-      if (showRoster) ...[
+      if (schedule != null) ...[
+        const SizedBox(height: 16),
+        EventDaysSection(
+          key: ValueKey('event-days-${widget.eventId}'),
+          api: widget.api,
+          family: _familyOp,
+          event: event,
+          busy: _busy,
+          openAnswerFor: widget.openAnswerFor,
+          canReply: !cancelled &&
+              scope != 'PRIVATE' &&
+              !(widget.api.chatAccountId != null &&
+                  event['createdByUserId'] == widget.api.chatAccountId),
+          onReload: () async {
+            if (mounted && calendarSessionCurrent) await _load();
+            return _event;
+          },
+        ),
+      ] else if (showRoster) ...[
         const SizedBox(height: 14),
         EventRosterCard(
           roster: _roster,

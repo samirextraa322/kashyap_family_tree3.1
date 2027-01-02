@@ -5,6 +5,7 @@ import '../localization/calendar_labels.dart';
 import '../localization/launch_copy.dart';
 import '../services/bs_calendar.dart';
 import '../services/calendar_time.dart';
+import '../services/event_days.dart';
 import '../services/event_names.dart';
 import '../services/family_dates.dart' show rsvpStatusLabel;
 import '../services/friendly_time.dart';
@@ -12,6 +13,7 @@ import '../theme/app_theme.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
 import '../widgets/look/page_action_button.dart';
+import 'events/days/day_words.dart';
 
 /// Who can see an event, in words. Unknown values are never shown as codes.
 String calendarAudienceText(BuildContext context, Object? scope) {
@@ -40,6 +42,9 @@ String calendarEventDateLine(
   Map<dynamic, dynamic> event, {
   Duration? deviceOffset,
 }) {
+  // An event of several days: the first and last of the reader's own.
+  final schedule = EventSchedule.of(event);
+  if (schedule != null) return daySpan(context, schedule);
   final nepali = context.usesNepali;
   final copy = context.launchText;
   final solar = event['solarDate'];
@@ -74,6 +79,8 @@ String invitedByText(BuildContext context, String name) => context.launchText(
 
 /// True once the event's Nepal day is over. Unknown dates are never "over".
 bool calendarEventIsOver(Map<dynamic, dynamic> event, {DateTime? now}) {
+  final schedule = EventSchedule.of(event);
+  if (schedule != null) return schedule.isOver(now);
   final start = event['startsAt'];
   final instant = start is String ? DateTime.tryParse(start) : null;
   final solar = event['solarDate'];
@@ -150,8 +157,12 @@ class CalendarEventCard extends StatelessWidget {
         ['GENERAL_EVENT', 'COMMUNITY_MEETING'].contains(event['eventType']);
     final manage = event['canManage'] == true && !cancelled;
     final description = event['description'];
-    final location = event['location'];
-    final counts = event['rsvpCounts'];
+    final schedule = EventSchedule.of(event);
+    final location = schedule == null
+        ? event['location']
+        : schedule.upcoming()?.place;
+    // Counts over several days would not say who comes to which.
+    final counts = schedule == null ? event['rsvpCounts'] : null;
     return Card(
       margin: const EdgeInsets.only(bottom: 16),
       child: InkWell(
@@ -204,7 +215,14 @@ class CalendarEventCard extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(calendarEventDateLine(context, event)),
-                              if (yourTimeLine(event['startsAt'],
+                              if (schedule != null)
+                                if (nextProgramLine(context, schedule)
+                                    case final next?)
+                                  Text(next,
+                                      key: ValueKey('next-program-${event['id']}'),
+                                      style: theme.textTheme.titleSmall),
+                              if (schedule == null)
+                                if (yourTimeLine(event['startsAt'],
                                       nepali: context.usesNepali,
                                       allDay: event['isAllDay'] == true)
                                   case final mine?)
@@ -249,7 +267,7 @@ class CalendarEventCard extends StatelessWidget {
                     if (over && !cancelled)
                       Text(copy(ne: 'यो कार्यक्रम सकियो', en: 'This event is over'),
                           style: theme.textTheme.bodySmall),
-                    if (showReplies && !private && !over) ...[
+                    if (showReplies && !private && !over && schedule == null) ...[
                       const SizedBox(height: 8),
                       _clear(CalendarRsvpChoices(
                           keyPrefix: 'rsvp-${event['id']}',
