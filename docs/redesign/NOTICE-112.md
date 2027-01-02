@@ -16,7 +16,12 @@ about a person also the list, the counts, marking as read and the tap target.
 | (b) code reviews and request chat | Receivers fixed when the notice was made | `family-code-join-notices.ts`: request still waiting, role still held, no block |
 | Other rows | Private-branch actor/host/post filter at first sending only; claim, addition and follower rechecks on a retry only with several families on | Asked on every later sending |
 
-Proof: `services/api/test/notice-walls.integration.spec.ts`.
+Proof: `services/api/test/notice-walls.integration.spec.ts` (walls, receipt, Home) and `join-ended.integration.spec.ts`
+(the table below).
+
+In one full run of the affected database files, five `notice-walls` tests failed: receivers were missing after a retry,
+and a failed case then left its change in place for later ones. The file passed in all 13 later runs on the same code.
+The cause is not known.
 
 ## Every way a waiting family-code request ends without its applicant
 
