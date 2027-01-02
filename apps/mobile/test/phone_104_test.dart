@@ -307,6 +307,24 @@ void main() {
     expect(find.byTooltip('Send message'), findsOneWidget);
   });
 
+  testWidgets('the open chat list is not redrawn when nothing is new',
+      (tester) async {
+    final server = await open(tester);
+    // The made-up family dates its messages from the moment it is asked.
+    final fixed = await GalleryApi.answer(server.fixture,
+        http.Request('GET', Uri.parse('https://made.up/chat/conversations')));
+    server.answer = (request) =>
+        request.url.path == '/chat/conversations' ? fixed : null;
+    await tester.tap(find.byType(MessagesIconButton));
+    await wait(tester, 2000);
+    final row = find.text('Family gathering').first;
+    final before = tester.widget(row);
+    server.mark();
+    await wait(tester, 9000);
+    expect(paths(server), contains('/chat/conversations'));
+    expect(identical(tester.widget(row), before), isTrue);
+  });
+
   testWidgets('a photo in a small circle is decoded small', (tester) async {
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);

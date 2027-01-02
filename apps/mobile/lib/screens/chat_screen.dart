@@ -285,6 +285,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       final rows = await widget.apiService.requestJson('/chat/conversations',
           boundAccountId: widget.apiService.chatAccountId);
       if (!_current || revision != _loadRevision || rows is! List) return;
+      // Most turns bring nothing new: the rows are not drawn again.
+      if (jsonEncode(rows) == jsonEncode(_conversations)) return;
       setState(() {
         _conversations = rows.cast<Map<String, dynamic>>();
         _staleAt = null;
