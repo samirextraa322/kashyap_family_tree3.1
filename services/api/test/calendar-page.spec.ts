@@ -147,7 +147,8 @@ describe('DEPTH-62 calendar page bulk reads',()=>{
       {id:'parent',profile_visibility:'PUBLIC',deceased:false,living_minor:false,show_in_family_line:true},
       {id:'child',profile_visibility:'PUBLIC',deceased:false,living_minor:false,show_in_family_line:true},
     ]};
-    const db={query:async(sql:string)=>({rows:sql.startsWith('WITH RECURSIVE')?data.links:data.subjects})} as unknown as DatabaseService;
+    // TRIPS-99: forPerson reads through this same bulk statement now (one trip instead of two).
+    const db={query:async()=>({rows:[data]})} as unknown as DatabaseService;
     const reach={relativesGenerations:3,lineGenerations:12};
     const service=new FamilyCirclesService(db,{familyReach:async()=>reach} as unknown as ApplicationSettingsService);
     for(const verified of [false,true])expect(viewerCircles('parent',verified,reach,data)).toEqual(await service.forPerson('parent',verified));
