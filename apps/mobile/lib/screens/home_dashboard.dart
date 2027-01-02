@@ -1614,7 +1614,8 @@ class _HomeDashboardState extends State<HomeDashboard>
               ),
             ),
             SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 18),
+              // The same side margin as the header and the other main pages.
+              padding: const EdgeInsets.symmetric(horizontal: 20),
               // Keep keyed cards attached to their existing state when an
               // earlier request, greeting or news row appears/disappears.
               // The list delegate still builds/layouts children lazily.

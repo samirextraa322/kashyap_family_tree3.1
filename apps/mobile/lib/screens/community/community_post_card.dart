@@ -229,8 +229,8 @@ class CommunityPostCard extends StatelessWidget {
     final onCard = (Theme.of(context).cardTheme.elevation ?? 0) > 0;
     Widget frame(Widget child) => onCard
         ? Padding(
-            padding: EdgeInsets.fromLTRB(
-                edge > 4 ? edge - 4 : edge, 0, edge > 4 ? edge - 4 : edge, 14),
+            // The card stands on the page's margin, as on Home and Events.
+            padding: EdgeInsets.fromLTRB(edge, 0, edge, 14),
             child: SoftCard(
                 margin: EdgeInsets.zero,
                 child: Padding(

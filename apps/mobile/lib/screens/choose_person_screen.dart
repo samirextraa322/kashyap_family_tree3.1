@@ -3,8 +3,8 @@ import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../models/person.dart';
 import '../services/genealogy_api_service.dart';
-import '../widgets/look/app_icon.dart';
 import '../widgets/person_finder.dart';
+import '../widgets/look/look_parts.dart';
 
 /// One question answered with the person search, for choosing somebody who is
 /// already in the tree.
@@ -54,7 +54,7 @@ class ChoosePersonScreen extends StatelessWidget {
                 }
                 return null;
               },
-              trailing: (_) => const AppIcon(AppGlyph.next),
+              trailing: (_) => const RowArrow(),
               onTap: (person) => onChosen(context, person),
             ),
           ],

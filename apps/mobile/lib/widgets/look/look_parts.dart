@@ -233,12 +233,37 @@ class RowsCard extends StatelessWidget {
                 clipBehavior: Clip.antiAlias,
                 child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: children))),
+                    child: _IconSlot(
+                        width: children.any(
+                                (row) => row is LinkRow && row.leading != null)
+                            ? 44
+                            : null,
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: children)))),
           ),
         ]),
       );
+}
+
+/// When one row of a card carries a small picture, the icons of the others
+/// stand in a place as wide, so that every row's words begin on one line.
+class _IconSlot extends InheritedWidget {
+  const _IconSlot({required this.width, required super.child});
+
+  final double? width;
+
+  @override
+  bool updateShouldNotify(_IconSlot old) => old.width != width;
+}
+
+/// The arrow at the end of a row that leads onward: one size everywhere.
+class RowArrow extends StatelessWidget {
+  const RowArrow({super.key});
+
+  @override
+  Widget build(BuildContext context) =>
+      AppIcon(AppGlyph.next, size: 20, color: context.colors.muted);
 }
 
 /// One way onward: an icon, the words and an arrow, never less than 56 high.
@@ -272,24 +297,25 @@ class LinkRow extends StatelessWidget {
     final colors = context.colors;
     final large = MediaQuery.textScalerOf(context).scale(16) > 21;
     final glyph = this.glyph, icon = this.icon;
+    final slot = context.dependOnInheritedWidgetOfExactType<_IconSlot>()?.width;
+    Widget? drawn = large || (glyph == null && icon == null)
+        ? null
+        : glyph != null
+            ? AppIcon(glyph, size: 24, color: colors.text)
+            : Icon(icon, size: 24, color: colors.text);
+    if (drawn != null && slot != null) {
+      drawn = SizedBox(width: slot, child: Center(child: drawn));
+    }
     return ListTile(
       minTileHeight: 56,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       // Large words need the whole width; the icon makes way for them.
-      leading: leading ??
-          (large || (glyph == null && icon == null)
-              ? null
-              : glyph != null
-                  ? AppIcon(glyph, size: 24, color: colors.text)
-                  : Icon(icon, size: 24, color: colors.text)),
+      leading: leading ?? drawn,
       title: Text(title, style: Theme.of(context).textTheme.bodyLarge),
       subtitle: subtitle == null
           ? null
           : Text(subtitle!, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: colors.muted)),
-      trailing: trailing ??
-          (arrow
-              ? AppIcon(AppGlyph.next, size: 20, color: colors.muted)
-              : null),
+      trailing: trailing ?? (arrow ? const RowArrow() : null),
       onTap: onTap,
     );
   }

@@ -22,6 +22,7 @@ import '../services/genealogy_api_service.dart';
 import '../localization/calendar_labels.dart';
 import '../widgets/event_party_size.dart';
 import '../widgets/family_date_picker.dart';
+import '../theme/app_theme.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/page_action_button.dart';
 import '../widgets/nepal_day.dart';
@@ -483,6 +484,9 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                           MediaQuery.withClampedTextScaling(
                             maxScaleFactor: 1.3,
                             child: TextButton.icon(
+                              // Leaving is not an action to be red.
+                              style: TextButton.styleFrom(
+                                  foregroundColor: dialogContext.colors.muted),
                               onPressed: busy
                                   ? null
                                   : () {
@@ -493,7 +497,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                         Navigator.maybePop(dialogContext);
                                       }
                                     },
-                              icon: const Icon(Icons.close),
+                              icon: const AppIcon(AppGlyph.close, size: 20),
                               label: Text(labels['close']!))),
                     ],
                   ),

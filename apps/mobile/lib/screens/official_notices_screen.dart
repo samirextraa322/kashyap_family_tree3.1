@@ -5,8 +5,8 @@ import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
-import '../widgets/look/app_icon.dart';
 import '../widgets/pull_to_refresh.dart';
+import '../widgets/look/look_parts.dart';
 
 class OfficialNoticesScreen extends StatefulWidget {
   final GenealogyApiService apiService;
@@ -266,10 +266,7 @@ class _OfficialNoticesScreenState extends State<OfficialNoticesScreen> {
                           nepali: context.usesNepali),
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
-                    trailing: AppIcon(
-                      AppGlyph.next,
-                      color: context.colors.muted,
-                    ),
+                    trailing: const RowArrow(),
                     onTap: _busy ? null : () => _openId(notice.id),
                   ),
                 ],

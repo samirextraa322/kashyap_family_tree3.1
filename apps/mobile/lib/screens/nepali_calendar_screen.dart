@@ -707,7 +707,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
                         ),
                       ],
                     ),
-                    trailing: const AppIcon(AppGlyph.next),
+                    trailing: const RowArrow(),
                     onTap: () => _open(remembranceIds.contains(
                             '${birthday.familyId}|${birthday.id}')
                         ? SeveralRemembranceScreen(
@@ -767,7 +767,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
                             ],
                           )
                         : null,
-                    trailing: const AppIcon(AppGlyph.next),
+                    trailing: const RowArrow(),
                     onTap: () => _open(CalendarEventDetailScreen(
                       api: widget.api,
                       eventId: event.id,
@@ -819,7 +819,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
         IconButton(
           tooltip: context.launchText(ne: 'अर्को महिना', en: 'Next month'),
           onPressed: next == null ? null : () => _select(next),
-          icon: const AppIcon(AppGlyph.next),
+          icon: const RowArrow(),
         ),
       ])),
       _clear(Text(

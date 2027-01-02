@@ -411,8 +411,9 @@ class AppTheme {
           surfaceTintColor: Colors.transparent,
           elevation: 0,
           margin: const EdgeInsets.symmetric(vertical: 6),
+          // The same corner as the cards of the main tabs.
           shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: BorderRadius.circular(24),
               side: BorderSide.none)),
       dividerTheme:
           DividerThemeData(color: colors.outline, thickness: 1, space: 24),

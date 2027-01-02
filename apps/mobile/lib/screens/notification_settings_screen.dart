@@ -5,7 +5,6 @@ import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
 import '../services/oem_battery_service.dart';
 import '../theme/app_theme.dart';
-import '../widgets/look/app_icon.dart';
 import 'oem_battery_checklist_screen.dart';
 import '../widgets/look/look_parts.dart';
 
@@ -298,7 +297,7 @@ class _NotificationSettingsScreenState
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               trailing:
-                  AppIcon(AppGlyph.next, color: context.colors.muted),
+                  const RowArrow(),
               onTap: _busy ? null : _openOemChecklist,
             ),
           const SizedBox(height: 24),

@@ -3,7 +3,6 @@ import '../localization/claim_labels.dart';
 import '../localization/launch_copy.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
-import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
 import '../widgets/pull_to_refresh.dart';
 import '../localization/my_claim_labels.dart';
@@ -360,7 +359,7 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
         ),
         trailing: MediaQuery.textScalerOf(context).scale(16) > 21
             ? null
-            : const AppIcon(AppGlyph.next),
+            : const RowArrow(),
         onTap: _opening || _recovering ? null : () => _open(claim),
       ),
     );

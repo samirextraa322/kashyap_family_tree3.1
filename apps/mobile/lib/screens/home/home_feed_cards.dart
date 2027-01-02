@@ -1886,11 +1886,12 @@ class HomeGrowTreeCard extends StatelessWidget {
                               runSpacing: 6,
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
+                                // The same button as "Invite" in this card.
                                 TextButton(
                                   key: const ValueKey('home-grow-add'),
                                   style: TextButton.styleFrom(
-                                    backgroundColor: colors.text,
-                                    foregroundColor: colors.background,
+                                    backgroundColor: colors.softPeach,
+                                    foregroundColor: colors.accent,
                                     minimumSize: const Size(48, 48),
                                     padding: const EdgeInsets.symmetric(
                                         horizontal: 20),

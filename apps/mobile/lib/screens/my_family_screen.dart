@@ -12,6 +12,7 @@ import '../widgets/look/app_icon.dart';
 import '../widgets/look/quiet_loading.dart';
 import '../widgets/person_avatar.dart';
 import '../widgets/stale_notice.dart';
+import '../widgets/look/look_parts.dart';
 import 'access_invite_screen.dart';
 import 'add_close_family_screen.dart';
 import 'link_requests_screen.dart';
@@ -254,12 +255,10 @@ class _MyFamilyScreenState extends State<MyFamilyScreen> {
     final copy = context.launchText;
     final api = widget.api;
     final personId = _personId;
-    Widget link(Widget icon, String title, Widget Function() page) => ListTile(
-          minTileHeight: 64,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-          leading: icon,
-          title: Text(title),
-          trailing: AppIcon(AppGlyph.next, color: context.colors.muted),
+    Widget link(AppGlyph glyph, String title, Widget Function() page) =>
+        LinkRow(
+          glyph: glyph,
+          title: title,
           onTap: () => Navigator.push(
               context, MaterialPageRoute<void>(builder: (_) => page())),
         );
@@ -306,31 +305,36 @@ class _MyFamilyScreenState extends State<MyFamilyScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: _relatives(context, personId)),
           ),
-        link(
-          AppIcon(AppGlyph.post, color: context.colors.text),
-          copy(ne: 'हाम्रो वंश', en: 'Our roots'),
-          () => OurRootsScreen(api: api),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+          child: RowsCard(children: [
+            link(
+              AppGlyph.post,
+              copy(ne: 'हाम्रो वंश', en: 'Our roots'),
+              () => OurRootsScreen(api: api),
+            ),
+            if (personId != null)
+              link(
+                AppGlyph.tree,
+                copy(ne: 'मेरो वंशवृक्ष', en: 'My tree'),
+                () => ReadOnlyTreeScreen(
+                    rootPersonId: personId, apiService: api, myPersonId: personId),
+              ),
+            link(
+              AppGlyph.family,
+              copy(ne: 'पारिवारिक सम्बन्ध', en: 'Family connections'),
+              () => LinkRequestsScreen(api: api),
+            ),
+            if (widget.canInvite || personId != null)
+              link(
+                AppGlyph.addPerson,
+                copy(
+                    ne: 'परिवारको सदस्यलाई निम्तो दिनुहोस्',
+                    en: 'Invite family member'),
+                () => AccessInviteScreen(api: api),
+              ),
+          ]),
         ),
-        if (personId != null)
-          link(
-            AppIcon(AppGlyph.tree, color: context.colors.text),
-            copy(ne: 'मेरो वंशवृक्ष', en: 'My tree'),
-            () => ReadOnlyTreeScreen(
-                rootPersonId: personId, apiService: api, myPersonId: personId),
-          ),
-        link(
-          AppIcon(AppGlyph.family, color: context.colors.text),
-          copy(ne: 'पारिवारिक सम्बन्ध', en: 'Family connections'),
-          () => LinkRequestsScreen(api: api),
-        ),
-        if (widget.canInvite || personId != null)
-          link(
-            AppIcon(AppGlyph.addPerson, color: context.colors.text),
-            copy(
-                ne: 'परिवारको सदस्यलाई निम्तो दिनुहोस्',
-                en: 'Invite family member'),
-            () => AccessInviteScreen(api: api),
-          ),
       ]),
     );
   }

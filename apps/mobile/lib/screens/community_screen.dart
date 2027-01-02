@@ -1491,7 +1491,15 @@ class _CommunityScreenState extends State<CommunityScreen>
         },
         child: Scaffold(
           floatingActionButton:
-              admitted && _canCompose && !_loading && !typing
+              admitted && _canCompose && !_loading && !typing &&
+                      // An empty feed offers writing in its own words.
+                      !(_posts.isEmpty &&
+                          !_listLoading &&
+                          _listError == null &&
+                          _error == null &&
+                          !_queue &&
+                          !_reels &&
+                          _writeFirst(context) != null)
                   ? PageActionButton(
                       key: _write,
                       glyph: AppGlyph.edit,

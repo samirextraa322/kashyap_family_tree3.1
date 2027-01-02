@@ -14,7 +14,6 @@ import '../services/genealogy_api_service.dart';
 import '../services/waiting_additions.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
-import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
 import '../widgets/pull_to_refresh.dart';
 import '../widgets/throw_away_question.dart';
@@ -948,7 +947,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                   if (_closedBecause(context, item) case final why?) Text(why),
                 ],
               ),
-              trailing: const AppIcon(AppGlyph.next),
+              trailing: const RowArrow(),
               onTap: () {
                 _id = item['id'] as String;
                 _load();
@@ -998,7 +997,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                               child: Text(why)),
                       ],
                     ),
-                    trailing: const AppIcon(AppGlyph.next),
+                    trailing: const RowArrow(),
                     onTap: () {
                       _id = item['id'] as String;
                       _load();

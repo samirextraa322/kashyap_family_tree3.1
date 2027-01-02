@@ -101,7 +101,8 @@ class _CulturalContentScreenState extends State<CulturalContentScreen> {
                     }) => null,
                     textInputAction: TextInputAction.search,
                     decoration: InputDecoration(
-                      suffixIcon: IconButton(
+                      // On the left, as in the other search boxes.
+                      prefixIcon: IconButton(
                         tooltip: copy(ne: 'खोज्नुहोस्', en: 'Search'),
                         onPressed: _loading ? null : _load,
                         icon: const AppIcon(AppGlyph.search),

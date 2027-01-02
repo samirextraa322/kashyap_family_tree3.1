@@ -906,6 +906,11 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
         message: copy(
             ne: 'आउँदो पारिवारिक मिति अहिले कुनै छैन',
             en: 'No family dates coming up'),
+        detail: widget.api.authToken != null
+            ? copy(
+                ne: 'पूजा वा भेटघाट थपेर परिवारलाई बोलाउनुहोस्।',
+                en: 'Add a puja or a gathering and invite the family.')
+            : null,
       ));
     }
     for (final item in dates.items) {
@@ -961,8 +966,7 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
                       child: Text(copy(ne: 'बितेका कार्यक्रम', en: 'Past events'),
                           style: Theme.of(context).textTheme.titleMedium)),
                   const SizedBox(width: 8),
-                  AppIcon(AppGlyph.next,
-                      size: 22, color: context.colors.muted),
+                  const RowArrow(),
                 ]),
               ),
             ),

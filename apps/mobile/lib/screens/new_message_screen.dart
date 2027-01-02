@@ -6,7 +6,7 @@ import '../services/close_family.dart';
 import '../services/genealogy_api_service.dart';
 import '../widgets/person_avatar.dart';
 import '../widgets/person_finder.dart';
-import '../widgets/look/app_icon.dart';
+import '../widgets/look/look_parts.dart';
 
 /// Choose who to write to: close family at once, anyone else by name.
 /// Pops with the chosen [PersonSummary]; the server decides who may be reached.
@@ -65,7 +65,7 @@ class _NewMessageScreenState extends State<NewMessageScreen> {
   Widget build(BuildContext context) {
     final copy = context.launchText;
     final nepali = context.usesNepali;
-    const go = AppIcon(AppGlyph.next);
+    const go = RowArrow();
     return Scaffold(
       appBar: AppBar(
           title: Text(copy(ne: 'नयाँ सन्देश', en: 'New message'))),

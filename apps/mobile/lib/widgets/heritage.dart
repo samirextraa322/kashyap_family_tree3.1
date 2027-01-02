@@ -204,8 +204,11 @@ class HeritageEmpty extends StatelessWidget {
   final IconData? icon;
   final String message;
   final Widget? action;
+
+  /// A quieter second line: what the reader can do here.
+  final String? detail;
   const HeritageEmpty(
-      {super.key, this.icon, required this.message, this.action});
+      {super.key, this.icon, required this.message, this.detail, this.action});
   @override
   Widget build(BuildContext context) => Padding(
       padding: EdgeInsets.symmetric(vertical: icon == null ? 16 : 24),
@@ -221,6 +224,12 @@ class HeritageEmpty extends StatelessWidget {
                 .textTheme
                 .bodyLarge
                 ?.copyWith(color: context.colors.text)),
+        if (detail != null) ...[
+          const SizedBox(height: 4),
+          Text(detail!,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall),
+        ],
         if (action != null) ...[const SizedBox(height: 16), action!],
       ])));
 }

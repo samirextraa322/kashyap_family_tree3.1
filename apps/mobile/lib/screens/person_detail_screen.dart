@@ -911,7 +911,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
             decorative: true),
         title: Text(shown, style: Theme.of(context).textTheme.titleMedium),
         subtitle: Text(relation, style: Theme.of(context).textTheme.bodySmall),
-        trailing: AppIcon(AppGlyph.next, color: context.colors.muted),
+        trailing: const RowArrow(),
         onTap: () {
           Navigator.push(
             context,
