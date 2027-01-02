@@ -12,6 +12,10 @@ import '../new_family/family_page_parts.dart';
 import 'family_code_chat_screen.dart';
 import 'family_code_tree_view.dart';
 
+/// Said of somebody who asks again after a refusal.
+const askedBeforeNe = 'पहिले ‘होइन’ भनिएको थियो। फेरि सोध्नुभएको छ।';
+const askedBeforeEn = 'An admin said no before. They are asking again.';
+
 /// Page 6 (`code-6-admin.png`): Admin review screen for a family-code join
 /// request ("… wants to join"). Supports Yes, Another place in the tree (free
 /// person or beside a relative), Talk to them first, and No with confirmation.
@@ -22,12 +26,14 @@ class AdminJoinReviewScreen extends StatefulWidget {
     required this.requestId,
     this.initialRequest,
     this.initialTree,
+    this.askedBefore = false,
   });
 
   final GenealogyApiService api;
   final String requestId;
   final FamilyCodeJoinRequest? initialRequest;
   final FamilyCodeNamesTree? initialTree;
+  final bool askedBefore;
 
   @override
   State<AdminJoinReviewScreen> createState() => _AdminJoinReviewScreenState();
@@ -520,10 +526,15 @@ class _AdminJoinReviewScreenState extends State<AdminJoinReviewScreen> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Text(
-                            copy(
-                              ne: 'यो अनुरोधको जवाफ पहिले नै दिइसकिएको छ।',
-                              en: 'This request has already been answered.',
-                            ),
+                            req.status == FamilyCodeJoinStatus.declined
+                                ? copy(
+                                    ne: 'यो अनुरोध अस्वीकार गरिएको छ।',
+                                    en: 'This request was declined.',
+                                  )
+                                : copy(
+                                    ne: 'यो अनुरोधको जवाफ पहिले नै दिइसकिएको छ।',
+                                    en: 'This request has already been answered.',
+                                  ),
                             textAlign: TextAlign.center,
                             style: theme.textTheme.titleMedium,
                           ),
@@ -607,14 +618,14 @@ class _AdminJoinReviewScreenState extends State<AdminJoinReviewScreen> {
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 16,
-                        vertical: 20,
+                        vertical: 12,
                       ),
                       child: Column(
                         children: [
                           Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Column(
+                              Flexible(child: Column(
                                 children: [
                                   FamilyCodeFaceCircle(
                                     name: anchorName,
@@ -624,17 +635,22 @@ class _AdminJoinReviewScreenState extends State<AdminJoinReviewScreen> {
                                     size: 68,
                                   ),
                                   const SizedBox(height: 6),
-                                  Text(
-                                    anchorFirst,
-                                    style: theme.textTheme.titleSmall,
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      anchorFirst,
+                                      style: theme.textTheme.titleSmall,
+                                    ),
                                   ),
                                 ],
+                              )),
+                              const Flexible(
+                                child: Padding(
+                                  padding: EdgeInsets.only(bottom: 24),
+                                  child: DottedHorizontalLine(width: 68),
+                                ),
                               ),
-                              const Padding(
-                                padding: EdgeInsets.only(bottom: 24),
-                                child: DottedHorizontalLine(width: 68),
-                              ),
-                              Column(
+                              Flexible(child: Column(
                                 children: [
                                   FamilyCodeFaceCircle(
                                     name: full,
@@ -643,12 +659,15 @@ class _AdminJoinReviewScreenState extends State<AdminJoinReviewScreen> {
                                     waiting: true,
                                   ),
                                   const SizedBox(height: 6),
-                                  Text(
-                                    first,
-                                    style: theme.textTheme.titleSmall,
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      first,
+                                      style: theme.textTheme.titleSmall,
+                                    ),
                                   ),
                                 ],
-                              ),
+                              )),
                             ],
                           ),
                           const SizedBox(height: 12),
@@ -730,6 +749,23 @@ class _AdminJoinReviewScreenState extends State<AdminJoinReviewScreen> {
                       ),
                     ),
                   ],
+                  if (widget.askedBefore) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      copy(ne: askedBeforeNe, en: askedBeforeEn),
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.titleMedium,
+                    ),
+                  ],
+                  const SizedBox(height: 4),
+                  Text(
+                    copy(
+                      ne: 'स्वीकार भएपछि उहाँ परिवारमा जोडिनुहुन्छ र परिवारका कुरा देख्नुहुन्छ।',
+                      en: 'Once approved, they join the family and can see what it shares.',
+                    ),
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodySmall,
+                  ),
                   const SizedBox(height: 4),
                   FamilyPrimaryButton(
                     buttonKey: const Key('fcjoin-admin-approve'),
