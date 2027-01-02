@@ -1,6 +1,7 @@
 import { pureRequestRead, requestOtherFamilies } from '../../database/request-query-budget';
 import { connectedEventSql, connectedPostSql } from '../../database/repositories/connected-content';
-import { familySqlScopeEnabled } from '../../common/family/request-place';
+import { familySqlScopeEnabled, requestPlace } from '../../common/family/request-place';
+import { accountContextOnly } from './family-context';
 import { createHmac, randomBytes } from 'crypto';
 import { DatabaseService } from '../../database/database.service';
 import { accountFamiliesSql, FIRST_FAMILY_ID, requestFamilySql } from '../../database/repositories/families';
@@ -289,7 +290,10 @@ export async function wallRequest(db: DatabaseService, accountId: string | null,
     if ((await connectedPeople(db, accountId, [person])).size) hidden = hidden.filter((id) => id.toLowerCase() !== person);
   }
   // Private branches: the same answer for what one hides (branch-wall.ts), and its people leave every list.
-  const behind = await branchHidden(db, accountId, anyPrivate);
+  // A login page (sign-out, my data, my account) has no family chosen: there is no branch wall to ask, and asking
+  // would refuse the request. The pages about several families check their own family themselves.
+  const behind = familySqlScopeEnabled() && !requestPlace() && accountContextOnly(request)
+    ? { persons: [], accounts: [] } : await branchHidden(db, accountId, anyPrivate);
   const writing = !!request.method && !['GET', 'HEAD', 'OPTIONS'].includes(request.method);
   hidden = [...new Set([...hidden, ...await branchHiddenIds(db, accountId, ids, behind, writing)])];
   const res = request.res;

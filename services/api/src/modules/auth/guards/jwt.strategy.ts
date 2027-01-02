@@ -1,4 +1,4 @@
-import { setRequestPlace } from '../../../common/family/request-place';
+import { setRequestPlace, setRequestPlaceless } from '../../../common/family/request-place';
 import { APP_CONFIG, AppConfig, severalFamiliesEnabled } from '../../../platform/config/app-config';
 import { accountContextOnly, readFamilyContext } from '../family-context';
 import { MfaService } from '../mfa.service';
@@ -122,6 +122,8 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       ? await readFamilyContext(this.db, user.id, request, signin.places) : undefined;
 
     if (familyContext) setRequestPlace(familyContext);
+    // Looked and found no place at all. A chosen family would already have been refused.
+    else if (severalFamiliesEnabled(this.config) && request && !accountContextOnly(request)) setRequestPlaceless();
 
     // 3. Derive permissions STRICTLY from current database assignments.
     // An empty role result must NEVER fall back to old JWT claims!
