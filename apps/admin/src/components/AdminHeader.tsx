@@ -13,6 +13,7 @@ import {
   UserCircle,
 } from 'lucide-react';
 import { useAuth } from '../context/auth-context';
+import { useAsk } from './confirm';
 import { formatEnumLabel, isUuid } from '../lib/format';
 import { usePortalFamilyLabel } from './PortalFamilyBoundary';
 import { familyAdminRoleLabel } from '../lib/family-admin';
@@ -156,7 +157,8 @@ function getDisplayIdentity(user: {
 
 export function AdminHeader({ onOpenMenu, menuButtonRef, menuOpen }: AdminHeaderProps) {
   const pathname = usePathname() || '/';
-  const { user, logout, isLoading, familyAdmin, familyAccess } = useAuth();
+  const { user, logout, hasUnsavedDraft, isLoading, familyAdmin, familyAccess } = useAuth();
+  const ask = useAsk();
   const [menuOpened, setMenuOpened] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -184,6 +186,15 @@ export function AdminHeader({ onOpenMenu, menuButtonRef, menuOpen }: AdminHeader
   const accountLabel = user
     ? getDisplayIdentity(user as { phoneNumber?: string; email?: string; id?: string; fullName?: string; displayName?: string })
     : '';
+
+  /** A sign-out the person chose asks once before an unsaved story is lost. */
+  const signOut = async () => {
+    if (await hasUnsavedDraft()) {
+      const yes = await ask({ title: 'Sign out?', message: 'Your unsaved story will be deleted.', confirmLabel: 'Sign out', danger: true });
+      if (yes === null) return;
+    }
+    await logout();
+  };
 
   useEffect(() => {
     setMenuOpened(false);
@@ -358,7 +369,7 @@ export function AdminHeader({ onOpenMenu, menuButtonRef, menuOpen }: AdminHeader
                     role="menuitem"
                     onClick={() => {
                       setMenuOpened(false);
-                      void logout();
+                      void signOut();
                     }}
                     className="flex min-h-[44px] w-full items-center gap-2.5 px-4 py-2 text-left text-sm font-medium text-[#A8182D] hover:bg-[#F9ECED] sm:min-h-[38px]"
                   >

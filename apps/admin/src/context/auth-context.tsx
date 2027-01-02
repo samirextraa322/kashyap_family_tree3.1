@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import { AuthSessionDto, Role } from '@kashyap/contracts';
 import { purgeBrowserChatOutbox } from '../lib/chat-outbox';
+import { adoptDrafts, clearPortalDrafts, dropEndedDrafts, hasStoryDraft } from '../lib/browser-drafts';
 import { ApiClient, SessionRefreshError } from '../lib/api-client';
 import { apiFetch, latestToken, rememberToken, renewSession, setRenewer } from '../lib/session';
 import {
@@ -58,6 +59,8 @@ interface AuthContextType {
   familyBranchesEnabled: boolean;
   capabilitiesStatus: FamilyLookupStatus;
   login: (session: AuthSessionDto) => void;
+  /** True when this or another open tab of this sign-in holds a story that was not saved. */
+  hasUnsavedDraft: () => Promise<boolean>;
   logout: () => Promise<void>;
   refreshSession: () => Promise<string | null>;
   hasRole: (role: Role) => boolean;
@@ -147,6 +150,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Pages keep the token they started with while the account and its roles are unchanged, so a
   // renewal never clears what someone is typing. apiFetch always sends the newest one.
   const adopt = useCallback((token: string, next: AuthSessionDto['user'] | null, quiet: boolean) => {
+    if (userRef.current && next && userRef.current.id !== next.id) clearPortalDrafts();
     rememberToken(token, next?.id);
     if (
       quiet &&
@@ -180,6 +184,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const broadcastChannelRef = useRef<BroadcastChannel | null>(null);
   const lastRefreshedAtRef = useRef<number>(0);
   const tokenWaitersRef = useRef<Set<(reply: TokenReply) => void>>(new Set());
+  const draftWaiterRef = useRef<(() => void) | null>(null);
 
   const notifyTokenWaiters = useCallback((reply: TokenReply) => {
     Array.from(tokenWaitersRef.current).forEach((waiter) => {
@@ -231,6 +236,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           const data = event.data;
           if (!data?.type) return;
           if (data.type === 'SESSION_EXPIRED') {
+            clearPortalDrafts();
             signedOutRef.current = true;
             reconnectingRef.current = false;
             setReconnecting(false);
@@ -247,6 +253,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           }
           if (localStorage.getItem(SIGNED_OUT_KEY)) return;
           if (data.generation !== localStorage.getItem(OUTBOX_GENERATION_KEY)) return;
+
+          if (data.type === 'DRAFT_QUESTION') {
+            if (hasStoryDraft()) channel.postMessage({ type: 'DRAFT_HELD', generation: data.generation });
+            return;
+          }
+          if (data.type === 'DRAFT_HELD') {
+            draftWaiterRef.current?.();
+            return;
+          }
 
           if (data.type === 'REQUEST_TOKEN') {
             const current = latestToken();
@@ -284,6 +299,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const handleStorage = (e: StorageEvent) => {
       if (e.key === SIGNED_OUT_KEY && e.newValue) {
+        clearPortalDrafts();
         signedOutRef.current = true;
         reconnectingRef.current = false;
         setReconnecting(false);
@@ -298,6 +314,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       } else if (e.key === USER_KEY) {
         if (!e.newValue) {
+          clearPortalDrafts();
           reconnectingRef.current = false;
           setReconnecting(false);
           clearFamilyState();
@@ -307,10 +324,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         try {
           const parsed = JSON.parse(e.newValue);
           if (parsed?.id !== userRef.current?.id) {
+            if (userRef.current) clearPortalDrafts();
             clearFamilyState();
           }
           setUser(parsed);
         } catch {
+          clearPortalDrafts();
           clearFamilyState();
           setUser(null);
         }
@@ -392,6 +411,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             }
             return null;
           }
+          clearPortalDrafts();
           signedOutRef.current = true;
           reconnectingRef.current = false;
           setReconnecting(false);
@@ -545,6 +565,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     async function initSession() {
       try {
         clearLegacyToken();
+        dropEndedDrafts();
         // Refreshing restores the access token into memory from the HttpOnly cookie.
         const newAccessToken = await refreshSession();
         if (!newAccessToken && isMounted && !reconnectingRef.current && !latestToken()) {
@@ -573,6 +594,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const login = useCallback((session: AuthSessionDto) => {
     const refreshedAt = Date.now();
     const generation = crypto.randomUUID();
+    // Nothing kept before this sign-in belongs to it. Queued messages go too when the account is another one.
+    clearPortalDrafts();
+    const before = readSavedUser();
+    if (before && before.id !== session.user.id) void purgeBrowserChatOutbox().catch(() => {});
     signedOutRef.current = false;
     reconnectingRef.current = false;
     setReconnecting(false);
@@ -590,6 +615,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       localStorage.setItem(USER_KEY, JSON.stringify(session.user));
       localStorage.setItem(TOKEN_TIMESTAMP_KEY, refreshedAt.toString());
     } catch {}
+    adoptDrafts();
 
     if (broadcastChannelRef.current) {
       broadcastChannelRef.current.postMessage({
@@ -602,7 +628,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [clearFamilyState]);
 
+  const hasUnsavedDraft = useCallback(async () => {
+    if (hasStoryDraft()) return true;
+    const channel = broadcastChannelRef.current;
+    if (!channel) return false;
+    // The other tabs keep their own drafts, and this sign-out removes those too.
+    return new Promise<boolean>((resolve) => {
+      const finish = (held: boolean) => {
+        clearTimeout(timer);
+        draftWaiterRef.current = null;
+        resolve(held);
+      };
+      const timer = setTimeout(() => finish(false), PEER_TOKEN_WAIT_MS);
+      draftWaiterRef.current = () => finish(true);
+      channel.postMessage({ type: 'DRAFT_QUESTION', generation: localStorage.getItem(OUTBOX_GENERATION_KEY) });
+    });
+  }, []);
+
   const logout = useCallback(async () => {
+    clearPortalDrafts();
     const token = latestToken() || accessToken || undefined;
     signedOutRef.current = true;
     reconnectingRef.current = false;
@@ -763,6 +807,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         familyBranchesEnabled,
         capabilitiesStatus,
         login,
+        hasUnsavedDraft,
         logout,
         refreshSession,
         hasRole,
