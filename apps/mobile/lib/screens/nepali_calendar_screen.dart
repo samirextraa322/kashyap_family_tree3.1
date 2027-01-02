@@ -529,7 +529,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
   @override
   Widget build(BuildContext context) {
     final today = BsDay.today(nepalNow());
-    final todayButton = TextButton(
+    final todayButton = TextButton(style: context.redWords, 
       onPressed: today == null ? null : () => _select(today),
       child: Text(context.launchText(ne: 'आज', en: 'Today')),
     );
@@ -568,8 +568,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
                     style: TextButton.styleFrom(
                         padding: const EdgeInsets.symmetric(horizontal: 14),
                         minimumSize: const Size(48, 48),
-                        shape: const StadiumBorder(),
-                        foregroundColor: context.colors.text),
+                        shape: const StadiumBorder(),),
                     onPressed: today == null ? null : () => _select(today),
                     child: Text(context.launchText(ne: 'आज', en: 'Today')),
                   ),
@@ -656,7 +655,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
               Text(context.launchText(
                   ne: 'कार्यक्रम लोड गर्न सकिएन।',
                   en: 'Could not load family events.')),
-              _clear(TextButton(
+              _clear(TextButton(style: context.redWords, 
                 onPressed: _load,
                 child: Text(context.launchText(
                     ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry')),
@@ -672,11 +671,11 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
                     key: ValueKey('calendar-birthday-${birthday.id}'),
                     contentPadding:
                         const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                    leading: Icon(
+                    leading: AppIcon(
                         remembranceIds.contains(
                                 '${birthday.familyId}|${birthday.id}')
-                            ? Icons.wb_twilight_outlined
-                            : Icons.cake_outlined,
+                            ? AppGlyph.sunset
+                            : AppGlyph.cake,
                         color: context.colors.accent),
                     title: Text(birthday.displayTitle(context)),
                     subtitle: Column(
@@ -727,7 +726,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
                     contentPadding:
                         const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
                     leading: event.cancelled
-                        ? Icon(Icons.event_busy, color: context.colors.muted)
+                        ? AppIcon(AppGlyph.eventOff, color: context.colors.muted)
                         : AppIcon(AppGlyph.event, color: context.colors.accent),
                     title: Text(
                         event.title.isEmpty
@@ -801,8 +800,6 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
         Expanded(
           child: TextButton(
             key: const ValueKey('calendar-choose-month'),
-            style:
-                TextButton.styleFrom(foregroundColor: context.colors.text),
             onPressed: _chooseMonth,
             child: FittedBox(
               fit: BoxFit.scaleDown,
@@ -811,7 +808,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
                     '${context.bsMonthName(_day.month)} ${context.bsNumber(_day.year)}',
                     style: theme.textTheme.headlineSmall),
                 const SizedBox(width: 4),
-                const Icon(Icons.arrow_drop_down, size: 24),
+                const AppIcon(AppGlyph.expand, size: 24),
               ]),
             ),
           ),

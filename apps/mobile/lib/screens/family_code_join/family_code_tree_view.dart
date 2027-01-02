@@ -8,6 +8,7 @@ import '../../theme/app_theme.dart';
 import '../tree_graph.dart';
 import '../tree_layout.dart';
 import '../tree_look_helpers.dart';
+import '../../widgets/look/app_icon.dart';
 
 /// Soft pastel circle palette (background, ink) matching the approved tree look.
 const _lightFaceTones = <(int, int)>[
@@ -580,7 +581,7 @@ class _FamilyCodeNamesTreeViewState extends State<FamilyCodeNamesTreeView> {
               decoration: InputDecoration(
                 hintText: widget.searchHint ??
                     copy(ne: 'नाम खोज्नुहोस्', en: 'Search by name'),
-                prefixIcon: const Icon(Icons.search),
+                prefixIcon: const AppIcon(AppGlyph.search),
                 suffixIcon: _query.isEmpty
                     ? null
                     : IconButton(
@@ -589,7 +590,7 @@ class _FamilyCodeNamesTreeViewState extends State<FamilyCodeNamesTreeView> {
                           _search.clear();
                           setState(() => _query = '');
                         },
-                        icon: const Icon(Icons.close),
+                        icon: const AppIcon(AppGlyph.close),
                       ),
               ),
             ),
@@ -868,7 +869,7 @@ class _ClosedBranchCard extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.lock_outline, size: 22, color: colors.muted),
+                AppIcon(AppGlyph.lock, size: 22, color: colors.muted),
                 const SizedBox(height: 4),
                 Text(
                   label,
@@ -933,7 +934,7 @@ class _SearchRow extends StatelessWidget {
                       color: colors.field,
                       shape: BoxShape.circle,
                     ),
-                    child: Icon(Icons.lock_outline,
+                    child: AppIcon(AppGlyph.lock,
                         size: 20, color: colors.muted),
                   )
                 else

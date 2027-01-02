@@ -323,7 +323,7 @@ class _StartPageState extends State<StartPage> {
                               const SizedBox(height: 8),
                               TextButton(
                                 key: const Key('start-page-retry'),
-                                style: TextButton.styleFrom(
+                                style: TextButton.styleFrom(foregroundColor: context.colors.accent, 
                                   minimumSize: const Size(48, 48),
                                 ),
                                 onPressed: _retry,

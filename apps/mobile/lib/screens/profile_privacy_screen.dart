@@ -508,13 +508,13 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
           ),
         ),
         if (_choiceFailed)
-          TextButton(
+          TextButton(style: context.redWords, 
             key: const Key('privacy-check'),
             onPressed: _choiceSaving ? null : _checkChoice,
             child: Text(copy(ne: 'फेरि जाँच्नुहोस्', en: 'Check again')),
           ),
         if (_undo != null)
-          TextButton(
+          TextButton(style: context.redWords, 
             key: const Key('privacy-choice-undo'),
             onPressed: _choosable ? _undoChoice : null,
             child: Text(copy(ne: 'पहिलेकै राख्नुहोस्', en: 'Undo')),
@@ -651,9 +651,9 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
       return Padding(
         padding: const EdgeInsets.all(16),
         child: HeritageEmpty(
-          icon: Icons.lock_outline,
+          icon: AppGlyph.lock,
           message: _noticeText(context, _Notice.loadFailed),
-          action: TextButton(
+          action: TextButton(style: context.redWords, 
             onPressed: _loadProfile,
             child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again')),
           ),
@@ -687,7 +687,6 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
             alignment: AlignmentDirectional.centerStart,
             child: TextButton.icon(
               key: const Key('account-deletion-open'),
-              style: TextButton.styleFrom(foregroundColor: context.colors.text),
               onPressed: () {
                 if (!_current) return;
                 Navigator.of(context).push(MaterialPageRoute<void>(
@@ -711,7 +710,7 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
       children: [
         HeritageHeading(
           copy(ne: 'कसले के देख्न सक्छ?', en: 'Who can see what?'),
-          icon: Icons.lock_outline,
+          icon: AppGlyph.lock,
           subtitle: _linked
               ? copy(
                   ne: '“मेरा नातेदार” मा तोकिएको पुस्तासम्मका आफन्त पर्छन्। उमेर र सुरक्षाका नियमले अझ कम व्यक्तिलाई देखाउन सक्छन्।',
@@ -784,7 +783,6 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
               child: TextButton(
                 key: const Key('profile-name-change'),
                 style: TextButton.styleFrom(
-                    foregroundColor: context.colors.text,
                     padding: EdgeInsets.zero),
                 onPressed: _editable ? _askToChangeName : null,
                 child: Text(copy(

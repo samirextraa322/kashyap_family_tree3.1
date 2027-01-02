@@ -289,7 +289,7 @@ class _KinshipPathSheetState extends State<KinshipPathSheet> {
               )
             else if (_notFound) ...[
               HeritageEmpty(
-                icon: Icons.link_off_outlined,
+                icon: AppGlyph.linkOff,
                 message: copy(
                   ne: 'अहिलेसम्म पुष्टि भएको सम्बन्ध भेटिएन।',
                   en: 'No confirmed connection found yet',
@@ -307,12 +307,12 @@ class _KinshipPathSheetState extends State<KinshipPathSheet> {
               ),
             ] else if (_failed || _path == null) ...[
               HeritageEmpty(
-                icon: Icons.info_outline,
+                icon: AppGlyph.info,
                 message: copy(
                   ne: 'अहिले सम्बन्ध हेर्न सकिएन। पछि फेरि प्रयास गर्नुहोस्।',
                   en: 'Could not check the connection right now. Try again later.',
                 ),
-                action: TextButton(
+                action: TextButton(style: context.redWords, 
                   onPressed: _load,
                   child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry')),
                 ),

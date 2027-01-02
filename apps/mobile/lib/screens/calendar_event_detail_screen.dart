@@ -792,11 +792,11 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     }
   }
 
-  PopupMenuItem<String> _menuItem(String value, IconData icon, String label) =>
+  PopupMenuItem<String> _menuItem(String value, AppGlyph icon, String label) =>
       PopupMenuItem(
           value: value,
           child: Row(children: [
-            Icon(icon),
+            AppIcon(icon),
             const SizedBox(width: 12),
             Flexible(child: Text(label)),
           ]));
@@ -828,18 +828,18 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
               onSelected: _menu,
               itemBuilder: (_) => [
                 if (event['canManage'] == true && !cancelled)
-                  _menuItem('edit', Icons.edit_outlined,
+                  _menuItem('edit', AppGlyph.edit,
                       copy(ne: 'सम्पादन', en: 'Edit event')),
                 if (event['canManage'] == true && !cancelled)
-                  _menuItem('cancel', Icons.event_busy_outlined,
+                  _menuItem('cancel', AppGlyph.eventOff,
                       copy(ne: 'रद्द गर्नुहोस्', en: 'Cancel event')),
                 if (event['canManage'] == true)
-                  _menuItem('history', Icons.history,
+                  _menuItem('history', AppGlyph.history,
                       copy(ne: 'कार्यक्रम इतिहास', en: 'Event history')),
                 // Nobody reports their own event.
                 if (event['createdByUserId'] != widget.api.chatAccountId ||
                     widget.api.chatAccountId == null)
-                  _menuItem('report', Icons.flag_outlined,
+                  _menuItem('report', AppGlyph.flag,
                       copy(ne: 'रिपोर्ट', en: 'Report event')),
               ],
             ),
@@ -945,9 +945,9 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
       Text(message,
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.bodyMedium),
-      TextButton.icon(
+      TextButton.icon(style: context.redWords, 
           onPressed: _busy ? null : _load,
-          icon: const Icon(Icons.refresh),
+          icon: const AppIcon(AppGlyph.refresh),
           label: Text(context.launchText(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'))),
     ];
   }
@@ -973,7 +973,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.schedule,
+                  AppIcon(AppGlyph.clock,
                       size: 18, color: context.colors.marigoldInk),
                   const SizedBox(width: 8),
                   Flexible(

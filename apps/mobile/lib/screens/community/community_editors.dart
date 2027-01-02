@@ -221,7 +221,7 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
                 ne: 'लेखेका शब्द राखिन्छन्। फोटो फेरि छान्नुपर्छ।',
                 en: 'Your words are kept. You will need to choose the photo again.')),
         actions: [
-          TextButton(
+          TextButton(style: context.refusal, 
             key: const ValueKey('new-post-leave'),
             onPressed: () => Navigator.pop(dialog, true),
             child: Text(copy(ne: 'फर्कनुहोस्', en: 'Leave')),
@@ -370,7 +370,7 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
               TextButton.icon(
                   onPressed: () => setState(() =>
                       _removedPhotos.add('${_existingPhotos[i]['assetId']}')),
-                  icon: const Icon(Icons.close),
+                  icon: const AppIcon(AppGlyph.close),
                   label: Text(copy(
                       ne: 'फोटो ${photoNumber(context, i + 1)} हटाउनुहोस्',
                       en: 'Remove photo ${i + 1}'))),
@@ -413,7 +413,7 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
             style: OutlinedButton.styleFrom(
               minimumSize: const Size.fromHeight(52),
             ),
-            icon: const Icon(Icons.add_photo_alternate_outlined),
+            icon: const AppIcon(AppGlyph.addPhoto),
             label: Text(_photoCount == 0
                 ? copy(ne: 'फोटो थप्नुहोस्', en: 'Add photos')
                 : copy(ne: 'अरू फोटो थप्नुहोस्', en: 'Add more photos')),
@@ -641,7 +641,7 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
                   minimumSize: const Size(48, 48),
                 ),
                 onPressed: () => setState(() => _more = !_more),
-                icon: Icon(_more ? Icons.expand_less : Icons.expand_more),
+                icon: AppIcon(_more ? AppGlyph.collapse : AppGlyph.expand),
                 label: Text(copy(ne: 'थप', en: 'More')),
               ),
             ),
@@ -754,7 +754,7 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Icon(Icons.info_outline, size: 20),
+                            const AppIcon(AppGlyph.info, size: 20),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
@@ -931,6 +931,7 @@ class _CommunityReviewEditorState extends State<CommunityReviewEditor> {
               children: ['PUBLISHED', 'REJECTED']
                   .map(
                     (decision) => FilledButton(
+                      style: decision == 'REJECTED' ? context.refusal : null,
                       onPressed: _notes.text.trim().length < 5
                           ? null
                           : () => Navigator.pop(context, {
@@ -1098,7 +1099,7 @@ class _CommunityRevisionScreenState extends State<CommunityRevisionScreen> {
                           "${copy(ne: 'सम्पर्क साझेदारी', en: 'Contact sharing')}: ${r['contactVisibility']}",
                         ),
                       ...((r['media'] as List?) ?? []).map(
-                        (m) => TextButton(
+                        (m) => TextButton(style: context.redWords, 
                           onPressed: () => _download(m as Map),
                           child: Text(
                             copy(ne: 'संस्करण फोटो', en: 'Revision image'),
@@ -1113,19 +1114,19 @@ class _CommunityRevisionScreenState extends State<CommunityRevisionScreen> {
           Wrap(
             spacing: 8,
             children: [
-              TextButton(
+              TextButton(style: context.redWords, 
                 onPressed:
                     _loading || _page == 1 ? null : () => _load(_page - 1),
                 child: Text(copy(ne: 'नयाँ संस्करण', en: 'Newer versions')),
               ),
-              TextButton(
+              TextButton(style: context.redWords, 
                 onPressed: _loading || _rows.length < 50
                     ? null
                     : () => _load(_page + 1),
                 child: Text(copy(ne: 'पुराना संस्करण', en: 'Older versions')),
               ),
               if (_error != null)
-                TextButton(
+                TextButton(style: context.redWords, 
                   onPressed: _loading ? null : () => _load(_page),
                   child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry')),
                 ),
@@ -1208,7 +1209,7 @@ class _CommunityModerationHistoryScreenState
               children: [
                 if (_error != null) ...[
                   Text(_error!),
-                  TextButton(
+                  TextButton(style: context.redWords, 
                     onPressed: () => _load(_cursor),
                     child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry')),
                   ),
@@ -1261,13 +1262,13 @@ class _CommunityModerationHistoryScreenState
                       ),
                     ),
                   ),
-                  TextButton(
+                  TextButton(style: context.redWords, 
                     onPressed: () => _load(null),
                     child: Text(
                       copy(ne: 'पछिल्ला निर्णय', en: 'Latest decisions'),
                     ),
                   ),
-                  TextButton(
+                  TextButton(style: context.redWords, 
                     onPressed: _next == null ? null : () => _load(_next),
                     child: Text(
                       copy(ne: 'पुराना निर्णय', en: 'Older decisions'),
@@ -1386,7 +1387,7 @@ class _CommunityImageEditorState extends State<CommunityImageEditor> {
           if (_choiceNote != null) Text(_choiceNote!),
           Text(copy(ne: '६ वटासम्म फोटो', en: 'Up to 6 photos')),
           if (_room > 0)
-            TextButton(
+            TextButton(style: context.redWords, 
               onPressed: _busy || _delivery != null ? null : _pick,
               child: Text(
                 _photos.isEmpty
@@ -1705,7 +1706,7 @@ class _CommunityReportEvidenceScreenState
                 ],
                 if (_error != null) ...[
                   Text(_error!),
-                  TextButton(
+                  TextButton(style: context.redWords, 
                     onPressed: () => _load(
                       before: _before,
                       beforeEscalation: _beforeEscalation,
@@ -1756,7 +1757,7 @@ class _CommunityReportEvidenceScreenState
                       ),
                     ),
                   ),
-                  TextButton(
+                  TextButton(style: context.redWords, 
                     onPressed: _page!['reports']['nextBefore'] == null
                         ? null
                         : () => _load(
@@ -1799,7 +1800,7 @@ class _CommunityReportEvidenceScreenState
                       ),
                     ),
                   ),
-                  TextButton(
+                  TextButton(style: context.redWords, 
                     onPressed: _page!['escalations']['nextBefore'] == null
                         ? null
                         : () => _load(
@@ -1814,7 +1815,7 @@ class _CommunityReportEvidenceScreenState
                       ),
                     ),
                   ),
-                  TextButton(
+                  TextButton(style: context.redWords, 
                     onPressed: () => _load(),
                     child: Text(
                       copy(ne: 'पछिल्ला प्रमाण', en: 'Latest evidence'),
@@ -1917,7 +1918,7 @@ class _CommunityReportEvidenceScreenState
           ),
         ],
       if (older != null)
-        TextButton(
+        TextButton(style: context.redWords, 
           onPressed: () => _load(before: older),
           child: Text(copy(ne: 'पुराना रिपोर्ट', en: 'Older reports')),
         ),
@@ -1939,6 +1940,7 @@ class _CommunityReportEvidenceScreenState
         const SizedBox(height: 8),
         OutlinedButton(
           key: const Key('post-review-hide'),
+          style: context.refusal,
           onPressed: _sending ? null : () => _decide('REJECTED'),
           child: Text(copy(ne: 'पोस्ट लुकाउनुहोस्', en: 'Hide post'),
               textAlign: TextAlign.center),
@@ -2150,7 +2152,7 @@ class _CommunityReelEditorState extends State<CommunityReelEditor> {
             ),
           ),
           if (!_busy && _uploadId != null)
-            TextButton(
+            TextButton(style: context.redWords, 
               onPressed: () => setState(() => _uploadId = null),
               child: Text(
                 copy(

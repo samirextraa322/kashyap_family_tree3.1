@@ -7,6 +7,7 @@ import '../home_cards.dart';
 import 'home_feed_cards.dart';
 import 'home_feed_controller.dart';
 import '../../widgets/look/quiet_loading.dart';
+import '../../widgets/look/app_icon.dart';
 
 /// Top-of-feed header + composer + error/notice banners.
 class HomeFeedTopBlock extends StatelessWidget {
@@ -116,7 +117,7 @@ class HomeFeedTopBlock extends StatelessWidget {
                     style: theme.textTheme.bodySmall,
                   ),
                 ),
-                TextButton(
+                TextButton(style: context.redWords, 
                   onPressed: onRetry,
                   child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry')),
                 ),
@@ -151,7 +152,7 @@ class NewFamilyNewsButton extends StatelessWidget {
                 side: BorderSide.none,
               ),
               onPressed: onPressed,
-              icon: const Icon(Icons.arrow_upward, size: 18),
+              icon: const AppIcon(AppGlyph.up, size: 18),
               label: Text(context.launchText(
                 ne: 'नयाँ समाचार',
                 en: 'New family news',

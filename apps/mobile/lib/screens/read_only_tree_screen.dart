@@ -739,7 +739,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
               if (!_isMe(node) && _wayTo(node) != null)
                 ListTile(
                   key: ValueKey('tree-related-${node.id}'),
-                  leading: const Icon(Icons.route_outlined),
+                  leading: const AppIcon(AppGlyph.route),
                   title: Text(copy(
                       ne: 'हामी कसरी जोडिएका छौं',
                       en: 'Show how we are related')),
@@ -751,7 +751,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
               if (!_listView && _canFold(node))
                 ListTile(
                   key: ValueKey('tree-fold-${node.id}'),
-                  leading: const Icon(Icons.expand_less),
+                  leading: const AppIcon(AppGlyph.collapse),
                   title: Text(_folded.contains(node.id)
                       ? copy(ne: 'सन्तान फेरि देखाउनुहोस्', en: 'Open this family')
                       : copy(ne: 'सन्तान लुकाउनुहोस्', en: 'Fold this family')),
@@ -793,7 +793,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                 if (node.livingStatus == LivingStatus.deceased)
                   ListTile(
                     key: ValueKey('tree-memorial-${node.id}'),
-                    leading: const Icon(Icons.local_florist_outlined),
+                    leading: const AppIcon(AppGlyph.diyo),
                     title: Text(copy(ne: 'स्मृति पृष्ठ', en: 'Memorial page')),
                     onTap: () {
                       Navigator.pop(sheetContext);
@@ -832,7 +832,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
               if (!node.nameOnly || _hasUp(node))
                 ListTile(
                   key: ValueKey('tree-ancestors-${node.id}'),
-                  leading: const Icon(Icons.expand_less),
+                  leading: const AppIcon(AppGlyph.collapse),
                   title: Text(
                       copy(ne: 'आमाबुबातिर देखाउनुहोस्', en: 'Show parents and before')),
                   onTap: () {
@@ -847,7 +847,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
               if (!node.nameOnly || _hasDown(node))
                 ListTile(
                   key: ValueKey('tree-descendants-${node.id}'),
-                  leading: const Icon(Icons.expand_more),
+                  leading: const AppIcon(AppGlyph.expand),
                   title: Text(
                     copy(ne: 'छोराछोरीतिर देखाउनुहोस्', en: 'Show children and after'),
                   ),
@@ -896,7 +896,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         : IconButton(
             tooltip: copy(ne: 'अघिल्लो व्यक्तिमा फर्कनुहोस्', en: 'Go back'),
             onPressed: _isLoading || _expired ? null : _goBack,
-            icon: const Icon(Icons.undo),
+            icon: const AppIcon(AppGlyph.undo),
           );
     final canGoBack = _history.isNotEmpty && !_expired;
     _backGiven = canGoBack ? _goBack : null;
@@ -1015,7 +1015,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
             children: [
               Text(errorMessage, textAlign: TextAlign.center),
               if (!_expired)
-                TextButton(
+                TextButton(style: context.redWords, 
                   onPressed: () => _loadTree(),
                   child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again')),
                 ),
@@ -1343,7 +1343,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
             foregroundColor: ink,
             tooltip: label,
             onPressed: onPressed,
-            child: const Icon(Icons.add, size: 28),
+            child: const AppIcon(AppGlyph.plus, size: 28, stroke: 2.2),
           ),
         ),
       ),
@@ -1369,6 +1369,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         );
     return PopupMenuButton<VoidCallback>(
       key: const ValueKey('tree-menu'),
+      icon: const AppIcon(AppGlyph.more),
       tooltip: copy(ne: 'थप', en: 'More'),
       enabled: ready,
       onSelected: (act) => act(),
@@ -1377,7 +1378,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
             const ValueKey('tree-list'),
             _listView
                 ? const AppIcon(AppGlyph.tree)
-                : const Icon(Icons.format_list_bulleted),
+                : const AppIcon(AppGlyph.list),
             _listView
                 ? copy(ne: 'वंशवृक्षमा हेर्नुहोस्', en: 'See as a tree')
                 : copy(ne: 'सूचीमा हेर्नुहोस्', en: 'See as a list'),
@@ -2737,7 +2738,6 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
       key: ValueKey('tree-waiting-more-$id'),
       style: TextButton.styleFrom(
         backgroundColor: context.colors.field,
-        foregroundColor: context.colors.text,
         minimumSize: const Size(48, 48),
         padding: const EdgeInsets.symmetric(horizontal: 10),
         textStyle: _chipWords,
@@ -2772,7 +2772,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         );
         if (item != null && mounted) await _openWaiting(item);
       },
-      icon: const Icon(Icons.hourglass_empty_rounded, size: 20),
+      icon: const AppIcon(AppGlyph.waiting, size: 20),
       label: Text(copy(ne: '$count जना पर्खँदै', en: '$count waiting')),
     );
   }

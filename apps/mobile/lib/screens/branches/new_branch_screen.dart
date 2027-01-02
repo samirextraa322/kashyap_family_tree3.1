@@ -376,7 +376,7 @@ class _NewBranchScreenState extends State<NewBranchScreen> {
                                   ),
                               ],
                               if (_suggestionsFailed)
-                                TextButton(
+                                TextButton(style: context.redWords, 
                                   onPressed: _busy ? null : _loadSuggestions,
                                   child: Text(copy(
                                     ne: 'सुझावहरू उपलब्ध छैनन्। फेरि प्रयास गर्नुहोस्।',
@@ -497,7 +497,7 @@ class _NewBranchScreenState extends State<NewBranchScreen> {
                         ),
                         const SizedBox(height: 12),
                         FamilyInfoNote(
-                          icon: Icons.undo,
+                          icon: AppGlyph.undo,
                           text: copy(
                             ne: 'त्यसपछि केही नफेरिए परिवार प्रमुखले इतिहासबाट ७ दिनभित्र फिर्ता लिन सक्नुहुन्छ।',
                             en: 'The family owner can undo in History within 7 days if nothing changes afterwards.',

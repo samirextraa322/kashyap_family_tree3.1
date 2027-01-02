@@ -305,7 +305,7 @@ class _FamilyBookScreenState extends State<FamilyBookScreen> {
                             ne: 'पुस्तक बनाउन पहिले वंशवृक्षमा परिवारका सदस्य थप्नुहोस्।',
                             en: 'Add family members to the tree first, then make a book.'),
                         action: _starts.length > 1
-                            ? TextButton(
+                            ? TextButton(style: context.redWords, 
                                 onPressed: _chooseStart,
                                 child: Text(
                                     copy(
@@ -409,8 +409,6 @@ class _FamilyBookScreenState extends State<FamilyBookScreen> {
             if (_starts.length > 1)
               TextButton(
                 key: const ValueKey('book-change-start'),
-                style: TextButton.styleFrom(
-                    foregroundColor: context.colors.text),
                 onPressed: writing == null ? _chooseStart : null,
                 child: Text(copy(ne: 'बदल्नुहोस्', en: 'Change')),
               ),
@@ -461,8 +459,6 @@ class _FamilyBookScreenState extends State<FamilyBookScreen> {
           children: [
             TextButton(
               key: const ValueKey('book-previous-page'),
-              style: TextButton.styleFrom(
-                  foregroundColor: context.colors.text),
               onPressed: writing == null && _page > 0
                   ? () => _pages.jumpToPage(_page - 1)
                   : null,
@@ -470,8 +466,6 @@ class _FamilyBookScreenState extends State<FamilyBookScreen> {
             ),
             TextButton(
               key: const ValueKey('book-next-page'),
-              style: TextButton.styleFrom(
-                  foregroundColor: context.colors.text),
               onPressed: writing == null && _page + 1 < count
                   ? () => _pages.jumpToPage(_page + 1)
                   : null,
@@ -479,8 +473,6 @@ class _FamilyBookScreenState extends State<FamilyBookScreen> {
             ),
             TextButton(
               key: const ValueKey('book-enlarge-page'),
-              style: TextButton.styleFrom(
-                  foregroundColor: context.colors.text),
               onPressed: writing == null ? _enlargePage : null,
               child:
                   Text(copy(ne: 'पृष्ठ ठूलो पार्नुहोस्', en: 'Enlarge page')),

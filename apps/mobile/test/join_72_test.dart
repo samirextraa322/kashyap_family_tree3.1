@@ -20,6 +20,7 @@ import 'package:shared_preferences_platform_interface/shared_preferences_async_p
 import 'chat_outbox_test.dart' show MemoryChatOutboxStore;
 import 'native_session_test.dart' show MemorySessionStore, jsonResponse;
 import 'support/pictures.dart' show loadFonts, looks, pumpSmall;
+import 'package:kashyap_mobile/widgets/look/app_icon.dart';
 
 String _token(String who) =>
     'h.${base64Url.encode(utf8.encode(jsonEncode({'sub': who})))}.s';
@@ -359,14 +360,14 @@ void main() {
           expect(
               find.descendant(
                   of: key('fcjoin-relation-${rel.wire}'),
-                  matching: find.byIcon(Icons.check)),
+                  matching: find.byWidgetPredicate((w) => w is AppIcon && w.glyph == AppGlyph.check)),
               findsNothing);
         }
         await tap(tester, key('fcjoin-relation-SIBLING'));
         expect(
             find.descendant(
                 of: key('fcjoin-relation-SIBLING'),
-                matching: find.byIcon(Icons.check)),
+                matching: find.byWidgetPredicate((w) => w is AppIcon && w.glyph == AppGlyph.check)),
             findsOneWidget);
         expect(tester.getSize(key('fcjoin-relation-SIBLING')).height,
             greaterThanOrEqualTo(48));

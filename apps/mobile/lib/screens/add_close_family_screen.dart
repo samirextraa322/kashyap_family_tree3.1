@@ -888,7 +888,7 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
                 Text(person.name, style: theme.titleMedium),
                 const SizedBox(height: 4),
                 Row(children: [
-                  Icon(person.waiting ? Icons.schedule : Icons.lock_outline,
+                  AppIcon(person.waiting ? AppGlyph.waiting : AppGlyph.lock,
                       size: 18, color: context.colors.muted),
                   const SizedBox(width: 6),
                   Expanded(
@@ -935,7 +935,7 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
                       style: theme.bodySmall),
                   Align(
                     alignment: AlignmentDirectional.centerStart,
-                    child: TextButton(
+                    child: TextButton(style: context.redWords, 
                         key: Key('family-unchoose-$slot'),
                         onPressed: () => _set(() {
                               entry.existingId = null;
@@ -998,11 +998,11 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
                   ],
                   Align(
                     alignment: AlignmentDirectional.centerStart,
-                    child: TextButton.icon(
+                    child: TextButton.icon(style: context.redWords, 
                         key: Key('family-more-$slot'),
                         onPressed: () => _set(() => entry.more = !entry.more),
-                        icon: Icon(
-                            entry.more ? Icons.expand_less : Icons.expand_more),
+                        icon: AppIcon(
+                            entry.more ? AppGlyph.collapse : AppGlyph.expand),
                         label: Text(entry.more
                             ? copy(ne: 'कम देखाउनुहोस्', en: 'Less')
                             : copy(ne: 'थप (जन्म मिति)', en: 'More (birth date)'))),
@@ -1018,10 +1018,10 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
                         (code) => _set(() => entry.calendar = code)),
                     Align(
                       alignment: AlignmentDirectional.centerStart,
-                      child: TextButton.icon(
+                      child: TextButton.icon(style: context.redWords, 
                           key: Key('family-born-pick-$slot'),
                           onPressed: _sending ? null : () => _pickBorn(entry),
-                          icon: const AppIcon(AppGlyph.event, size: 20),
+                          icon: const AppIcon(AppGlyph.calendar, size: 20),
                           label: Text(copy(
                               ne: 'पात्रोबाट मिति छान्नुहोस्',
                               en: 'Choose the date'))),
@@ -1226,7 +1226,7 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
               ? copy(ne: 'थप्नुहोस्', en: 'Add them')
               : copy(ne: 'पठाउनुहोस्', en: 'Send'))),
       const SizedBox(height: 8),
-      TextButton(
+      TextButton(style: context.redWords, 
           key: const Key('family-change'),
           onPressed: _sending
               ? null
@@ -1351,6 +1351,7 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
                     const SizedBox(height: 8),
                     OutlinedButton(
                         key: Key('family-other-$slot'),
+                        style: context.refusal,
                         onPressed: () => settle(() => entry.notTheSame = true),
                         child: Text(
                             copy(ne: 'होइन, अर्कै हो', en: 'No, somebody else'),
@@ -1426,7 +1427,7 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
                     if (person.living && person.status == 'SENT')
                       Align(
                         alignment: AlignmentDirectional.centerStart,
-                        child: TextButton.icon(
+                        child: TextButton.icon(style: context.redWords, 
                             key: Key('family-invite-${person.slot}'),
                             onPressed: () => Navigator.push(
                                 context,
@@ -1472,7 +1473,7 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
               child: Text(copy(ne: 'सकियो', en: 'Done'))),
       if (!allAdded) ...[
         const SizedBox(height: 8),
-        TextButton(
+        TextButton(style: context.redWords, 
             onPressed: () => Navigator.push(
                 context,
                 MaterialPageRoute<void>(
@@ -1517,7 +1518,7 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
                         copy(
                             ne: 'तपाईंको परिवार अहिले देखाउन सकिएन।',
                             en: 'We could not load your family just now.'),
-                        TextButton(
+                        TextButton(style: context.redWords, 
                             key: const Key('family-retry'),
                             onPressed: _load,
                             child: Text(copy(

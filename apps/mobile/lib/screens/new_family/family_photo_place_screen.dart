@@ -281,7 +281,7 @@ class _FamilyPhotoPlaceScreenState extends State<FamilyPhotoPlaceScreen> {
                           alignment: WrapAlignment.center,
                           children: [
                             TextButton(
-                              style: TextButton.styleFrom(
+                              style: TextButton.styleFrom(foregroundColor: context.colors.accent, 
                                 minimumSize: const Size(48, 48),
                               ),
                               onPressed: _picking ? null : _choosePhoto,

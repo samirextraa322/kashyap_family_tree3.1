@@ -17,6 +17,7 @@ import 'package:shared_preferences_platform_interface/shared_preferences_async_p
 import 'native_session_test.dart' show jsonResponse;
 import 'support/gallery_api.dart';
 import 'support/pictures.dart' show loadFonts, picture;
+import 'package:kashyap_mobile/widgets/look/app_icon.dart';
 
 const _sent = '2027-01-01T10:00:00.000Z';
 
@@ -441,13 +442,13 @@ Future<void> _evening(WidgetTester tester,
   await w.tap(find.text(language == 'ne' ? 'समुदाय' : 'Community').last);
   await w.snap('community');
   final comments = find.byWidgetPredicate((widget) =>
-      widget is Icon && widget.icon == Icons.chat_bubble_outline);
+      widget is AppIcon && widget.glyph == AppGlyph.chat);
   final commentKey = find.byWidgetPredicate((widget) =>
       widget.key is ValueKey &&
       '${(widget.key as ValueKey).value}'.contains('comment'));
   await w.tap(commentKey.evaluate().isNotEmpty ? commentKey : comments);
   await w.snap('comments');
-  await w.tap(find.byIcon(Icons.fact_check_outlined));
+  await w.tap(find.byWidgetPredicate((w) => w is AppIcon && w.glyph == AppGlyph.requests));
   await w.snap('reported');
   w.dump('reported');
   await w.tap(find.text(language == 'ne' ? 'हटाउनुहोस्' : 'Remove comment'));

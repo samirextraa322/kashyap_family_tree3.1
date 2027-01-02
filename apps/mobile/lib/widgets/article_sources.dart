@@ -5,6 +5,7 @@ import '../localization/launch_copy.dart';
 import '../screens/access_invite_screen.dart' show inviteShareChannel;
 import '../services/friendly_time.dart';
 import '../theme/app_theme.dart';
+import 'look/app_icon.dart';
 
 /// One line of an article's sources: "Name: https://…", or words alone.
 typedef ArticleSource = ({String name, Uri? link});
@@ -76,7 +77,7 @@ class _ArticleSourcesState extends State<ArticleSources> {
         expanded: _open,
         child: TextButton(
           key: const ValueKey('article-sources'),
-          style: TextButton.styleFrom(
+          style: TextButton.styleFrom(foregroundColor: context.colors.accent, 
               padding: EdgeInsets.zero,
               minimumSize: const Size(48, 48),
               alignment: AlignmentDirectional.centerStart),
@@ -85,7 +86,7 @@ class _ArticleSourcesState extends State<ArticleSources> {
             Flexible(
                 child: Text(context.launchText(
                     ne: 'स्रोत ($count)', en: 'Sources ($count)'))),
-            Icon(_open ? Icons.expand_less : Icons.expand_more),
+            AppIcon(_open ? AppGlyph.collapse : AppGlyph.expand),
           ]),
         ),
       ),

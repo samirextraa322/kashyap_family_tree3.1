@@ -135,45 +135,4 @@ void main() {
     }
     expect(found, _wheels);
   });
-
-  test('icons are lines, not solid shapes', () {
-    // Arrows, crosses and the like have no inside to fill.
-    const lines = {
-      'arrow_back', 'arrow_drop_down', 'arrow_drop_up', 'arrow_forward',
-      'arrow_upward', 'auto_stories', 'attach_file', 'chevron_left',
-      'chevron_right', 'close', 'edit_note', 'expand_less', 'expand_more',
-      'filter_list', 'format_list_bulleted', 'history',
-      'keyboard_arrow_down_rounded', 'language', 'link', 'list', 'login',
-      'logout', 'more_vert', 'north', 'radio_button_unchecked', 'refresh',
-      'schedule', 'search', 'south', 'undo', 'child_care', 'person_add_alt',
-      'event_busy', 'content_paste', 'copy', 'sync_problem', 'link_off', 'wifi_off', 'update', 'add', 'remove', 'task_alt', 'check',
-      'phone_android', 'restart_alt', 'south_east',
-      // The marks of a player, as on every phone.
-      'play_arrow', 'play_arrow_rounded', 'pause_rounded', 'mic',
-      'fiber_manual_record', 'send_rounded', 'videocam', 'circle',
-      'radio_button_checked', 'hourglass_empty_rounded', 'hourglass_top',
-    };
-    final solid = <String>{};
-    for (final folder in ['lib/screens', 'lib/widgets']) {
-      for (final file in Directory(folder)
-          .listSync(recursive: true)
-          .whereType<File>()
-          .where((file) => file.path.endsWith('.dart'))) {
-        for (final match in RegExp(r'\bIcons\.([a-z_0-9]+)')
-            .allMatches(file.readAsStringSync())) {
-          final name = match[1]!;
-          if (!RegExp(r'_outlined?(_rounded)?$|_border$|_none$').hasMatch(name) &&
-              !lines.contains(name)) {
-            solid.add('${file.path.split('/').last} $name');
-          }
-        }
-      }
-    }
-    // The tick beside a chosen person or a finished code.
-    expect(solid, {
-      'calendar_audience_picker.dart check_circle',
-      'link_request_create_screen.dart check_circle',
-      'family_code.dart check_circle',
-    });
-  });
 }

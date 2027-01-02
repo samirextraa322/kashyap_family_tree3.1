@@ -457,8 +457,8 @@ class CommunityPostCard extends StatelessWidget {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(
-                              Icons.hourglass_top,
+                            AppIcon(
+                              AppGlyph.clock,
                               size: 18,
                               color: context.colors.muted,
                             ),
@@ -488,8 +488,8 @@ class CommunityPostCard extends StatelessWidget {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(
-                                  Icons.error_outline,
+                                AppIcon(
+                                  AppGlyph.warning,
                                   size: 18,
                                   color: context.colors.accent,
                                 ),
@@ -522,8 +522,8 @@ class CommunityPostCard extends StatelessWidget {
                                   borderRadius: BorderRadius.circular(20),
                                 ),
                               ),
-                              icon: Icon(
-                                Icons.play_arrow,
+                              icon: AppIcon(
+                                AppGlyph.play,
                                 color: context.colors.accent,
                               ),
                               label: Text(

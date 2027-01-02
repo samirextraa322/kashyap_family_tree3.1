@@ -39,6 +39,7 @@ import 'package:shared_preferences_platform_interface/shared_preferences_async_p
 import 'native_session_test.dart' show MemorySessionStore, jsonResponse;
 import 'start_family_test.dart' show family;
 import 'support/pictures.dart' show loadFonts, pumpSmall;
+import 'package:kashyap_mobile/widgets/look/app_icon.dart';
 
 final _token =
     'x.${base64Url.encode(utf8.encode(jsonEncode({'sub': 'owner'})))}.x';
@@ -223,7 +224,7 @@ void main() {
                 api: groupApi(), conversationId: 'group-1'),
             language);
         await _tap(tester, save);
-        _seen(find.byIcon(Icons.error_outline));
+        _seen(find.byWidgetPredicate((w) => w is AppIcon && w.glyph == AppGlyph.warning));
       });
 
       testWidgets('chat group: back asks first', (tester) async {
@@ -350,7 +351,7 @@ void main() {
         await _show(
             tester, claimPage(claimId: 'claim', api: claimApi()), language);
         await _type(tester, find.byKey(words), 'New test words');
-        await _tap(tester, find.byIcon(Icons.refresh));
+        await _tap(tester, find.byWidgetPredicate((w) => w is AppIcon && w.glyph == AppGlyph.refresh));
         await _reveal(tester, find.byKey(words));
         expect(find.text('New test words'), findsOneWidget);
       });

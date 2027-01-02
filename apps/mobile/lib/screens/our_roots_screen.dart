@@ -316,7 +316,7 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
                 ne: 'यो तपाईं र जाँच्नेले मात्र देख्नुभएको छ। अब यो हट्छ।',
                 en: 'Only you and the checkers have seen this. It will be removed.')),
         actions: [
-          TextButton(
+          TextButton(style: context.refusal, 
               onPressed: () => Navigator.pop(context, false),
               child: Text(copy(ne: 'राख्नुहोस्', en: 'Keep it'))),
           FilledButton(
@@ -449,7 +449,7 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
             else if (_error != null) ...[
               _words(friendlyError(_error!, nepali: context.usesNepali)),
               Center(
-                child: TextButton(
+                child: TextButton(style: context.redWords, 
                     onPressed: _load,
                     child:
                         Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'))),
@@ -542,7 +542,7 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
                 style: muted),
           ),
         Center(
-          child: TextButton(
+          child: TextButton(style: context.redWords, 
             key: const Key('roots-ask-gotra'),
             onPressed: () => _askGotra(vansha),
             child: Text(gotra == null
@@ -627,7 +627,7 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
                         if (canWrite)
                           TextButton(
                               key: ValueKey('roots-write-${entry.topic.code}'),
-                              style: TextButton.styleFrom(
+                              style: TextButton.styleFrom(foregroundColor: context.colors.accent, 
                                   padding: EdgeInsets.zero,
                                   minimumSize: const Size(48, 48)),
                               onPressed: () => _write(entry.topic),
@@ -677,7 +677,7 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
                   ),
                 for (final text in texts) _text(context, topic, text, entry),
                 if (hidden > 0)
-                  TextButton(
+                  TextButton(style: context.redWords, 
                       onPressed: () => setState(() => _allShown.add(topic)),
                       child: Text(copy(
                           ne: 'अरू ${_number(hidden)} वटा पढ्नुहोस्',
@@ -692,7 +692,7 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
                     alignment: AlignmentDirectional.centerStart,
                     child: TextButton.icon(
                       key: ValueKey('roots-write-${topic.code}'),
-                      style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                      style: TextButton.styleFrom(foregroundColor: context.colors.accent, padding: EdgeInsets.zero),
                       onPressed: () => _write(topic),
                       icon: const AppIcon(AppGlyph.edit, size: 18),
                       label: Text(
@@ -763,7 +763,7 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
           Wrap(spacing: 16, children: [
             if (!entry.checking)
               TextButton(
-                  style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                  style: TextButton.styleFrom(foregroundColor: context.colors.accent, padding: EdgeInsets.zero),
                   onPressed: () => _write(topic, old: text),
                   child: Text(copy(ne: 'सच्याउनुहोस्', en: 'Correct it'))),
             TextButton(
@@ -805,7 +805,7 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
           if (entry.sentBack)
             TextButton(
                 key: ValueKey('roots-again-${entry.text.id}'),
-                style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                style: TextButton.styleFrom(foregroundColor: context.colors.accent, padding: EdgeInsets.zero),
                 onPressed: () => _write(topic, old: entry.text),
                 child: Text(copy(ne: 'फेरि लेख्नुहोस्', en: 'Write it again'))),
           TextButton(
@@ -879,7 +879,7 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
           if (article.sentBack)
             TextButton(
                 key: ValueKey('roots-change-article-${article.id}'),
-                style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                style: TextButton.styleFrom(foregroundColor: context.colors.accent, padding: EdgeInsets.zero),
                 onPressed: () => _writeArticle(old: article),
                 child: Text(copy(
                     ne: 'मिलाएर फेरि पठाउनुहोस्', en: 'Change it and send again'))),
@@ -907,7 +907,7 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
                     width: 56,
                     height: 56,
                     child: Center(
-                      child: Icon(Icons.menu_book_outlined,
+                      child: AppIcon(AppGlyph.book,
                           size: 24, color: context.colors.muted),
                     ),
                   ),

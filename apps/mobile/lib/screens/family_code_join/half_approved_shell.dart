@@ -20,6 +20,7 @@ import 'enter_family_code_screen.dart';
 import 'family_code_chat_screen.dart';
 import 'family_code_tree_view.dart';
 import '../tree_graph.dart' show treeGold;
+import '../../widgets/look/app_icon.dart';
 
 /// Page 5 (`code-5-waiting.png`): The half-approved app shell with all 5 tabs
 /// (Home, Events, Tree, Community, Profile) strictly read-only to what the
@@ -359,7 +360,7 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
           ),
         ),
         actions: [
-          TextButton(
+          TextButton(style: context.refusal, 
             onPressed: () => Navigator.pop(dialog, false),
             child: Text(copy(ne: 'यहीँ राख्नुहोस्', en: 'Keep waiting')),
           ),
@@ -411,7 +412,7 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
         card([
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             HeritageAvatar(name: current?.own(context.usesNepali) ?? _request.requesterDisplayName(nepali: context.usesNepali), size: 64),
-            SizedBox(width: 80, height: 40, child: Stack(alignment: Alignment.center, children: [const DottedHorizontalLine(width: 80), Icon(Icons.schedule_outlined, color: treeGold(context))])),
+            SizedBox(width: 80, height: 40, child: Stack(alignment: Alignment.center, children: [const DottedHorizontalLine(width: 80), AppIcon(AppGlyph.waiting, color: treeGold(context))])),
             HeritageAvatar(name: family.characters.first, size: 64),
           ]),
           const SizedBox(height: 16),
@@ -434,7 +435,7 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
         const SizedBox(height: 20),
         FilledButton(onPressed: () => Navigator.maybePop(context), child: Text(copy(ne: currentName == null ? 'आफ्नो परिवारमा फर्कनुहोस्' : '$currentNameमा फर्कनुहोस्', en: currentName == null ? 'Go back to your family' : 'Go back to $currentName'))),
         const SizedBox(height: 12),
-        TextButton(onPressed: () => setState(() => _previewOpen = true), child: Text(copy(ne: 'परिवार हेर्नुहोस्', en: 'Look around the family'))),
+        TextButton(style: context.redWords, onPressed: () => setState(() => _previewOpen = true), child: Text(copy(ne: 'परिवार हेर्नुहोस्', en: 'Look around the family'))),
         const SizedBox(height: 24),
         TextButton(
           onPressed: _busy ? null : _withdraw,
@@ -699,8 +700,8 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
                                           ),
                                         ),
                                       ),
-                                      Icon(
-                                        Icons.expand_less,
+                                      AppIcon(
+                                        AppGlyph.collapse,
                                         color: colors.muted,
                                       ),
                                     ],
@@ -756,8 +757,8 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
                                         ),
                                         onPressed: () => setState(
                                             () => _sheetCollapsed = true),
-                                        icon: Icon(
-                                          Icons.expand_more,
+                                        icon: AppIcon(
+                                          AppGlyph.expand,
                                           color: colors.muted,
                                         ),
                                       ),
@@ -1191,7 +1192,7 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: FamilySecondaryButton(
-                    icon: const Icon(Icons.language, size: 20),
+                    icon: const AppIcon(AppGlyph.globe, size: 20),
                     label: copy(ne: 'अङ्ग्रेजीमा हेर्नुहोस्', en: 'नेपालीमा हेर्नुहोस्'),
                     onPressed: () =>
                         widget.onLanguageSelected!(Locale(nepali ? 'en' : 'ne')),

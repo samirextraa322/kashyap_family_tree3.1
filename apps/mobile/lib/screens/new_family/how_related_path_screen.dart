@@ -121,7 +121,7 @@ class _HowRelatedPathScreenState extends State<HowRelatedPathScreen> {
               else if (info == null || info.steps.isEmpty) ...[
                 HeritageEmpty(
                   key: const Key('how-related-empty'),
-                  icon: Icons.account_tree_outlined,
+                  icon: AppGlyph.tree,
                   message: copy(
                     ne: 'आफैंबाट सुरु गर्नुहोस्। नयाँ व्यक्तिसम्म पुग्न "अर्को आफन्त" थिच्नुहोस्।',
                     en: 'Start from yourself. Tap "Next relative" to trace the path to the new person.',
@@ -175,7 +175,7 @@ class _HowRelatedPathScreenState extends State<HowRelatedPathScreen> {
                       child: Padding(
                         padding: const EdgeInsets.all(14),
                         child: FamilyInfoNote(
-                          icon: Icons.info_outline,
+                          icon: AppGlyph.info,
                           text: info.warningMessage!,
                         ),
                       ),
@@ -256,7 +256,7 @@ class _HowRelatedPathScreenState extends State<HowRelatedPathScreen> {
                 ),
                 const SizedBox(height: 16),
                 FamilyInfoNote(
-                  icon: Icons.info_outline,
+                  icon: AppGlyph.info,
                   text: copy(
                     ne: 'बिर्सिएको नाम कसैलाई थाहा नहुँदासम्म "नाम थाहा छैन" नै रहन्छ। नयाँ सदस्यलाई सामान्य स्वीकृति चाहिन्छ।',
                     en: 'Any forgotten name stays "Name not known" until someone knows. New people wait for normal approval.',

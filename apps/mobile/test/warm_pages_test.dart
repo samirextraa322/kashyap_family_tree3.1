@@ -11,6 +11,7 @@ import 'package:kashyap_mobile/widgets/heritage.dart';
 import 'package:kashyap_mobile/widgets/look/arch_frame.dart';
 
 import 'native_session_test.dart' show jsonResponse;
+import 'package:kashyap_mobile/widgets/look/app_icon.dart';
 
 GenealogyApiService _api(Object? Function(String path) answer) {
   final api = GenealogyApiService(client: MockClient((request) async {
@@ -97,7 +98,7 @@ void main() {
       (tester) async {
     await tester.pumpWidget(const MaterialApp(
         home: Column(children: [
-      HeritageEmpty(icon: Icons.chat_bubble_outline, message: 'Nothing yet'),
+      HeritageEmpty(icon: AppGlyph.chat, message: 'Nothing yet'),
       HeritageEmpty(message: 'No matching name'),
     ])));
     expect(find.byType(EmptyArch), findsOneWidget);

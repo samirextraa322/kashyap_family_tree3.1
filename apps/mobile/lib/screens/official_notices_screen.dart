@@ -7,6 +7,7 @@ import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
 import '../widgets/pull_to_refresh.dart';
 import '../widgets/look/look_parts.dart';
+import '../widgets/look/app_icon.dart';
 
 class OfficialNoticesScreen extends StatefulWidget {
   final GenealogyApiService apiService;
@@ -213,7 +214,7 @@ class _OfficialNoticesScreenState extends State<OfficialNoticesScreen> {
                     _notices.isEmpty &&
                     _selected == null)
                   HeritageEmpty(
-                    icon: Icons.campaign_outlined,
+                    icon: AppGlyph.megaphone,
                     message: copy(
                       ne: 'अहिले कुनै सूचना छैन।',
                       en: 'No official notices available.',

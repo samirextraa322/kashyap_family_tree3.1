@@ -390,7 +390,7 @@ class _EventReplyBoxState extends State<EventReplyBox> {
                   key: ValueKey('home-reply-sent-${widget.event.id}'),
                   style: theme.textTheme.titleSmall),
             ),
-            TextButton(
+            TextButton(style: context.redWords, 
               key: ValueKey('home-reply-change-${widget.event.id}'),
               onPressed: () => setState(() => _changing = true),
               child: Text(copy(ne: 'बदल्नुहोस्', en: 'Change')),
@@ -966,7 +966,6 @@ class HomeElderQuestionCard extends StatelessWidget {
                   key: ValueKey('elder-ask-$questionId'),
                   style: TextButton.styleFrom(
                     backgroundColor: context.colors.surface,
-                    foregroundColor: context.colors.text,
                     minimumSize: const Size(48, 48),
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     shape: const StadiumBorder(),
@@ -1141,7 +1140,7 @@ class HomeUnlinkedSection extends StatelessWidget {
                           ne: 'निम्तोबाट जोडिन मिलेन। यो गल्ती जस्तो लागे आफन्तलाई फोन गर्नुहोस् र नयाँ निम्तो माग्नुहोस्।',
                           en: 'The invitation could not be confirmed. If that seems wrong, call your relative and ask for a new one.'),
                       style: theme.textTheme.bodyLarge),
-                  TextButton(
+                  TextButton(style: context.redWords, 
                       onPressed: seen,
                       child: Text(copy(ne: 'ठीक छ', en: 'OK'))),
                 ],
@@ -1170,7 +1169,7 @@ class HomeUnlinkedSection extends StatelessWidget {
               ],
               if ((invited || pending || sent) && onRefresh != null) ...[
                 const SizedBox(height: 6),
-                TextButton(
+                TextButton(style: context.redWords, 
                   onPressed: onRefresh,
                   child: Text(copy(
                     ne: 'फेरि हेर्नुहोस्',
@@ -1638,7 +1637,6 @@ class HomeComingUpStrip extends StatelessWidget {
                           key: ValueKey('home-strip-view-${item.id}'),
                           style: TextButton.styleFrom(
                             backgroundColor: colors.field,
-                            foregroundColor: colors.text,
                             minimumSize: const Size(48, 48),
                             padding: const EdgeInsets.symmetric(horizontal: 16),
                             shape: const StadiumBorder(),

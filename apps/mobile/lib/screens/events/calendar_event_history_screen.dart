@@ -150,21 +150,21 @@ class _CalendarEventHistoryScreenState extends State<CalendarEventHistoryScreen>
               if (_busy) const LinearProgressIndicator(),
               if (_failed)
                 HeritageEmpty(
-                  icon: Icons.history,
+                  icon: AppGlyph.history,
                   message: copy(
                     ne: 'इतिहास अहिले खोल्न सकिएन। फेरि प्रयास गर्नुहोस्।',
                     en: 'We could not load the history right now. Please try again.',
                   ),
-                  action: TextButton.icon(
+                  action: TextButton.icon(style: context.redWords, 
                     onPressed: _busy ? null : _load,
-                    icon: const Icon(Icons.refresh),
+                    icon: const AppIcon(AppGlyph.refresh),
                     label: Text(
                         copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again')),
                   ),
                 ),
               if (!_failed && rows != null && rows.isEmpty)
                 HeritageEmpty(
-                  icon: Icons.history,
+                  icon: AppGlyph.history,
                   message: copy(
                     ne: 'यस कार्यक्रममा अहिलेसम्म कुनै परिवर्तन भएको छैन।',
                     en: 'No changes have been made to this event yet.',

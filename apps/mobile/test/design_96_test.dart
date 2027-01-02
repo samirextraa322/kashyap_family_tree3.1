@@ -55,11 +55,12 @@ Future<void> _close(WidgetTester tester) async {
 }
 
 /// The colour a text button writes in.
-Color? _ink(WidgetTester tester, String key) => tester
-    .widget<TextButton>(find.byKey(Key(key)))
+Color? _ink(WidgetTester tester, String key) => DefaultTextStyle.of(tester
+        .element(find
+            .descendant(of: find.byKey(Key(key)), matching: find.byType(Text))
+            .first))
     .style
-    ?.foregroundColor
-    ?.resolve({});
+    .color;
 
 void main() {
   setUp(() => SharedPreferencesAsyncPlatform.instance =
@@ -77,7 +78,9 @@ void main() {
       final rows = tester.widgetList<LinkRow>(find.byType(LinkRow)).toList();
       expect(rows, isNotEmpty);
       expect(
-          [for (final row in rows) if (row.icon != null) row.title], isEmpty);
+          find.descendant(
+              of: find.byType(LinkRow), matching: find.byType(Icon)),
+          findsNothing);
       await _close(tester);
     });
   }

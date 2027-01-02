@@ -20,6 +20,7 @@ import '../widgets/throw_away_question.dart';
 import '../widgets/waiting_person.dart';
 import 'chat_screen.dart' show openDirectChatWithPerson;
 import '../widgets/look/quiet_loading.dart';
+import '../widgets/look/app_icon.dart';
 
 const _correctableTypes = {
   'EDIT_PERSON',
@@ -362,7 +363,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
           suffixIcon: IconButton(key: const ValueKey('proposal-birth-date-pick'),
             tooltip: copy(ne: 'पात्रोबाट छान्नुहोस्', en: 'Pick from calendar'),
             onPressed: _busy || _resubmitUnconfirmed ? null : _pickBirthDate,
-            icon: const Icon(Icons.calendar_month_outlined)))),
+            icon: const AppIcon(AppGlyph.calendar)))),
       TypedDateWords(_birthDate, bs: _birthCalendar == 'BS'),
       const SizedBox(height: 12),
     ];
@@ -812,9 +813,9 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                 children: [
                   OutlinedButton.icon(
                     key: ValueKey('request-remind-${person.personId}'),
-                    icon: Icon(disabled
-                        ? Icons.check_circle_outline
-                        : Icons.notifications_none_outlined),
+                    icon: AppIcon(disabled
+                        ? AppGlyph.done
+                        : AppGlyph.bell),
                     onPressed: _busy || disabled
                         ? null
                         : () => _remind(item, person),
@@ -841,9 +842,9 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
           }),
           Padding(
             padding: const EdgeInsets.only(top: 4),
-            child: TextButton.icon(
+            child: TextButton.icon(style: context.redWords, 
               key: ValueKey('request-message-${person.personId}'),
-              icon: const Icon(Icons.chat_bubble_outline),
+              icon: const AppIcon(AppGlyph.chat),
               onPressed: _busy ? null : () => _message(item, person),
               label: Text(copy(
                   ne: '$whoलाई सन्देश लेख्नुहोस्', en: 'Message $who')),
@@ -1019,7 +1020,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                     ?.copyWith(color: context.colors.accent),
               ),
               if (_resubmitUnconfirmed)
-                TextButton(
+                TextButton(style: context.redWords, 
                   key: const ValueKey('proposal-check-resubmit'),
                   onPressed: _busy ? null : _checkResubmit,
                   child: Text(context.launchText(ne: 'फेरि जाँच्नुहोस्', en: 'Check again'))),
@@ -1053,7 +1054,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                             _id = null;
                             _load();
                           },
-                    icon: const Icon(Icons.list)),
+                    icon: const AppIcon(AppGlyph.list)),
             ]),
         body: PullToRefresh(
             onRefresh: () async {
@@ -1072,7 +1073,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
           if (errorMessage != null && !besideSend) _messageBox(context, errorMessage),
           if (!_busy && !_expired && _id == null && _items.isEmpty)
             HeritageEmpty(
-              icon: Icons.edit_note,
+              icon: AppGlyph.edit,
               message: copy(
                 ne: 'तपाईंले अहिलेसम्म कुनै सच्याउने अनुरोध पठाउनुभएको छैन।',
                 en: 'You have not asked for any change yet.',
@@ -1093,7 +1094,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
           if (_items.any(_putAway)) ...[
             Align(
               alignment: AlignmentDirectional.centerStart,
-              child: TextButton(
+              child: TextButton(style: context.redWords, 
                 key: const ValueKey('requests-closed'),
                 onPressed: () => setState(() => _showClosed = !_showClosed),
                 child: Text(_showClosed

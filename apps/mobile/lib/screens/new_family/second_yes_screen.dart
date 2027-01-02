@@ -8,6 +8,7 @@ import '../../widgets/look/look_parts.dart';
 import '../../services/distant_join.dart' show aloneNoticeEn, aloneNoticeNe;
 import 'family_page_parts.dart';
 import 'family_pages_models.dart';
+import '../../widgets/look/app_icon.dart';
 
 /// Screen 17: second confirmation where a closer relative confirms a distant
 /// relative before that person joins the tree spot.
@@ -105,7 +106,7 @@ class _SecondYesScreenState extends State<SecondYesScreen> {
               else if (info == null)
                 HeritageEmpty(
                   key: const Key('second-yes-empty'),
-                  icon: Icons.verified_user_outlined,
+                  icon: AppGlyph.shield,
                   message: copy(
                     ne: 'अहिले कुनै टाढाका आफन्त पुष्टि हुन बाँकी छैनन्।',
                     en: 'No distant relatives are waiting for confirmation right now.',
@@ -114,7 +115,7 @@ class _SecondYesScreenState extends State<SecondYesScreen> {
               else if (info.alreadyAnswered)
                 HeritageEmpty(
                   key: const Key('second-yes-answered'),
-                  icon: Icons.check_circle_outline,
+                  icon: AppGlyph.done,
                   message: copy(
                     ne: 'अर्का आफन्तले यस अनुरोधको जवाफ दिइसक्नुभएको छ।',
                     en: 'Another relative already answered this request.',
@@ -123,7 +124,7 @@ class _SecondYesScreenState extends State<SecondYesScreen> {
               else if (info.isExpired)
                 HeritageEmpty(
                   key: const Key('second-yes-expired'),
-                  icon: Icons.info_outline,
+                  icon: AppGlyph.info,
                   message: copy(
                     ne: 'यो QR निम्ताको म्याद सकियो। ${info.inviterName}लाई नयाँ निम्ता पठाउन भन्नुहोस्।',
                     en: 'This QR invite expired. Ask ${info.inviterName} to send a fresh invite.',
@@ -194,8 +195,8 @@ class _SecondYesScreenState extends State<SecondYesScreen> {
                           background: colors.raised,
                           child: info.isViaQr
                               ? FamilyQrGlyph(color: colors.accent, size: 19)
-                              : Icon(
-                                  Icons.mail_outline,
+                              : AppIcon(
+                                  AppGlyph.mail,
                                   size: 19,
                                   color: colors.accent,
                                 ),
@@ -238,7 +239,7 @@ class _SecondYesScreenState extends State<SecondYesScreen> {
                 ),
                 const SizedBox(height: 14),
                 FamilyInfoNote(
-                  icon: Icons.info_outline,
+                  icon: AppGlyph.info,
                   text: copy(
                     ne: 'पक्का चिनेमा मात्र "हो, ${info.personName} हुन्" थिच्नुहोस्। गलत व्यक्ति भए रोक्न सकिन्छ।',
                     en: 'Tap "Yes, this is ${info.personName}" only when sure. If wrong, you can stop it.',
@@ -260,7 +261,7 @@ class _SecondYesScreenState extends State<SecondYesScreen> {
                   const SizedBox(height: 14),
                   FamilyInfoNote(
                     key: const Key('second-yes-alone'),
-                    icon: Icons.info_outline,
+                    icon: AppGlyph.info,
                     text: copy(ne: aloneNoticeNe, en: aloneNoticeEn),
                   ),
                 ],
@@ -278,6 +279,7 @@ class _SecondYesScreenState extends State<SecondYesScreen> {
                 const SizedBox(height: 10),
                 FamilySecondaryButton(
                   buttonKey: const Key('second-yes-someone-else'),
+                  refusal: true,
                   label: copy(
                     ne: 'होइनन्, अर्कै व्यक्ति हुन्',
                     en: 'No, this is someone else',

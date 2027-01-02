@@ -7,6 +7,7 @@ import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import 'calendar_audience_picker.dart';
 import 'events/event_roster.dart';
+import '../widgets/look/app_icon.dart';
 
 /// "Guests" on Edit event: the same people picker, opened with today's guests.
 /// Saved on its own, so replies already given stay as they are.
@@ -106,7 +107,7 @@ class _EventGuestsRowState extends State<EventGuestsRow> {
       OutlinedButton.icon(
         key: const ValueKey('calendar-edit-guests'),
         onPressed: widget.enabled && !_busy ? _open : null,
-        icon: const Icon(Icons.group_add_outlined),
+        icon: const AppIcon(AppGlyph.addPerson),
         label: Text(copy(ne: 'पाहुनाहरू', en: 'Guests')),
       ),
       Text(

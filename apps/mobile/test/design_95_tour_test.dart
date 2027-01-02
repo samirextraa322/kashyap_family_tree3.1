@@ -29,6 +29,7 @@ import 'package:shared_preferences_platform_interface/shared_preferences_async_p
 import 'native_session_test.dart' show jsonResponse;
 import 'support/gallery_api.dart';
 import 'support/pictures.dart' show loadFonts, picture;
+import 'package:kashyap_mobile/widgets/look/app_icon.dart';
 
 const _scale = String.fromEnvironment('DESIGN95_SCALE', defaultValue: '1.0');
 const _small = bool.fromEnvironment('DESIGN95_SMALL');
@@ -520,7 +521,7 @@ Future<void> _tour(WidgetTester tester,
 
     await w.tap(tabKey('tree'));
     await w.snap('08-tree');
-    final zoomOut = find.byIcon(Icons.remove);
+    final zoomOut = find.byWidgetPredicate((w) => w is AppIcon && w.glyph == AppGlyph.minus);
     for (var i = 0; i < 4 && w.has(zoomOut); i++) {
       await w.tap(zoomOut);
     }

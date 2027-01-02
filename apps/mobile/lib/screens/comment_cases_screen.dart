@@ -9,6 +9,7 @@ import '../widgets/content_report_dialog.dart'
 import '../widgets/heritage.dart';
 import '../widgets/look/look_parts.dart';
 import '../widgets/look/quiet_loading.dart';
+import '../widgets/look/app_icon.dart';
 
 class CommentCasesScreen extends StatefulWidget {
  final GenealogyApiService api; final String postId;
@@ -69,7 +70,7 @@ class _CommentCasesScreenState extends State<CommentCasesScreen>{
       actions: [
         IconButton(
           tooltip: copy(ne: 'फेरि लोड गर्नुहोस्', en: 'Refresh'),
-          icon: const Icon(Icons.refresh),
+          icon: const AppIcon(AppGlyph.refresh),
           onPressed: _busy ? null : () => _load(),
         ),
       ],
@@ -79,7 +80,7 @@ class _CommentCasesScreenState extends State<CommentCasesScreen>{
       if (_error != null && _failed == null) errorBox(),
       if (!_busy && _error == null && _page != null && items.isEmpty)
         HeritageEmpty(
-          icon: Icons.chat_bubble_outline,
+          icon: AppGlyph.chat,
           message: copy(
             ne: 'अहिले कुनै रिपोर्ट गरिएको टिप्पणी छैन।',
             en: 'There are no reported comments right now.',
@@ -132,7 +133,7 @@ class _CommentCasesScreenState extends State<CommentCasesScreen>{
                           onPressed: _busy ? null : () => _review(c as Map, 'KEEP'),
                           child: Text(copy(ne: 'टिप्पणी राख्नुहोस्', en: 'Keep comment')),
                         ),
-                        TextButton(
+                        TextButton(style: context.refusal, 
                           onPressed: _busy ? null : () => _review(c as Map, 'REMOVE'),
                           child: Text(copy(ne: 'हटाउनुहोस्', en: 'Remove comment')),
                         ),

@@ -19,6 +19,7 @@ import '../theme/app_theme.dart';
 import 'look/look_parts.dart';
 import 'look/quiet_loading.dart';
 import 'person_avatar.dart';
+import 'look/app_icon.dart';
 
 /// "To review" on My family: what waits for this owner or admin. Nothing shows
 /// while nothing waits.
@@ -590,7 +591,7 @@ class _ReviewSectionState extends State<ReviewSection>
             Text(_loadProblem!, style: theme.bodyLarge),
             TextButton(
                 key: const Key('review-retry'),
-                style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                style: TextButton.styleFrom(foregroundColor: context.colors.accent, minimumSize: const Size(48, 48)),
                 onPressed: _load,
                 child: Text(copy(
                     ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'))),
@@ -718,7 +719,7 @@ class _ReviewSectionState extends State<ReviewSection>
                     en: 'Tap to confirm',
                   ),
                 ),
-                trailing: const Icon(Icons.chevron_right),
+                trailing: const AppIcon(AppGlyph.next),
                 onTap: () async {
                   await Navigator.push<bool>(
                     context,
@@ -971,6 +972,7 @@ class _ReviewSectionState extends State<ReviewSection>
               const SizedBox(height: 8),
               OutlinedButton(
                   key: Key('review-no-${item.key}'),
+                  style: context.refusal,
                   onPressed: press(ReviewAnswer.no),
                   child:
                       label(ReviewAnswer.no, copy(ne: 'होइन', en: 'No'))),
@@ -979,7 +981,7 @@ class _ReviewSectionState extends State<ReviewSection>
                 TextButton(
                     key: Key('review-ask-${item.key}'),
                     style:
-                        TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                        TextButton.styleFrom(foregroundColor: context.colors.accent, minimumSize: const Size(48, 48)),
                     onPressed: press(ReviewAnswer.ask),
                     child: label(ReviewAnswer.ask,
                         copy(ne: 'थप सोध्नुहोस्', en: 'Ask for more'))),

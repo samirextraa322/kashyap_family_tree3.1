@@ -182,6 +182,21 @@ class AppColors extends ThemeExtension<AppColors> {
 extension AppColorsContext on BuildContext {
   AppColors get colors =>
       Theme.of(this).extension<AppColors>() ?? AppColors.light;
+
+  /// Red words, for the one thing a page wants pressed or opened.
+  ButtonStyle get redWords =>
+      TextButton.styleFrom(foregroundColor: colors.accent);
+
+  /// The one look of the answer "no", on any kind of button: an outline and
+  /// the text colour, never red. The answer "yes" stays the filled button.
+  ButtonStyle get refusal => OutlinedButton.styleFrom(
+      foregroundColor: colors.text,
+      backgroundColor: Colors.transparent,
+      disabledForegroundColor: colors.muted,
+      disabledBackgroundColor: Colors.transparent,
+      side: BorderSide(color: colors.fieldOutline),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10));
 }
 
 /// The app's look, in one place: white space, family photos, one deep red for
@@ -290,6 +305,12 @@ class AppTheme {
         );
       })();
 
+  /// A button's words on two lines stand in the middle.
+  static Widget _centred(
+          BuildContext context, Set<WidgetState> states, Widget? child) =>
+      DefaultTextStyle.merge(
+          textAlign: TextAlign.center, child: child ?? const SizedBox.shrink());
+
   static ThemeData _build(Brightness brightness, AppColors colors,
       {bool nepali = false}) {
     final isDark = brightness == Brightness.dark;
@@ -366,14 +387,15 @@ class AppTheme {
           ? PopupMenuThemeData(
               color: colors.field, surfaceTintColor: Colors.transparent)
           : null,
-      datePickerTheme: isDark
-          ? DatePickerThemeData(
-              backgroundColor: colors.sheet,
-              surfaceTintColor: Colors.transparent)
-          : null,
-      timePickerTheme: isDark
-          ? TimePickerThemeData(backgroundColor: colors.sheet)
-          : null,
+      datePickerTheme: DatePickerThemeData(
+          backgroundColor: isDark ? colors.sheet : null,
+          surfaceTintColor: isDark ? Colors.transparent : null,
+          confirmButtonStyle:
+              TextButton.styleFrom(foregroundColor: colors.accent)),
+      timePickerTheme: TimePickerThemeData(
+          backgroundColor: isDark ? colors.sheet : null,
+          confirmButtonStyle:
+              TextButton.styleFrom(foregroundColor: colors.accent)),
       textTheme: text.copyWith(
         displayLarge: style(30, bold, 1.2, 1.35),
         displayMedium: style(30, bold, 1.2, 1.35),
@@ -423,6 +445,10 @@ class AppTheme {
           label: MaterialLocalizations.of(context).backButtonTooltip,
           child: const AppIcon(AppGlyph.back, size: 24),
         ),
+        closeButtonIconBuilder: (context) => Semantics(
+          label: MaterialLocalizations.of(context).closeButtonTooltip,
+          child: const AppIcon(AppGlyph.close, size: 24),
+        ),
       ),
       filledButtonTheme: FilledButtonThemeData(
           style: FilledButton.styleFrom(
@@ -433,7 +459,7 @@ class AppTheme {
               minimumSize: mainSize,
               padding: buttonPadding,
               shape: buttonShape,
-              textStyle: buttonText)),
+              textStyle: buttonText).copyWith(foregroundBuilder: _centred)),
       elevatedButtonTheme: ElevatedButtonThemeData(
           style: ElevatedButton.styleFrom(
               backgroundColor: sindoor,
@@ -444,7 +470,7 @@ class AppTheme {
               minimumSize: mainSize,
               padding: buttonPadding,
               shape: buttonShape,
-              textStyle: buttonText)),
+              textStyle: buttonText).copyWith(foregroundBuilder: _centred)),
       outlinedButtonTheme: OutlinedButtonThemeData(
           style: OutlinedButton.styleFrom(
               backgroundColor: colors.field,
@@ -455,12 +481,14 @@ class AppTheme {
               padding: buttonPadding,
               shape: buttonShape,
               textStyle: buttonText,
-              side: BorderSide.none)),
+              side: BorderSide.none).copyWith(foregroundBuilder: _centred)),
+      // Words that act are quiet; a page asks for red with
+      // [AppColorsContext.redWords].
       textButtonTheme: TextButtonThemeData(
           style: TextButton.styleFrom(
-              foregroundColor: colors.accent,
+              foregroundColor: colors.text,
               minimumSize: buttonSize,
-              textStyle: buttonText)),
+              textStyle: buttonText).copyWith(foregroundBuilder: _centred)),
       floatingActionButtonTheme: FloatingActionButtonThemeData(
           backgroundColor: sindoor,
           foregroundColor: Colors.white,

@@ -153,7 +153,6 @@ class ShraddhaCard extends StatelessWidget {
                 child: TextButton(
                   key: const Key('shraddha-correct'),
                   style: TextButton.styleFrom(
-                      foregroundColor: context.colors.text,
                       minimumSize: const Size(48, 48)),
                   onPressed: busy ? null : onCorrect,
                   child: Text(copy(ne: 'विवरण सच्याउनुहोस्', en: 'Correct the day')),

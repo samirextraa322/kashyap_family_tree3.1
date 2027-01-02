@@ -104,7 +104,7 @@ class _ConnectAnswerScreenState extends State<ConnectAnswerScreen> {
                   else if (info == null || !info.isOpen)
                     HeritageEmpty(
                       key: const Key('connect-answer-empty'),
-                      icon: Icons.family_restroom_outlined,
+                      icon: AppGlyph.family,
                       message: copy(
                         ne: 'यो अनुरोध अब सक्रिय छैन।',
                         en: 'This request is no longer open.',
@@ -154,7 +154,7 @@ class _ConnectAnswerScreenState extends State<ConnectAnswerScreen> {
                         child: Padding(
                           padding: const EdgeInsets.all(14),
                           child: FamilyInfoNote(
-                            icon: Icons.manage_accounts_outlined,
+                            icon: AppGlyph.idCard,
                             text: copy(
                               ne: 'उताबाट खाता नभएकाले व्यवस्थापकले सहमति दिनुहुनेछ।',
                               en: 'An admin of the other side will answer on their behalf.',

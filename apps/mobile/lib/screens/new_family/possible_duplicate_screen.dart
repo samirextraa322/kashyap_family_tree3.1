@@ -114,7 +114,7 @@ class _PossibleDuplicateScreenState extends State<PossibleDuplicateScreen> {
               else if (info == null)
                 HeritageEmpty(
                   key: const Key('possible-duplicate-empty'),
-                  icon: Icons.check_circle_outline,
+                  icon: AppGlyph.done,
                   message: copy(
                     ne: 'अहिले जाँच्न बाँकी केही छैन।',
                     en: 'Nothing to check right now. All possible duplicates are sorted.',
@@ -239,7 +239,7 @@ class _PossibleDuplicateScreenState extends State<PossibleDuplicateScreen> {
                 ),
                 const SizedBox(height: 14),
                 FamilyInfoNote(
-                  icon: Icons.info_outline,
+                  icon: AppGlyph.info,
                   text: copy(
                     ne: 'जोड्दा दुवै परिवारको नाम, फोटो र टिप्पणी आ-आफ्नै रहन्छ। गलत जोडिए पछि हटाउन सकिन्छ।',
                     en: "Linking keeps each family's own name, photo, and notes. A wrong link can be removed later.",
@@ -269,6 +269,7 @@ class _PossibleDuplicateScreenState extends State<PossibleDuplicateScreen> {
                 const SizedBox(height: 10),
                 FamilySecondaryButton(
                   buttonKey: const Key('possible-duplicate-different'),
+                  refusal: true,
                   label: copy(ne: 'फरक व्यक्ति हुन्', en: 'Different people'),
                   onPressed: _busy || widget.onDifferentPeople == null
                       ? null

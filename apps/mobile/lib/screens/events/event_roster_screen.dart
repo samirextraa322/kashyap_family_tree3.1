@@ -15,6 +15,7 @@ import 'answer_for_sheet.dart';
 import 'event_roster.dart';
 import 'event_summary.dart';
 import 'roster_remind.dart';
+import '../../widgets/look/app_icon.dart';
 
 /// A search box appears only for lists longer than this.
 const rosterSearchAfter = 15;
@@ -240,7 +241,7 @@ class _EventRosterScreenState extends State<EventRosterScreen>
                   padding: const EdgeInsets.symmetric(vertical: 6),
                   child: Row(children: [
                     Expanded(child: rowBody),
-                    Icon(Icons.chat_bubble_outline,
+                    AppIcon(AppGlyph.chat,
                         color: context.colors.accent),
                   ]),
                 ),
@@ -338,7 +339,7 @@ class _EventRosterScreenState extends State<EventRosterScreen>
         OutlinedButton.icon(
             key: const ValueKey('roster-copy'),
             onPressed: () => _copy(roster),
-            icon: const Icon(Icons.copy_outlined),
+            icon: const AppIcon(AppGlyph.copy),
             label: Text(copy(ne: 'सूची कपी गर्नुहोस्', en: 'Copy list'))),
         if (!over &&
             widget.event['createdByUserId'] == widget.api.chatAccountId &&
@@ -367,7 +368,7 @@ class _EventRosterScreenState extends State<EventRosterScreen>
             controller: _search,
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
-                prefixIcon: const Icon(Icons.search),
+                prefixIcon: const AppIcon(AppGlyph.search),
                 labelText: copy(ne: 'नाम खोज्नुहोस्', en: 'Search a name')),
           ),
         ],
@@ -424,9 +425,9 @@ class _EventRosterScreenState extends State<EventRosterScreen>
                             ne: 'सूची लोड हुन सकेन।',
                             en: 'Could not load the list.'),
                         textAlign: TextAlign.center),
-                    TextButton.icon(
+                    TextButton.icon(style: context.redWords, 
                         onPressed: _busy ? null : _load,
-                        icon: const Icon(Icons.refresh),
+                        icon: const AppIcon(AppGlyph.refresh),
                         label: Text(
                             copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'))),
                   ],

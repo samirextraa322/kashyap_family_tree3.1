@@ -8,6 +8,7 @@ import 'package:kashyap_mobile/localization/claim_labels.dart';
 import 'package:kashyap_mobile/screens/claim_status_screen.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'native_session_test.dart' show jsonResponse;
+import 'package:kashyap_mobile/widgets/look/app_icon.dart';
 
 void main() {
   testWidgets(
@@ -74,7 +75,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(reads, 2);
     expect(verified, findsOneWidget);
-    expect(find.byIcon(Icons.verified_outlined), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is AppIcon && w.glyph == AppGlyph.shield), findsOneWidget);
     expect(find.textContaining('private-reviewer'), findsNothing);
   });
 

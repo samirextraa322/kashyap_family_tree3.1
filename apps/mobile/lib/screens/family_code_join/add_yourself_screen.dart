@@ -9,6 +9,7 @@ import '../../widgets/look/page_header.dart';
 import '../../widgets/no_family_yet.dart' show recordedName;
 import '../new_family/family_page_parts.dart';
 import 'family_code_tree_view.dart';
+import '../../widgets/look/app_icon.dart';
 
 /// Page 4 (`code-4-add.png`): Add yourself beside a relative in the tree.
 /// Note: "Another relation, step by step" is intentionally omitted because the
@@ -292,7 +293,7 @@ class _AddYourselfScreenState extends State<AddYourselfScreen> {
                                           child: Row(
                                             children: [
                                               if (_relation == rel) ...[
-                                                Icon(Icons.check, color: colors.accent),
+                                                AppIcon(AppGlyph.check, color: colors.accent),
                                                 const SizedBox(width: 8),
                                               ],
                                               Expanded(child: Text(
@@ -441,7 +442,7 @@ class _RelativePickerSheetState extends State<_RelativePickerSheet> {
                   onChanged: (v) => setState(() => _query = v),
                   decoration: InputDecoration(
                     hintText: copy(ne: 'नाम खोज्नुहोस्', en: 'Search by name'),
-                    prefixIcon: const Icon(Icons.search),
+                    prefixIcon: const AppIcon(AppGlyph.search),
                   ),
                 ),
               ],
@@ -482,7 +483,7 @@ class _RelativePickerSheetState extends State<_RelativePickerSheet> {
                               ),
                             ),
                             if (chosen)
-                              Icon(Icons.check, color: colors.accent),
+                              AppIcon(AppGlyph.check, color: colors.accent),
                           ],
                         ),
                       ),

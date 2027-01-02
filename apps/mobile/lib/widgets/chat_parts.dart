@@ -62,7 +62,7 @@ class ChatMessageAction {
   });
 
   final String label;
-  final IconData icon;
+  final AppGlyph icon;
   final VoidCallback run;
 }
 
@@ -83,7 +83,7 @@ Future<void> showChatMessageActions(
             for (final action in actions)
               ListTile(
                 minTileHeight: 56,
-                leading: Icon(action.icon, color: context.colors.text),
+                leading: AppIcon(action.icon, color: context.colors.text),
                 title: Text(action.label),
                 onTap: () => Navigator.pop(sheetContext, action),
               ),
@@ -424,8 +424,8 @@ class _ChatSwipeToReplyState extends State<ChatSwipeToReply> {
                     shape: BoxShape.circle,
                   ),
                   alignment: Alignment.center,
-                  child: Icon(
-                    Icons.reply_outlined,
+                  child: AppIcon(
+                    AppGlyph.reply,
                     size: 18,
                     color: _triggered
                         ? context.colors.accent
@@ -464,7 +464,7 @@ Future<String?> showChatAttachSheet(BuildContext context) {
             ListTile(
               key: const ValueKey('chat-attach-photo'),
               minTileHeight: 56,
-              leading: Icon(Icons.photo_outlined,
+              leading: AppIcon(AppGlyph.photo,
                   color: sheetContext.colors.text),
               title: Text(copy(ne: 'फोटो', en: 'Photo')),
               onTap: () => Navigator.pop(sheetContext, 'pickPhoto'),
@@ -509,21 +509,21 @@ Future<String?> showChatMuteSheet(
             ),
             ListTile(
               minTileHeight: 56,
-              leading: Icon(Icons.notifications_off_outlined,
+              leading: AppIcon(AppGlyph.bellOff,
                   color: sheetContext.colors.text),
               title: Text(copy(ne: '८ घण्टा', en: '8 hours')),
               onTap: () => Navigator.pop(sheetContext, '8h'),
             ),
             ListTile(
               minTileHeight: 56,
-              leading: Icon(Icons.notifications_off_outlined,
+              leading: AppIcon(AppGlyph.bellOff,
                   color: sheetContext.colors.text),
               title: Text(copy(ne: '१ हप्ता', en: '1 week')),
               onTap: () => Navigator.pop(sheetContext, '1w'),
             ),
             ListTile(
               minTileHeight: 56,
-              leading: Icon(Icons.notifications_off_outlined,
+              leading: AppIcon(AppGlyph.bellOff,
                   color: sheetContext.colors.text),
               title: Text(
                 copy(ne: 'मैले नखोलेसम्म', en: 'Until I turn it on'),
@@ -580,8 +580,8 @@ class ChatJumpToNewestButton extends StatelessWidget {
             tooltip: tooltip,
             constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
             onPressed: onPressed,
-            icon: Icon(
-              Icons.keyboard_arrow_down_rounded,
+            icon: AppIcon(
+              AppGlyph.expand,
               color: context.colors.text,
               size: 26,
             ),

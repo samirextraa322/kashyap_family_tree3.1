@@ -77,8 +77,8 @@ class ConnectScopeCard extends StatelessWidget {
     final theme = Theme.of(context);
     final large = usesLargeFamilyText(context);
     final iconCircle = FamilyIconCircle(
-      child: Icon(
-        Icons.visibility_outlined,
+      child: AppIcon(
+        AppGlyph.eye,
         size: 22,
         color: colors.accent,
       ),
@@ -158,8 +158,8 @@ class ConnectNeverCard extends StatelessWidget {
     final theme = Theme.of(context);
     final large = usesLargeFamilyText(context);
     final iconCircle = FamilyIconCircle(
-      child: Icon(
-        Icons.visibility_off_outlined,
+      child: AppIcon(
+        AppGlyph.eyeOff,
         size: 22,
         color: colors.muted,
       ),

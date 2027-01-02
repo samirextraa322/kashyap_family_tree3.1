@@ -6,6 +6,7 @@ import '../../services/friendly_time.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
 import '../calendar_event_card.dart';
+import '../../widgets/look/app_icon.dart';
 
 /// The ready line for a chat opened from the guest list.
 String rosterChatLine(BuildContext context, Map<String, dynamic> event,
@@ -125,7 +126,7 @@ class _RosterRemindButtonState extends State<RosterRemindButton> {
       OutlinedButton.icon(
         key: const ValueKey('roster-remind'),
         onPressed: _busy || _done ? null : _ask,
-        icon: const Icon(Icons.notifications_active_outlined),
+        icon: const AppIcon(AppGlyph.bell),
         label: Text(context.launchText(
             ne: 'जवाफ नदिनेलाई सम्झाउनुहोस्',
             en: 'Remind those who have not replied')),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../screens/start/ask_to_be_added_screen.dart';
 import '../services/genealogy_api_service.dart';
+import '../theme/app_theme.dart';
 
 /// A new phone number or e-mail always makes a new, empty account. This says so,
 /// and how to get back: sign in the old way, or ask the family admin.
@@ -74,7 +75,7 @@ Future<void> showOldAccountHelp(BuildContext context,
                             child: Text(copy(
                                 ne: 'थपिदिन अनुरोध', en: 'Ask to be added')))
                       else
-                        TextButton(
+                        TextButton(style: context.redWords, 
                             onPressed: () => Navigator.pop(sheet),
                             child: Text(copy(
                                 ne: 'यहीँ अगाडि बढ्छु', en: 'Go on here'))),

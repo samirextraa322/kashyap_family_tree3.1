@@ -5,6 +5,7 @@ import '../services/oem_battery_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/look/quiet_loading.dart';
 import '../widgets/look/look_parts.dart';
+import '../widgets/look/app_icon.dart';
 
 class OemBatteryChecklistScreen extends StatefulWidget {
   final OemBatteryService? service;
@@ -187,7 +188,7 @@ class _OemBatteryChecklistScreenState extends State<OemBatteryChecklistScreen> {
                                   ? null
                                   : () => _openDeepLink(
                                       _service.openBatterySettings),
-                              icon: const Icon(Icons.battery_saver_outlined),
+                              icon: const AppIcon(AppGlyph.battery),
                               label: Text(copy(
                                 ne: 'ब्याट्री सेटिङ खोल्नुहोस्',
                                 en: 'Open battery settings',
@@ -200,7 +201,7 @@ class _OemBatteryChecklistScreenState extends State<OemBatteryChecklistScreen> {
                                     ? null
                                     : () => _openDeepLink(
                                         _service.openAutostartSettings),
-                                icon: const Icon(Icons.play_circle_outline),
+                                icon: const AppIcon(AppGlyph.play),
                                 label: Text(copy(
                                   ne: 'अटोस्टार्ट सेटिङ खोल्नुहोस्',
                                   en: 'Open autostart settings',

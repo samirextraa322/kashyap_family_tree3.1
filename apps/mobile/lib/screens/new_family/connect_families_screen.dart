@@ -94,7 +94,7 @@ class _ConnectFamiliesScreenState extends State<ConnectFamiliesScreen> {
               else if (info == null)
                 HeritageEmpty(
                   key: const Key('connect-families-empty'),
-                  icon: Icons.family_restroom_outlined,
+                  icon: AppGlyph.family,
                   message: copy(
                     ne: 'दुई परिवार जोड्न पहिला जीवनसाथीको विवरण थप्नुहोस्।',
                     en: 'Add the spouse first to connect two families.',
@@ -125,8 +125,8 @@ class _ConnectFamiliesScreenState extends State<ConnectFamiliesScreen> {
                           crossAxisAlignment: CrossAxisAlignment.center,
                           children: [
                             FamilyIconCircle(
-                              child: Icon(
-                                Icons.visibility_outlined,
+                              child: AppIcon(
+                                AppGlyph.eye,
                                 size: 22,
                                 color: colors.accent,
                               ),
@@ -182,8 +182,8 @@ class _ConnectFamiliesScreenState extends State<ConnectFamiliesScreen> {
                           crossAxisAlignment: CrossAxisAlignment.center,
                           children: [
                             FamilyIconCircle(
-                              child: Icon(
-                                Icons.visibility_off_outlined,
+                              child: AppIcon(
+                                AppGlyph.eyeOff,
                                 size: 22,
                                 color: colors.muted,
                               ),

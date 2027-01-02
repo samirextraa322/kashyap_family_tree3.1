@@ -9,6 +9,7 @@ import '../theme/app_theme.dart';
 import '../widgets/look/quiet_loading.dart';
 import '../widgets/look/look_parts.dart';
 import 'sign_in_screen.dart';
+import '../widgets/look/app_icon.dart';
 
 class ChangePasswordScreen extends StatefulWidget {
   const ChangePasswordScreen({super.key, required this.api});
@@ -239,10 +240,10 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                       : copy(ne: 'पासवर्ड लुकाउनुहोस्', en: 'Hide password'),
                   onPressed: () =>
                       setState(() => _obscureCurrent = !_obscureCurrent),
-                  icon: Icon(
+                  icon: AppIcon(
                     _obscureCurrent
-                        ? Icons.visibility_outlined
-                        : Icons.visibility_off_outlined,
+                        ? AppGlyph.eye
+                        : AppGlyph.eyeOff,
                     color: context.colors.muted,
                   ),
                 ),
@@ -281,10 +282,10 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                       ? copy(ne: 'पासवर्ड देखाउनुहोस्', en: 'Show password')
                       : copy(ne: 'पासवर्ड लुकाउनुहोस्', en: 'Hide password'),
                   onPressed: () => setState(() => _obscureNext = !_obscureNext),
-                  icon: Icon(
+                  icon: AppIcon(
                     _obscureNext
-                        ? Icons.visibility_outlined
-                        : Icons.visibility_off_outlined,
+                        ? AppGlyph.eye
+                        : AppGlyph.eyeOff,
                     color: context.colors.muted,
                   ),
                 ),

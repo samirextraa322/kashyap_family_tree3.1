@@ -262,8 +262,8 @@ class _BranchPrivacySettingScreenState
                                     FamilyIconCircle(
                                       size: 40,
                                       background: colors.raised,
-                                      child: Icon(
-                                        Icons.visibility_outlined,
+                                      child: AppIcon(
+                                        AppGlyph.eye,
                                         size: 20,
                                         color: colors.text,
                                       ),
@@ -329,8 +329,8 @@ class _BranchPrivacySettingScreenState
                                     FamilyIconCircle(
                                       size: 40,
                                       background: colors.raised,
-                                      child: Icon(
-                                        Icons.visibility_off_outlined,
+                                      child: AppIcon(
+                                        AppGlyph.eyeOff,
                                         size: 20,
                                         color: colors.muted,
                                       ),
@@ -352,7 +352,7 @@ class _BranchPrivacySettingScreenState
                                 ),
                                 const SizedBox(height: 12),
                                 _PrivacyLine(
-                                  icon: Icons.visibility_off_outlined,
+                                  icon: AppGlyph.eyeOff,
                                   color: colors.muted,
                                   text: copy(
                                     ne: '$branchNameका अरू जीवित सदस्य',
@@ -361,7 +361,7 @@ class _BranchPrivacySettingScreenState
                                 ),
                                 const SizedBox(height: 8),
                                 _PrivacyLine(
-                                  icon: Icons.visibility_off_outlined,
+                                  icon: AppGlyph.eyeOff,
                                   color: colors.muted,
                                   text: copy(
                                     ne: '$branchNameलाई पठाइएका पोस्ट र कार्यक्रम',
@@ -430,7 +430,7 @@ class _BranchPrivacySettingScreenState
                         ),
                         ] else
                           FamilyInfoNote(
-                            icon: Icons.visibility_outlined,
+                            icon: AppGlyph.eye,
                             text: copy(ne: 'परिवारका अरू शाखाले यस शाखाका मानिस हेर्न सक्नुहुन्छ।', en: 'Other branches of the family can see the people of this branch.'),
                           ),
                         const SizedBox(height: 14),
@@ -632,7 +632,7 @@ class _PrivacyLine extends StatelessWidget {
   });
 
   final AppGlyph? glyph;
-  final IconData? icon;
+  final AppGlyph? icon;
   final Color color;
   final String text;
 
@@ -646,7 +646,7 @@ class _PrivacyLine extends StatelessWidget {
           padding: const EdgeInsets.only(top: 3),
           child: glyph != null
               ? AppIcon(glyph!, size: 17, color: color)
-              : Icon(icon ?? Icons.info_outline, size: 17, color: color),
+              : AppIcon(icon ?? AppGlyph.info, size: 17, color: color),
         ),
         const SizedBox(width: 10),
         Expanded(

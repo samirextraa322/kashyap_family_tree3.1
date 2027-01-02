@@ -160,7 +160,7 @@ class FamilyInfoNote extends StatelessWidget {
 
   final String text;
   final AppGlyph? glyph;
-  final IconData? icon;
+  final AppGlyph? icon;
 
   @override
   Widget build(BuildContext context) {
@@ -173,8 +173,8 @@ class FamilyInfoNote extends StatelessWidget {
           padding: const EdgeInsets.only(top: 2),
           child: glyph != null
               ? AppIcon(glyph!, size: 18, color: colors.muted)
-              : Icon(
-                  icon ?? Icons.info_outline,
+              : AppIcon(
+                  icon ?? AppGlyph.info,
                   size: 18,
                   color: colors.muted,
                 ),
@@ -226,8 +226,8 @@ class FamilyErrorCard extends StatelessWidget {
                 children: [
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
-                    child: Icon(
-                      Icons.error_outline,
+                    child: AppIcon(
+                      AppGlyph.warning,
                       size: 20,
                       color: colors.accent,
                     ),
@@ -533,7 +533,11 @@ class FamilySecondaryButton extends StatelessWidget {
     this.background,
     this.foreground,
     this.icon,
+    this.refusal = false,
   });
+
+  /// The answer "no" to the button above it.
+  final bool refusal;
 
   final String label;
   final VoidCallback? onPressed;
@@ -545,7 +549,9 @@ class FamilySecondaryButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final style = FilledButton.styleFrom(
+    final style = refusal ? context.refusal.copyWith(
+      minimumSize: const WidgetStatePropertyAll(Size.fromHeight(52)),
+    ) : FilledButton.styleFrom(
       backgroundColor: background ?? colors.stone,
       foregroundColor: foreground ?? colors.text,
       disabledBackgroundColor: colors.field,
@@ -578,7 +584,10 @@ class FamilyTertiaryButton extends StatelessWidget {
     required this.onPressed,
     this.buttonKey,
     this.foreground,
+    this.refusal = false,
   });
+
+  final bool refusal;
 
   final String label;
   final VoidCallback? onPressed;
@@ -590,10 +599,13 @@ class FamilyTertiaryButton extends StatelessWidget {
     final colors = context.colors;
     return TextButton(
       key: buttonKey,
-      style: TextButton.styleFrom(
-        foregroundColor: foreground ?? colors.muted,
-        minimumSize: const Size.fromHeight(48),
-      ),
+      style: refusal
+          ? context.refusal.copyWith(
+              minimumSize: const WidgetStatePropertyAll(Size.fromHeight(48)))
+          : TextButton.styleFrom(
+              foregroundColor: foreground ?? colors.muted,
+              minimumSize: const Size.fromHeight(48),
+            ),
       onPressed: onPressed,
       child: Text(label, textAlign: TextAlign.center),
     );

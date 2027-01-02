@@ -281,7 +281,7 @@ class EventRosterCard extends StatelessWidget {
                           child: Text(rosterTitle(context, over: over),
                               style: theme.textTheme.titleMedium)),
                       if (data != null)
-                        Icon(Icons.chevron_right,
+                        AppIcon(AppGlyph.next,
                             color: context.colors.muted),
                     ]),
                     const SizedBox(height: 8),

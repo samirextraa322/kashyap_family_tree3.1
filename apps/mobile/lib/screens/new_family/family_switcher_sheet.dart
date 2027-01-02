@@ -247,7 +247,7 @@ class _FamilySwitcherSheetState extends State<FamilySwitcherSheet> {
                 const SizedBox(height: 12),
                 HeritageEmpty(
                   key: const Key('family-switcher-empty'),
-                  icon: Icons.groups_outlined,
+                  icon: AppGlyph.people,
                   message: copy(
                     ne: 'अहिले कुनै परिवार भेटिएन।',
                     en: 'No families are available right now.',
@@ -340,7 +340,7 @@ class _FamilySwitcherSheetState extends State<FamilySwitcherSheet> {
                 ],
                 const SizedBox(height: 16),
                 FamilyInfoNote(
-                  icon: Icons.info_outline,
+                  icon: AppGlyph.info,
                   text: copy(
                     ne: 'पोस्ट तपाईंले छान्नुभएको परिवारमा मात्र जान्छ। झुक्किएर अर्कोतिर जाँदैन।',
                     en: 'Posts only go to the family you pick here. Nothing is shared across sides by accident.',

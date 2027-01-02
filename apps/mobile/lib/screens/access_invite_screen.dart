@@ -590,7 +590,7 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
       key: const Key('access-invite-share'),
       onPressed: _sharing ? null : () => _shareInvitation(),
       style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-      icon: const Icon(Icons.share_outlined),
+      icon: const AppIcon(AppGlyph.share),
       label: Text(
         copy(ne: 'निमन्त्रणा साझा गर्नुहोस्', en: 'Share invitation'),
         textAlign: TextAlign.center,
@@ -674,7 +674,7 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
               maintainState: true,
               child: TextButton(
                 key: const Key('family-code-show'),
-                style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                style: TextButton.styleFrom(foregroundColor: context.colors.accent, minimumSize: const Size(48, 48)),
                 onPressed: _sharing ? null : _showCode,
                 child: Text(copy(
                     ne: 'कोड मात्र देखाउनुहोस्', en: 'Just show the code')),
@@ -809,7 +809,7 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
         ),
         content: Text(invite.hint),
         actions: [
-          TextButton(
+          TextButton(style: context.refusal, 
             onPressed: () => Navigator.pop(dialog, false),
             child: Text(copy(ne: 'राख्नुहोस्', en: 'Keep it')),
           ),
@@ -890,7 +890,7 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
             ],
           ),
           actions: [
-            TextButton(
+            TextButton(style: context.refusal, 
               onPressed: () => Navigator.pop(dialog, false),
               child: Text(copy(ne: 'राख्नुहोस्', en: 'Keep it')),
             ),
@@ -1006,7 +1006,7 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
       else if (_codesFailed) ...[
         Text(
             copy(ne: 'कोडहरू देखाउन सकिएन।', en: 'Could not show your codes.')),
-        TextButton(
+        TextButton(style: context.redWords, 
           key: const Key('family-code-retry'),
           onPressed: _loadCodes,
           child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again')),
@@ -1032,7 +1032,7 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
         ]),
       );
 
-  Widget _codeRetry(BuildContext context) => TextButton(
+  Widget _codeRetry(BuildContext context) => TextButton(style: context.redWords, 
         key: const Key('invite-code-load-retry'),
         onPressed: _loadCodes,
         child: Text(context.launchText(
@@ -1217,10 +1217,10 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
                 ),
                 Align(
                   alignment: AlignmentDirectional.centerStart,
-                  child: TextButton.icon(
+                  child: TextButton.icon(style: context.redWords, 
                     key: const Key('access-invite-copy'),
                     onPressed: _copyMessage,
-                    icon: const Icon(Icons.copy),
+                    icon: const AppIcon(AppGlyph.copy),
                     label: Text(
                       copy(ne: 'सन्देश कपी गर्नुहोस्', en: 'Copy message'),
                     ),
@@ -1260,7 +1260,7 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
                     en: 'Could not show your invites.',
                   ),
                 ),
-                TextButton(
+                TextButton(style: context.redWords, 
                   key: const Key('access-invite-retry'),
                   onPressed: () => _load(),
                   child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again')),
@@ -1273,7 +1273,7 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
                   ),
                 )
               else if (_cursor != null)
-                TextButton(
+                TextButton(style: context.redWords, 
                   onPressed: () => _load(more: true),
                   child: Text(copy(ne: 'अझै हेर्नुहोस्', en: 'Load more')),
                 ),

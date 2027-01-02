@@ -7,6 +7,7 @@ import '../theme/app_theme.dart';
 import '../screens/new_family/family_page_parts.dart' show FamilyQrGlyph;
 import 'look/app_logo.dart';
 import 'qr_picture.dart';
+import 'look/app_icon.dart';
 
 /// The caller supplies only the code currently visible in memory.
 class FamilyCodePictureButton extends StatelessWidget {
@@ -147,7 +148,7 @@ class _PictureSheetState extends State<_PictureSheet> {
                 key: const Key('family-code-picture-send'),
                 style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
                 onPressed: _busy ? null : _share,
-                icon: const Icon(Icons.share_outlined),
+                icon: const AppIcon(AppGlyph.share),
                 label: Text(
                     context.launchText(ne: 'QR पठाउनुहोस्', en: 'Share QR'))),
           ]));

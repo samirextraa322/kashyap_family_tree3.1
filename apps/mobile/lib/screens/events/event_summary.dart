@@ -42,7 +42,7 @@ class EventSummary extends StatelessWidget {
               color: context.colors.softPeach,
               borderRadius: BorderRadius.circular(16)),
           child: Row(children: [
-            Icon(Icons.event_busy_outlined, color: context.colors.accent),
+            AppIcon(AppGlyph.eventOff, color: context.colors.accent),
             const SizedBox(width: 12),
             Expanded(
                 child: Text(
@@ -102,7 +102,7 @@ class EventSummary extends StatelessWidget {
         for (final changed in eventChangeLines(context, event)) ...[
           const SizedBox(height: 8),
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Icon(Icons.update, size: 20, color: context.colors.marigoldInk),
+            AppIcon(AppGlyph.history, size: 20, color: context.colors.marigoldInk),
             const SizedBox(width: 10),
             Expanded(
                 child: Text(changed,

@@ -9,14 +9,15 @@ import '../services/genealogy_api_service.dart';
 import '../widgets/look/quiet_loading.dart';
 import '../widgets/look/look_parts.dart';
 import '../widgets/throw_away_question.dart';
+import '../widgets/look/app_icon.dart';
 
-IconData claimStatusIcon(String status) => switch (status) {
-      'APPROVED' => Icons.verified_outlined,
-      'CORRECTION_REQUESTED' => Icons.edit_note,
-      'DRAFT' => Icons.description_outlined,
-      'REJECTED' || 'WITHDRAWN' || 'SUPERSEDED' => Icons.info_outline,
-      'DISPUTED' => Icons.flag_outlined,
-      _ => Icons.schedule,
+AppGlyph claimStatusIcon(String status) => switch (status) {
+      'APPROVED' => AppGlyph.shield,
+      'CORRECTION_REQUESTED' => AppGlyph.edit,
+      'DRAFT' => AppGlyph.document,
+      'REJECTED' || 'WITHDRAWN' || 'SUPERSEDED' => AppGlyph.info,
+      'DISPUTED' => AppGlyph.flag,
+      _ => AppGlyph.waiting,
     };
 
 String? _claimantNextStep(BuildContext context, String status) =>
@@ -110,7 +111,7 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
                   TextButton(
                       onPressed: () => Navigator.pop(context, false),
                       child: Text(copy(ne: 'रद्द गर्नुहोस्', en: 'Cancel'))),
-                  TextButton(
+                  FilledButton(
                       onPressed: () => Navigator.pop(context, true),
                       child: Text(copy(ne: 'फिर्ता लिने पुष्टि', en: 'Confirm withdrawal')))
                 ]));
@@ -540,7 +541,7 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
                                 labels['additionalEvidence']!),
                             trailing: IconButton(
                                 tooltip: labels['remove'],
-                                icon: const Icon(Icons.remove_circle_outline),
+                                icon: const AppIcon(AppGlyph.removeCircle),
                                 onPressed: _canCorrect
                                     ? () {
                                         if (_canCorrect) {
@@ -579,10 +580,10 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
                           copy(ne: 'मेरो परिवार हेर्नुहोस्', en: 'See my family')))
                 else
                   Center(
-                    child: TextButton.icon(
+                    child: TextButton.icon(style: context.redWords, 
                         onPressed:
                             _loading || _saving || _uploading ? null : _load,
-                        icon: const Icon(Icons.refresh),
+                        icon: const AppIcon(AppGlyph.refresh),
                         label: Text(labels['statusRefresh']!)),
                   ),
               ]),

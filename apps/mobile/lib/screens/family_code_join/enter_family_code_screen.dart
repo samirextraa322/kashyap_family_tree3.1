@@ -14,6 +14,7 @@ import '../../widgets/qr_camera.dart';
 import '../new_family/family_page_parts.dart';
 import '../start/qr_scan_screen.dart' show QrCameraBuilder;
 import 'find_yourself_screen.dart';
+import '../../widgets/look/app_icon.dart';
 
 /// Page 1 (`code-1-enter.png`): Enter a family code (8 rounded boxes that
 /// accept paste, lowercase, spaces, dashes), optional QR scan, kind error or
@@ -380,7 +381,7 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
                             minimumSize: const Size(48, 48),
                           ),
                           onPressed: _busy ? null : _pasteFromClipboard,
-                          icon: const Icon(Icons.content_paste, size: 20),
+                          icon: const AppIcon(AppGlyph.paste, size: 20),
                           label: Text(
                               copy(ne: 'कोड टाँस्नुहोस्', en: 'Paste code')),
                         ),
@@ -408,10 +409,10 @@ class _EnterFamilyCodeScreenState extends State<EnterFamilyCodeScreen> {
                       ),
                       TextButton.icon(
                         key: const Key('fcjoin-gallery'),
-                        style: TextButton.styleFrom(
+                        style: TextButton.styleFrom(foregroundColor: context.colors.accent, 
                             minimumSize: const Size(48, 48)),
                         onPressed: _busy ? null : _gallery,
-                        icon: const Icon(Icons.photo_library_outlined),
+                        icon: const AppIcon(AppGlyph.photo),
                         label: Text(copy(
                             ne: 'ग्यालरीबाट छान्नुहोस्',
                             en: 'Choose from gallery')),

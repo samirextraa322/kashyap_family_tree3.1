@@ -221,7 +221,7 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
               child: Text(labels['delete']!)),
           ],
         ],
-        if (_current) TextButton(
+        if (_current) TextButton(style: context.redWords, 
           key: const Key('deletion-copy-first'),
           onPressed: _busy ? null : () => Navigator.push<void>(context,
             MaterialPageRoute<void>(builder: (_) => AccountCopyScreen(api: _api))),

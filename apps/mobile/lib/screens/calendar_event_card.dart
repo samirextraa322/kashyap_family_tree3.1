@@ -179,6 +179,7 @@ class CalendarEventCard extends StatelessWidget {
                     key: ValueKey('event-actions-${event['id']}'),
                     tooltip:
                         copy(ne: 'कार्यक्रमका विकल्प', en: 'Event actions'),
+                    icon: const AppIcon(AppGlyph.more),
                     onSelected: onAction,
                     itemBuilder: (_) => [
                       PopupMenuItem(
@@ -216,13 +217,13 @@ class CalendarEventCard extends StatelessWidget {
                           Text('${labels['location']}: $location')),
                     if (personNameIn(event['invitedBy'] as Map?, context.usesNepali)
                         case final host?)
-                      _line(Icon(Icons.person_outline, size: 18, color: context.colors.muted),
+                      _line(AppIcon(AppGlyph.user, size: 18, color: context.colors.muted),
                           Text(invitedByText(context, host))),
                     _line(
-                        Icon(
+                        AppIcon(
                             private
-                                ? Icons.lock_outline
-                                : Icons.visibility_outlined,
+                                ? AppGlyph.lock
+                                : AppGlyph.eye,
                             size: 18,
                             color: context.colors.muted),
                         Text(calendarAudienceText(

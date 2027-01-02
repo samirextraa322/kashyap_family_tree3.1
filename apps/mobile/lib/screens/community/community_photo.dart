@@ -9,6 +9,7 @@ import '../../localization/launch_copy.dart';
 import '../../services/community_media_cache.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/look/app_icon.dart';
 
 const _pickerChannel = MethodChannel('kashyap/chat_attachments');
 
@@ -237,7 +238,7 @@ class CommunityChosenPhotos extends StatelessWidget {
                                       shape: BoxShape.circle),
                                   child: Padding(
                                       padding: EdgeInsets.all(5),
-                                      child: Icon(Icons.close,
+                                      child: AppIcon(AppGlyph.close,
                                           size: 18, color: Colors.white))))),
                     ]))),
         ]),
@@ -377,7 +378,7 @@ class _CommunityPostPhotoState extends State<CommunityPostPhoto> {
                       fit: BoxFit.cover,
                       gaplessPlayback: true,
                       errorBuilder: (_, __, ___) => const Center(
-                        child: Icon(Icons.broken_image_outlined, size: 32),
+                        child: AppIcon(AppGlyph.photoOff, size: 32),
                       ),
                     ),
                   ),
@@ -400,7 +401,7 @@ class _CommunityPostPhotoState extends State<CommunityPostPhoto> {
                                 textAlign: TextAlign.center,
                                 style: Theme.of(context).textTheme.bodySmall,
                               ),
-                              TextButton(
+                              TextButton(style: context.redWords, 
                                 onPressed: _load,
                                 child: Text(
                                   copy(

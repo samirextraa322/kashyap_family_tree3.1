@@ -81,7 +81,7 @@ class NewPostAudienceLine extends StatelessWidget {
                 children: [
                   Flexible(child: text),
                   const SizedBox(width: 4),
-                  Icon(Icons.expand_more,
+                  AppIcon(AppGlyph.expand,
                       size: 20, color: context.colors.muted),
                 ],
               ),

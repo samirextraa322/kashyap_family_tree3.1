@@ -197,7 +197,7 @@ class _FamilyStepState extends State<FamilyStep> {
                   onPressed: _opening
                       ? null
                       : () => openAddCloseFamily(context, widget.api),
-                  icon: const Icon(Icons.groups_outlined),
+                  icon: const AppIcon(AppGlyph.people),
                   label: Text(
                       copy(
                           ne: 'मेरो नजिकको परिवार थप्नुहोस्',
@@ -230,7 +230,7 @@ class _FamilyStepState extends State<FamilyStep> {
                     minimumSize: size,
                   ),
                   onPressed: _opening ? null : () => _add(),
-                  icon: const Icon(Icons.person_add_alt),
+                  icon: const AppIcon(AppGlyph.addPerson),
                   label: Text(
                     copy(ne: 'आमाबुबा थप्नुहोस्', en: 'Add a parent'),
                   ),
@@ -245,7 +245,7 @@ class _FamilyStepState extends State<FamilyStep> {
                     minimumSize: size,
                   ),
                   onPressed: _opening ? null : () => _add(spouse: true),
-                  icon: const Icon(Icons.favorite_border),
+                  icon: const AppIcon(AppGlyph.heart),
                   label: Text(copy(ne: 'मेरो जीवनसाथी', en: 'My spouse')),
                 ),
                 const SizedBox(height: 6),
@@ -260,7 +260,7 @@ class _FamilyStepState extends State<FamilyStep> {
                     minimumSize: size,
                   ),
                   onPressed: _opening ? null : () => _add(child: true),
-                  icon: const Icon(Icons.child_care),
+                  icon: const AppIcon(AppGlyph.child),
                   label: Text(
                     copy(ne: 'सन्तान थप्नुहोस्', en: 'Add a child'),
                   ),
@@ -273,7 +273,7 @@ class _FamilyStepState extends State<FamilyStep> {
                     minimumSize: const Size.fromHeight(48),
                   ),
                   onPressed: widget.onDone,
-                  icon: const Icon(Icons.arrow_forward),
+                  icon: const AppIcon(AppGlyph.forward),
                   label: Text(
                     _sent == null
                         ? copy(ne: 'अहिले छोड्नुहोस्', en: 'Skip for now')

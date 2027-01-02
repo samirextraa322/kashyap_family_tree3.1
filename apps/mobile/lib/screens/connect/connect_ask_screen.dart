@@ -319,7 +319,7 @@ class _ConnectAskScreenState extends State<ConnectAskScreen> {
               const SizedBox(height: 12),
               FamilyInfoNote(
                 key: const Key('connect-ask-precondition'),
-                icon: Icons.info_outline,
+                icon: AppGlyph.info,
                 text: copy(
                   ne: 'तपाईंको जीवनसाथी पहिले नै यस परिवारको वंशवृक्षमा जीवनसाथीका रूपमा हुनुपर्छ, र जवाफ दिन उहाँसँग एप र आफ्नै परिवार हुनुपर्छ।',
                   en: "Your spouse must already be in this family's tree as your spouse, and they need the app and a family of their own to answer.",
@@ -530,7 +530,7 @@ class _ConnectAskScreenState extends State<ConnectAskScreen> {
                         FamilyPrimaryButton(
                           buttonKey: const Key('connect-share-code'),
                           label: copy(ne: 'कोड पठाउनुहोस्', en: 'Share code'),
-                          icon: const Icon(Icons.share_outlined, size: 20),
+                          icon: const AppIcon(AppGlyph.share, size: 20),
                           onPressed: () => _shareCode(issued.code),
                         ),
                         const SizedBox(height: 10),
@@ -538,7 +538,7 @@ class _ConnectAskScreenState extends State<ConnectAskScreen> {
                           buttonKey: const Key('connect-copy-code'),
                           background: colors.raised,
                           label: copy(ne: 'कोड कपी गर्नुहोस्', en: 'Copy code'),
-                          icon: const Icon(Icons.copy_outlined, size: 20),
+                          icon: const AppIcon(AppGlyph.copy, size: 20),
                           onPressed: () => _copyCode(issued.code),
                         ),
                       ],

@@ -330,7 +330,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
                 Text(errorMessage, textAlign: TextAlign.center),
                 if (!_expired) ...[
                   const SizedBox(height: 12),
-                  TextButton(
+                  TextButton(style: context.redWords, 
                     key: const ValueKey('person-retry'),
                     onPressed: () {
                       setState(() {
@@ -441,6 +441,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
           if (_maySayDuplicate(p))
             PopupMenuButton<void>(
               key: const Key('person-menu'),
+              icon: const AppIcon(AppGlyph.more),
               tooltip: copy(ne: 'थप', en: 'More'),
               itemBuilder: (_) => [
                 if (!_isSelf(p) && p.livingStatus != LivingStatus.deceased)
@@ -581,7 +582,6 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
           child: TextButton.icon(
             key: const Key('person-fix-details'),
             style: TextButton.styleFrom(
-                foregroundColor: context.colors.text,
                 minimumSize: const Size(48, 48)),
             onPressed: () => Navigator.push(context, MaterialPageRoute<void>(
               builder: (_) => ChangeRequestScreen(personId: p.id,
@@ -597,8 +597,6 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
             padding: const EdgeInsets.only(top: 8),
             child: TextButton.icon(
               key: const Key('person-add-relative'),
-              style: TextButton.styleFrom(
-                  foregroundColor: context.colors.text),
               onPressed: () => showAddRelative(context,
                   api: _api, personId: p.id, personName: displayName, isMe: _isSelf(p)),
               icon: const AppIcon(AppGlyph.plus),
@@ -800,7 +798,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
           api: _api,
           personId: p.id,
           name: displayName,
-          otherwise: TextButton(
+          otherwise: TextButton(style: context.redWords, 
             key: const Key('person-action-invite'),
             onPressed: _openInvite,
             child: Text(

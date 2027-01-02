@@ -20,6 +20,7 @@ import 'calendar_event_card.dart';
 import 'calendar_event_detail_screen.dart';
 import 'community/community_editors.dart';
 import 'events/event_text.dart';
+import '../widgets/look/app_icon.dart';
 
 /// The line said in the review list after a decision; null for nothing done.
 String? reportedThingResult(BuildContext context, String kind, String done) {
@@ -384,7 +385,7 @@ class _ReportedThingScreenState extends State<ReportedThingScreen>
                 ],
                 if (_error != null) ...[
                   Text(_error!, style: text.bodyLarge),
-                  TextButton(
+                  TextButton(style: context.redWords, 
                     onPressed: _load,
                     child: Text(
                         copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again')),
@@ -521,7 +522,7 @@ class _ReportedThingScreenState extends State<ReportedThingScreen>
             style: text.bodySmall),
         TextButton(
             key: const Key('thing-open-event'),
-            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+            style: TextButton.styleFrom(foregroundColor: context.colors.accent, minimumSize: const Size(48, 48)),
             onPressed: () async {
               await Navigator.push(
                   context,
@@ -583,9 +584,9 @@ class _ReportedThingScreenState extends State<ReportedThingScreen>
           if (_voice == null)
             TextButton.icon(
                 key: const Key('thing-voice'),
-                style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                style: TextButton.styleFrom(foregroundColor: context.colors.accent, minimumSize: const Size(48, 48)),
                 onPressed: _playVoice,
-                icon: const Icon(Icons.play_arrow_rounded),
+                icon: const AppIcon(AppGlyph.play),
                 label: Text(copy(
                     ne: 'आवाज सन्देश सुन्नुहोस्', en: 'Play voice message')))
           else
@@ -604,7 +605,7 @@ class _ReportedThingScreenState extends State<ReportedThingScreen>
           Text('${_attachment!['fileName'] ?? ''}', style: text.bodyLarge),
           TextButton(
               key: const Key('thing-file'),
-              style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+              style: TextButton.styleFrom(foregroundColor: context.colors.accent, minimumSize: const Size(48, 48)),
               onPressed: _saveFile,
               child: Text(
                   copy(
@@ -638,7 +639,7 @@ class _ReportedThingScreenState extends State<ReportedThingScreen>
                 en: 'The picture cannot be shown. It may be removed already, or not open to you.'),
             key: const Key('thing-no-picture'),
             style: text.bodyLarge),
-        TextButton(
+        TextButton(style: context.redWords, 
             onPressed: _loadPicture,
             child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'))),
       ]);
@@ -713,6 +714,7 @@ class _ReportedThingScreenState extends State<ReportedThingScreen>
                 child: Text(label, textAlign: TextAlign.center))
             : OutlinedButton(
                 key: Key(key),
+                style: key == 'thing-remove' ? context.refusal : null,
                 onPressed: _sending ? null : onPressed,
                 child: Text(label, textAlign: TextAlign.center));
 

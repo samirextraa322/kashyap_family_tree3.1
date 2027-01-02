@@ -50,7 +50,7 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
       title:Text(copy(ne:'साइन आउट गर्ने?',en:'Sign out device?')),
       content:Text(copy(ne:'यो अर्को उपकरणलाई फेरि साइन इन गर्नुपर्नेछ।',en:'The selected other device will need to sign in again.')),
       actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:Text(copy(ne:'रद्द',en:'Cancel'))),
-        TextButton(onPressed:()=>Navigator.pop(context,true),child:Text(copy(ne:'पुष्टि',en:'Confirm sign out')))]));
+        FilledButton(onPressed:()=>Navigator.pop(context,true),child:Text(copy(ne:'पुष्टि',en:'Confirm sign out')))]));
     if(!mounted||confirmed!=true||_busy){return;}
     final epoch=++_epoch;setState((){_busy=true;_errorKey=null;});
     try {
@@ -66,7 +66,7 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
     final generation=widget.apiService.pushSessionGeneration;
     final yes=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(scrollable:true,title:Text(copy(ne:'सबै उपकरणबाट साइन आउट?',en:'Sign out everywhere?')),
       content:Text(copy(ne:'यो फोन पनि साइन आउट हुन्छ। फेरि साइन इन गर्नुपर्नेछ। यो फोनका नपठाइएका सन्देश र मस्यौदा हट्छन्।',en:'This phone signs out too. You must sign in again. Unsent messages and drafts on this phone are removed.')),
-      actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:Text(copy(ne:'रद्द',en:'Cancel'))),TextButton(onPressed:()=>Navigator.pop(context,true),child:Text(copy(ne:'सबै फोनबाट साइन आउट',en:'Sign out everywhere')))]));
+      actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:Text(copy(ne:'रद्द',en:'Cancel'))),FilledButton(onPressed:()=>Navigator.pop(context,true),child:Text(copy(ne:'सबै फोनबाट साइन आउट',en:'Sign out everywhere')))]));
     if(!mounted || yes!=true || _busy || widget.apiService.pushSessionGeneration!=generation) return;
     setState(()=>_busy=true);
     try { await widget.apiService.logoutAll(); if(mounted) Navigator.of(context).popUntil((route)=>route.isFirst); }
@@ -185,14 +185,14 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
             if (_next != null)
               Align(
                 alignment: Alignment.centerLeft,
-                child: TextButton(
+                child: TextButton(style: context.redWords, 
                   onPressed: _busy ? null : () => _load(_next),
                   child: Text(copy(ne: 'अर्को पृष्ठ', en: 'Next devices')),
                 ),
               ),
             Align(
               alignment: Alignment.centerLeft,
-              child: TextButton(
+              child: TextButton(style: context.redWords, 
                 onPressed: _busy ? null : () => _load(),
                 child:
                     Text(copy(ne: 'फेरि लोड गर्नुहोस्', en: 'Refresh')),

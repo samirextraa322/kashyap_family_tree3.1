@@ -136,7 +136,7 @@ class _FirstPeopleScreenState extends State<FirstPeopleScreen> {
         ),
         actions: [
           TextButton(
-            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+            style: TextButton.styleFrom(foregroundColor: context.colors.accent, minimumSize: const Size(48, 48)),
             onPressed: () => Navigator.pop(dialog),
             child: Text(copy(ne: 'ठीक छ', en: 'OK')),
           ),
@@ -180,8 +180,8 @@ class _FirstPeopleScreenState extends State<FirstPeopleScreen> {
                   constraints:
                       const BoxConstraints(minWidth: 48, minHeight: 48),
                   onPressed: _showHelp,
-                  icon: Icon(
-                    Icons.help_outline_rounded,
+                  icon: AppIcon(
+                    AppGlyph.help,
                     size: 24,
                     color: colors.text,
                   ),

@@ -12,6 +12,7 @@ import '../widgets/family_date_tile.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/quiet_loading.dart';
 import 'calendar_event_detail_screen.dart';
+import '../widgets/look/app_icon.dart';
 
 /// Events that are over, newest first, each with its first few photos.
 class PastEventsScreen extends StatefulWidget {
@@ -95,17 +96,17 @@ class _PastEventsScreenState extends State<PastEventsScreen> {
               return _error == null
                   ? const LoadingRows(count: 5)
                   : HeritageEmpty(
-                      icon: Icons.event_busy,
+                      icon: AppGlyph.eventOff,
                       message: friendlyError(_error!,
                           nepali: context.usesNepali),
-                      action: TextButton(
+                      action: TextButton(style: context.redWords, 
                           onPressed: _load,
                           child: Text(copy(
                               ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry'))));
             }
             if (events.isEmpty) {
               return HeritageEmpty(
-                  icon: Icons.event_outlined,
+                  icon: AppGlyph.event,
                   message: copy(
                       ne: 'अहिलेसम्म कुनै कार्यक्रम बितेको छैन।',
                       en: 'No past events yet.'));

@@ -11,6 +11,7 @@ import '../widgets/person_avatar.dart';
 import '../widgets/person_finder.dart';
 import 'calendar_event_form_widgets.dart';
 import 'calendar_session_guard.dart';
+import '../widgets/look/app_icon.dart';
 
 /// What the organizer had picked, so "Change" opens where they left it.
 class AudienceChoice {
@@ -340,8 +341,8 @@ class _CalendarAudiencePickerState extends State<CalendarAudiencePicker>
           }
         }),
         trailing: (person) => _people.containsKey(person.id)
-            ? const Icon(Icons.check_circle)
-            : const Icon(Icons.add_circle_outline),
+            ? const AppIcon(AppGlyph.done)
+            : const AppIcon(AppGlyph.addCircle),
       ),
     ]);
   }
@@ -353,8 +354,8 @@ class _CalendarAudiencePickerState extends State<CalendarAudiencePicker>
             ne: 'पूर्वजको नाम खोज्नुहोस्', en: 'Find the ancestor by name'),
         onTap: (person) => _change(() => _ancestor = person),
         trailing: (person) => _ancestor?.id == person.id
-            ? const Icon(Icons.check_circle)
-            : const Icon(Icons.radio_button_unchecked),
+            ? const AppIcon(AppGlyph.done)
+            : const AppIcon(AppGlyph.ring),
       );
 
   Widget _branchFields(BuildContext context) {
@@ -374,7 +375,7 @@ class _CalendarAudiencePickerState extends State<CalendarAudiencePicker>
       if (_branches.isEmpty && !_busy)
         Align(
           alignment: AlignmentDirectional.centerStart,
-          child: TextButton(
+          child: TextButton(style: context.redWords, 
               onPressed: _loadBranches,
               child: Text(copy(ne: 'शाखाहरू देखाउनुहोस्', en: 'Show branches'))),
         ),
@@ -530,10 +531,10 @@ class _CalendarAudiencePickerState extends State<CalendarAudiencePicker>
                 ] else
                   Align(
                     alignment: AlignmentDirectional.centerStart,
-                    child: TextButton.icon(
+                    child: TextButton.icon(style: context.redWords, 
                       key: const Key('audience-more'),
                       onPressed: () => setState(() => _moreOpen = true),
-                      icon: const Icon(Icons.expand_more),
+                      icon: const AppIcon(AppGlyph.expand),
                       label: Text(copy(
                           ne: 'शाखा, पुस्ता वा पूर्वजबाट',
                           en: 'By branch, generation or ancestor')),

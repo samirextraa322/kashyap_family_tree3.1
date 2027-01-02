@@ -918,7 +918,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
           title: Text(evidenceTypes[entry.value]!),
           trailing: IconButton(
             tooltip: labels['remove'],
-            icon: const Icon(Icons.remove_circle_outline),
+            icon: const AppIcon(AppGlyph.removeCircle),
             onPressed: _canEditEvidence
                 ? () {
                     if (_canEditEvidence) {
@@ -1031,7 +1031,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
           });
         },
       ),
-      TextButton.icon(
+      TextButton.icon(style: context.redWords, 
         key: ValueKey('$_relativeKey-person-search'),
         onPressed: !enabled || draft.searching
             ? null
@@ -1048,7 +1048,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
       if (draft.selected != null)
         ListTile(
           key: ValueKey('$_relativeKey-person-selected'),
-          leading: const Icon(Icons.check_circle_outline),
+          leading: const AppIcon(AppGlyph.done),
           title: Text(
             '${copy(ne: 'छानिएको व्यक्ति', en: 'Selected')}: ${draft.selected!.displayName(usesNepali)}',
           ),
@@ -1163,7 +1163,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                     : _waiting.onWaiting(_waitsFor!))
                 .where((item) => item.type == 'ADD_PARENT')
                 .length;
-    Widget next(String key, IconData icon, String label, VoidCallback onTap) =>
+    Widget next(String key, AppGlyph icon, String label, VoidCallback onTap) =>
         Padding(
           padding: const EdgeInsets.only(bottom: 10),
           child: OutlinedButton.icon(
@@ -1172,7 +1172,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                 alignment: AlignmentDirectional.centerStart,
                 minimumSize: const Size.fromHeight(52)),
             onPressed: onTap,
-            icon: Icon(icon),
+            icon: AppIcon(icon),
             label: Text(label),
           ),
         );
@@ -1246,7 +1246,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         if (parents < 2)
           next(
               'next-other-parent',
-              Icons.north,
+              AppGlyph.up,
               own
                   ? copy(ne: 'मेरा आमाबुबा मध्ये अर्को', en: 'My other parent')
                   : copy(
@@ -1256,25 +1256,25 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         if (!atOnce)
         next(
             'next-parent',
-            Icons.north,
+            AppGlyph.up,
             copy(ne: '$nameका आमाबुबा', en: 'Parent of $name'),
             () => _addNext('ADD_PARENT', toAdded: true)),
         if (!atOnce)
         next(
             'next-spouse',
-            Icons.favorite_border,
+            AppGlyph.heart,
             copy(ne: '$nameको जीवनसाथी', en: 'Spouse of $name'),
             () => _addNext('ADD_SPOUSE', toAdded: true)),
         if (!atOnce)
         next(
             'next-child',
-            Icons.south,
+            AppGlyph.down,
             copy(ne: '$nameको सन्तान', en: 'Child of $name'),
             () => _addNext('ADD_CHILD', toAdded: true)),
         if (_changeType == 'ADD_CHILD')
           next(
               'proposal-add-another',
-              _addingSibling ? Icons.people_outline : Icons.south,
+              _addingSibling ? AppGlyph.people : AppGlyph.down,
               _addingSibling
                   ? (_siblingName.isEmpty
                       ? copy(
@@ -1297,7 +1297,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
           child: Text(copy(ne: 'सकियो', en: 'Done')),
         ),
         if (!atOnce)
-        TextButton(
+        TextButton(style: context.redWords, 
           onPressed: _openRequests,
           child: Text(
               copy(ne: 'मेरा अनुरोधहरू हेर्नुहोस्', en: 'See my requests')),
@@ -1318,7 +1318,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
     return ListView(
       padding: pageInsets(context, const EdgeInsets.fromLTRB(24, 48, 24, 24)),
       children: [
-        Icon(Icons.check_circle_outline,
+        AppIcon(AppGlyph.done,
             size: 64, color: context.colors.green),
         const SizedBox(height: 16),
         Semantics(
@@ -1376,7 +1376,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
           onPressed: () => Navigator.maybePop(context),
           child: Text(copy(ne: 'सकियो', en: 'Done')),
         ),
-        TextButton(
+        TextButton(style: context.redWords, 
           onPressed: _openRequests,
           child: Text(
               copy(ne: 'मेरा अनुरोधहरू हेर्नुहोस्', en: 'See my requests')),
@@ -1450,7 +1450,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
             IconButton(
               tooltip: copy(ne: 'मेरा अनुरोधहरू', en: 'My requests'),
               onPressed: _openRequests,
-              icon: const Icon(Icons.assignment_outlined),
+              icon: const AppIcon(AppGlyph.requests),
             ),
         ],
       ),
@@ -1614,7 +1614,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                             tooltip: copy(
                                 ne: 'पात्रोबाट छान्नुहोस्',
                                 en: 'Pick from calendar'),
-                            icon: const AppIcon(AppGlyph.event),
+                            icon: const AppIcon(AppGlyph.calendar),
                             onPressed: enabled ? _pickDeathDateBs : null,
                           ),
                         ),
@@ -1754,7 +1754,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         suffix: IconButton(
           key: const ValueKey('edit-birth-date-pick'),
           tooltip: copy(ne: 'पात्रोबाट छान्नुहोस्', en: 'Pick from calendar'),
-          icon: const AppIcon(AppGlyph.event),
+          icon: const AppIcon(AppGlyph.calendar),
           onPressed: enabled ? _pickBirthDate : null,
         ),
       ),

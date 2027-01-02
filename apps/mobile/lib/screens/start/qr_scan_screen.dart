@@ -14,6 +14,7 @@ import '../../widgets/look/arch_frame.dart';
 import '../../widgets/look/quiet_loading.dart';
 import '../../widgets/qr_camera.dart';
 import '../qr_show_screen.dart' show MatchNumber;
+import '../../widgets/look/app_icon.dart';
 
 enum _Step {
   intro,
@@ -224,12 +225,12 @@ class _QrScanScreenState extends State<QrScanScreen> {
           onPressed: onPressed,
           child: Text(label, textAlign: TextAlign.center));
 
-  List<Widget> _message(IconData icon, String title, String body,
+  List<Widget> _message(AppGlyph icon, String title, String body,
       List<Widget> actions) {
     final theme = Theme.of(context).textTheme;
     return [
       const SizedBox(height: 24),
-      Icon(icon, size: 64, color: context.colors.accent),
+      AppIcon(icon, size: 64, color: context.colors.accent),
       const SizedBox(height: 20),
       Semantics(
           liveRegion: true,
@@ -257,7 +258,7 @@ class _QrScanScreenState extends State<QrScanScreen> {
     switch (_step) {
       case _Step.intro:
         return _message(
-            Icons.qr_code_scanner_outlined,
+            AppGlyph.scan,
             copy(ne: 'आफन्तको छेउमा बस्नुहोस्', en: 'Sit beside your relative'),
             copy(
                 ne: 'उहाँलाई आफ्नो फोनमा तपाईंको नाम खोलेर “QR कोड देखाउनुहोस्” थिच्न भन्नुहोस्। क्यामेरा कोड पढ्न मात्र चल्छ; कुनै फोटो राखिँदैन।',
@@ -297,7 +298,7 @@ class _QrScanScreenState extends State<QrScanScreen> {
         ];
       case _Step.denied:
         return _message(
-            Icons.no_photography_outlined,
+            AppGlyph.cameraOff,
             copy(ne: 'क्यामेरा चलाउन दिइएन', en: 'The camera is not allowed'),
             copy(
                 ne: 'कोड पढ्न क्यामेरा चाहिन्छ। फेरि प्रयास गरेर “अनुमति दिनुहोस्” थिच्नुहोस्, वा फोनको सेटिङमा गएर यो एपलाई क्यामेरा दिनुहोस्।',
@@ -309,13 +310,13 @@ class _QrScanScreenState extends State<QrScanScreen> {
             ]);
       case _Step.noCamera:
         return _message(
-            Icons.no_photography_outlined,
+            AppGlyph.cameraOff,
             copy(ne: 'क्यामेरा खोल्न सकिएन', en: 'Could not open the camera'),
             _linkInstead,
             [scan]);
       case _Step.wrongCode:
         return _message(
-            Icons.qr_code_2_outlined,
+            AppGlyph.qr,
             copy(ne: 'यो परिवारको कोड होइन', en: 'This is not a family code'),
             copy(
                 ne: 'आफन्तको फोनमा यो एपले देखाएको कोड स्क्यान गर्नुहोस्।',
@@ -323,7 +324,7 @@ class _QrScanScreenState extends State<QrScanScreen> {
             [scan]);
       case _Step.gone:
         return _message(
-            Icons.timer_off_outlined,
+            AppGlyph.clockOff,
             copy(ne: 'यो कोड अब चल्दैन', en: 'This code does not work any more'),
             copy(
                 ne: 'तपाईं अझै भित्र आउनुभएको छैन। आफन्तलाई नयाँ कोड देखाउन भन्नुहोस्। उहाँको फोनले “जोडिनुभयो” भन्यो भने पहिले त्यहाँ “हटाउनुहोस्” थिच्न भन्नुहोस्।',
@@ -331,7 +332,7 @@ class _QrScanScreenState extends State<QrScanScreen> {
             [scan]);
       case _Step.alreadyIn:
         return _message(
-            Icons.check_circle_outline,
+            AppGlyph.done,
             copy(
                 ne: 'तपाईं पहिल्यै परिवारमा हुनुहुन्छ',
                 en: 'You are already in the family'),
@@ -339,7 +340,7 @@ class _QrScanScreenState extends State<QrScanScreen> {
             [ok]);
       case _Step.notAllowed:
         return _message(
-            Icons.block_outlined,
+            AppGlyph.block,
             copy(
                 ne: 'यो खाता कोडबाट जोडिन मिल्दैन',
                 en: 'This account cannot join by a code'),
@@ -349,7 +350,7 @@ class _QrScanScreenState extends State<QrScanScreen> {
             [ok]);
       case _Step.failed:
         return _message(
-            Icons.wifi_off,
+            AppGlyph.offline,
             copy(ne: 'पूरा हुन सकेन', en: 'That did not go through'),
             copy(
                 ne: 'इन्टरनेट जाँचेर फेरि प्रयास गर्नुहोस्।',
@@ -393,7 +394,7 @@ class _QrScanScreenState extends State<QrScanScreen> {
         ];
       case _Step.joined:
         return _message(
-            Icons.check_circle_outline,
+            AppGlyph.done,
             copy(ne: 'तपाईं परिवारमा जोडिनुभयो', en: 'You are in the family'),
             copy(
                 ne: 'फोन हराए पनि फेरि भित्र आउन अहिले नै सेटिङमा गएर इमेल जोड्नुहोस्। पछि जोड्दा दुई दिन लाग्छ।',

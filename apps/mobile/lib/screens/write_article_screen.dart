@@ -226,7 +226,7 @@ class _WriteArticleScreenState extends State<WriteArticleScreen> {
             ne: 'तपाईंले लेखेको कुरा पठाइएको छैन।',
             en: 'What you wrote has not been sent.')),
         actions: [
-          TextButton(
+          TextButton(style: context.refusal, 
               key: const Key('article-throw-away-yes'),
               onPressed: () => Navigator.pop(context, true),
               child: Text(copy(ne: 'हटाउनुहोस्', en: 'Throw away'))),
@@ -312,7 +312,7 @@ class _WriteArticleScreenState extends State<WriteArticleScreen> {
         ),
       if (_hasPhoto) ...[
         Wrap(spacing: 16, children: [
-          TextButton(
+          TextButton(style: context.redWords, 
               onPressed: _sending ? null : _pickPhoto,
               child: Text(copy(ne: 'अर्को फोटो', en: 'Another photo'))),
           TextButton(

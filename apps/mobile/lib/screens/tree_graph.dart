@@ -7,6 +7,7 @@ import '../localization/launch_copy.dart';
 import '../theme/app_theme.dart';
 import 'tree_layout.dart';
 import 'tree_look_helpers.dart';
+import '../widgets/look/app_icon.dart';
 
 /// Slot width for a round face with its name and relation underneath.
 const treeCardWidth = 104.0;
@@ -901,8 +902,8 @@ class TreePerson extends StatelessWidget {
             stroke: dark ? const Color(0xFFD9B56B) : const Color(0xFFC39A4A),
           ),
           child: Center(
-            child: Icon(
-              Icons.add,
+            child: AppIcon(
+              AppGlyph.plus,
               size: faceSize * 0.4,
               color: dark ? const Color(0xFFD9B56B) : const Color(0xFF9A7429),
             ),

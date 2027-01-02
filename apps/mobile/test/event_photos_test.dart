@@ -11,6 +11,7 @@ import 'package:kashyap_mobile/services/event_photo_cache.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'package:kashyap_mobile/widgets/event_photos_section.dart';
 import 'native_session_test.dart' show jsonResponse;
+import 'package:kashyap_mobile/widgets/look/app_icon.dart';
 
 const _pngBase64 =
     'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEUlEQVQImWMQCdYVCdZlgFAAD9oCUV/9UZEAAAAASUVORK5CYII=';
@@ -99,7 +100,7 @@ void main() {
     expect(find.byType(GridView), findsOneWidget);
     expect(find.byKey(const ValueKey('event-photo-tile-p1')), findsOneWidget);
     expect(find.byKey(const ValueKey('event-photo-tile-p4')), findsOneWidget);
-    expect(find.byIcon(Icons.hourglass_empty_rounded), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is AppIcon && w.glyph == AppGlyph.clock), findsOneWidget);
     expect(headers.every((h) => h.startsWith('Bearer ')), isTrue);
 
     await tester.pumpWidget(const SizedBox.shrink());
@@ -145,7 +146,7 @@ void main() {
     expect(find.byKey(const ValueKey('event-photos-add')), findsNothing);
   });
 
-  testWidgets('adding a photo shows uploading tile then processing hourglass',
+  testWidgets('adding a photo shows uploading tile then processing clock',
       (tester) async {
     const channel = MethodChannel('kashyap/event_photos_test_picker');
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -202,7 +203,7 @@ void main() {
 
     expect(find.byKey(const ValueKey('event-photo-uploading-0')), findsNothing);
     expect(find.byKey(const ValueKey('event-photo-tile-new-photo')), findsOneWidget);
-    expect(find.byIcon(Icons.hourglass_empty_rounded), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is AppIcon && w.glyph == AppGlyph.clock), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();

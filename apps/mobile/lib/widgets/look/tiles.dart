@@ -5,7 +5,7 @@ import 'app_icon.dart';
 import 'look_parts.dart';
 
 /// One of the big buttons on a page: a picture over its name.
-typedef Tile = ({Key? key, AppGlyph? glyph, IconData? icon, String label, VoidCallback onTap});
+typedef Tile = ({Key? key, AppGlyph glyph, String label, VoidCallback onTap});
 
 /// Big buttons three to a row, two where the words would not fit, each row as
 /// high as its longest name.
@@ -61,11 +61,8 @@ class TileGrid extends StatelessWidget {
                         padding: const EdgeInsets.fromLTRB(6, 22, 6, 14),
                         child: Column(
                             children: [
-                              tile.glyph != null
-                                  ? AppIcon(tile.glyph!,
-                                      size: _icon, stroke: _stroke, color: ink)
-                                  : Icon(tile.icon,
-                                      size: _icon, weight: 300, color: ink),
+                              AppIcon(tile.glyph,
+                                      size: _icon, stroke: _stroke, color: ink),
                               const SizedBox(height: 8),
                               Text(tile.label,
                                   textAlign: TextAlign.center,

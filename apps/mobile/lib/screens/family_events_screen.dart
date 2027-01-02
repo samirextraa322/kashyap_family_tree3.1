@@ -512,7 +512,7 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
               _clear(StaleNotice(savedAt: _staleAt!, onRetry: _load)),
             if (!signedIn)
               HeritageEmpty(
-                icon: Icons.lock_outline,
+                icon: AppGlyph.lock,
                 message: copy(
                     ne: 'पारिवारिक कार्यक्रम हेर्न साइन इन गर्नुहोस्।',
                     en: 'Sign in to see family events.'),
@@ -624,43 +624,43 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
 
     if (page?.directoryUnavailable == true) {
       children.add(_clear(HeritageEmpty(
-        icon: Icons.group_off_outlined,
+        icon: AppGlyph.peopleOff,
         message: copy(
           ne: 'परिवारको सूची अहिले उपलब्ध छैन।',
           en: 'Your family list is temporarily unavailable.',
         ),
-        action: TextButton(
+        action: TextButton(style: context.redWords, 
           onPressed: _loadSeveral,
           child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry')),
         ),
       )));
     } else if (_severalFailed && _severalItems.isEmpty) {
       children.add(_clear(HeritageEmpty(
-        icon: Icons.event_busy_outlined,
+        icon: AppGlyph.eventOff,
         message: copy(
           ne: 'कार्यक्रम अहिले उपलब्ध छैन।',
           en: 'Events are temporarily unavailable.',
         ),
-        action: TextButton(
+        action: TextButton(style: context.redWords, 
           onPressed: _loadSeveral,
           child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry')),
         ),
       )));
     } else if (page?.eventsUnavailable == true) {
       children.add(_clear(HeritageEmpty(
-        icon: Icons.event_busy_outlined,
+        icon: AppGlyph.eventOff,
         message: copy(
           ne: 'कार्यक्रम अहिले उपलब्ध छैन।',
           en: 'Events could not be loaded right now.',
         ),
-        action: TextButton(
+        action: TextButton(style: context.redWords, 
           onPressed: _loadSeveral,
           child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry')),
         ),
       )));
     } else if (_severalItems.isEmpty) {
       children.add(HeritageEmpty(
-        icon: Icons.event_outlined,
+        icon: AppGlyph.event,
         message: copy(
           ne: 'यी महिनामा कुनै पारिवारिक कार्यक्रम छैन।',
           en: 'No family events in these months.',
@@ -747,7 +747,7 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
               ),
             ),
             const SizedBox(width: 8),
-            Icon(Icons.notifications_outlined,
+            AppIcon(AppGlyph.bell,
                 size: 20, color: colors.marigoldInk),
           ],
         ),
@@ -914,11 +914,11 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
     final children = <Widget>[];
     if (dates.eventsFailed) {
       children.add(_clear(HeritageEmpty(
-        icon: Icons.event_busy,
+        icon: AppGlyph.eventOff,
         message: copy(
             ne: 'कार्यक्रम अहिले उपलब्ध छैन।',
             en: 'Events are temporarily unavailable.'),
-        action: TextButton(
+        action: TextButton(style: context.redWords, 
             onPressed: () {
               setState(() => _dates = null);
               _load();
@@ -928,7 +928,7 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
     } else if (dates.isEmpty) {
       // Events have no far edge, so this means nothing at all is coming.
       children.add(HeritageEmpty(
-        icon: Icons.event_outlined,
+        icon: AppGlyph.event,
         message: copy(
             ne: 'आउँदो पारिवारिक मिति अहिले कुनै छैन',
             en: 'No family dates coming up'),

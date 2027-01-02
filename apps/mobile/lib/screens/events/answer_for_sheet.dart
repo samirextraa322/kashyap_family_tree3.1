@@ -290,7 +290,7 @@ class AnswerForRow extends StatelessWidget {
                     ],
                   ),
                 ),
-                Icon(Icons.chevron_right, color: context.colors.muted),
+                AppIcon(AppGlyph.next, color: context.colors.muted),
               ],
             ),
           ),
@@ -426,7 +426,7 @@ class _AnswerForSheetState extends State<AnswerForSheet> {
                   IconButton(
                     tooltip: copy(ne: 'बन्द गर्नुहोस्', en: 'Close'),
                     onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close),
+                    icon: const AppIcon(AppGlyph.close),
                   ),
                 ],
               ),
@@ -503,7 +503,7 @@ class _AnswerForSheetState extends State<AnswerForSheet> {
                                     Navigator.of(context).pop();
                                     widget.onOpenRoster?.call();
                                   },
-                                  icon: const Icon(Icons.search),
+                                  icon: const AppIcon(AppGlyph.search),
                                   label: Text(
                                     copy(
                                       ne: 'पाहुना सूची खोल्नुहोस्',

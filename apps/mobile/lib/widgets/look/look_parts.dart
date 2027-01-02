@@ -271,7 +271,6 @@ class LinkRow extends StatelessWidget {
   const LinkRow(
       {super.key,
       this.glyph,
-      this.icon,
       this.leading,
       required this.title,
       this.subtitle,
@@ -280,9 +279,6 @@ class LinkRow extends StatelessWidget {
       this.arrow = true});
 
   final AppGlyph? glyph;
-
-  /// For a meaning the app has no drawing of its own for.
-  final IconData? icon;
 
   /// A small picture in the icon's place; it stays beside large words too.
   final Widget? leading;
@@ -296,13 +292,11 @@ class LinkRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final large = MediaQuery.textScalerOf(context).scale(16) > 21;
-    final glyph = this.glyph, icon = this.icon;
+    final glyph = this.glyph;
     final slot = context.dependOnInheritedWidgetOfExactType<_IconSlot>()?.width;
-    Widget? drawn = large || (glyph == null && icon == null)
+    Widget? drawn = large || glyph == null
         ? null
-        : glyph != null
-            ? AppIcon(glyph, size: 24, color: colors.text)
-            : Icon(icon, size: 24, color: colors.text);
+        : AppIcon(glyph, size: 24, color: colors.text);
     if (drawn != null && slot != null) {
       drawn = SizedBox(width: slot, child: Center(child: drawn));
     }
