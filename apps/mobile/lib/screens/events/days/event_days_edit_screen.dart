@@ -9,6 +9,7 @@ import '../../../theme/app_theme.dart';
 import '../../../widgets/app_dialog.dart';
 import '../../../widgets/look/app_icon.dart';
 import '../../../widgets/look/look_parts.dart';
+import '../../../widgets/look/quiet_loading.dart';
 import '../../calendar_session_guard.dart';
 import '../event_roster.dart';
 import 'day_editor.dart';
@@ -260,7 +261,7 @@ class _EventDaysEditScreenState extends State<EventDaysEditScreen>
                                           en: 'Try again'))),
                                 ],
                                 if (drafts == null && _busy)
-                                  const LinearProgressIndicator(),
+                                  const LoadingRows(count: 3),
                                 if (drafts != null)
                                   DayListEditor(
                                       drafts: drafts,

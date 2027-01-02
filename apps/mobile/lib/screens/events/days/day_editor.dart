@@ -9,6 +9,7 @@ import '../../../widgets/app_dialog.dart';
 import '../../../widgets/family_date_picker.dart';
 import '../../../widgets/look/app_icon.dart';
 import '../../../widgets/look/look_parts.dart';
+import '../../../widgets/look/quiet_loading.dart';
 import 'day_words.dart';
 
 /// Somebody invited to the event, who may be chosen for one of its days.
@@ -662,7 +663,7 @@ class _EventTemplatePickerState extends State<EventTemplatePicker> {
         for (final template in builtIn) _row(context, template),
       if (_deleteError != null)
         Text(_deleteError!, style: TextStyle(color: theme.colorScheme.error)),
-      if (builtIn == null && _error == null) const LinearProgressIndicator(),
+      if (builtIn == null && _error == null) const BusyLine(),
       if (_error != null) ...[
         Text(
             copy(

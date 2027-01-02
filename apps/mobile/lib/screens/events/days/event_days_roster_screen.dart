@@ -9,6 +9,7 @@ import '../../../services/genealogy_api_service.dart';
 import '../../../theme/app_theme.dart';
 import '../../../widgets/look/app_icon.dart';
 import '../../../widgets/look/look_parts.dart';
+import '../../../widgets/look/quiet_loading.dart';
 import '../../calendar_session_guard.dart';
 import '../answer_for_sheet.dart';
 import '../event_roster.dart';
@@ -316,7 +317,7 @@ class _EventDaysRosterScreenState extends State<EventDaysRosterScreen>
                   Text(widget.event['title'] as String? ?? '',
                       style: theme.textTheme.titleLarge),
                   const SizedBox(height: 12),
-                  if (_busy) const LinearProgressIndicator(),
+                  if (_busy) const BusyLine(),
                   if (_error != null) ...[
                     Text(
                         days == null
