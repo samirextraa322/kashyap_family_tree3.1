@@ -77,7 +77,6 @@ import {
   FCJOIN_NOTICE_CHAT_MESSAGE,
   FCJOIN_NOTICE_DECLINED,
   FCJOIN_NOTICE_DECLINE_UNDONE,
-  FCJOIN_NOTICE_ENDED,
   FCJOIN_NOTICE_WAITING,
   FCJOIN_REASON_MAX_LENGTH,
   FCJOIN_REMIND_DAY3_DAYS,
@@ -1445,20 +1444,6 @@ export class FamilyCodeJoinService {
           WHERE id = $1`,
         [req.id, placedPersonId, isOtherPlace, actor.id, reason, undoUntil, claimId, changeRequestId],
       );
-
-      // End any competing waiting requests for that exact person at once.
-      const competing = (await tx.query<{ id: string; account_id: string; code_id: string }>(
-        `SELECT id, account_id, code_id
-           FROM family_code_join_requests
-          WHERE id <> $1 AND status = 'WAITING'
-            AND kind = 'CLAIM_EXISTING' AND target_person_id = $2
-          FOR UPDATE`,
-        [req.id, placedPersonId],
-      )).rows;
-      if (competing.length) {
-        await endWaitingRequests(tx, competing, 'ENDED_PLACE_TAKEN', { decidedBy: actor.id, endCodeUse: true });
-        await this.emitSimpleNotice(tx, FCJOIN_NOTICE_ENDED, req.id, actor.id, competing.map((c) => c.account_id));
-      }
 
       await this.emitSimpleNotice(tx, FCJOIN_NOTICE_APPROVED, req.id, actor.id, [req.account_id]);
       await this.audit.recordAuditIntent(

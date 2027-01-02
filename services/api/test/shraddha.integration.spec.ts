@@ -36,7 +36,7 @@ describe('SHRADDHA remembrance (PostgreSQL)', () => {
 
   const svc = () => new ShraddhaService(f.db, audit, circles, () => clock);
   const dispatcher = () => new NotificationDispatcherService(f.db, undefined, inbox, undefined, undefined, undefined, undefined, undefined,
-    loadAppConfig(process.env), () => clock);
+    loadAppConfig(process.env), () => clock, circles);
   const as = (key: string) => ({ id: user[key], roles: [], roleAssignments: [], branchIds: [] }) as never;
   const ad = (date: string, extra: Record<string, unknown> = {}) => ({ calendar: 'AD', date, ...extra });
 

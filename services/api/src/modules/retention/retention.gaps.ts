@@ -125,8 +125,8 @@ async function purgeExpiredIntents(db: DatabaseService, now: Date): Promise<numb
   let total = 0;
   for (let batch = 0; batch < GAP_MAX_BATCHES; batch++) {
     const r = await db.query(
-      `DELETE FROM chat_attachment_uploads WHERE id IN (
-         SELECT id FROM chat_attachment_uploads WHERE ${EXPIRED_INTENT} ORDER BY id LIMIT $2 FOR UPDATE SKIP LOCKED)`, [now.toISOString(), GAP_BATCH_SIZE]);
+      `DELETE FROM chat_attachment_uploads WHERE id = ANY(ARRAY(
+         SELECT id FROM chat_attachment_uploads WHERE ${EXPIRED_INTENT} ORDER BY id LIMIT $2 FOR UPDATE SKIP LOCKED))`, [now.toISOString(), GAP_BATCH_SIZE]);
     const n = r.rowCount ?? 0;
     total += n;
     if (n < GAP_BATCH_SIZE) break;

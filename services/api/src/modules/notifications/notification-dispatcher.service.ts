@@ -1,11 +1,13 @@
 import { envOn } from '../../platform/config/env-read';
 import { registerDrainJob, isDraining } from '../../platform/runtime/drain';
-import { noticeFamilyAccessSql } from './notice-family';
+import { noticeFamilyAccessSql, ownJoinResultSql } from './notice-family';
+import { ownRequestSql } from '../../database/repositories/own-requests';
+import { isJoinReviewNotice, joinReviewReceivers } from '../family-code-join';
 import { eachFamilyJob, runFamilyJob } from '../../common/family/family-job';
 import { familySqlScopeEnabled, requestPlace } from '../../common/family/request-place';
 import { chatFamilySql } from '../chat';
 import { anyPrivateBranch, branchHidden } from '../../database/repositories/branch-wall';
-import { FAMILY_NOTICES, isFamilyNotice } from '../../database/repositories/family-notices';
+import { FAMILY_NOTICES, isFamilyNotice, OWN_RESULT_NOTICES } from '../../database/repositories/family-notices';
 import { randomUUID } from 'crypto';
 import { Injectable, Logger, Inject, Optional, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { SMS_PROVIDER, ISmsProvider } from '../auth/sms/sms-provider.interface';
@@ -19,7 +21,7 @@ import { broadcastEligibility } from './broadcast-eligibility';
 import { calendarNoticeEligibility } from '../calendar/calendar-eligibility';
 import { calendarPushResumeAt, nptDateString } from '../calendar/calendar-notification-time';
 import { BIRTHDAY_ACTION, BIRTHDAY_MESSAGE, CALENDAR_CLOCK, birthdayNoticeStillValid, birthdaySendWindow,
-  REMEMBRANCE_MESSAGE, isRemembranceAction, remembranceNoticeStillValid } from '../calendar';
+  REMEMBRANCE_MESSAGE, isRemembranceAction, remembranceNoticeStillValid, isPersonNotice, personNoticeReaders } from '../calendar';
 import { communityNoticeEligibility, POST_COMMENTED_ACTION, postAnswers } from '../community/community-notice-eligibility';
 import { FamilyCirclesService } from '../genealogy';
 import { claimDisputeNotice, notificationCategoryEnabled } from './notification-policy';
@@ -44,6 +46,9 @@ export interface NotificationDispatchResult {
   status: 'SENT' | 'FAILED' | 'SKIPPED' | 'SIMULATED' | 'RECONCILIATION_REQUIRED' | 'PENDING';
   error?: string;
 }
+
+/** The outbox line a later sending asks its questions about. */
+type SentNotice = Parameters<typeof joinReviewReceivers>[1] & { id: string };
 
 @Injectable()
 export class NotificationDispatcherService implements OnModuleInit, OnModuleDestroy {
@@ -232,6 +237,43 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
     return [record.actor_id, ...found.rows.map((r) => r.id)].filter((id): id is string => !!id);
   }
 
+  /**
+   * What is sent in the background keeps the walls of what is asked for, as they stand at the moment of sending.
+   * Every sending asks this: the first one for all its receivers at once, and again each retry, stranded job and
+   * push to one device.
+   */
+  private async stillToBeTold(
+    notice: SentNotice, userIds: string[],
+  ): Promise<string[]> {
+    const action = notice.action;
+    let ids = userIds;
+    if (!ids.length) return ids;
+    if (isPersonNotice(action)) {
+      const may = new Set(await personNoticeReaders(this.db, this.circles, notice.id, ids));
+      return ids.filter((id) => may.has(id));
+    }
+    if (REMINDER_ACTIONS.includes(action)) {
+      // Still waiting, not expired, still the same person asked, and no block either way.
+      const still = notice.actor_id ? await reminderTarget(this.db, notice.actor_id, action === LINK_REMINDER ? 'LINK' : 'INVITE', String(notice.entity_id)) : null;
+      ids = ids.filter((id) => id === still?.recipient);
+    }
+    if (isJoinReviewNotice(action)) ids = await joinReviewReceivers(this.db, notice, ids);
+    // Nothing about somebody a private branch hides reaches a person outside it. Family notices name nobody.
+    if (!ids.length || isFamilyNotice(action) || action === ADDITION_NOT_CHECKED || !await anyPrivateBranch(this.db)) return ids;
+    const about = await this.accountsBehind(notice);
+    if (!about.length) return ids;
+    const told: string[] = [];
+    for (const userId of ids) {
+      const hidden = new Set((await branchHidden(this.db, userId)).accounts);
+      if (!about.some((id) => hidden.has(id)) || await this.askedForIt(userId, notice.entity_id)) told.push(userId);
+    }
+    return told;
+  }
+
+  private async askedForIt(userId: string, entityId: unknown): Promise<boolean> {
+    return (await this.db.query(`SELECT 1 WHERE ${ownRequestSql('$1::uuid', '$2::text')}`, [userId, String(entityId ?? '')])).rows.length > 0;
+  }
+
   private async finishNotificationClaim(id: string, claimId: string, status: 'PROCESSED' | 'FAILED'): Promise<boolean> {
     const updated = await this.db.query(`UPDATE audit_outbox SET notification_status=$3,
       notification_processed_at=CURRENT_TIMESTAMP,notification_claim_id=NULL,notification_lease_expires_at=NULL
@@ -263,12 +305,9 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
         if (author && await this.commentStands(author, record.id)) recipientUserIds.push(author);
       }
     } else if (REMINDER_ACTIONS.includes(action)) {
-      // Only the one chosen when it was asked, and only while they may still be told.
-      if (isUuid(record.entity_id) && isUuid(record.actor_id)) {
-        const still = await reminderTarget(this.db, record.actor_id, action === LINK_REMINDER ? 'LINK' : 'INVITE', record.entity_id);
-        const chosen: unknown = record.new_value?.recipientIds;
-        if (still?.recipient && Array.isArray(chosen) && chosen.includes(still.recipient)) recipientUserIds.push(still.recipient);
-      }
+      // Only the one chosen when it was asked; whether they may still be told is asked below, as at every sending.
+      const chosen: unknown = record.new_value?.recipientIds;
+      if (Array.isArray(chosen)) recipientUserIds.push(...chosen.filter((id): id is string => typeof id === 'string'));
     } else if (isSafetyNotice(action) || isFamilyNotice(action)) {
       const chosen: unknown = record.new_value?.recipientIds;
       if (Array.isArray(chosen)) recipientUserIds.push(...(await this.db.query<{ id: string }>(
@@ -427,15 +466,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
 
     const results: NotificationDispatchResult[] = [];
 
-    // Nothing about somebody a private branch hides reaches a person outside it. Family notices name nobody.
-    const walled = !isFamilyNotice(action) && action !== ADDITION_NOT_CHECKED && await anyPrivateBranch(this.db);
-    const about = walled ? await this.accountsBehind(record) : [];
-
-    for (const userId of new Set(recipientUserIds)) {
-      if (about.length) {
-        const hidden = new Set((await branchHidden(this.db, userId)).accounts);
-        if (about.some((id) => hidden.has(id))) continue;
-      }
+    for (const userId of await this.stillToBeTold(record, [...new Set(recipientUserIds)])) {
       const prefRes = await this.db.query(
         'SELECT * FROM notification_preferences WHERE user_id = $1',
         [userId],
@@ -452,7 +483,9 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
       // outage cannot remove inbox history; the unique key makes replay safe.
       await this.inbox?.record(record,userId,prefs);
 
-      const familyPrefix = familySqlScopeEnabled() && record.family_id && record.family_name?.trim()
+      // Somebody outside a family learns the result of their own request and nothing of that family.
+      const placed = familySqlScopeEnabled() && record.family_id && !OWN_RESULT_NOTICES.includes(action);
+      const familyPrefix = placed && record.family_name?.trim()
         ? `${record.family_name.trim()}: `
         : '';
       const payload = {
@@ -462,7 +495,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
         entityId: record.entity_id,
         timestamp: new Date().toISOString(),
         message: `${familyPrefix}${this.formatNotificationMessage(action, record)}`,
-        ...(familySqlScopeEnabled() && record.family_id ? {familyId:record.family_id,familyName:record.family_name} : {}),
+        ...(placed ? {familyId:record.family_id,familyName:record.family_name} : {}),
       };
 
       const channels: ('PUSH' | 'SMS' | 'EMAIL')[] = [];
@@ -505,7 +538,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
 
           // Perform delivery
           const refIso = this.clock ? this.clock().toISOString() : null;
-          const providerOutcome = await this.deliverNotification(channel, userId, payload, dispatchId);
+          const providerOutcome = await this.deliverNotification(channel, userId, payload, dispatchId, false, undefined, undefined, false, true);
           const finalStatus = this.deliveryStatus(providerOutcome);
 
           const finalized = await this.db.query(
@@ -571,7 +604,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
          SET worker_id = $1,
              lease_expires_at = clock_timestamp() + INTERVAL '60 seconds',
              delivery_status = 'PROCESSING'
-         WHERE id IN (
+         WHERE id = ANY(ARRAY(
            SELECT id FROM notification_dispatches
            WHERE delivery_status = 'FAILED'
              AND retry_count < $2
@@ -580,7 +613,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
            ORDER BY created_at ASC,id
            LIMIT 1
            FOR UPDATE SKIP LOCKED
-         )
+         ))
          RETURNING *`,
         [claimId, maxRetries],
       );
@@ -640,10 +673,10 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
     return outcome?.status==='RECONCILIATION_REQUIRED'?'RECONCILIATION_REQUIRED':outcome?.status==='SIMULATED'?'SIMULATED':outcome?.status==='SKIPPED'?'SKIPPED':'SENT';
   }
 
-  private async deliverNotification(channel: string, userId: string, payload: any, dispatchId?: string, eligibilityOnly=false, leaseOwner?: string, explicitNow?: Date, scoped = false): Promise<any> {
+  private async deliverNotification(channel: string, userId: string, payload: any, dispatchId?: string, eligibilityOnly=false, leaseOwner?: string, explicitNow?: Date, scoped = false, justAsked = false): Promise<any> {
     if(familySqlScopeEnabled() && !scoped && payload.outboxId){
       const source=(await this.db.query<{family_id:string|null}>('SELECT family_id FROM audit_outbox WHERE id=$1',[payload.outboxId])).rows[0];
-      if(source?.family_id)return runFamilyJob(source.family_id,()=>this.deliverNotification(channel,userId,payload,dispatchId,eligibilityOnly,leaseOwner,explicitNow,true));
+      if(source?.family_id)return runFamilyJob(source.family_id,()=>this.deliverNotification(channel,userId,payload,dispatchId,eligibilityOnly,leaseOwner,explicitNow,true,justAsked));
       if(payload.action?.startsWith('CALENDAR_') || payload.action===BIRTHDAY_ACTION || isRemembranceAction(payload.action))return {status:'SKIPPED',reason:'Source family unavailable'};
     }
     if (!['PUSH', 'SMS', 'EMAIL'].includes(channel)) throw new Error(DELIVERY_FAILURE);
@@ -653,13 +686,19 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
       p.workflow_enabled,p.chat_enabled,p.family_events_enabled,p.community_posts_enabled,p.birthdays_enabled,p.post_answers_enabled,
       p.quiet_hours_use_device_tz,p.quiet_hours_timezone
       FROM user_accounts u LEFT JOIN notification_preferences p ON p.user_id=u.id
-      WHERE u.id=$1${familySqlScopeEnabled() && !['CALENDAR_','BIRTHDAY_','SHRADDHA_','CHAT_','COMMUNITY_'].some(prefix=>payload.action?.startsWith(prefix)) ? ` AND ${noticeFamilyAccessSql('u.id', '(SELECT family_id FROM audit_outbox WHERE id=$2::uuid)')}` : ''} AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL`, familySqlScopeEnabled() && !['CALENDAR_','BIRTHDAY_','SHRADDHA_','CHAT_','COMMUNITY_'].some(prefix=>payload.action?.startsWith(prefix)) ? [userId,payload.outboxId??null] : [userId])).rows[0];
+      WHERE u.id=$1${familySqlScopeEnabled() && !['CALENDAR_','BIRTHDAY_','SHRADDHA_','CHAT_','COMMUNITY_'].some(prefix=>payload.action?.startsWith(prefix)) ? ` AND (${noticeFamilyAccessSql('u.id', '(SELECT family_id FROM audit_outbox WHERE id=$2::uuid)')} OR ${ownJoinResultSql('u.id', '$2::uuid')})` : ''} AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL`, familySqlScopeEnabled() && !['CALENDAR_','BIRTHDAY_','SHRADDHA_','CHAT_','COMMUNITY_'].some(prefix=>payload.action?.startsWith(prefix)) ? [userId,payload.outboxId??null] : [userId])).rows[0];
     if (!current) return { status: 'SKIPPED', reason: 'Account is no longer active' };
     if (!notificationCategoryEnabled(payload.action, current)) return { status: 'SKIPPED', reason: 'Notification category disabled' };
     const enabled = channel === 'PUSH' ? current.push_enabled !== false
       : channel === 'SMS' ? current.sms_enabled !== false
       : channel === 'EMAIL' ? current.email_enabled === true : false;
     if (!enabled) return { status: 'SKIPPED', reason: 'Delivery channel disabled' };
+
+    if (!justAsked && payload.outboxId) {
+      const notice = (await this.db.query<SentNotice>(
+        'SELECT id,action,actor_id,entity_id,new_value FROM audit_outbox WHERE id=$1', [payload.outboxId])).rows[0];
+      if (notice?.action && !(await this.stillToBeTold(notice, [userId])).length) return { status: 'SKIPPED', reason: 'No longer for this account' };
+    }
 
     if(payload.action==='COMMUNITY_POST_MODERATED'){
       const allowed=await this.db.query(`SELECT 1 FROM audit_outbox o JOIN community_posts p ON p.id::text=o.entity_id
@@ -767,11 +806,13 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
         [payload.entityId, userId]);
       if (!eligible.rows.length) return { status: 'SKIPPED', reason: 'Audience membership revoked' };
     }
-    if (familySqlScopeEnabled() && payload.action===CLAIM_FOR_ADMIN
+    // Chosen at the first sending; a later one asks again, since the wall or the role may have changed.
+    const again = familySqlScopeEnabled() || !justAsked;
+    if (again && payload.action===CLAIM_FOR_ADMIN
       && !(await claimReviewers(this.db,payload.entityId)).includes(userId)) return {status:'SKIPPED',reason:'Review authority revoked'};
-    if (familySqlScopeEnabled() && [ADDITION_FOR_ADMIN,ADDITION_FOR_BRANCH].includes(payload.action)
+    if (again && [ADDITION_FOR_ADMIN,ADDITION_FOR_BRANCH].includes(payload.action)
       && !(await additionReviewers(this.db,payload.entityId)).includes(userId)) return {status:'SKIPPED',reason:'Review authority revoked'};
-    if (familySqlScopeEnabled() && payload.action==='CHANGE_REQUEST_APPROVED_AND_MERGED') {
+    if (again && payload.action==='CHANGE_REQUEST_APPROVED_AND_MERGED') {
       const currentRequest=(await this.db.query(`SELECT r.requester_user_id,r.target_person_id,o.actor_id
         FROM genealogy_change_requests r JOIN audit_outbox o ON o.entity_id=r.id::text WHERE o.id=$1`,[payload.outboxId])).rows[0];
       if (!currentRequest || (userId!==currentRequest.requester_user_id && userId!==currentRequest.actor_id
@@ -887,7 +928,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
          SET worker_id = $1,
              lease_expires_at = clock_timestamp() + INTERVAL '60 seconds',
              delivery_status = 'PROCESSING'
-         WHERE id IN (
+         WHERE id = ANY(ARRAY(
            SELECT id FROM notification_dispatches
            WHERE (delivery_status = 'PROCESSING' AND lease_expires_at < clock_timestamp())
               OR (delivery_status = 'PENDING' AND (next_retry_at IS NULL OR next_retry_at<=COALESCE($2::timestamptz,clock_timestamp()))
@@ -896,7 +937,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
            ORDER BY created_at ASC,id
            LIMIT 1
            FOR UPDATE SKIP LOCKED
-         )
+         ))
          RETURNING *`,
         [claimId, refIso],
       );

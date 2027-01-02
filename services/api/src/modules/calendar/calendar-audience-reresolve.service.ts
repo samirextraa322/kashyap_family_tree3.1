@@ -135,7 +135,7 @@ export class CalendarAudienceReresolveService implements OnModuleInit, OnModuleD
       await this.db.query<{ event_id: string }>(
         `UPDATE calendar_audience_reresolve_jobs
          SET lease_until = clock_timestamp() + INTERVAL '2 minutes'
-         WHERE event_id IN (
+         WHERE event_id = ANY(ARRAY(
            SELECT event_id
            FROM calendar_audience_reresolve_jobs
            WHERE TRUE${selectedContentFamilySql('(SELECT family_id FROM calendar_events WHERE id=event_id)')} AND (lease_until IS NULL OR lease_until <= clock_timestamp())
@@ -143,7 +143,7 @@ export class CalendarAudienceReresolveService implements OnModuleInit, OnModuleD
            ORDER BY enqueued_at, event_id
            LIMIT $1
            FOR UPDATE SKIP LOCKED
-         )
+         ))
          RETURNING event_id`,
         [CLAIM_LIMIT],
       )

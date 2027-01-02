@@ -1,3 +1,4 @@
+import { endRequestsWithoutPlace } from '../../database/repositories/family-code-ended';
 import { accountOwnsPersonSql, selectedFamilySql } from '../../common/family/request-place';
 import { familiesConnectEnabled } from '../../platform/config/families-connect';
 import { hiddenIds } from '../auth';
@@ -999,6 +1000,7 @@ export class GenealogyService {
         if (existing.is_archived) throw new ConflictException('This person is already archived');
 
         await this.personRepo!.archivePerson(id, dto.reason, client);
+        await endRequestsWithoutPlace(client, [id]);
 
         if (this.auditOutboxRepo) {
           await this.auditOutboxRepo.recordAuditIntent(

@@ -140,7 +140,9 @@ describe('R13 shared services: switch-off parity with 868ba6ed', () => {
       ] }));
       const obj = service(load(inboxFile, before, overrides), 'NotificationInboxService', {
         db: { query, queryPrepared: () => { throw new Error('Inbox must use ordinary parameterised queries'); } },
-        behind: async () => ['fictional-hidden'], remembranceNames: async () => new Map(),
+        // NOTICE-112: behind() now answers with the hidden people as well as the hidden accounts.
+        behind: async () => before ? ['fictional-hidden'] : { accounts: ['fictional-hidden'], persons: [] },
+        remembranceNames: async () => new Map(),
       });
       responses.push(await runFamilyRequest(() =>
         (obj.list as (...args: unknown[]) => Promise<unknown>)('fictional-reader', '1', cursor)));
@@ -154,6 +156,7 @@ describe('R13 shared services: switch-off parity with 868ba6ed', () => {
       ['fictional-direct'], [], ['fictional-hidden']];
     expect(queries[0].mock.calls[0][1]).toEqual(pageParams);
     expect(queries[0].mock.calls[1][1]).toEqual(['fictional-reader', ...pageParams.slice(4)]);
-    expect(queries[1].mock.calls[0][1]).toEqual(pageParams);
+    // One more parameter since NOTICE-112: the lines about a person that stay back, none here.
+    expect(queries[1].mock.calls[0][1]).toEqual([...pageParams, []]);
   });
 });

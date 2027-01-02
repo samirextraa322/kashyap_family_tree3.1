@@ -1,3 +1,4 @@
+import { tellRequestsEnded } from '../../database/repositories/family-code-ended';
 import { ownPlaceNameSql, placeAssignmentsSql, placeVersionSql } from '../../common/family/place-summary';
 import { familyPictureUrl } from '../../common/family/family-picture';
 import { SEVERAL_OWNER_DEFAULTS } from '../../common/family/several-owner-defaults';
@@ -354,7 +355,9 @@ export class FamiliesService {
         await forgetBranchPlaces(tx,target,id);
       }
       await tx.query('DELETE FROM user_roles r USING branches b WHERE r.user_id=$1 AND r.branch_id=b.id AND b.family_id=$2', [target,id]);
-      await tx.query("UPDATE family_code_join_requests SET status='WITHDRAWN',ended_at=NOW(),updated_at=NOW() WHERE account_id=$1 AND family_id=$2 AND status='WAITING'", [target,id]);
+      const removed = (await tx.query<{ id: string }>("UPDATE family_code_join_requests SET status='WITHDRAWN',ended_at=NOW(),updated_at=NOW() WHERE account_id=$1 AND family_id=$2 AND status='WAITING' RETURNING id", [target,id])).rows;
+      // Taken out by the owner, the applicant did not end it themself.
+      if (target !== accountId) await tellRequestsEnded(tx, removed.map((r) => r.id));
       await tx.query('UPDATE family_code_uses SET ended_at=COALESCE(ended_at,NOW()) WHERE account_id=$1 AND code_id IN (SELECT c.id FROM family_codes c JOIN persons p ON p.id=c.issuer_person_id WHERE p.family_id=$2)', [target,id]);
       await tx.query("UPDATE relative_invitations SET status='WITHDRAWN',decided_at=NOW(),decided_by=$1 WHERE opened_by=$1 AND status='WAITING' AND target_person_id IN (SELECT id FROM persons WHERE family_id=$2)", [target,id]);
       await tx.query("UPDATE profile_claims SET status='WITHDRAWN',updated_at=NOW(),version=version+1 WHERE claimant_user_id=$1 AND status=ANY($3::text[]) AND target_person_id IN (SELECT id FROM persons WHERE family_id=$2)", [target,id,OPEN_CLAIMS]);

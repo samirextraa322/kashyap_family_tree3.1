@@ -12,9 +12,9 @@ import { allowedFields, uuid } from '../../common/validation/request-fields';
 import { feedLimit } from '../../common/search/feed-search';
 import { feedHiddenPeopleSql, hiddenEventHostsSql } from '../../database/repositories/branch-wall';
 import { severalCircleSetsSql, severalCircles, severalMaySeeAuthor, linkRequestParticipantSql, authorPhotoSubquerySql, canSeePersonPhoto, photoVersionOf, type PersonPhotoRow, type SeveralCircleData, type FamilyCircles, PrivacyEngineService } from '../genealogy';
-import { eventListVisibility, adBirthdayCelebrationDate, birthMonthDaysCelebratedOn, recipientMaySeeBirthday, nptDateString, shiftCalendarDate, remembrancePerson, shraddhaRemindersEnabled, verifiedCalendarIdentity, birthdayEligiblePersonSql, birthdayPersonColumnsSql, type BirthdayPersonRow } from '../calendar';
+import { heldNotices, personNoticeFactsSql, type PersonNoticeFact, eventListVisibility, adBirthdayCelebrationDate, birthMonthDaysCelebratedOn, recipientMaySeeBirthday, nptDateString, shiftCalendarDate, remembrancePerson, shraddhaRemindersEnabled, verifiedCalendarIdentity, birthdayEligiblePersonSql, birthdayPersonColumnsSql, type BirthdayPersonRow } from '../calendar';
 import { confirmationFeedSql } from '../change-requests';
-import { notificationVisibleSql } from '../notifications';
+import { notificationVisibleSql, ownJoinResultSql } from '../notifications';
 import { postAnswerRowsSql, communityFeedWhereSql } from '../community/community.module';
 
 interface Place extends SeveralCircleData {
@@ -311,7 +311,17 @@ export class SeveralFeedService {
     const additions=this.policy(place,()=>confirmationFeedSql(`'${place.family_id}'::uuid`,'$1::uuid','local_hidden_people','local_hidden_accounts'));
     const participant=this.policy(place,()=>linkRequestParticipantSql('$1'));
     const answers=this.policy(place,()=>postAnswerRowsSql('LINE')).replaceAll('$2',"'LINE'").replaceAll('$3','NULL');
-    interface Work { rows:Row[]; counts:Array<{family_id:string;notifications:number;chat:number}>;
+    // Unread notices about a Person in the counts below, with what is needed to ask whether they still hold.
+    const personFacts=this.policy(place,()=>personNoticeFactsSql(
+      `SELECT n.outbox_id, n.recipient_user_id AS account_id FROM scopes scope JOIN notification_inbox n ON n.family_id=scope.family_id
+        WHERE n.recipient_user_id=$1 AND n.read_at IS NULL AND n.category IN ('BIRTHDAY','REMEMBRANCE') AND ${notificationVisibleSql('ARRAY[]::uuid[]','ARRAY[]::uuid[]','ARRAY[]::uuid[]')}`,
+      'NOT EXISTS(SELECT 1 FROM hidden_people h WHERE h.family_id=p.family_id AND h.person_id=p.id)',
+      '(SELECT l.person_id FROM live l WHERE l.family_id=p.family_id)'));
+    // What became of their own request to join another family: in the notice list, and in no family of theirs.
+    const ownResults=`SELECT count(*)::int FROM notification_inbox n WHERE n.recipient_user_id=$1 AND n.read_at IS NULL
+      AND NOT EXISTS(SELECT 1 FROM family_memberships mine WHERE mine.account_id=$1 AND mine.family_id=n.family_id AND mine.status='ACTIVE')
+      AND ${ownJoinResultSql('$1::uuid','n.outbox_id')}`;
+    interface Work { own_results:number; person_notices:PersonNoticeFact[]; rows:Row[]; counts:Array<{family_id:string;notifications:number;chat:number}>;
       answers:Array<{outbox_id:string;family_id:string;audience:string;person_id:string|null}> }
     const work=(await this.db.query<Work>(`/* R13 requests and unread, one batched statement */
       WITH live AS MATERIALIZED (${livePlaces}),
@@ -354,7 +364,9 @@ export class SeveralFeedService {
         CROSS JOIN LATERAL (${answers}) a
         JOIN notification_inbox n ON n.outbox_id=a.outbox_id AND n.recipient_user_id=$1 AND n.read_at IS NULL AND n.family_id=scope.family_id
         WHERE NOT (a.user_id=ANY(${hidden})) AND ${visible('ARRAY[n.outbox_id]')} LIMIT 5001)
-      SELECT COALESCE((SELECT jsonb_agg(page) FROM page),'[]') AS rows,
+      SELECT COALESCE((SELECT jsonb_agg(f) FROM (${personFacts}) f),'[]') AS person_notices,
+        (${ownResults}) AS own_results,
+        COALESCE((SELECT jsonb_agg(page) FROM page),'[]') AS rows,
         COALESCE((SELECT jsonb_agg(counts) FROM counts),'[]') AS counts,
         COALESCE((SELECT jsonb_agg(answers) FROM answers),'[]') AS answers`,
       [accountId,options.family??null,before?.sort??null,before?.kind??null,before?.familyId??null,before?.id??null,options.limit+1,this.inputs(places)])).rows[0];
@@ -365,7 +377,14 @@ export class SeveralFeedService {
       if(answer.audience!=='EVERYONE'&&(!answer.person_id||!severalMaySeeAuthor(place.person_id,answer.person_id,place)))continue;
       const ids=answered.get(answer.family_id)??new Set<string>();ids.add(answer.outbox_id);answered.set(answer.family_id,ids);
     }
-    const families=work.counts.map(c=>({familyId:c.family_id,notifications:c.notifications+(answered.get(c.family_id)?.size??0),chat:c.chat}));
-    return {rows:work.rows,unread:{status:'available',families,notifications:families.reduce((sum,c)=>sum+c.notifications,0),chat:families.reduce((sum,c)=>sum+c.chat,0)}};
+    // A notice about somebody the reader may no longer be told of is not counted.
+    const noticePlace=(f:PersonNoticeFact)=>places.find(p=>p.family_id===f.family_id);
+    const held=new Set(heldNotices(work.person_notices??[],new Set(),f=>{
+      const circle=noticePlace(f)?.circles?.seen.get(f.person_id);
+      return circle?{circle,immediate:noticePlace(f)!.circles!.immediate.has(f.person_id)}:undefined;
+    }));
+    const heldIn=(family:string)=>(work.person_notices??[]).filter(f=>f.family_id===family&&held.has(f.outbox_id)).length;
+    const families=work.counts.map(c=>({familyId:c.family_id,notifications:c.notifications-heldIn(c.family_id)+(answered.get(c.family_id)?.size??0),chat:c.chat}));
+    return {rows:work.rows,unread:{status:'available',families,notifications:families.reduce((sum,c)=>sum+c.notifications,0)+(work.own_results??0),chat:families.reduce((sum,c)=>sum+c.chat,0)}};
   }
 }
