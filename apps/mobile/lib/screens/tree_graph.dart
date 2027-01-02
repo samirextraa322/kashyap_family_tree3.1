@@ -15,6 +15,69 @@ const treeCardWidth = 104.0;
 /// Horizontal spacing between neighbouring slots in the round-face tree.
 const treeFaceGap = 16.0;
 
+/// True where the phone's letters are so large that the tree's cards and
+/// labels grow with them. Below this nothing changes.
+bool treeLargeWords(TextScaler scaler) => scaler.scale(10) > 13;
+
+/// The widest a card grows for large letters: half of a small phone.
+const treeCardWidthMost = 176.0;
+
+/// How much larger the generation labels are written.
+double treeLabelScale(TextScaler scaler) =>
+    treeLargeWords(scaler) ? (scaler.scale(13) / 13).clamp(1.0, 1.6) : 1;
+
+/// The pieces of [text] a line may end between. A Nepali word is never one of
+/// them, so no letter group is broken.
+Iterable<String> _words(String text) => text
+    .replaceAll('/', '/ ')
+    .split(RegExp(r'[\s\u200B]+'))
+    .where((word) => word.isNotEmpty);
+
+double _wide(String text, TextStyle style, TextScaler scaler) {
+  final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: TextDirection.ltr,
+      textScaler: scaler,
+      maxLines: 1)
+    ..layout();
+  final width = painter.width;
+  painter.dispose();
+  return width;
+}
+
+/// The narrowest room in which [text] stands on two lines without cutting a
+/// word.
+double _twoLines(String text, TextStyle style, TextScaler scaler,
+    Map<(String, TextStyle), double> seen) {
+  final widths = [
+    for (final word in _words(text))
+      seen[(word, style)] ??= _wide(word, style, scaler)
+  ];
+  if (widths.isEmpty) return 0;
+  final space = seen[(' ', style)] ??= _wide(' ', style, scaler);
+  final all = widths.reduce((a, b) => a + b) + space * (widths.length - 1);
+  var best = all, first = -space;
+  for (final width in widths) {
+    first += width + space;
+    best = math.min(best, math.max(first, all - first - space));
+  }
+  return best;
+}
+
+/// The letters for [text] in a room [width] wide: the phone's own size, or the
+/// next smaller one in which its longest word fits whole. Null leaves them be.
+TextScaler? _wholeWords(
+    String text, TextStyle style, TextScaler scaler, double width) {
+  if (!treeLargeWords(scaler) || !width.isFinite) return null;
+  var widest = 0.0;
+  for (final word in _words(text)) {
+    widest = math.max(widest, _wide(word, style, scaler));
+  }
+  if (widest <= width) return null;
+  final size = style.fontSize ?? 14;
+  return TextScaler.linear(scaler.scale(size) / size * width / widest * .99);
+}
+
 /// The thin gold of the lines.
 Color treeGold(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark
@@ -106,6 +169,7 @@ class TreeCanvas extends MultiChildRenderObjectWidget {
       this.ringStroke = AppTheme.gold,
       this.gap = treeFaceGap,
       this.bandHead = treeBandLabelHeight,
+      this.cardWidth = treeCardWidth,
       this.faces = const {},
       this.bandStyle,
       this.view,
@@ -116,7 +180,7 @@ class TreeCanvas extends MultiChildRenderObjectWidget {
 
   final TreeSpot root;
   final Color line, accent, ringGround, ringStroke;
-  final double gap, bandHead;
+  final double gap, bandHead, cardWidth;
 
   /// Face diameter for each slot id (so couple lines meet the face circles).
   final Map<String, double> faces;
@@ -148,7 +212,8 @@ class TreeCanvas extends MultiChildRenderObjectWidget {
       view,
       viewMatrix,
       viewport,
-      lit);
+      lit)
+    ..cardWidth = cardWidth;
 
   @override
   void updateRenderObject(
@@ -158,6 +223,7 @@ class TreeCanvas extends MultiChildRenderObjectWidget {
         ..line = line
         ..style(ringGround, ringStroke)
         ..layoutParams(gap, bandHead, faces)
+        ..cardWidth = cardWidth
         ..bands(bandStyle, view, viewMatrix, viewport)
         ..way(sideways, accent, lit);
 }
@@ -249,6 +315,13 @@ class RenderTreeCanvas extends RenderBox
     markNeedsLayout();
   }
 
+  double _cardWidth = treeCardWidth;
+  set cardWidth(double value) {
+    if (value == _cardWidth) return;
+    _cardWidth = value;
+    markNeedsLayout();
+  }
+
   TreeSpot _root;
   set root(TreeSpot value) {
     _root = value;
@@ -283,8 +356,8 @@ class RenderTreeCanvas extends RenderBox
       final data = child.parentData! as _SlotData;
       child.layout(
           data.part == TreePart.card
-              ? const BoxConstraints.tightFor(width: treeCardWidth)
-              : const BoxConstraints(maxWidth: treeCardWidth + 8),
+              ? BoxConstraints.tightFor(width: _cardWidth)
+              : BoxConstraints(maxWidth: _cardWidth + 8),
           parentUsesSize: true);
       final own = heights.putIfAbsent(data.id, () => [0, 0, 0]);
       own[data.part.index] +=
@@ -303,7 +376,7 @@ class RenderTreeCanvas extends RenderBox
             face: _faces[id] ?? 0,
           ),
       },
-      width: treeCardWidth,
+      width: _cardWidth,
       gap: _gap,
       bandHead: _bandHead,
     );
@@ -836,6 +909,46 @@ class TreePerson extends StatelessWidget {
 
   TreePerson asStacked() => this;
 
+  /// The words of a pill under the name, and of the quiet lines.
+  static const _pillWords =
+          TextStyle(fontSize: 13, height: 1.3, fontWeight: FontWeight.w600),
+      _lineWords = TextStyle(fontSize: 13);
+
+  /// One width for all the cards of a drawing: wide enough, with large letters,
+  /// for every name on two lines and every other word whole. [pill] is the
+  /// word of a button above or below a card.
+  static double cardWidthFor(
+      BuildContext context, Iterable<TreePerson> cards, String pill) {
+    final scaler = MediaQuery.textScalerOf(context);
+    if (!treeLargeWords(scaler)) return treeCardWidth;
+    final base = Theme.of(context).textTheme.bodyMedium ?? const TextStyle();
+    final seen = <(String, TextStyle), double>{};
+    var need = _wide(pill, base.merge(_pillWords), scaler) + 14;
+    void word(String text, TextStyle style, [double beside = 0]) {
+      for (final one in _words(text)) {
+        need = math.max(need,
+            (seen[(one, style)] ??= _wide(one, style, scaler)) + beside);
+      }
+    }
+
+    for (final card in cards) {
+      if (need >= treeCardWidthMost) break;
+      final name = base.merge(card._nameStyle(context));
+      if (card.isAddPlace) {
+        word(card.name, name);
+      } else {
+        need = math.max(need, _twoLines(card.name, name, scaler, seen));
+      }
+      for (final line in card.lines) {
+        word(line, base.merge(_lineWords));
+      }
+      for (final under in [card.you, card.memory]) {
+        if (under != null) word(under, base.merge(_pillWords), 20);
+      }
+    }
+    return (need + 2).ceilToDouble().clamp(treeCardWidth, treeCardWidthMost);
+  }
+
   TextStyle _nameStyle(BuildContext context) {
     final colors = context.colors;
     final dark = Theme.of(context).brightness == Brightness.dark;
@@ -860,7 +973,10 @@ class TreePerson extends StatelessWidget {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final nameStyle = _nameStyle(context);
     final isYou = you != null;
-    final words = Column(
+    final scaler = MediaQuery.textScalerOf(context);
+    final base = DefaultTextStyle.of(context).style;
+    // [room] is the card's width, known only where the letters are large.
+    Widget wordsIn(double room) => Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
@@ -870,11 +986,10 @@ class TreePerson extends StatelessWidget {
           // The layout measures the card, so a long name stands whole and no
           // two people meet. With very large words two lines stay, or a family
           // would no longer fit on the screen it opens on.
-          maxLines: isAddPlace
-              ? null
-              : (MediaQuery.textScalerOf(context).scale(10) > 13 ? 2 : 4),
+          maxLines: isAddPlace ? null : (treeLargeWords(scaler) ? 2 : 4),
           overflow: isAddPlace ? TextOverflow.visible : TextOverflow.ellipsis,
           style: nameStyle,
+          textScaler: _wholeWords(name, base.merge(nameStyle), scaler, room),
         ),
         for (final line in lines)
           Text(
@@ -885,11 +1000,20 @@ class TreePerson extends StatelessWidget {
               height: context.usesNepali ? 1.25 : 1.2,
               color: colors.muted,
             ),
+            textScaler:
+                _wholeWords(line, base.merge(_lineWords), scaler, room),
           ),
-        if (isYou) _pill(you!, colors.accent, colors.background),
-        if (memory != null) _pill(memory!, colors.field, colors.muted),
+        if (isYou)
+          _pill(you!, colors.accent, colors.background,
+              _wholeWords(you!, base.merge(_pillWords), scaler, room - 20)),
+        if (memory != null)
+          _pill(memory!, colors.field, colors.muted,
+              _wholeWords(memory!, base.merge(_pillWords), scaler, room - 20)),
       ],
     );
+    final words = treeLargeWords(scaler)
+        ? LayoutBuilder(builder: (_, box) => wordsIn(box.maxWidth))
+        : wordsIn(double.infinity);
 
     final Widget faceWidget;
     if (isAddPlace) {
@@ -991,7 +1115,8 @@ class TreePerson extends StatelessWidget {
     );
   }
 
-  Widget _pill(String word, Color ground, Color ink) => Padding(
+  Widget _pill(String word, Color ground, Color ink, TextScaler? scaler) =>
+      Padding(
         padding: const EdgeInsets.only(top: 2),
         child: DecoratedBox(
           decoration: BoxDecoration(
@@ -999,11 +1124,9 @@ class TreePerson extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 1),
             child: Text(word,
-                style: TextStyle(
-                    fontSize: 13,
-                    height: 1.3,
-                    fontWeight: FontWeight.w600,
-                    color: ink)),
+                textAlign: TextAlign.center,
+                textScaler: scaler,
+                style: _pillWords.copyWith(color: ink)),
           ),
         ),
       );
@@ -1182,9 +1305,11 @@ class TreeBandsPainter extends CustomPainter {
 
   double _labelFontSize(double scale, TreeBand band) {
     if (forPicture) return 13.0;
-    final desired = (13.0 / scale).clamp(13.0, 56.0);
+    // Larger with the phone's letters, as the room left for it is.
+    final least = 13.0 * plan.labelScale;
+    final desired = (least / scale).clamp(least, 56.0);
     if (sideways) return desired;
-    final bandCap = math.max(13.0, (band.end - band.start) * 0.4);
+    final bandCap = math.max(least, (band.end - band.start) * 0.4);
     return math.min(desired, bandCap);
   }
 

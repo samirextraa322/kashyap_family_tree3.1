@@ -549,6 +549,34 @@ class _FamilyCodeNamesTreeViewState extends State<FamilyCodeNamesTreeView> {
     ];
   }
 
+  /// With large letters the cards grow until first names and the word under
+  /// them stand whole.
+  double _cardWidth(BuildContext context) {
+    final scaler = MediaQuery.textScalerOf(context);
+    if (!treeLargeWords(scaler)) return treeCardWidth;
+    final theme = Theme.of(context).textTheme;
+    var need = treeCardWidth;
+    void fit(String text, double size, [double beside = 0]) {
+      final painter = TextPainter(
+          text: TextSpan(
+              text: text,
+              style: theme.titleSmall
+                  ?.copyWith(fontSize: size, fontWeight: FontWeight.w700)),
+          textDirection: TextDirection.ltr,
+          textScaler: scaler)
+        ..layout();
+      need = math.max(need, painter.width + beside);
+      painter.dispose();
+    }
+
+    for (final node in widget.nodes) {
+      fit(node.firstName().isNotEmpty ? node.firstName() : node.name, 15, 4);
+    }
+    // The longest word under a name.
+    fit(context.launchText(ne: 'जोडिनुभएको', en: 'Waiting'), 13, 20);
+    return math.min(need.ceilToDouble(), treeCardWidthMost);
+  }
+
   @override
   Widget build(BuildContext context) {
     final copy = context.launchText;
@@ -677,7 +705,9 @@ class _FamilyCodeNamesTreeViewState extends State<FamilyCodeNamesTreeView> {
           ringGround: colors.background,
           ringStroke: treeRingGold(context),
           gap: 14,
-          bandHead: treeBandLabelHeight,
+          cardWidth: _cardWidth(context),
+          bandHead: treeBandLabelHeight *
+              treeLabelScale(MediaQuery.textScalerOf(context)),
           faces: graph.faces,
           bandStyle: TreeBandStyle(
             sideways: false,
@@ -802,7 +832,10 @@ class _PersonFaceNode extends StatelessWidget {
           borderRadius: BorderRadius.circular(18),
           onTap: onTap,
           child: SizedBox(
-            width: 96,
+            // The card's width, which large letters make wider.
+            width: treeLargeWords(MediaQuery.textScalerOf(context))
+                ? double.infinity
+                : 96,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.center,
