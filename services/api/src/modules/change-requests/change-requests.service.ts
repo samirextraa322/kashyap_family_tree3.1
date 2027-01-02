@@ -519,6 +519,7 @@ export class ChangeRequestsService {
     dto: ResubmitChangeRequestDto,
   ): Promise<ChangeRequestDetailDto> {
     return this.db.transaction(async (client) => {
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('kashyap_lineage_graph'))");
       const gcrRes = await client.query<ChangeRequestRecord>('SELECT * FROM genealogy_change_requests WHERE id = $1 FOR UPDATE', [id]);
       const gcr = gcrRes.rows[0];
       if (!gcr) {

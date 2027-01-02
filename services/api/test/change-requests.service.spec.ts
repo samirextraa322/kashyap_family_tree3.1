@@ -11,10 +11,12 @@ describe('ChangeRequestsService (Genealogy Change Governance & Workflow)', () =>
   let diffService: DiffService;
 
   it.each(['PENDING','APPROVED','REJECTED','WITHDRAWN','ESCALATED'])('does not reopen %s through resubmission', async status => {
-    const query=jest.fn().mockResolvedValueOnce({rows:[{id:'request',requester_user_id:'owner',status}]});
+    const query=jest.fn().mockResolvedValueOnce({rows:[]}).mockResolvedValueOnce({rows:[{id:'request',requester_user_id:'owner',status}]});
     mockDb.transaction.mockImplementation((cb:any)=>cb({query}));
     await expect(changeRequestsService.resubmit('request','owner',{proposedChanges:{birthPlace:'Synthetic'}})).rejects.toThrow('Only correction-requested');
-    expect(query).toHaveBeenCalledTimes(1);
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(query.mock.calls[0][0]).toContain('kashyap_lineage_graph');
+    expect(query.mock.calls[1][0]).toContain('FOR UPDATE');
     expect(mockAuditOutboxRepo.recordAuditIntent).not.toHaveBeenCalled();
   });
 
