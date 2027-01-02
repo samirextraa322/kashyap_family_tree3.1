@@ -37,7 +37,8 @@ describe('R1-8 birthday notifications (PostgreSQL)', () => {
 
   const cfg = (on: boolean) => loadAppConfig({ ...process.env, BIRTHDAY_NOTIFICATIONS_ENABLED: on ? 'true' : 'false' });
   const svc = (on = true) => new BirthdayService(db, audit, module.get(KinshipReadPort), module.get(FamilyCirclesService), cfg(on), () => clock);
-  const dispatcher = () => new NotificationDispatcherService(db, undefined, inbox, undefined, undefined, undefined, undefined, undefined, cfg(true), () => clock);
+  const dispatcher = () => new NotificationDispatcherService(db, undefined, inbox, undefined, undefined, undefined, undefined, undefined, cfg(true), () => clock,
+    module.get(FamilyCirclesService));
 
   async function person(key: string, dob: string | null, extra: Record<string, unknown> = {}) {
     const row = (await db.query(

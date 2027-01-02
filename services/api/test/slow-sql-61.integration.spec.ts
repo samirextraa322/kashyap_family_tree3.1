@@ -768,9 +768,18 @@ describe('SLOW-SQL-61 parity and relative speed', () => {
             const newP2Rows = newP2.rows.filter((r) => r.id !== null && r.id !== undefined);
             expect(JSON.stringify(strip(newP2Rows))).toBe(JSON.stringify(oldP2.rows));
             // Verify actual service output matches unreadCount and no duplicates across pages.
+            // NOTICE-112: the seed files birthday and remembrance lines for readers who are no relatives of those two
+            // people. The old statement showed them; the service keeps them back, and nothing else. One reader is the
+            // birthday person, and keeps that line.
+            const own = (await db.query('SELECT 1 FROM user_accounts u JOIN birthday_occurrences b ON b.person_id=u.person_id WHERE u.id=$1', [uid])).rows.length > 0;
+            const every = (await db.query(oldPageSql(), [uid, null, null, 1000, directIds, answered, hidden])).rows;
+            const aboutAPerson = (row: { category?: unknown }) => row.category === 'BIRTHDAY' || row.category === 'REMEMBRANCE';
+            const held = (row: { category?: unknown }) => aboutAPerson(row) && !(own && row.category === 'BIRTHDAY');
+            const kept = every.filter((row) => !held(row));
             const svcP1 = await inbox.list(uid, '30');
-            expect(svcP1.unreadCount).toBe(oldCount.rows[0].count);
-            expect(svcP1.nextCursor).toBe(`${cursorTs}|${cursorId}`);
+            expect(svcP1.items.map((item) => item.id)).toEqual(kept.slice(0, 30).map((row) => row.id));
+            expect(svcP1.unreadCount).toBe(oldCount.rows[0].count - every.filter((row) => held(row) && !row.read_at).length);
+            expect(svcP1.nextCursor).toBe(`${new Date(kept[29].created_at as string).toISOString()}|${kept[29].id}`);
           }
         });
       }
