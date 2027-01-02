@@ -27,8 +27,45 @@ function eventBranchVisible(e: string, u: string, viewer?: string, event?: strin
   const retainedWall = selectedFamilySql()
     ? ` AND (${e}.source_actor IS NULL OR NOT (${hasPrivate}) OR NOT EXISTS(SELECT 1 FROM (${hiddenPersonsSql(`${u}.id`)}) hidden_source
         WHERE hidden_source.person_id::text=${e}.source_actor->>'personId'))` : '';
-  return `((TRUE${retainedWall}${selectedFamilySql() ? ` AND (${e}.family_id=${selectedFamilySql()} OR ${connectedEventSql(e,`${u}.id`)})` : ''}) AND (${e}.host_user_id=${u}.id OR CASE WHEN ${hasPrivate}
+  return `(${eventHasDayForSql(e,u)} AND (TRUE${retainedWall}${selectedFamilySql() ? ` AND (${e}.family_id=${selectedFamilySql()} OR ${connectedEventSql(e,`${u}.id`)})` : ''}) AND (${e}.host_user_id=${u}.id OR CASE WHEN ${hasPrivate}
     THEN (${u}.id,${e}.host_user_id) NOT IN (${hiddenEventHostsSql(viewer,event)}) ELSE TRUE END))`;
+}
+
+/*
+ * DAYS-116: WHO MAY SEE A DAY OF AN EVENT. This is the one place; whatever later lets another family be invited to
+ * an event extends `dayGuestSql` here. Arguments are SQL written in this code, never request values.
+ */
+/** Organizers see every day: the host, and whoever may manage the event. */
+export function dayOrganizerSql(e = 'e', u = 'u'): string {
+  return `(${e}.host_user_id=${u}.id OR ${eventManageability(e,u,'TRUE')})`;
+}
+/** Account `u` is a guest of day `d`: the day is for everybody invited, or this person was chosen for it. */
+export function dayGuestSql(d = 'd', u = 'u'): string {
+  return `(${d}.everybody OR EXISTS(SELECT 1 FROM event_day_guests dg JOIN event_invitations dgi ON dgi.id=dg.invitation_id AND dgi.revoked_at IS NULL
+    WHERE dg.day_id=${d}.id AND (dgi.invited_user_id=${u}.id OR dgi.invited_person_id=${accountPersonSql(u)})))`;
+}
+/** Owed the morning reminder for day `d`: the host, or a guest of it, who has not said no to it. */
+export function dayReminderSql(d = 'd', e = 'e', u = 'u'): string {
+  return `(${e}.host_user_id=${u}.id OR ${dayGuestSql(d,u)}) AND NOT EXISTS(SELECT 1 FROM event_day_answers da
+    JOIN event_invitations dai ON dai.id=da.invitation_id AND dai.revoked_at IS NULL
+    WHERE da.day_id=${d}.id AND da.response='DECLINED' AND (dai.invited_user_id=${u}.id OR dai.invited_person_id=${accountPersonSql(u)}))`;
+}
+/** A day of theirs from `today` on that has no answer yet: what a reminder to reply is for. */
+export function unansweredDaySql(e: string, u: string, today: string): string {
+  return `EXISTS(SELECT 1 FROM event_days open_day CROSS JOIN LATERAL (SELECT oi.id FROM event_invitations oi
+      WHERE oi.event_id=${e}.id AND oi.revoked_at IS NULL AND (oi.invited_user_id=${u}.id OR oi.invited_person_id=${accountPersonSql(u)})
+      ORDER BY (oi.invited_user_id=${u}.id) DESC,oi.updated_at DESC LIMIT 1) own_invitation
+    WHERE open_day.event_id=${e}.id AND open_day.cancelled_at IS NULL AND open_day.day>=${today}
+      AND (open_day.everybody OR EXISTS(SELECT 1 FROM event_day_guests og WHERE og.day_id=open_day.id AND og.invitation_id=own_invitation.id))
+      AND NOT EXISTS(SELECT 1 FROM event_day_answers oa WHERE oa.day_id=open_day.id AND oa.invitation_id=own_invitation.id))`;
+}
+export function dayVisibleSql(d = 'd', e = 'e', u = 'u'): string {
+  return `(${dayGuestSql(d,u)} OR ${dayOrganizerSql(e,u)})`;
+}
+/** Somebody invited to none of an event's days is not told of the event at all. No cost on an event without days. */
+export function eventHasDayForSql(e = 'e', u = 'u'): string {
+  return `(NOT ${e}.has_days OR ${dayOrganizerSql(e,u)}
+    OR EXISTS(SELECT 1 FROM event_days own WHERE own.event_id=${e}.id AND ${dayGuestSql('own',u)}))`;
 }
 
 // Alias arguments are internal SQL identifiers, never request values.
@@ -95,9 +132,11 @@ export function eventManageability(e = 'e', u = 'u', actorActive?: string): stri
 export function calendarNoticeEligibility(nr = 'nr', o = 'o', e = 'e', u = 'u', opts?: EligibilitySqlOptions): string {
   return `${nr}.event_version=${e}.version AND ${eventVisibility(e,u,undefined,undefined,opts)}
     AND (${o}.action<>'CALENDAR_EVENT_RSVP_CHANGED' OR ${u}.id=${e}.host_user_id)
-    AND (${o}.action<>'CALENDAR_EVENT_RSVP_REMINDER' OR NOT EXISTS(SELECT 1 FROM event_invitations answered
-      WHERE answered.event_id=${e}.id AND answered.revoked_at IS NULL AND answered.rsvp_status<>'INVITED'
-        AND (answered.invited_user_id=${u}.id OR answered.invited_person_id=${accountPersonSql(u)})))
+    AND (${o}.action<>'CALENDAR_EVENT_RSVP_REMINDER' OR CASE WHEN ${e}.has_days
+      THEN ${unansweredDaySql(e,u,"(NOW() AT TIME ZONE 'Asia/Kathmandu')::date")}
+      ELSE NOT EXISTS(SELECT 1 FROM event_invitations answered
+        WHERE answered.event_id=${e}.id AND answered.revoked_at IS NULL AND answered.rsvp_status<>'INVITED'
+          AND (answered.invited_user_id=${u}.id OR answered.invited_person_id=${accountPersonSql(u)})) END)
     AND (${u}.id=${e}.host_user_id OR EXISTS(SELECT 1 FROM event_invitations ci
       WHERE ci.event_id=${e}.id AND ci.revoked_at IS NULL
         AND (ci.invited_user_id=${u}.id OR ci.invited_person_id=${accountPersonSql(u)})))
@@ -107,7 +146,9 @@ export function calendarNoticeEligibility(nr = 'nr', o = 'o', e = 'e', u = 'u', 
       ((${o}.action<>'CALENDAR_EVENT_REMINDER_DUE' OR ${e}.starts_at>NOW()) AND NOT EXISTS(
       SELECT 1 FROM event_invitations declined WHERE declined.event_id=${e}.id
         AND (declined.invited_user_id=${u}.id OR declined.invited_person_id=${accountPersonSql(u)})
-        AND declined.rsvp_status='DECLINED' AND declined.revoked_at IS NULL)))`;
+        AND declined.rsvp_status='DECLINED' AND declined.revoked_at IS NULL)))
+    AND (${o}.new_value->>'programDate' IS NULL OR EXISTS(SELECT 1 FROM event_days due WHERE due.event_id=${e}.id
+      AND due.date_ad=(${o}.new_value->>'programDate')::date AND due.cancelled_at IS NULL AND ${dayReminderSql('due',e,u)}))`;
 }
 export function verifiedCalendarIdentity(alias = 'u'): string {
   return `(${alias}.is_phone_verified OR ${alias}.created_by_qr_at IS NOT NULL OR EXISTS(SELECT 1 FROM account_email_identities email_identity

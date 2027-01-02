@@ -1,3 +1,4 @@
+import type { CalendarEventDetailDto } from '@kashyap/contracts';
 import { ownPlaceNameSql, placeAssignmentsSql, placeVersionSql } from '../../common/family/place-summary';
 import { familyPictureUrl } from '../../common/family/family-picture';
 import { BadRequestException, ForbiddenException, Inject, Injectable } from '@nestjs/common';
@@ -12,7 +13,8 @@ import { allowedFields, uuid } from '../../common/validation/request-fields';
 import { feedLimit } from '../../common/search/feed-search';
 import { feedHiddenPeopleSql, hiddenEventHostsSql } from '../../database/repositories/branch-wall';
 import { severalCircleSetsSql, severalCircles, severalMaySeeAuthor, linkRequestParticipantSql, authorPhotoSubquerySql, canSeePersonPhoto, photoVersionOf, type PersonPhotoRow, type SeveralCircleData, type FamilyCircles, PrivacyEngineService } from '../genealogy';
-import { heldNotices, personNoticeFactsSql, type PersonNoticeFact, eventListVisibility, adBirthdayCelebrationDate, birthMonthDaysCelebratedOn, recipientMaySeeBirthday, nptDateString, shiftCalendarDate, remembrancePerson, shraddhaRemindersEnabled, verifiedCalendarIdentity, birthdayEligiblePersonSql, birthdayPersonColumnsSql, type BirthdayPersonRow } from '../calendar';
+import { heldNotices, personNoticeFactsSql, type PersonNoticeFact, eventListVisibility, adBirthdayCelebrationDate, birthMonthDaysCelebratedOn, recipientMaySeeBirthday, nptDateString, shiftCalendarDate, remembrancePerson, shraddhaRemindersEnabled, verifiedCalendarIdentity, birthdayEligiblePersonSql, birthdayPersonColumnsSql, type BirthdayPersonRow, dayVisibleSql, loadReaderDays, withDays } from '../calendar';
+import { eventDaysEnabled } from '../../platform/config/event-days';
 import { confirmationFeedSql } from '../change-requests';
 import { notificationVisibleSql, ownJoinResultSql } from '../notifications';
 import { postAnswerRowsSql, communityFeedWhereSql } from '../community/community.module';
@@ -188,6 +190,22 @@ export class SeveralFeedService {
       FROM calendar_events e JOIN live m ON m.family_id=e.family_id JOIN user_accounts u ON u.id=m.account_id
       WHERE e.family_id=scope.family_id ${options.events?'':"AND e.lifecycle_state='ACTIVE'"}
         AND e.starts_at >= $8::timestamptz AND e.starts_at < $9::timestamptz AND ${eventListVisibility('e','u','$1::uuid')}`)];
+    // An event with several days: one item, at the first day of the reader's own inside the window.
+    // Without a time the date is the day itself, as for any all-day item.
+    if(eventDaysEnabled())selects.push(this.policy(place,()=>`SELECT e.id,e.family_id,'EVENT'::text AS kind,
+      to_char(rd.at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US') AS sort,
+      jsonb_build_object('id',e.id,'familyId',e.family_id,'familyName',scope.name,'kind','EVENT',
+        'date',CASE WHEN rd.timed THEN to_jsonb(rd.at) ELSE to_jsonb(rd.date_ad) END,
+        'dateBs',rd.date_bs,'title',e.title,'location',rd.place,'lifecycleState',e.lifecycle_state,'severalDays',TRUE) AS item
+      FROM calendar_events e JOIN live m ON m.family_id=e.family_id JOIN user_accounts u ON u.id=m.account_id
+      JOIN LATERAL (SELECT (d.date_ad+COALESCE(d.start_time,'00:00')) AT TIME ZONE 'Asia/Kathmandu' AS at,
+          d.start_time IS NOT NULL AS timed,d.date_ad,d.date_bs,d.place FROM event_days d
+        WHERE d.event_id=e.id AND d.cancelled_at IS NULL AND ${dayVisibleSql('d','e','u')}
+          AND (d.date_ad+COALESCE(d.start_time,'00:00')) AT TIME ZONE 'Asia/Kathmandu'>=$8::timestamptz
+          AND (d.date_ad+COALESCE(d.start_time,'00:00')) AT TIME ZONE 'Asia/Kathmandu'<$9::timestamptz
+        ORDER BY d.day,d.start_time NULLS FIRST,d.position LIMIT 1) rd ON TRUE
+      WHERE e.family_id=scope.family_id AND e.has_days ${options.events?'':"AND e.lifecycle_state='ACTIVE'"}
+        AND ${eventListVisibility('e','u','$1::uuid')}`));
     const allBirthdays:Array<{family_id:string;id:string;date:string;name:string|null}>=[];
     for(const place of places)this.scoped(accountId,place,()=>{
       if(place.birthdays.length>5000)throw new Error('Birthday candidates unavailable');
@@ -224,7 +242,26 @@ export class SeveralFeedService {
           AND p.id NOT IN (SELECT person_id FROM hidden_people WHERE family_id=scope.family_id)`);
     }
     // All sources are authorized before the one global keyset and limit.
-    return this.readRows(accountId,places,options,selects,params,before);
+    const rows=await this.readRows(accountId,places,options,selects,params,before);
+    await this.addSchedules(accountId,places,rows);
+    return rows;
+  }
+  /** One read for each family that has such an event on the page, however many events those are. */
+  private async addSchedules(accountId:string,places:Place[],rows:Row[]):Promise<void> {
+    type DaysItem={severalDays?:boolean;schedule?:unknown;lastDate?:string|null};
+    const several=rows.filter(r=>(r.item as unknown as DaysItem).severalDays);
+    for(const place of places) {
+      const own=several.filter(r=>r.family_id===place.family_id);
+      if(!own.length)continue;
+      const found=await this.scoped(accountId,place,()=>loadReaderDays(this.db,own.map(r=>r.id),accountId));
+      for(const row of own) {
+        const item=row.item as unknown as DaysItem;
+        const schedule=withDays({} as CalendarEventDetailDto,found.get(row.id),false).schedule!;
+        delete item.severalDays;
+        item.schedule=schedule;
+        item.lastDate=schedule.last.date;
+      }
+    }
   }
   /** Appends a value after the seven common pagination parameters. */
   private param(params:unknown[],value:unknown):string {params.push(value);return `$${7+params.length}`;}

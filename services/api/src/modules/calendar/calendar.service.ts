@@ -5,7 +5,7 @@ import { accountPersonSql, selectedContentFamilySql, selectedRoleSql, requestPla
 import { branchHiddenSql, branchHidden } from '../../database/repositories/branch-wall';
 import { accountFamiliesSql, familyForWrite, inFamilySql } from '../../database/repositories/families';
 import { searchPattern } from '../../common/search/feed-search';
-import type { PoolClient } from 'pg';
+import type { PoolClient, QueryResultRow } from 'pg';
 import { createHash } from 'crypto';
 import { ApplicationSettingsService } from '../application-settings/application-settings.service';
 import { familyReachColumnsSql, familyReachOf } from '../application-settings';
@@ -44,10 +44,25 @@ import {
   loadProxyViewerContext,
   notDeceasedSql,
 } from './calendar-proxy';
+import { EVENT_DAYS_ERROR_CODES, EventDayRsvpDto, EventDaysDto, EventDaysRosterDto, EventDaysRsvpResultDto, EventDayResponse } from '@kashyap/contracts';
+import { assertEventDaysEnabled, eventDaysEnabled } from '../../platform/config/event-days';
+import { dayVisibleSql } from './calendar-eligibility';
+import {
+  ParsedDay, ReaderEventDays, answerDays, dayNotFound, daysOver, forgetRemovedGuests, loadReaderDays, markRemindedToday,
+  parseDays, syncEventAnswers, withDays, writeDays,
+} from './event-days';
 import { buildCalendarEventRoster, CalendarRosterRow, detectPossibleDoubleCount } from './calendar-roster';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
 
 const keys=['familyId','title','description','eventType','audienceScope','branchId','location','solarDate','tithiYearBs','tithiMonthBs','tithiPaksha','tithiNumber','invitedUserIds','startsAt','reminderOffsets','version','audienceSelection','audiencePreviewId','askPartySize'];
+/** While events of several days are off, their fields are as unexpected as any other. */
+const createKeys=()=>eventDaysEnabled()?[...keys,'days','manner']:keys;
+/** Added for events of several days; not part of what is kept as the history of an event. */
+const storedEvent=(row:Record<string,unknown>)=>{const{has_days:_a,days_version:_b,manner:_c,...event}=row;return event;};
+const celebrationOnly=(manner:unknown)=>{
+  if(manner!==undefined&&manner!=='CELEBRATION')throw new BadRequestException({errorCode:EVENT_DAYS_ERROR_CODES.MANNER_NOT_AVAILABLE,message:'Only a celebration can be made'});
+};
+const hasDaysError=()=>new ConflictException({errorCode:EVENT_DAYS_ERROR_CODES.HAS_DAYS,message:'This event has a list of days; set date, time and place on each day'});
 
 interface GuestChange {audienceSelection?:unknown;audiencePreviewId?:unknown;removePersonIds?:unknown}
 interface GuestEvent {id:string;version:number;host_user_id:string;audience_scope:string;audience_preview_id:string|null;audience_stale_since:Date|null;recurrence_rule_id:string|null;starts_at:Date|string|null}
@@ -90,8 +105,14 @@ export class CalendarService {
     if(!Number.isInteger(dto.tithiNumber)||dto.tithiNumber<1||dto.tithiNumber>15)throw new BadRequestException('tithiNumber: Must be between 1 and 15');
     return {dateBs:null,startsAt:null,provenance:{source:'TITHI_ONLY',conversionStatus:'UNAVAILABLE',reason:'Authority-approved HG-004 conversion is required'}};
   }
-  private async validate(dto:any,client?:PoolClient){
-    allowedFields(dto,keys);
+  /** The same BS day is converted for a day of a list as for the date of an event. */
+  private async bsConverter(client?:PoolClient){
+    const approved=typeof this.settings?.bsConversionApproved==='function'?await this.settings.bsConversionApproved(client):false;
+    return approved?(y:number,m:number,d:number)=>getBsYearConfidence(y)==='verified'?bsToAdApproved(y,m,d):null:null;
+  }
+  private async validate(dto:any,client?:PoolClient,hasDays=false):Promise<{dateBs:string|null;startsAt:string|null;provenance:Record<string,unknown>;offsets:number[];days?:ParsedDay[]}>{
+    allowedFields(dto,createKeys());
+    celebrationOnly(dto.manner);
     if(dto.audienceSelection!==undefined){
       this.audiences.selection(dto.audienceSelection);
       if(dto.invitedUserIds!==undefined)throw new BadRequestException('Use genealogy selection or explicit invitees, not both');
@@ -101,6 +122,12 @@ export class CalendarService {
     if(!Object.values(EventAudienceScope).includes(dto.audienceScope))throw new BadRequestException('Invalid event audience');
     if(dto.branchId)uuid(dto.branchId,'branch');
     if(dto.location!==undefined&&dto.location!==null&&dto.location!=='')textField(dto.location,'Venue',255);
+    if(hasDays||dto.days!==undefined){
+      if(dto.startsAt||dto.solarDate||dto.tithiYearBs||dto.tithiMonthBs||dto.tithiPaksha||dto.tithiNumber||dto.location||dto.reminderOffsets?.length)
+        throw hasDaysError();
+      const days=dto.days===undefined?undefined:parseDays(dto.days,await this.bsConverter(client));
+      return {dateBs:null,startsAt:null,provenance:{},offsets:[],days};
+    }
     const bsApproved=Boolean(dto.solarDate)&&typeof this.settings?.bsConversionApproved==='function'
       ?await this.settings.bsConversionApproved(client)
       :false;
@@ -301,7 +328,7 @@ export class CalendarService {
   private async revision(event:any,action:string,actorId:string,client:any,knownInvitedUserIds?:string[],isNewEvent=false){
     const ids=knownInvitedUserIds??(await client.query('SELECT invited_user_id FROM event_invitations WHERE event_id=$1 AND revoked_at IS NULL AND invited_user_id IS NOT NULL ORDER BY invited_user_id',[event.id])).rows.map((x:any)=>x.invited_user_id);
     await client.query(`INSERT INTO calendar_event_revisions(event_id,version,actor_id,action,snapshot${contentSourceColumnsSql()}) VALUES($1,$2,$3,$4,$5${contentSourceValueSql('$3')})`,
-      [event.id,event.version,actorId,action,JSON.stringify({...event,invitedUserIds:ids})]);
+      [event.id,event.version,actorId,action,JSON.stringify({...storedEvent(event),invitedUserIds:ids})]);
     const notice=await this.delivery.recordNotice(event,action,actorId,client,undefined,undefined,true);
     await this.delivery.reschedule(event,client,action==='CALENDAR_EVENT_CREATED'?notice:undefined,undefined,isNewEvent);
   }
@@ -315,7 +342,7 @@ export class CalendarService {
     if(!dto||typeof dto!=='object'||Array.isArray(dto))throw new BadRequestException('Calendar event body required');
     const {creationKey,...payload}=dto;
     if(creationKey!==undefined)uuid(creationKey,'creation key');
-    allowedFields(payload,keys);
+    allowedFields(payload,createKeys());
     if(payload.askPartySize!==undefined&&typeof payload.askPartySize!=='boolean')throw new BadRequestException('askPartySize must be true or false');
     const fingerprint=calendarCreateFingerprint(payload);
     // A unique receipt participates in the SAME transaction as all effects.
@@ -348,8 +375,8 @@ export class CalendarService {
       const preview=confirmed??await this.previewInvitations(userId,{invitedUserIds:dto.invitedUserIds??[],audienceScope:dto.audienceScope,branchId:dto.branchId},client,authorizedActor);
       const family=await familyForWrite(client,userId,{familyId:dto.familyId?uuid(dto.familyId,'family'):null,branchId:dto.branchId});
       const e=(await client.query(`INSERT INTO calendar_events(host_user_id,title,description,event_type,audience_scope,branch_id,location,
-        date_bs,tithi_year_bs,tithi_month_bs,tithi_paksha,tithi_number,is_public,provenance,starts_at,reminder_offsets,audience_preview_id,ask_party_size,family_id${contentSourceColumnsSql()})
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19${contentSourceValueSql('$1')}) RETURNING *`,
+        date_bs,tithi_year_bs,tithi_month_bs,tithi_paksha,tithi_number,is_public,provenance,starts_at,reminder_offsets,audience_preview_id,ask_party_size,family_id${date.days?',has_days':''}${contentSourceColumnsSql()})
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19${date.days?',TRUE':''}${contentSourceValueSql('$1')}) RETURNING *`,
         [userId,dto.title.trim(),dto.description??null,dto.eventType,dto.audienceScope,dto.branchId??null,dto.location??null,date.dateBs,
           dto.tithiYearBs??null,dto.tithiMonthBs??null,dto.tithiPaksha?.toUpperCase()??null,dto.tithiNumber??null,dto.audienceScope==='PUBLIC',JSON.stringify(date.provenance),date.startsAt,date.offsets,confirmed?.id??null,Boolean(dto.askPartySize),family])).rows[0];
       const unclaimedPersonIds=confirmed?.unclaimedPersonIds??[];
@@ -358,7 +385,9 @@ export class CalendarService {
         await this.audiences.consume(confirmed,e,userId,client);
       }
       const invitedUserIds=preview.recipients.map((r:{userId:string})=>r.userId).sort();
+      if(date.days)await writeDays(client,e,date.days,userId);
       await this.revision(e,'CALENDAR_EVENT_CREATED',userId,client,invitedUserIds,true);
+      if(date.days)await markRemindedToday(client,e.id,new Date());
       if(creationKey)await client.query(`UPDATE calendar_create_receipts SET event_id=$3
         WHERE account_id=$1 AND operation='CREATE_EVENT' AND creation_key=$2`,[userId,creationKey,e.id]);
       const effectiveSelection = dto.audienceSelection;
@@ -371,6 +400,10 @@ export class CalendarService {
         audience_preset: audiencePreset,
         recipient_bucket: recipientBucket(totalRecipients),
       };
+      if(date.days){
+        const stored=(await client.query('SELECT * FROM calendar_events WHERE id=$1',[e.id])).rows[0];
+        return this.detail(stored,userId,client);
+      }
       return {
         recurrenceRuleId:e.recurrence_rule_id??null,recurrenceYear:e.recurrence_year??null,
         audienceSelection:confirmed?confirmed.selection:undefined,id:e.id,createdByUserId:e.host_user_id,title:e.title,
@@ -398,7 +431,7 @@ export class CalendarService {
   async resolveCreation(userId:string,dto:ResolveCalendarCreationDto):Promise<CalendarCreationResolutionDto>{
     if(!dto||typeof dto!=='object'||Array.isArray(dto))throw new BadRequestException('Calendar event body required');
     const {creationKey,...payload}=dto;
-    uuid(creationKey,'creation key');allowedFields(payload,keys);
+    uuid(creationKey,'creation key');allowedFields(payload,createKeys());
     const fingerprint=calendarCreateFingerprint(payload);
     const keyOnly=Object.keys(payload).length===0;
     for(let attempt=0;;attempt++){
@@ -449,6 +482,16 @@ export class CalendarService {
     return this.selectionTransaction(async client=>{
       const e=await this.locked(eventId,actor,client,dto.version);
       if(e.recurrence_rule_id)throw new ConflictException('Annual occurrences cannot be edited or shared; withdraw the recurring rule');
+      if(e.has_days){
+        // An app that knows one date sends the first day back as the event's own: that is not a change.
+        const own=(await loadReaderDays(this.exec(client),[e.id],actor.id)).get(e.id);
+        const shown=withDays({} as CalendarEventDetailDto,own,false);
+        const same=(sent:unknown,day:string|null|undefined)=>sent===undefined||sent===null||sent===''||sent===day
+          ||(typeof sent==='string'&&typeof day==='string'&&Date.parse(sent)===Date.parse(day));
+        if(!same(dto.startsAt,shown.startsAt)||!same(dto.solarDate,shown.solarDate)||!same(dto.location,shown.location))throw hasDaysError();
+        dto={...dto};delete dto.startsAt;delete dto.solarDate;delete dto.location;
+        if(!dto.reminderOffsets?.length)delete dto.reminderOffsets;
+      }
       const isDerivedBsStart=Boolean(e.date_bs)&&e.provenance?.source==='SOLAR_BS';
       const current={title:e.title,description:e.description,eventType:e.event_type,audienceScope:e.audience_scope,branchId:e.branch_id,
         location:e.location,solarDate:e.date_bs,tithiYearBs:e.tithi_year_bs,tithiMonthBs:e.tithi_month_bs,tithiPaksha:e.tithi_paksha,tithiNumber:e.tithi_number,
@@ -456,7 +499,7 @@ export class CalendarService {
       const next={...current,...dto};
       if(dto.familyId||dto.branchId)await familyForWrite(client,actor.id,{familyId:dto.familyId??e.family_id,branchId:next.branchId});
       if(dto.familyId&&dto.familyId!==e.family_id)throw new BadRequestException('An event stays in its family');
-      const date=await this.validate(next,client);await this.authorizeScope(actor.id,next,client);
+      const date=await this.validate(next,client,Boolean(e.has_days));await this.authorizeScope(actor.id,next,client);
       if(e.audience_preview_id&&(dto.audienceScope!==undefined||dto.branchId!==undefined)&&dto.audienceSelection===undefined&&dto.invitedUserIds===undefined)
         throw new BadRequestException('Visibility changed; preview the genealogy audience again');
       const confirmed=dto.audienceSelection!==undefined?await this.audiences.confirm(actor.id,next,client):null;
@@ -466,6 +509,9 @@ export class CalendarService {
         await this.saveInvitations(e.id,preview.recipients,client,[]);
       }
       const nextAskPartySize=dto.askPartySize!==undefined?dto.askPartySize:Boolean(e.ask_party_size);
+      if(e.has_days&&(confirmed||dto.invitedUserIds!==undefined)){
+        await forgetRemovedGuests(client,e.id);await syncEventAnswers(client,e.id);await markRemindedToday(client,e.id,new Date());
+      }
       const updated=(await client.query(`UPDATE calendar_events SET title=$2,description=$3,event_type=$4,audience_scope=$5,branch_id=$6,location=$7,
         date_bs=$8,tithi_year_bs=$9,tithi_month_bs=$10,tithi_paksha=$11,tithi_number=$12,is_public=$13,provenance=$14,starts_at=$15,reminder_offsets=$16,
         ask_party_size=$17,version=version+1,updated_at=NOW() WHERE id=$1 RETURNING *`,
@@ -526,6 +572,11 @@ export class CalendarService {
         await this.audiences.consume(confirmed,e,actor.id,client);
       }
       if(removed.length)await dropRemovedGuests(client,e.id);
+      if((e as {has_days?:boolean}).has_days){
+        if(removed.length)await forgetRemovedGuests(client,e.id);
+        await syncEventAnswers(client,e.id);
+        if(addedUsers.length)await markRemindedToday(client,e.id,new Date(),addedUsers);
+      }
       if(e.audience_preview_id)await this.rememberGuests(e,client);
       if(addedUsers.length){
         for(const userId of addedUsers)await this.applyRsvpReminders(e,client,userId,'INVITED');
@@ -559,6 +610,7 @@ export class CalendarService {
       if(e.host_user_id!==actor.id)throw new ForbiddenException({errorCode:ErrorCode.FORBIDDEN,message:'Only the organizer may send a reminder'});
       if(e.lifecycle_state!=='ACTIVE')throw new ConflictException({errorCode:'EVENT_CANCELLED',message:'Event is cancelled'});
       if(e.starts_at&&nepalDay(new Date(e.starts_at))<nepalDay(new Date()))throw new ConflictException({errorCode:'EVENT_OVER',message:'Event is over'});
+      if(e.has_days&&await daysOver(this.exec(client),e.id))throw new ConflictException({errorCode:'EVENT_OVER',message:'Event is over'});
       if(e.audience_stale_since)throw new ConflictException('Concurrent change; reload and preview again');
       return {sent:await this.delivery.remindUnanswered(e,client)};
     });
@@ -909,24 +961,32 @@ export class CalendarService {
     // A day is over once Nepal's calendar has moved past it. Tithi-only events have no day to judge.
     const today=nepalDay(new Date()),todayBs=adToBs(new Date());
     const past=options?.when==='past';
-    const over=`COALESCE(CASE WHEN e.starts_at IS NOT NULL THEN e.starts_at<$8::timestamptz ELSE e.date_bs<$9::text END,false)`;
+    const days=eventDaysEnabled();
+    const over=`COALESCE(CASE ${days?'WHEN e.has_days THEN rd.last_day<($8::timestamptz AT TIME ZONE \'Asia/Kathmandu\')::date ':''}WHEN e.starts_at IS NOT NULL THEN e.starts_at<$8::timestamptz ELSE e.date_bs<$9::text END,false)`;
     const actorCte=`actor AS MATERIALIZED (SELECT u.id, ARRAY(${accountFamiliesSql('$1::uuid')}) AS families, EXISTS(SELECT 1 FROM family_branches WHERE status='ACTIVE' AND is_private) AS has_private_branch FROM user_accounts u WHERE u.id=$1)`;
     const eventVis=eventListVisibility('e','u','$1::uuid',undefined,{
       inFamily:(family)=>`${family}=ANY(actor.families)`,
       hasPrivateBranch:'actor.has_private_branch',
     });
-    const matching=`WITH ${actorCte} SELECT e.* FROM actor JOIN user_accounts u ON u.id=actor.id CROSS JOIN calendar_events e
+    // The reader's own days of an event with several: never cancelled ones for "next", all of them for "over".
+    const ownDays=`LEFT JOIN LATERAL (SELECT max(d.day) AS last_day,
+        min((d.day+COALESCE(d.start_time,'00:00')) AT TIME ZONE 'Asia/Kathmandu') FILTER (WHERE d.cancelled_at IS NULL AND d.day>=($8::timestamptz AT TIME ZONE 'Asia/Kathmandu')::date) AS next_at,
+        min((d.day+COALESCE(d.start_time,'00:00')) AT TIME ZONE 'Asia/Kathmandu') AS first_at
+        FROM event_days d WHERE e.has_days AND d.event_id=e.id AND ${dayVisibleSql('d','e','u')}) rd ON TRUE`;
+    const matching=`WITH ${actorCte} SELECT e.*${days?',rd.last_day::text AS days_last,rd.last_day,rd.next_at,rd.first_at':''} FROM actor JOIN user_accounts u ON u.id=actor.id CROSS JOIN calendar_events e
+      ${days?ownDays:''}
       WHERE ${recurrenceVisibility()} AND ${eventVis}
       AND (($2::int IS NULL OR left(e.date_bs,4)=$2::text OR e.tithi_year_bs=$2)
         AND ($3::int IS NULL OR substring(e.date_bs,6,2)=$3::text OR substring(e.date_bs,6,2)=LPAD($3::text,2,'0') OR e.tithi_month_bs=$3)
-        OR (e.date_bs IS NULL AND e.starts_at>=$6::timestamptz AND e.starts_at<$7::timestamptz))
+        OR (e.date_bs IS NULL AND e.starts_at>=$6::timestamptz AND e.starts_at<$7::timestamptz)${days?` OR ${daysInMonthSql('$2','$3','$6','$7')}`:''})
       AND ($4::uuid IS NULL OR e.branch_id=$4)
       AND ($5::text IS NULL OR e.audience_scope=$5)`;
-    const key='COALESCE(e.starts_at::text,e.date_bs,e.created_at::text)';
+    const key=days?'COALESCE(e.starts_at::text,e.date_bs,rd.next_at::text,rd.first_at::text,e.created_at::text)':'COALESCE(e.starts_at::text,e.date_bs,e.created_at::text)';
     const params=[actor.id,options?.yearBs??null,options?.monthBs??null,options?.branchId??null,options?.audienceScope??null,...bsInstantRange(options?.yearBs,options?.monthBs),
       new Date(`${today}T00:00:00+05:45`).toISOString(),todayBs?`${todayBs.year}-${String(todayBs.month).padStart(2,'0')}-${String(todayBs.day).padStart(2,'0')}`:null];
     // Newest first. A BS-only day is placed by its real day, which SQL cannot work out.
-    const day=(e:{starts_at?:string|Date|null;date_bs?:string|null})=>{
+    const day=(e:{starts_at?:string|Date|null;date_bs?:string|null;days_last?:string|null})=>{
+      if(e.days_last)return e.days_last;
       if(e.starts_at)return nepalDay(new Date(e.starts_at));
       const [y,m,d]=String(e.date_bs).split('-').map(Number);
       const ad=bsToAd(y,m,d);
@@ -936,7 +996,10 @@ export class CalendarService {
     const [result,[,,reach]]=await Promise.all([
       past
         ?this.db.query(`${matching} AND e.lifecycle_state<>'CANCELLED' AND ${over} ORDER BY e.browse_sequence DESC LIMIT 500`,params)
-        :this.db.query(`SELECT e.* FROM (${matching} ORDER BY ${over},${key},e.id LIMIT 100) e ORDER BY ${key},e.id`,params),
+        :this.db.query(days
+          // Sorted outside by the same key, which the inner statement hands out under one name.
+          ?`SELECT e.* FROM (${matching.replace('SELECT e.*',()=>`SELECT ${key} AS list_key,${over} AS list_over,e.*`)} ORDER BY list_over,list_key,e.id LIMIT 100) e ORDER BY list_key,e.id`
+          :`SELECT e.* FROM (${matching} ORDER BY ${over},${key},e.id LIMIT 100) e ORDER BY ${key},e.id`,params),
       preparation,
     ]);
     const rows=past?result.rows.sort((a,b)=>day(b).localeCompare(day(a))).slice(0,100):result.rows;
@@ -960,7 +1023,7 @@ export class CalendarService {
       WHERE ${recurrenceVisibility()} AND ${eventListVisibility('e','u','$1::uuid')}
       AND (($2::int IS NULL OR left(e.date_bs,4)=$2::text OR e.tithi_year_bs=$2)
         AND ($3::int IS NULL OR substring(e.date_bs,6,2)=$3::text OR substring(e.date_bs,6,2)=LPAD($3::text,2,'0') OR e.tithi_month_bs=$3)
-        OR (e.date_bs IS NULL AND e.starts_at>=$8::timestamptz AND e.starts_at<$9::timestamptz))
+        OR (e.date_bs IS NULL AND e.starts_at>=$8::timestamptz AND e.starts_at<$9::timestamptz)${eventDaysEnabled()?` OR ${daysInMonthSql('$2','$3','$8','$9')}`:''})
       AND ($4::uuid IS NULL OR e.branch_id=$4)
       AND ($5::text IS NULL OR e.audience_scope=$5)
       AND ($6::bigint IS NULL OR e.browse_sequence<$6)
@@ -982,13 +1045,22 @@ export class CalendarService {
     const dateFilter=period.source==='AD'?"e.starts_at>=(bounds.period_start::date::timestamp AT TIME ZONE 'Asia/Kathmandu') AND e.starts_at<(bounds.period_end::date::timestamp AT TIME ZONE 'Asia/Kathmandu')":
       period.view==='DAY'?"e.date_bs=bounds.period_start":"left(e.date_bs,7)=bounds.period_start OR (e.date_bs IS NULL AND e.tithi_year_bs=bounds.period_year AND e.tithi_month_bs=bounds.period_month)";
     const displayDate=period.source==='AD'?"to_char(e.starts_at AT TIME ZONE 'Asia/Kathmandu','YYYY-MM-DD')":"e.date_bs";
-    const eligible=`SELECT e.*,${displayDate} AS display_date FROM calendar_events e JOIN user_accounts u ON u.id=$1
+    const eligibleSql=(display:string,joined:string,filter:string)=>`SELECT e.*,${display} AS display_date FROM calendar_events e JOIN user_accounts u ON u.id=$1
       CROSS JOIN (SELECT $2::text AS period_start,$3::text AS period_end,$4::int AS period_year,$5::int AS period_month) bounds
-      WHERE ${recurrenceVisibility()} AND ${eventListVisibility('e','u','$1::uuid')} AND (${dateFilter})`;
+      ${joined}WHERE ${recurrenceVisibility()} AND ${eventListVisibility('e','u','$1::uuid')} AND (${filter})`;
+    const several=eventDaysEnabled();
+    // An event with several days is marked on each of the reader's days, and listed once, at the first in this period.
+    const dayFilter=period.source==='AD'?'d.date_ad>=bounds.period_start::date AND d.date_ad<bounds.period_end::date':
+      period.view==='DAY'?'d.date_bs=bounds.period_start':'left(d.date_bs,7)=bounds.period_start';
+    const eligible=several?`${eligibleSql(displayDate,'',dateFilter)} UNION ALL ${eligibleSql(period.source==='AD'?"to_char(d.date_ad,'YYYY-MM-DD')":'d.date_bs',
+      `JOIN event_days d ON d.event_id=e.id AND d.cancelled_at IS NULL AND ${dayVisibleSql('d','e','u')} `,`e.has_days AND ${dayFilter}`)}`
+      :eligibleSql(displayDate,'',dateFilter);
+    const counted=several?'count(DISTINCT id)':'count(*)';
+    const listed=several?'one_each AS (SELECT DISTINCT ON (id) * FROM eligible ORDER BY id,display_date)':null;
     const params=[actor.id,period.source==='AD'?period.start:period.view==='DAY'?period.date:period.prefix,period.end,period.year,period.month];
     // A dot promises something to go to; a cancelled event stays in the list, marked, but is not counted.
-    const [countResult,rowResult,[,,reach]]=await Promise.all([this.db.query(`WITH eligible AS (${eligible}) SELECT display_date,count(*) FILTER (WHERE lifecycle_state<>'CANCELLED')::int AS count FROM eligible GROUP BY display_date`,params),
-      this.db.query(`WITH eligible AS (${eligible}) SELECT * FROM eligible
+    const [countResult,rowResult,[,,reach]]=await Promise.all([this.db.query(`WITH eligible AS (${eligible}) SELECT display_date,${counted} FILTER (WHERE lifecycle_state<>'CANCELLED')::int AS count FROM eligible GROUP BY display_date`,params),
+      this.db.query(`WITH eligible AS (${eligible})${listed?`,${listed}`:''} SELECT * FROM ${listed?'one_each':'eligible'}
       WHERE ($6::text IS NULL OR ($6='UNDATED' AND display_date IS NULL AND browse_sequence<$7::bigint)
         OR ($6<>'UNDATED' AND (display_date>$6 OR (display_date=$6 AND browse_sequence<$7::bigint) OR display_date IS NULL)))
       ORDER BY display_date ASC NULLS LAST,browse_sequence DESC LIMIT 51`,[...params,cursor.date,cursor.sequence]),preparation]);
@@ -1004,16 +1076,20 @@ export class CalendarService {
   }
   private async pageDetails(
     rows:ReadonlyArray<{id:string;host_user_id:string;lifecycle_state:string;recurrence_rule_id:string|null}>,
-    actor:AuthenticatedUser,reach:{relativesGenerations:number;lineGenerations:number|null},withInviters=false,viewerTz?:string,
+    actor:AuthenticatedUser,reach:{relativesGenerations:number;lineGenerations:number|null},withInviters=false,viewerTz?:string,full=false,
   ):Promise<CalendarEventDetailDto[]>{
     if(!rows.length)return [];
     const page=await loadCalendarPage(this.db,rows.map(e=>e.id),actor,this.audiences,reach,Boolean(this.circles));
     const proxyContext=await loadProxyTargetsForEvents({executor:this.db,events:rows,userId:actor.id,
       privacy:this.privacy,preloaded:page.proxy});
+    // One statement more for the whole page, and only where an event on it has several days.
+    const several=eventDaysEnabled()?rows.filter(e=>(e as {has_days?:boolean}).has_days).map(e=>e.id):[];
+    const readerDays=several.length?await loadReaderDays(this.db,several,actor.id,
+      [...new Set(several.flatMap(id=>proxyContext.answerForByEvent.get(id)?.items.map(i=>i.personId)??[]))]):new Map<string,ReaderEventDays>();
     return Promise.all(rows.map(async e=>{
       const data=page.details.get(e.id);
       if(!data)throw new Error('Calendar page projection missing event');
-      const detail=withDeviceLocal(await this.detail(e,actor.id,undefined,proxyContext,data),viewerTz);
+      const detail=withDeviceLocal(await this.detail(e,actor.id,undefined,proxyContext,data,full,readerDays),viewerTz);
       const invitedBy=withInviters?page.invitedBy.get(e.host_user_id):undefined;
       return invitedBy?{...detail,invitedBy}:detail;
     }));
@@ -1062,12 +1138,13 @@ export class CalendarService {
       CROSS JOIN (SELECT ${familyReachColumnsSql()}) reach WHERE e.id=$1 AND ${eventViewableOrSuperAdmin()}`,[eventId,actor.id])).rows[0];
     if(!found)throw new NotFoundException('Calendar event not found');
     const {family_reach:reach,...e}=found;
-    return (await this.pageDetails([e as Parameters<CalendarService['pageDetails']>[0][number]],actor,familyReachOf(reach),withInviter))[0];
+    return (await this.pageDetails([e as Parameters<CalendarService['pageDetails']>[0][number]],actor,familyReachOf(reach),withInviter,undefined,true))[0];
   }
   private async canViewEvent(e:any,actor:AuthenticatedUser,client?:any){
     return !!(await this.db.query(`SELECT 1 FROM calendar_events e JOIN user_accounts u ON u.id=$2 WHERE e.id=$1 AND ${eventViewableOrSuperAdmin()}`,[e.id,actor.id],client)).rows.length;
   }
-  async rsvpEvent(id:string,userId:string,dto:CalendarEventRsvpDto):Promise<{success:boolean;myRsvp:string}>{
+  /** `perDay`: one of the days routes. The old route answers every day of an event that has several. */
+  async rsvpEvent(id:string,userId:string,dto:CalendarEventRsvpDto,perDay?:{dayId:string|null;answered?:{dayIds:string[];total:EventDayResponse}}):Promise<{success:boolean;myRsvp:string}>{
     allowedFields(dto,['response','note','onBehalfOfPersonId','seenVersion','partySize']);
     if(dto.seenVersion!==undefined&&!Number.isInteger(dto.seenVersion))throw new BadRequestException('Invalid event version');
     if(!['GOING','MAYBE','DECLINED'].includes(dto.response))throw new BadRequestException('Invalid RSVP');
@@ -1090,13 +1167,53 @@ export class CalendarService {
       if(e.lifecycle_state==='CANCELLED')throw new ConflictException({errorCode:'EVENT_CANCELLED',message:'Event is cancelled'});
       if(e.starts_at&&nepalDay(new Date(e.starts_at))<nepalDay(new Date()))throw new ConflictException({errorCode:'EVENT_OVER',message:'Event is over'});
       // The app says which edit the person was looking at; a reply to an old time or venue is not kept.
-      if(dto.seenVersion!==undefined&&dto.seenVersion!==e.version)throw new ConflictException({errorCode:'EVENT_CHANGED',message:'Event changed; look again before replying'});
+      if(!perDay&&dto.seenVersion!==undefined&&dto.seenVersion!==e.version)throw new ConflictException({errorCode:'EVENT_CHANGED',message:'Event changed; look again before replying'});
       if(dto.response==='GOING'&&typeof dto.partySize==='number'&&!e.ask_party_size)
         throw new BadRequestException('This event does not ask for a head count');
       // Changing away from Going always clears party_size; omitted on Going preserves the previous count for older apps.
       const keepExistingParty=dto.response==='GOING'&&dto.partySize===undefined;
       const nextPartySize=dto.response==='GOING'?(dto.partySize??null):null;
       const actor={id:actorRow.id,person_id:actorRow.person_id};
+      const several=Boolean(e.has_days)&&eventDaysEnabled();
+      if(perDay&&!several)throw dayNotFound();
+      if(several){
+        let target:{id:string;rsvp_status:string}|undefined;
+        if(onBehalf){
+          await this.assertProxyAllowed(e,actor,onBehalf,client);
+          target=(await client.query(
+            `SELECT i.id,i.rsvp_status FROM event_invitations i LEFT JOIN user_accounts iu ON iu.id=i.invited_user_id
+             WHERE i.event_id=$1 AND i.revoked_at IS NULL AND (i.invited_person_id=$2 OR ${accountPersonSql('iu')}=$2)
+             ORDER BY (i.invited_person_id=$2) DESC,i.updated_at DESC LIMIT 1`,[e.id,onBehalf])).rows[0];
+          if(!target)throw new ForbiddenException({errorCode:ErrorCode.FORBIDDEN,message:'Person is not invited to this event'});
+          if((await client.query(`SELECT p.id FROM persons p WHERE p.id=$1 AND ${activeAccountExistsSql('p')} LIMIT 1`,[onBehalf])).rows.length)
+            throw new ConflictException('This person uses the app and answers for themselves');
+        }else{
+          target=(await client.query(`SELECT id,rsvp_status FROM event_invitations WHERE event_id=$1 AND revoked_at IS NULL
+            AND (invited_person_id=$2 OR invited_user_id=$3) ORDER BY (invited_person_id=$2) DESC,updated_at DESC LIMIT 1`,[e.id,actor.person_id,userId])).rows[0];
+          lateClaimerSyncNeeded=!target;
+          if(target)await client.query(`UPDATE event_invitations SET invited_person_id=COALESCE(invited_person_id,$2),
+              invited_user_id=COALESCE(invited_user_id,$3) WHERE id=$1`,[target.id,actor.person_id,userId]);
+          else target=(await client.query(`INSERT INTO event_invitations(event_id,invited_person_id,invited_user_id,rsvp_status)
+              VALUES($1,$2,$3,'INVITED') ON CONFLICT(event_id,invited_user_id) DO UPDATE SET revoked_at=NULL,
+              invited_person_id=COALESCE(event_invitations.invited_person_id,$2) RETURNING id,rsvp_status`,[e.id,actor.person_id,userId])).rows[0];
+        }
+        const answered=await answerDays(client,e.id,userId,{response:dto.response,dayId:perDay?.dayId??null,seenVersion:dto.seenVersion,
+          partySize:dto.partySize,invitationId:target!.id,forPersonId:onBehalf});
+        if(perDay)perDay.answered=answered;
+        else await client.query('UPDATE event_invitations SET notes=$2 WHERE id=$1',[target!.id,dto.note??null]);
+        await this.recordRsvpHistory(e.id,client,onBehalf??actor.person_id??null,onBehalf?null:userId,dto.response,dto.note??null,onBehalf?userId:null);
+        if(!onBehalf){
+          await markRemindedToday(client,e.id,new Date(),[userId]);
+          // No answer yet on the rest is not "not coming": the chat is left only by somebody who is coming to nothing.
+          if(answered.total!=='INVITED')await followEventReply(client,e.id,userId,target!.rsvp_status,answered.total,this.privacy);
+        }
+        if(answered.changed){
+          await this.delivery.recordRsvpChange(e,userId,target!.rsvp_status,dto.response,client);
+          if(onBehalf)await this.delivery.recordProxyRsvp(e,userId,onBehalf,target!.rsvp_status,dto.response,client);
+        }
+        rsvpMeta={via:onBehalf?'proxy':'self',first_or_change:['GOING','MAYBE','DECLINED'].includes(target!.rsvp_status)?'change':'first'};
+        return {success:true,myRsvp:dto.response};
+      }
       if(onBehalf){
         await this.assertProxyAllowed(e,actor,onBehalf,client);
         const target=(await client.query(
@@ -1186,6 +1303,81 @@ export class CalendarService {
     }
     return result;
   }
+  /** DAYS-116: one day, or with `dayId` null every day of the reader that is not past. */
+  async answerEventDays(id:string,userId:string,dto:EventDayRsvpDto,dayId:string|null):Promise<EventDaysRsvpResultDto>{
+    assertEventDaysEnabled();
+    allowedFields(dto,['response','partySize','onBehalfOfPersonId','seenVersion']);
+    const perDay:{dayId:string|null;answered?:{dayIds:string[];total:EventDayResponse}}={dayId:dayId===null?null:uuid(dayId,'day').toLowerCase()};
+    await this.rsvpEvent(id,userId,dto,perDay);
+    const answered=perDay.answered!;
+    // For a relative only the answered days are spoken of: their other days may be none of the caller's.
+    return {success:true,myRsvp:dto.onBehalfOfPersonId===undefined?answered.total:dto.response,
+      days:answered.dayIds.map(day=>({dayId:day,response:dto.response}))};
+  }
+  async getEventDays(id:string,actor:AuthenticatedUser):Promise<EventDaysDto>{
+    assertEventDaysEnabled();
+    const event=await this.getEvent(id,actor);
+    return this.daysOf(event.id,Boolean(event.canManage),actor.id,(event.answerFor??[]).map(a=>a.personId));
+  }
+  private async daysOf(eventId:string,canManage:boolean,userId:string,relatives:string[],client?:PoolClient):Promise<EventDaysDto>{
+    const found=(await loadReaderDays(this.exec(client),[eventId],userId,relatives)).get(eventId);
+    return {eventId,canManage,...(canManage?{scheduleVersion:found?.scheduleVersion??0}:{}),days:found?.days??[]};
+  }
+  /** The whole list at once; at most one notice, to the guests of the days that changed. */
+  async saveEventDays(id:string,actor:AuthenticatedUser,input:unknown):Promise<EventDaysDto>{
+    assertEventDaysEnabled();
+    allowedFields(input,['scheduleVersion','days','manner']);
+    const body=input as {scheduleVersion?:unknown;days?:unknown;manner?:unknown};
+    celebrationOnly(body.manner);
+    if(!Number.isInteger(body.scheduleVersion))throw new BadRequestException({errorCode:EVENT_DAYS_ERROR_CODES.INVALID,message:'scheduleVersion required'});
+    return this.db.transaction(async client=>{
+      await lockContentActor(client);
+      const e=await this.locked(id,actor,client);
+      if(e.recurrence_rule_id)throw new ConflictException('Annual occurrences cannot be edited or shared; withdraw the recurring rule');
+      if(body.scheduleVersion!==e.days_version)throw new ConflictException({errorCode:EVENT_DAYS_ERROR_CODES.LIST_CHANGED,message:'The days were changed meanwhile; load them again'});
+      const saved=await writeDays(client,e,parseDays(body.days,await this.bsConverter(client)),actor.id);
+      const told=saved.told.filter(userId=>userId!==actor.id);
+      if(told.length){
+        await this.delivery.recordNotice(e,'CALENDAR_EVENT_UPDATED',actor.id,client,told,{days:true},true);
+        await markRemindedToday(client,e.id,new Date(),told);
+      }
+      return this.daysOf(e.id,true,actor.id,[],client);
+    });
+  }
+  /** The organizer's guest list, once for each day, with the names exactly as the guest list shows them. */
+  async getEventDaysRoster(id:string,actor:AuthenticatedUser):Promise<EventDaysRosterDto>{
+    assertEventDaysEnabled();
+    const roster=await this.getEventRoster(id,actor);
+    const rows=(await this.db.query<{day_id:string;ask:boolean;person_id:string|null;user_id:string|null;response:string|null;party_size:number|null;proxy_by:string|null;responded_at:Date|null;old_time:boolean|null}>(
+      `SELECT d.id AS day_id,e.ask_party_size AS ask,COALESCE(i.invited_person_id,${accountPersonSql('iu')}) AS person_id,i.invited_user_id AS user_id,
+          a.response,a.party_size,a.proxy_by,a.responded_at,a.responded_at<d.moved_at AS old_time
+        FROM calendar_events e JOIN event_days d ON d.event_id=e.id AND d.cancelled_at IS NULL
+        LEFT JOIN event_invitations i ON i.event_id=e.id AND i.revoked_at IS NULL
+          AND (d.everybody OR EXISTS(SELECT 1 FROM event_day_guests g WHERE g.day_id=d.id AND g.invitation_id=i.id))
+        LEFT JOIN user_accounts iu ON iu.id=i.invited_user_id
+        LEFT JOIN event_day_answers a ON a.day_id=d.id AND a.invitation_id=i.id
+        WHERE e.id=$1 ORDER BY d.position,d.id`,[roster.eventId])).rows;
+    const dayIds=[...new Set(rows.map(r=>r.day_id))];
+    const askPartySize=Boolean(rows[0]?.ask);
+    return {eventId:roster.eventId,askPartySize,days:dayIds.map(dayId=>{
+      const guests=rows.filter(r=>r.day_id===dayId);
+      const people=roster.people.flatMap(person=>{
+        const row=guests.find(r=>(person.personId&&r.person_id===person.personId)||(person.userId&&r.user_id===person.userId));
+        if(!row)return [];
+        const{marker:_marker,answeredByLabel:_label,...rest}=person;
+        return [{...rest,response:row.response??'INVITED',proxyBy:row.proxy_by,
+          proxyByName:row.proxy_by?(row.proxy_by===person.proxyBy?person.proxyByName:'Member'):null,
+          ...(row.proxy_by===person.proxyBy?{}:{proxyByNameNepali:null,proxyByNameEnglish:null}),
+          answeredByMe:row.proxy_by===actor.id,respondedAt:row.responded_at,partySize:row.party_size,answeredForOldTime:Boolean(row.old_time)}];
+      });
+      const built=buildCalendarEventRoster(roster.eventId,people,{askPartySize});
+      return {dayId,counts:built.counts,people:built.people};
+    })};
+  }
+  /** Who may keep a list for the family: whoever may make a family event. */
+  async assertMayMakeFamilyEvents(userId:string,client:PoolClient){
+    await this.authorizeScope(userId,{audienceScope:EventAudienceScope.INVITED_ONLY},client);
+  }
   private async assertProxyAllowed(e:any,actor:any,inviteePersonId:string,client:any){
     const outcome=await checkProxyAllowed(client,{
       eventHostUserId:e.host_user_id,
@@ -1223,7 +1415,8 @@ export class CalendarService {
     ON CONFLICT DO NOTHING`,[e.id,recipientUserId,e.version]);
   }
 
-  private async detail(e:any,userId:string,client?:any,existingProxyContext?:LoadedEventProxyContext,data?:CalendarDetailData):Promise<CalendarEventDetailDto>{
+  private exec(client?:PoolClient):SqlQueryExecutor{return {query:<R extends QueryResultRow>(text:string,params?:unknown[])=>this.db.query<R>(text,params,client)};}
+  private async detail(e:any,userId:string,client?:any,existingProxyContext?:LoadedEventProxyContext,data?:CalendarDetailData,full=true,readerDays?:Map<string,ReaderEventDays>):Promise<CalendarEventDetailDto>{
     const invitation=data?data.invitation:(await this.db.query(
       invitationSql('$1','$2'),[e.id,userId],client)).rows[0];
     const proxyContext=existingProxyContext??await loadProxyTargetsForEvents({
@@ -1265,7 +1458,7 @@ export class CalendarService {
         [...new Set(rsvpProxies.flatMap(r=>r.byPersonId?[r.byPersonId as string]:[]))],client??this.db);
       for(const r of rsvpProxies){if(r.proxyBy!==userId&&!(r.byPersonId&&shown.has(r.byPersonId)))r.proxyByName='Member';delete r.byPersonId;}
     }
-    return {...(requestPlace() ? {familyId:e.family_id} : {}),recurrenceRuleId:e.recurrence_rule_id??null,recurrenceYear:e.recurrence_year??null,audienceSelection:selection,id:e.id,createdByUserId:e.host_user_id,title:e.title,description:e.description??undefined,eventType:e.event_type,
+    const dto:CalendarEventDetailDto={...(requestPlace() ? {familyId:e.family_id} : {}),recurrenceRuleId:e.recurrence_rule_id??null,recurrenceYear:e.recurrence_year??null,audienceSelection:selection,id:e.id,createdByUserId:e.host_user_id,title:e.title,description:e.description??undefined,eventType:e.event_type,
       audienceScope:e.audience_scope,branchId:e.branch_id,location:e.location,isAllDay:!e.starts_at||e.provenance?.source==='SOLAR_BS',solarDate:e.date_bs,
       tithiYearBs:e.tithi_year_bs,tithiMonthBs:e.tithi_month_bs,tithiPaksha:e.tithi_paksha,tithiNumber:e.tithi_number,
       startsAt:e.starts_at?new Date(e.starts_at).toISOString():null,reminderOffsets:e.reminder_offsets,version:e.version,lifecycleState:e.lifecycle_state,
@@ -1279,8 +1472,17 @@ export class CalendarService {
       askPartySize:Boolean(e.ask_party_size),
       ...(e.ask_party_size||invitation?.party_size!=null?{myPartySize:invitation?.rsvp_status==='GOING'?(invitation?.party_size??null):null}:{}),
       rsvpCounts:counts,myRsvp:invitation?.rsvp_status,createdAt:e.created_at,updatedAt:e.updated_at};
+    if(!e.has_days||!eventDaysEnabled())return dto;
+    const found=(readerDays??await loadReaderDays(this.exec(client),[e.id],userId,(proxySummary?.items??[]).map(i=>i.personId))).get(e.id);
+    return withDays(dto,found,full);
   }
 }
+
+/** The month filter of a list, for an event with several days: any day of the reader in that month. */
+const daysInMonthSql=(year:string,month:string,from:string,to:string)=>`(e.has_days AND EXISTS(SELECT 1 FROM event_days d
+  WHERE d.event_id=e.id AND d.cancelled_at IS NULL AND ${dayVisibleSql('d','e','u')}
+    AND (d.date_bs IS NOT NULL AND (${year}::int IS NULL OR left(d.date_bs,4)=${year}::text) AND (${month}::int IS NULL OR substring(d.date_bs,6,2)=LPAD(${month}::text,2,'0'))
+      OR d.date_bs IS NULL AND (d.date_ad::timestamp AT TIME ZONE 'Asia/Kathmandu')>=${from}::timestamptz AND (d.date_ad::timestamp AT TIME ZONE 'Asia/Kathmandu')<${to}::timestamptz)))`;
 
 /** The calendar day in Nepal, for comparing whole days. */
 const nepalDay=(instant:Date)=>new Date(instant.getTime()+(5*60+45)*60_000).toISOString().slice(0,10);

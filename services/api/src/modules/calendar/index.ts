@@ -16,5 +16,8 @@ export { remembrancePerson } from './shraddha-eligibility';
 export { withinAudience } from './shraddha-policy';
 export { ELIGIBLE_PERSON_SQL as birthdayEligiblePersonSql, PERSON_COLUMNS as birthdayPersonColumnsSql } from './birthday.service';
 export type { PersonRow as BirthdayPersonRow } from './birthday.service';
+export { loadReaderDays, withDays } from './event-days';
+export type { ReaderEventDays } from './event-days';
+export { dayGuestSql, dayOrganizerSql, dayVisibleSql, eventHasDayForSql } from './calendar-eligibility';
 export { heldForReader, heldNotices, isPersonNotice, personInFamiliesSql, personNoticeFactsSql, personNoticeReaders } from './person-notices';
 export type { PersonNoticeFact } from './person-notices';

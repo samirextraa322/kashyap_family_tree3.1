@@ -231,6 +231,12 @@ export async function moveRecordsForMerge(
         responded_at = d.responded_at, proxy_by = d.proxy_by, updated_at = NOW()
       FROM event_invitations d WHERE k.id = $2 AND d.id = $1 AND k.rsvp_status = 'INVITED' AND d.rsvp_status <> 'INVITED'`,
     [pair.drop_id, pair.keep_id]);
+    // The days they were chosen for, and answered, go with the invitation that stays.
+    await run(`INSERT INTO event_day_guests(day_id, invitation_id) SELECT day_id, $2::uuid FROM event_day_guests WHERE invitation_id = $1
+      ON CONFLICT DO NOTHING`, [pair.drop_id, pair.keep_id]);
+    await run(`INSERT INTO event_day_answers(day_id, invitation_id, response, party_size, proxy_by, responded_at)
+      SELECT day_id, $2::uuid, response, party_size, proxy_by, responded_at FROM event_day_answers WHERE invitation_id = $1
+      ON CONFLICT DO NOTHING`, [pair.drop_id, pair.keep_id]);
     await run('UPDATE event_invitations SET revoked_at = NOW(), invited_user_id = NULL, updated_at = NOW() WHERE id = $1', [pair.drop_id]);
     if (pair.user_id) {
       await run(`UPDATE event_invitations k SET invited_user_id = $2 WHERE k.id = $1 AND k.invited_user_id IS NULL

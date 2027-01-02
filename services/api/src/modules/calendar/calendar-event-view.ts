@@ -46,7 +46,9 @@ export async function eventChanges(
     `SELECT version,snapshot->>'starts_at' AS starts_at,snapshot->>'location' AS location,
         snapshot->>'audience_scope' AS scope,
         COALESCE(snapshot->'invitedUserIds' ? $3::text,FALSE) AS invited
-       FROM calendar_event_revisions WHERE event_id=$1 AND version<=$2 ORDER BY version`,
+       FROM calendar_event_revisions WHERE event_id=$1 AND version<=$2
+         -- An event with several days has no date or place of its own, so nothing "changed" there to tell of.
+         AND NOT EXISTS(SELECT 1 FROM calendar_events several WHERE several.id=$1 AND several.has_days) ORDER BY version`,
     [event.id, event.version, viewerId])).rows as Array<{
       version: number; starts_at: string | null; location: string | null; scope: string | null; invited: boolean;
     }>;
@@ -158,7 +160,7 @@ export function eventNoticeRowsSql(ids = '$1', viewer = '$2', updated = '$3'): s
           r.snapshot->>'audience_scope' AS scope,
           COALESCE(r.snapshot->'invitedUserIds' ? ${viewer}::text,FALSE) AS invited
         FROM calendar_event_revisions r WHERE r.event_id=e.id AND r.version<=e.version
-          AND e.id=ANY(${updated}::uuid[])
+          AND e.id=ANY(${updated}::uuid[]) AND NOT e.has_days
       ) revision),'[]'::json) AS revisions
     FROM calendar_events e WHERE e.id=ANY(${ids}::uuid[])`;
 }

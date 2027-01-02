@@ -9,6 +9,8 @@ import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.
 import { APP_CONFIG, AppConfig } from '../../platform/config/app-config';
 import { eventVisibility, syncLateClaimerReminders } from './calendar-eligibility';
 import { CALENDAR_CLOCK, calendarPushResumeAt, nptDateString } from './calendar-notification-time';
+import { eventDaysEnabled } from '../../platform/config/event-days';
+import { dayReminderSql, unansweredDaySql } from './calendar-eligibility';
 import { runsBackgroundJobs } from '../../platform/runtime/process-role';
 
 interface NoticeEvent {id:string;host_user_id:string;version:number;lifecycle_state:string}
@@ -41,7 +43,7 @@ export class CalendarDeliveryService implements OnModuleInit, OnModuleDestroy {
   onModuleInit(){
     if(process.env.NODE_ENV!=='test'&&runsBackgroundJobs())this.timer=trackedInterval(async()=>{
       if(this.busy)return;this.busy=true;
-      try{await this.emitDueReminders();await this.emitDueEventDayReminders();await this.emitDueRsvpNotices();}catch{this.logger.error('Calendar reminder transaction failed; pending reminders will retry');}
+      try{await this.emitDueReminders();await this.emitDueEventDayReminders();await this.emitDueProgramReminders();await this.emitDueRsvpNotices();}catch{this.logger.error('Calendar reminder transaction failed; pending reminders will retry');}
       finally{this.busy=false;}
     },15000);
   }
@@ -84,9 +86,12 @@ export class CalendarDeliveryService implements OnModuleInit, OnModuleDestroy {
       WHERE e.id=$1 AND np.family_events_enabled IS NOT FALSE AND ${eventVisibility('e','u',undefined,'$1::uuid')}
         AND EXISTS(SELECT 1 FROM event_invitations i WHERE i.event_id=e.id AND i.revoked_at IS NULL
           AND (i.invited_user_id=u.id OR i.invited_person_id=${accountPersonSql('u')}))
-        AND NOT EXISTS(SELECT 1 FROM event_invitations i WHERE i.event_id=e.id AND i.revoked_at IS NULL
-          AND (i.invited_user_id=u.id OR i.invited_person_id=${accountPersonSql('u')}) AND i.rsvp_status<>'INVITED')
-        AND ${notBlockedSql('u.id','e.host_user_id')}`,[event.id])).rows.map(r=>r.id);
+        AND ${(event as {has_days?:boolean}).has_days
+          // With several days: anybody who has not answered one that is still to come.
+          ?unansweredDaySql('e','u','$2::date')
+          :`NOT EXISTS(SELECT 1 FROM event_invitations i WHERE i.event_id=e.id AND i.revoked_at IS NULL
+          AND (i.invited_user_id=u.id OR i.invited_person_id=${accountPersonSql('u')}) AND i.rsvp_status<>'INVITED')`}
+        AND ${notBlockedSql('u.id','e.host_user_id')}`,(event as {has_days?:boolean}).has_days?[event.id,localDate]:[event.id])).rows.map(r=>r.id);
     // Nothing to send does not use up the day.
     if(ids.length)await this.recordNotice(event,'CALENDAR_EVENT_RSVP_REMINDER',event.host_user_id,client,ids,{localDate});
     return ids.length;
@@ -350,6 +355,43 @@ export class CalendarDeliveryService implements OnModuleInit, OnModuleDestroy {
         ORDER BY e.id LIMIT 20 FOR UPDATE OF e SKIP LOCKED`,[ref])).rows;
       let emitted=0;
       for(const event of events)emitted+=await this.emitEventDayForEvent(event,client,undefined,now);
+      return emitted;
+    });
+  }
+
+  /**
+   * DAYS-116: from 08:00 Nepal time, one reminder for each person and event with a day today that they are coming to
+   * or have not answered, however many programs that is. Who is owed is read at this moment, so guests added later,
+   * moved days and new answers need no scheduled rows; the ledger only says who has been told today.
+   */
+  async emitDueProgramReminders(now?:Date):Promise<number>{
+    if(!eventDaysEnabled())return 0;
+    const scoped=await eachFamilyJob(this.db,()=>this.emitDueProgramReminders(now));if(scoped!==undefined)return scoped;
+    const at=now??(this.clock?this.clock():new Date());
+    if(new Date(at.getTime()+(5*60+45)*60_000).getUTCHours()<8)return 0;
+    const today=nptDateString(at);
+    const owed=`FROM calendar_events e
+      JOIN event_days d ON d.event_id=e.id AND d.date_ad=$1::date AND d.cancelled_at IS NULL
+        AND (d.start_time IS NULL OR (d.date_ad+d.start_time) AT TIME ZONE 'Asia/Kathmandu'>$2::timestamptz)
+      JOIN user_accounts u ON (u.id=e.host_user_id OR EXISTS(SELECT 1 FROM event_invitations i WHERE i.event_id=e.id
+        AND i.revoked_at IS NULL AND (i.invited_user_id=u.id OR i.invited_person_id=${accountPersonSql('u')})))
+      WHERE e.has_days AND e.lifecycle_state='ACTIVE' AND e.audience_stale_since IS NULL${selectedContentFamilySql('e.family_id')}
+        AND ${dayReminderSql('d','e','u')} AND ${eventVisibility()}
+        AND NOT EXISTS(SELECT 1 FROM event_day_program_reminders told WHERE told.event_id=e.id AND told.recipient_user_id=u.id AND told.local_date=$1::date)`;
+    return this.db.transaction(async client=>{
+      const events=(await client.query(`SELECT * FROM calendar_events WHERE id=ANY(ARRAY(SELECT DISTINCT e.id ${owed} ORDER BY e.id LIMIT 20))
+        ORDER BY id FOR UPDATE SKIP LOCKED`,[today,at.toISOString()])).rows;
+      let emitted=0;
+      for(const event of events){
+        const told=(await client.query<{recipient_user_id:string}>(`INSERT INTO event_day_program_reminders(event_id,recipient_user_id,local_date)
+          SELECT DISTINCT e.id,u.id,$1::date ${owed} AND e.id=$3 ON CONFLICT DO NOTHING RETURNING recipient_user_id`,
+          [today,at.toISOString(),event.id])).rows.map(r=>r.recipient_user_id);
+        if(!told.length)continue;
+        const outbox=await this.recordNotice(event,'CALENDAR_EVENT_DAY_REMINDER',event.host_user_id,client,told,{reminderKind:'EVENT_DAY',programDate:today});
+        await client.query('UPDATE event_day_program_reminders SET outbox_id=$3 WHERE event_id=$1 AND local_date=$2::date AND recipient_user_id=ANY($4::uuid[])',
+          [event.id,today,outbox,told]);
+        emitted+=told.length;
+      }
       return emitted;
     });
   }

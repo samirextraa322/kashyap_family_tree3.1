@@ -718,6 +718,8 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
       const edges=this.reminderEdgesEnabled;
       const eligible=await this.db.query(`SELECT nr.suppress_push,e.audience_stale_since,
         CASE
+          WHEN o.new_value->>'programDate' IS NOT NULL THEN
+            o.new_value->>'programDate'=to_char(COALESCE($3::timestamptz,clock_timestamp()) AT TIME ZONE 'Asia/Kathmandu','YYYY-MM-DD')
           WHEN dr.reminder_kind='EVENING_BEFORE' THEN
             e.starts_at>COALESCE($3::timestamptz,clock_timestamp())
             AND (COALESCE($3::timestamptz,clock_timestamp()) AT TIME ZONE 'Asia/Kathmandu')::date>=(dr.due_at AT TIME ZONE 'Asia/Kathmandu')::date

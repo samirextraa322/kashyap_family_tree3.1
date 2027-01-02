@@ -162,6 +162,8 @@ export class PushBatchService {
       LEFT JOIN notification_preferences p ON p.user_id=d.recipient_user_id
       LEFT JOIN LATERAL (SELECT TRUE AS ok,(e.audience_stale_since IS NOT NULL) AS audience_stale,
           CASE
+            WHEN o.new_value->>'programDate' IS NOT NULL THEN
+              o.new_value->>'programDate'=to_char(COALESCE($2::timestamptz,clock_timestamp()) AT TIME ZONE 'Asia/Kathmandu','YYYY-MM-DD')
             WHEN dr.reminder_kind='EVENING_BEFORE' THEN
               e.starts_at>COALESCE($2::timestamptz,clock_timestamp())
               AND (COALESCE($2::timestamptz,clock_timestamp()) AT TIME ZONE 'Asia/Kathmandu')::date>=(dr.due_at AT TIME ZONE 'Asia/Kathmandu')::date

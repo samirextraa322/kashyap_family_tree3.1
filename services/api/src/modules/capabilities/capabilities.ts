@@ -9,6 +9,7 @@ import { communityReactionConfig, CommunityReactionType } from '../../platform/c
 import { qrJoinEnabled } from '../../platform/config/qr-join';
 import { relativeInvitesEnabled } from '../../platform/config/relative-invites';
 import { familiesStartEnabled } from '../../platform/config/families-start';
+import { eventDaysEnabled } from '../../platform/config/event-days';
 import { familiesConnectEnabled } from '../../platform/config/families-connect';
 import { familyBranchesEnabled } from '../../platform/config/family-branches';
 import { familyDistantJoinEnabled } from '../../platform/config/family-distant-join';
@@ -44,6 +45,8 @@ export interface Capabilities {
   familyDistantJoin: boolean;
   /** CODE-50: join with a family code + half-approved stage. */
   familyCodeJoin: boolean;
+  /** DAYS-116: one event can hold a list of days or programs. */
+  eventDays: boolean;
   /** Signing in needs an invite, so the app offers members the "allow by email" page. */
   accessInvitesEnforced: boolean;
   bsConversionApproved: boolean;
@@ -95,6 +98,7 @@ export function capabilities(
     familyBranches: familyBranchesEnabled(env),
     familyDistantJoin: familyDistantJoinEnabled(env),
     familyCodeJoin: familyCodeJoinEnabled(env),
+    eventDays: eventDaysEnabled(env),
     accessInvitesEnforced: envOn('AUTH_ACCESS_INVITES_ENFORCED', env),
     bsConversionApproved,
     communityReactionType: communityReactionConfig(env).type,

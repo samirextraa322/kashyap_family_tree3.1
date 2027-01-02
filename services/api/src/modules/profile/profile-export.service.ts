@@ -1,3 +1,4 @@
+import { dayGuestSql, eventHasDayForSql } from '../calendar';
 import { familySqlScopeEnabled } from '../../common/family/request-place';
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
@@ -43,6 +44,9 @@ export interface AccountDataExport {
   familyCodeJoinRequests: Row[];
   aloneDecisions: Row[];
   reports: Row[];
+  /** DAYS-116: the member's answers to the days of events, and the lists they saved for their family. */
+  eventDayAnswers?: Row[];
+  eventTemplates?: Row[];
   notificationPreferences: Row | null;
   truncated: string[];
   notes: string[];
@@ -129,9 +133,22 @@ export class ProfileExportService {
               CASE WHEN e.host_user_id = ANY($3::uuid[]) THEN NULL ELSE e.title END AS "eventTitle",
               CASE WHEN e.host_user_id = ANY($3::uuid[]) THEN NULL ELSE e.starts_at END AS "eventStartsAt",
               i.rsvp_status AS "rsvpStatus", i.notes, i.updated_at AS "updatedAt"
-         FROM event_invitations i JOIN calendar_events e ON e.id = i.event_id
+         FROM event_invitations i JOIN calendar_events e ON e.id = i.event_id JOIN user_accounts u ON u.id = i.invited_user_id
         WHERE i.invited_user_id = $1 AND i.revoked_at IS NULL
+          -- Invited to none of an event's days is not yet told of it.
+          AND ${eventHasDayForSql('e', 'u')}
         ORDER BY i.updated_at LIMIT $2`, [userId, cap + 1, behind])).rows;
+
+    // Days they are a guest of, by name, with their own answer; no other day of the event is spoken of.
+    const eventDayAnswers = (await this.db.query(
+      `SELECT d.event_id AS "eventId", d.name_nepali AS "nameNepali", d.name_english AS "nameEnglish",
+              d.date_ad::text AS date, d.date_bs AS "solarDate", a.response, a.party_size AS "partySize", a.responded_at AS "respondedAt"
+         FROM event_invitations i JOIN calendar_events e ON e.id = i.event_id JOIN user_accounts u ON u.id = i.invited_user_id
+         JOIN event_days d ON d.event_id = e.id AND d.cancelled_at IS NULL AND ${dayGuestSql('d', 'u')}
+         LEFT JOIN event_day_answers a ON a.day_id = d.id AND a.invitation_id = i.id
+        WHERE i.invited_user_id = $1 AND i.revoked_at IS NULL AND NOT e.host_user_id = ANY($3::uuid[])
+        ORDER BY d.event_id, d.position LIMIT $2`, [userId, cap + 1, behind])).rows;
+    const eventTemplates = (await this.db.query(this.templatesSql(), [userId, cap + 1])).rows;
 
     const messages = (await this.db.query(
       `SELECT id, conversation_id AS "conversationId", message_text AS "text", event_id AS "eventId",
@@ -216,6 +233,8 @@ export class ProfileExportService {
       aloneDecisions: capped('aloneDecisions', aloneDecisions),
       notificationPreferences,
       reports,
+      ...(eventDayAnswers.length ? { eventDayAnswers: capped('eventDayAnswers', eventDayAnswers) } : {}),
+      ...(eventTemplates.length ? { eventTemplates: capped('eventTemplates', eventTemplates) } : {}),
       truncated,
       notes: [
         'Contains only data about you or written by you. Other members\' details are not included.',
@@ -313,13 +332,22 @@ export class ProfileExportService {
     const notificationPreferences=(await tx.query(`SELECT push_enabled AS "pushEnabled",sms_enabled AS "smsEnabled"
       FROM notification_preferences WHERE user_id=$1`,[userId])).rows[0]??null;
     const reports=await rows('reports',this.reportsSql(),[userId,DATA_EXPORT_SECTION_CAP+1]);
+    // The member's own answers only: the names and dates of days belong to the host and are left out.
+    const eventDayAnswers=await rows('eventDayAnswers',`SELECT d.event_id AS "eventId",d.id AS "dayId",a.response,a.party_size AS "partySize",a.responded_at AS "respondedAt"
+      FROM event_invitations i JOIN event_day_answers a ON a.invitation_id=i.id JOIN event_days d ON d.id=a.day_id
+      WHERE i.invited_user_id=$1 ORDER BY d.event_id,d.position LIMIT $2`,[userId,DATA_EXPORT_SECTION_CAP+1]);
+    const eventTemplates=await rows('eventTemplates',this.templatesSql(),[userId,DATA_EXPORT_SECTION_CAP+1]);
     const result:AccountDataExport={format:'kashyap-account-export',version:2,generatedAt:now.toISOString(),account,families,
-      person:null,personNames:[],claims:[],rsvps:[],messages,communityPosts:[],communityComments:[],familyTexts:[],mediaUploads,
+      person:null,personNames:[],claims:[],rsvps:[],messages,...(eventDayAnswers.length?{eventDayAnswers}:{}),...(eventTemplates.length?{eventTemplates}:{}),communityPosts:[],communityComments:[],familyTexts:[],mediaUploads,
       unplacedMemberships:[],relationPathDrafts:[],distantJoins:[],familyCodeJoinRequests:[],aloneDecisions:[],notificationPreferences,reports,truncated,
       notes:['Family records are grouped by source. Only your own records and writing are included; event details and other people are omitted.']};
     await this.auditOutboxRepo.recordAuditIntent({action:DATA_EXPORT_AUDIT_ACTION,entityType:'USER_ACCOUNT',entityId:userId,
       actorId:userId,actorRole:'MEMBER',newValue:{familyCount:families.length,truncated}},tx);
     return result;
+  }
+
+  private templatesSql(): string {
+    return `SELECT id, name, days, created_at AS "createdAt" FROM event_day_templates WHERE saved_by=$1 ORDER BY created_at, id LIMIT $2`;
   }
 
   // Account-scoped even after family access ends. No target identity or moderator text.

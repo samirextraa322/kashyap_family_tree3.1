@@ -109,6 +109,9 @@ export class AccountDeletionService implements OnModuleInit, OnModuleDestroy {
       await client.query("UPDATE household_locations SET map_consent=false,approx_latitude=NULL,approx_longitude=NULL,status='WITHDRAWN',version=version+1,updated_at=now() WHERE owner_user_id=$1", [userId]);
       // A pair this member reported stays for the reviewers; who said it and their words do not.
       await client.query('UPDATE duplicate_candidates SET reported_by = NULL, report_note = NULL WHERE reported_by = $1', [userId]);
+      // A list saved for the family stays with the family, without who saved it.
+      await client.query('UPDATE event_day_templates SET saved_by = NULL WHERE saved_by = $1', [userId]);
+      await client.query('DELETE FROM event_day_program_reminders WHERE recipient_user_id = $1', [userId]);
       await client.query('DELETE FROM user_sessions WHERE user_id = $1', [userId]);
       await client.query('DELETE FROM push_token_registrations WHERE user_id = $1', [userId]);
       await client.query('DELETE FROM devices WHERE user_id = $1', [userId]);

@@ -16,11 +16,13 @@ import { DatabaseModule } from '../../database/database.module';
 import { CalendarService } from './calendar.service';
 import { CalendarDeliveryService } from './calendar-delivery.service';
 import { CalendarController } from './calendar.controller';
+import { EventDaysController, EventTemplatesController } from './event-days.controller';
+import { EventTemplatesService } from './event-templates.service';
 
 @Module({
   imports: [DatabaseModule, ApplicationSettingsModule, GenealogyModule, ProfileModule],
-  controllers: [CalendarController, CalendarRecurrenceController, LifeController, ShraddhaController],
-  providers: [CalendarRecurrenceService, CalendarService, CalendarDeliveryService, CalendarAudienceService, CalendarAudienceReresolveService, BirthdayService, EventPhotosService, ContentReportsService, ShraddhaService],
+  controllers: [EventDaysController, EventTemplatesController, CalendarController, CalendarRecurrenceController, LifeController, ShraddhaController],
+  providers: [EventTemplatesService, CalendarRecurrenceService, CalendarService, CalendarDeliveryService, CalendarAudienceService, CalendarAudienceReresolveService, BirthdayService, EventPhotosService, ContentReportsService, ShraddhaService],
   exports: [CalendarService],
 })
 export class CalendarModule {}

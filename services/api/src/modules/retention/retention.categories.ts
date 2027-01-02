@@ -103,6 +103,11 @@ export const RETENTION_CATEGORIES: readonly RetentionCategory[] = [
     set: `review_reason = NULL, review_candidate_ids = NULL, review_candidates = NULL, personal_data_redacted_at = $1::timestamptz`,
   },
   {
+    // Who was reminded of a day of an event on which morning: nothing once the day is long past.
+    key: 'event_day_reminder_ledger', table: 'event_day_program_reminders', pk: 'id',
+    where: `local_date < ($1::timestamptz - interval '1 year')::date`,
+  },
+  {
     key: 'closed_family_code_join_requests', table: 'family_code_join_requests', pk: 'id',
     where: `personal_data_redacted_at IS NULL AND status <> 'WAITING'
       AND COALESCE(ended_at, updated_at) < $1::timestamptz - interval '2 years'`,

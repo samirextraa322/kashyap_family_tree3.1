@@ -1,3 +1,4 @@
+import type { CalendarEventDetailDto } from '@kashyap/contracts';
 import { contentAlreadyRemoved } from '../../common/errors/content-removed';
 import { runFamilyRequest, familySqlScopeEnabled, accountPersonSql, selectedFamilySql, selectedContentFamilySql, requestPlace } from '../../common/family/request-place';
 import { lockContentActor } from '../../common/family/content-actor';
@@ -22,7 +23,8 @@ import { isLivingMinor, type MinorFacts } from '../../common/privacy/known-minor
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
 import { branchAccess, canModerate, globalAdmin, member } from '../auth';
 import { directParticipantsEligible, eligibleDirectConversationIds } from './direct-chat-safety';
-import { eventManageability, eventViewableOrSuperAdmin, eventVisibility } from '../calendar';
+import { eventManageability, eventViewableOrSuperAdmin, eventVisibility, loadReaderDays, withDays } from '../calendar';
+import { eventDaysEnabled } from '../../platform/config/event-days';
 import { ChatMessageRecord, ChatQuestionCard, ChatQuestionContext, renderEventCard, VisibleEventCardRow } from './chat-event-card';
 import {
   CHAT_SEARCH_PAGE_SIZE,
@@ -601,7 +603,7 @@ export class ChatService {
   const visibleEvents=new Map<string,VisibleEventCardRow>();
   if(eventIds.length>0){
    const visibleRows=(await this.db.query<VisibleEventCardRow&{hostUserId?:string;walled?:boolean}>(`SELECT e.host_user_id AS "hostUserId",EXISTS(SELECT 1 FROM family_branches WHERE is_private) AS walled,e.id,e.title,e.event_type AS "eventType",e.lifecycle_state AS "lifecycleState",
-    e.starts_at AS "startsAt",e.date_bs AS "solarDate",e.tithi_year_bs AS "tithiYearBs",e.tithi_month_bs AS "tithiMonthBs",
+    e.starts_at AS "startsAt",e.date_bs AS "solarDate",${eventDaysEnabled()?'e.has_days AS "hasDays",':''}e.tithi_year_bs AS "tithiYearBs",e.tithi_month_bs AS "tithiMonthBs",
     e.tithi_paksha AS "tithiPaksha",e.tithi_number AS "tithiNumber",e.location,
     (SELECT i.rsvp_status FROM event_invitations i WHERE i.event_id=e.id AND i.revoked_at IS NULL
       AND (i.invited_user_id=u.id OR (${accountPersonSql('u')} IS NOT NULL AND i.invited_person_id=${accountPersonSql('u')}))
@@ -610,7 +612,14 @@ export class ChatService {
     WHERE e.id=ANY($1::uuid[]) AND ${eventVisibility('e','u')}`,[eventIds,user.id])).rows;
    // A card carries no account, so the wall around a private branch is asked here (branch-wall.ts).
    const behind=visibleRows[0]?.walled?(await branchHidden(this.db,user.id,true)).accounts:[];
-   for(const{hostUserId,walled:_walled,...ev}of visibleRows)if(!hostUserId||!behind.includes(hostUserId))visibleEvents.set(ev.id,ev);
+   // An event with several days has no date of its own: the card is drawn from the days this reader sees.
+   const several=visibleRows.filter(r=>r.hasDays).map(r=>r.id);
+   const readerDays=several.length?await loadReaderDays(this.db,several,user.id):null;
+   for(const{hostUserId,walled:_walled,hasDays,...ev}of visibleRows)if(!hostUserId||!behind.includes(hostUserId)){
+    if(!hasDays){visibleEvents.set(ev.id,ev);continue;}
+    const shown=withDays({} as CalendarEventDetailDto,readerDays?.get(ev.id),false);
+    visibleEvents.set(ev.id,{...ev,startsAt:shown.startsAt??null,solarDate:shown.solarDate??null,location:shown.location??null,isAllDay:shown.isAllDay,schedule:shown.schedule});
+   }
   }
   const replyIds=[...new Set(ordered.map(r=>r._replyToMessageId).filter((v):v is string=>typeof v==='string'))];
   const visibleReplies=new Map<string,ReplyQuoteRow>();

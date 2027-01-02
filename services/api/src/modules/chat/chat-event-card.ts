@@ -1,3 +1,4 @@
+import type { EventScheduleSummaryDto } from '@kashyap/contracts';
 import type { MemberPhoto } from '../genealogy';
 
 export interface AvailableChatEventCard {
@@ -15,6 +16,8 @@ export interface AvailableChatEventCard {
   myRsvp: string | null;
   eventType: string;
   lifecycleState: string;
+  /** DAYS-116: an event with several days, from the reader's own days. */
+  schedule?: EventScheduleSummaryDto;
 }
 
 export interface UnavailableChatEventCard {
@@ -118,6 +121,10 @@ export interface VisibleEventCardRow {
   tithiNumber: number | null;
   location: string | null;
   myRsvp: string | null;
+  hasDays?: boolean;
+  isAllDay?: boolean;
+  /** DAYS-116: the reader's own first, last and next day. */
+  schedule?: EventScheduleSummaryDto;
 }
 
 /**
@@ -143,7 +150,8 @@ export function renderEventCard(
     title: event.title,
     startsAt,
     solarDate: event.solarDate ?? null,
-    isAllDay: startsAt === null,
+    isAllDay: event.isAllDay ?? startsAt === null,
+    ...(event.schedule ? { schedule: event.schedule } : {}),
     tithiYearBs: event.tithiYearBs ?? null,
     tithiMonthBs: event.tithiMonthBs ?? null,
     tithiPaksha: event.tithiPaksha ?? null,

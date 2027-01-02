@@ -17,7 +17,7 @@ import { contentAlreadyRemoved } from '../../common/errors/content-removed';
 import { assertReportQuota } from '../../common/abuse/report-quota';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
 import { AuthenticatedUser } from '../auth';
-import { eventVisibility } from './calendar-eligibility';
+import { dayVisibleSql, eventVisibility } from './calendar-eligibility';
 
 export type ContentReportTargetType = 'EVENT' | 'EVENT_PHOTO';
 export type ContentReportStatus = 'OPEN' | 'DISMISSED' | 'ACTIONED';
@@ -35,6 +35,8 @@ export interface ContentReportItemDto {
   reviewedAt: string | null;
   /** Only when one case is asked for: the event or photo is the reader's own. */
   ownContent?: boolean;
+  /** An event with several days: those whoever reported it could read. */
+  eventDays?: Array<{ nameNepali: string | null; nameEnglish: string | null; date: string | null; solarDate: string | null; place: string | null; note: string | null }>;
 }
 
 interface ReportRow {
@@ -49,6 +51,7 @@ interface ReportRow {
   created_at: Date | string;
   reviewed_at: Date | string | null;
   own_content?: boolean;
+  has_days?: boolean;
 }
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -230,7 +233,7 @@ export class ContentReportsService {
     const behind = one === null && global ? [] : (await branchHidden(this.db, user.id)).accounts;
 
     const result = await this.db.query<ReportRow>(
-      `SELECT r.id, r.target_type, r.target_id, r.event_id, e.title AS event_title,
+      `SELECT r.id, r.target_type, r.target_id, r.event_id, e.title AS event_title, e.has_days,
               r.reason, r.status, r.review_notes, r.created_at, r.reviewed_at${one === null ? '' : `,
               (e.host_user_id = $4 OR EXISTS(SELECT 1 FROM calendar_event_photos ph
                  WHERE r.target_type = 'EVENT_PHOTO' AND ph.id = r.target_id AND ph.uploader_user_id = $4)) AS own_content`}
@@ -245,8 +248,21 @@ export class ContentReportsService {
       [status, global, branchIds, user.id, behind, ...(one === null ? [] : [one])],
     );
 
+    // A reported event with several days: the reviewer reads the days that whoever reported it could read.
+    const several = result.rows.filter((row) => row.target_type === 'EVENT' && row.has_days).map((row) => row.id);
+    const days = several.length ? (await this.db.query<{ report_id: string; name_nepali: string | null; name_english: string | null;
+      date: string | null; solar_date: string | null; place: string | null; note: string | null }>(
+      `SELECT r.id AS report_id, d.name_nepali, d.name_english, d.date_ad::text AS date, d.date_bs AS solar_date, d.place, d.note
+         FROM content_reports r JOIN calendar_events e ON e.id = r.event_id
+         JOIN event_days d ON d.event_id = e.id AND d.cancelled_at IS NULL
+        WHERE r.id = ANY($1::uuid[]) AND EXISTS(SELECT 1 FROM content_reports same JOIN user_accounts u ON u.id = same.reporter_user_id
+          WHERE same.target_type = r.target_type AND same.target_id = r.target_id AND ${dayVisibleSql('d', 'e', 'u')})
+        ORDER BY r.id, d.position`, [several])).rows : [];
+
     return {
       items: result.rows.map((row) => ({
+        ...(several.includes(row.id) ? { eventDays: days.filter((d) => d.report_id === row.id).map((d) => ({
+          nameNepali: d.name_nepali, nameEnglish: d.name_english, date: d.date, solarDate: d.solar_date, place: d.place, note: d.note })) } : {}),
         id: row.id,
         targetType: row.target_type,
         targetId: row.target_id,
