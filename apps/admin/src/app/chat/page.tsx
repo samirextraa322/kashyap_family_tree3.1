@@ -249,7 +249,7 @@ export default function ChatPage() {
     return () => {
       listSeqRef.current += 1;
     };
-  }, [load]);
+  }, [load, reconnecting]);
 
   useEffect(() => {
     ApiClient.listBranches()
@@ -336,7 +336,8 @@ export default function ChatPage() {
       socket.current?.close();
       socket.current = null;
     };
-  }, [selected?.id, accessToken, isLoading]);
+    // `reconnecting`: a socket that gave up during an outage starts again when it is over.
+  }, [selected?.id, accessToken, isLoading, reconnecting]);
 
   function upsertConversation(next: unknown): Conversation | null {
     const merged = mergeConversation(conversationsRef.current, next);

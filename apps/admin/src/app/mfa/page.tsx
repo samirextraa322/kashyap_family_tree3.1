@@ -46,7 +46,7 @@ export default function VerificationPage() {
     setCode('');
     setError('');
     setSetupUnavailable(false);
-    if (isLoading || reconnecting) return;
+    if (isLoading || (reconnecting && !accessToken)) return;
     if (!accessToken) {
       router.replace(destination() === '/' ? '/login' : `/login?next=${encodeURIComponent(destination())}`);
       return;
@@ -87,7 +87,8 @@ export default function VerificationPage() {
       epoch.current++;
       controller.abort();
     };
-  }, [accessToken, isLoading, reconnecting, router]);
+    // An outage during a renewal must not throw away the recovery codes on the screen.
+  }, [accessToken, isLoading, reconnecting && !accessToken, router]);
 
   async function submit(operation: string) {
     if (!accessToken || busy) return;
