@@ -19,6 +19,9 @@ import 'connect/connect_answer_screen.dart';
 import 'connect/connect_ask_screen.dart';
 import 'connect/connect_detail_screen.dart';
 import 'connect/connect_shared.dart';
+import 'joins/big_family_screen.dart';
+import 'joins/join_parts.dart' show mayJoinFamilies;
+import 'joins/joins_screen.dart';
 import 'my_family_screen.dart';
 import 'new_family/family_page_parts.dart';
 import 'new_family/distant_join_flows.dart';
@@ -49,6 +52,7 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
   bool _connectOn = false;
   bool _branchesOn = false;
   bool _distantOn = false;
+  bool _ancestorOn = false;
   bool _earlierOpen = false;
   List<FamilyConnection> _connections = const [];
   String? _connectionsProblem;
@@ -86,6 +90,7 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
         _connectOn = false;
         _branchesOn = false;
         _distantOn = false;
+        _ancestorOn = false;
         _earlierOpen = false;
         _connections = const [];
       });
@@ -152,11 +157,13 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
       var connectOn = _connectOn;
       var branchesOn = _branchesOn;
       var distantOn = _distantOn;
+      var ancestorOn = _ancestorOn;
       try {
         final caps = await widget.api.capabilities();
         connectOn = caps.familiesConnect;
         branchesOn = caps.familyBranches;
         distantOn = caps.familyDistantJoin;
+        ancestorOn = caps.familyCommonAncestor;
       } catch (_) {
         // Keep previously known capabilities on a transient error.
       }
@@ -191,6 +198,7 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
         _connectOn = connectOn;
         _branchesOn = branchesOn;
         _distantOn = distantOn;
+        _ancestorOn = ancestorOn;
         _problem = null;
         if (connections != null && connGen == _connectionsGen) {
           _connections = connections;
@@ -264,6 +272,7 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
       var connectOn = false;
       var branchesOn = false;
       var distantOn = false;
+      var ancestorOn = false;
       List<FamilyConnection> connections = const [];
       String? connectionsProblem;
       try {
@@ -271,6 +280,7 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
         connectOn = caps.familiesConnect;
         branchesOn = caps.familyBranches;
         distantOn = caps.familyDistantJoin;
+        ancestorOn = caps.familyCommonAncestor;
       } catch (_) {
         connectOn = false;
         branchesOn = false;
@@ -293,6 +303,7 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
         _connectOn = connectOn;
         _branchesOn = branchesOn;
         _distantOn = distantOn;
+        _ancestorOn = ancestorOn;
         if (connGen == _connectionsGen) {
           _connections = connections;
           _connectionsProblem = connectionsProblem;
@@ -627,6 +638,30 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
                           api: widget.api,
                           family: family,
                         ),
+                      ),
+                    ),
+          ),
+        ),
+      ],
+      if (_ancestorOn) ...[
+        const SizedBox(height: 12),
+        SoftCard(
+          margin: EdgeInsets.zero,
+          clipBehavior: Clip.antiAlias,
+          child: LinkRow(
+            key: const Key('family-ancestor-row'),
+            glyph: AppGlyph.family,
+            title: mayJoinFamilies(family)
+                ? copy(ne: joinTitleNe, en: joinTitleEn)
+                : copy(ne: 'ठूलो परिवार', en: 'Big family'),
+            onTap: _busy
+                ? null
+                : () => Navigator.push<void>(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => mayJoinFamilies(family)
+                            ? JoinsScreen(api: widget.api, familyId: family.id)
+                            : BigFamilyScreen(api: widget.api, familyId: family.id),
                       ),
                     ),
           ),

@@ -11,6 +11,9 @@ import 'family_code_join/family_code_chat_screen.dart';
 import 'family_code_join/half_approved_shell.dart';
 import 'family_events_screen.dart';
 import 'family_group_screen.dart';
+import 'joins/big_family_screen.dart';
+import 'joins/join_detail_screen.dart';
+import 'joins/joins_screen.dart';
 import 'link_requests_screen.dart';
 import 'my_change_requests_screen.dart';
 import 'new_family/distant_join_flows.dart';
@@ -33,6 +36,26 @@ Future<WidgetBuilder?> branchNoticePage(
     await places.choose(family);
   }
   return (_) => BranchDetailScreen(api: api, branchId: id);
+}
+
+/// The page about joining through a shared ancestor: one request, all of them,
+/// or the big family; in the named family when the server names one.
+Future<WidgetBuilder> joinNoticePage(GenealogyApiService api,
+    {Object? joinId, Object? familyId, bool group = false}) async {
+  final family = familyId is String ? familyId : null;
+  final places = api.familyPlaces;
+  if (family != null &&
+      places.usesScope &&
+      places.contains(family) &&
+      places.chosenFamilyId != family) {
+    await places.choose(family);
+  }
+  final id = pushDeliveryIdOf(joinId);
+  if (group) return (_) => BigFamilyScreen(api: api, familyId: family);
+  if (id != null) {
+    return (_) => JoinDetailScreen(api: api, joinId: id, familyId: family);
+  }
+  return (_) => JoinsScreen(api: api, familyId: family);
 }
 
 /// The page a tapped notification is about, or null for the inbox.
@@ -65,6 +88,14 @@ Future<WidgetBuilder?> pushDestination(
         if (targetKind == 'inbox') return null;
         if (targetKind == 'familyConnections') {
           return (_) => LinkRequestsScreen(api: api);
+        }
+        if (targetKind == 'familyJoin' ||
+            targetKind == 'familyJoins' ||
+            targetKind == 'familyGroup') {
+          return await joinNoticePage(api,
+              joinId: targetKind == 'familyJoin' ? target['id'] : null,
+              familyId: target['familyId'],
+              group: targetKind == 'familyGroup');
         }
         if (targetKind == 'secondYes') {
           return (_) => SecondYesFlowScreen(api: api);
@@ -155,6 +186,8 @@ Future<WidgetBuilder?> pushDestination(
       case PushKind.remembrance:
       case PushKind.postComment:
         return null;
+      case PushKind.familyJoin:
+        return await joinNoticePage(api);
       case PushKind.familyCodeJoin:
       case PushKind.familyCodeJoinApproved:
         familyCodeJoinStatusPulse.value++;
