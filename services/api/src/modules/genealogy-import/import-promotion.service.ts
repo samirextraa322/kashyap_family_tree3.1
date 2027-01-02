@@ -1,3 +1,4 @@
+import { endRequestsWithoutPlace } from '../../database/repositories/family-code-ended';
 import { ConflictException, ForbiddenException, Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { PoolClient } from 'pg';
@@ -624,6 +625,7 @@ export class GenealogyImportPromotionService {
             [persons, userId],
           )
         ).rowCount ?? 0;
+      await endRequestsWithoutPlace(tx, persons);
       await tx.query(
         `UPDATE genealogy_import_promotions SET state='ROLLED_BACK', rolled_back_by=$2, rolled_back_at=clock_timestamp() WHERE batch_id=$1`,
         [batchId, userId],

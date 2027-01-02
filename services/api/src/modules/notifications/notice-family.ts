@@ -20,7 +20,8 @@ export function ownJoinResultSql(account: string, outbox: string): string {
     ON own_request.family_id=own_result.family_id AND own_request.account_id=${account}
     WHERE own_result.id=${outbox} AND own_result.action IN (${OWN_RESULT_NOTICES.map((a) => `'${a}'`).join(',')})
       AND own_result.new_value->'recipientIds' ? own_request.account_id::text
-      AND own_request.status IN ('DECLINED','ENDED_CODE_REVOKED','ENDED_PLACE_TAKEN'))`;
+      AND (own_request.status IN ('DECLINED','WITHDRAWN','ENDED_CODE_REVOKED','ENDED_PLACE_TAKEN')
+        OR EXISTS(SELECT 1 FROM family_codes own_code WHERE own_code.id=own_request.code_id AND own_code.revoked_at IS NOT NULL)))`;
 }
 export function noticeSelectedSql(family: string, orElse = 'FALSE'): string {
   const selected=selectedFamilySql();

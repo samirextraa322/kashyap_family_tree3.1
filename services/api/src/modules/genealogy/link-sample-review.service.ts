@@ -1,3 +1,4 @@
+import { endRequestsWithoutPlace } from '../../database/repositories/family-code-ended';
 import { inFamilySql, FIRST_FAMILY_ID } from '../../database/repositories/families';
 import {
   BadRequestException,
@@ -740,6 +741,7 @@ export class LinkSampleReviewService {
           [childPersonId, actor.id, now.toISOString()],
         );
         personArchived = personArchiveRes.rows.length > 0;
+        await endRequestsWithoutPlace(tx, [childPersonId]);
 
         if (childAccountId) {
           // Return account to unlinked (person_id NULL) while keeping unlinked_profile intact.

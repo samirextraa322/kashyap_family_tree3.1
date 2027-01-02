@@ -1,9 +1,9 @@
+import { revokeHalfApprovedSessionsIfUnbound } from '../../database/repositories/family-code-ended';
 import { codeIssuerOwnsPersonSql } from '../../database/repositories/family-code-waiting';
 import { familyCodeAdminSql, familyCodeSharingSql, lockFamilyCodeSharing } from '../../database/repositories/family-code-sharing';
 import { ForbiddenException } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { branchHidden, branchMembershipCtes, requestBranch } from '../../database/repositories/branch-wall';
-import { endSessions } from '../../database/repositories/end-sessions';
 
 export interface ActiveCodeUseRow {
   code_id: string;
@@ -223,29 +223,6 @@ export async function isFamilyAdmin(
 }
 
 /**
- * Ends all sessions and push tokens for `accountId` IF it has no active full family membership,
- * no other WAITING family-code join request, no active unplaced membership, and no member/admin role.
- */
-export async function revokeHalfApprovedSessionsIfUnbound(
-  tx: PoolClient,
-  accountId: string,
-): Promise<boolean> {
-  const check = (await tx.query<{ keep: boolean }>(
-    `SELECT (
-       EXISTS (SELECT 1 FROM user_accounts u WHERE u.id = $1 AND u.person_id IS NOT NULL)
-       OR EXISTS (SELECT 1 FROM family_memberships fm WHERE fm.account_id = $1 AND fm.status = 'ACTIVE')
-       OR EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = $1 AND r.role NOT IN ('GUEST', 'REGISTERED_USER'))
-       OR EXISTS (SELECT 1 FROM family_code_join_requests r WHERE r.account_id = $1 AND r.status = 'WAITING')
-       OR EXISTS (SELECT 1 FROM unplaced_memberships um WHERE um.account_id = $1 AND um.status IN ('WAITING', 'MIT_FRIEND'))
-     ) AS keep`,
-    [accountId],
-  )).rows[0];
-  if (check?.keep) return false;
-  await endSessions(tx, accountId);
-  return true;
-}
-
-/**
  * Ends matching WAITING join requests, optionally ends their family_code_uses rows,
  * and revokes sessions/push tokens for any pure half-approved accounts affected.
  * Returns the ended request rows.
@@ -291,10 +268,6 @@ export async function endWaitingRequests(
   }
 }
 
-/**
- * Helper used by `joinAccountToPerson` when ANY path claims a person: ends every waiting
- * family-code join request targeting that person immediately with ENDED_PLACE_TAKEN.
- */
 export async function checkRequestHiddenFromAdmin(
   tx: PoolClient,
   adminId: string,

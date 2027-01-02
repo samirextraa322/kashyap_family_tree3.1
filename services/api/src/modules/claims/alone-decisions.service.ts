@@ -1,3 +1,4 @@
+import { endRequestsWithoutPlace } from '../../database/repositories/family-code-ended';
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import type { AloneDecisionDto } from '@kashyap/contracts';
@@ -189,5 +190,6 @@ export class AloneDecisionsService {
         [id, actorId],
       );
     }
+    await endRequestsWithoutPlace(client, ids);
   }
 }
