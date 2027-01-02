@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { MapPin, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/auth-context';
 import { useAsk } from '../../components/confirm';
@@ -52,6 +52,8 @@ export default function HouseholdMapPage() {
   const [mineReadFor, setMineReadFor] = useState<string | null>(null);
   const signedIn = Boolean(accessToken);
   const [form, setForm] = useState(empty);
+  /** Which account's record, at which version, the form was last filled from. */
+  const filledFrom = useRef('');
   const [queue, setQueue] = useState<Array<Record<string, any>>>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -98,7 +100,10 @@ export default function HouseholdMapPage() {
       setPoints(householdsRes.data);
       setMine(record);
       setMineReadFor(user?.id ?? null);
-      if (record) {
+      // Only a record not yet in the form fills it: a filter or a refresh keeps what is being typed.
+      const read = `${user?.id}:${record?.version}`;
+      if (record && filledFrom.current !== read) {
+        filledFrom.current = read;
         setForm({
           title: record.title,
           district: record.district,
