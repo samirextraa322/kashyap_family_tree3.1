@@ -36,6 +36,12 @@ export class OpenReportsService {
       // One statement for scope, grouping, count and page. Only neutral metadata leaves this service.
       const result = await client.query<{ items: ReportRow[]; total: number }>(`
         WITH hidden AS MATERIALIZED (${branchHiddenSql('$1::uuid')}),
+        -- Events, photos and chat messages are decided on the admin website, which lets in only an account with
+        -- one of these roles (apps/admin/src/app/login). Nobody else is told of what they cannot open.
+        website AS MATERIALIZED (
+          SELECT EXISTS(SELECT 1 FROM user_roles WHERE user_id=$1
+            AND role IN ('SUPER_ADMIN','CENTRAL_ADMIN','BRANCH_ADMIN','BRANCH_VERIFIER')) AS open
+        ),
         posts AS MATERIALIZED (
           SELECT p.id FROM community_posts p CROSS JOIN hidden h
           WHERE p.deleted_at IS NULL AND p.author_user_id IS DISTINCT FROM $1
@@ -63,7 +69,7 @@ export class OpenReportsService {
           UNION ALL
           SELECT r.target_type, r.target_id::text, NULL::text,r.event_id::text,min(r.created_at),count(*)::int,min(r.id::text)
           FROM content_reports r JOIN calendar_events e ON e.id=r.event_id CROSS JOIN hidden h
-          WHERE r.status='OPEN' AND r.reporter_user_id IS DISTINCT FROM $1
+          WHERE r.status='OPEN' AND (SELECT open FROM website) AND r.reporter_user_id IS DISTINCT FROM $1
             AND ((e.host_user_id IS DISTINCT FROM $1 AND NOT EXISTS(SELECT 1 FROM calendar_event_photos photo WHERE r.target_type='EVENT_PHOTO' AND photo.id=r.target_id AND photo.uploader_user_id=$1)) OR r.target_type='EVENT_PHOTO')
             AND $8 AND ($5 OR COALESCE(e.branch_id,e.family_id)=ANY($9::uuid[]))
             AND ${inFamilySql('$1::uuid', 'e.family_id')} AND e.recurrence_rule_id IS NULL
@@ -72,7 +78,7 @@ export class OpenReportsService {
           UNION ALL
           SELECT 'CHAT_MESSAGE',m.id::text,NULL::text,NULL::text,min(r.created_at),count(*)::int,min(r.id::text)
           FROM chat_message_reports r JOIN chat_messages m ON m.id=r.message_id CROSS JOIN hidden h
-          WHERE r.status='OPEN' AND r.reporter_id IS DISTINCT FROM $1 AND m.sender_id IS DISTINCT FROM $1 AND ($2 OR cardinality($3::uuid[])>0)
+          WHERE r.status='OPEN' AND (SELECT open FROM website) AND r.reporter_id IS DISTINCT FROM $1 AND m.sender_id IS DISTINCT FROM $1 AND ($2 OR cardinality($3::uuid[])>0)
             AND ${mayModerateMessageSql('$1::uuid', 'm', '$2', '$3')}
             AND NOT ${chatMessageHiddenByBranchSql('m', 'h.persons', 'h.accounts')}
           GROUP BY m.id

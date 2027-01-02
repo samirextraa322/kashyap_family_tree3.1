@@ -10,6 +10,9 @@ describe('REPORTS-94 open report kinds and privacy', () => {
   const kinds = ['COMMENT','POST','EVENT','EVENT_PHOTO','CHAT_MESSAGE'];
   beforeAll(async () => {
     f = await twoFamilyFixture('open_reports_94');
+    // A family's admin holds this row on the family's branch (syncFamilyAdminRoles); it is what opens the website.
+    await f.db.query("INSERT INTO user_roles(user_id,role,branch_id,family_grant) VALUES($1,'BRANCH_ADMIN',$2,TRUE)",
+      [f.accounts.admin.id, f.sides[0].ids.branchId]);
     for (const side of f.sides) {
       const author = f.accounts[side === f.sides[0] ? 'a' : 'b'].id;
       const reporter = f.accounts.M.id;
@@ -57,6 +60,7 @@ describe('REPORTS-94 open report kinds and privacy', () => {
       const response=await get('M',side.family).expect(200);
       expect(response.body.items.map((item:{kind:string})=>item.kind).sort()).toEqual(['COMMENT']);
     } finally {
+      await f.db.query("DELETE FROM community_comment_reports WHERE reason='Another fictional reason'");
       await f.db.query('UPDATE community_posts SET branch_id=NULL WHERE id=$1',[side.ids.postId]);
       await f.db.query('UPDATE calendar_events SET branch_id=NULL WHERE id=$1',[side.ids.eventId]);
     }
@@ -117,6 +121,117 @@ describe('REPORTS-94 open report kinds and privacy', () => {
     } finally {
       await f.db.query('DELETE FROM chat_message_reports WHERE message_id=$1',[side.ids.messageId]);
       await f.db.query("INSERT INTO chat_message_reports(message_id,reporter_id,reason) VALUES($1,$2,'Fictional restored report')",[side.ids.messageId,f.accounts.M.id]);
+    }
+  });
+  const kindsFor = async (label: string) => (await get(label, f.sides[0].family).expect(200))
+    .body.items.map((item: { kind: string }) => item.kind).sort() as string[];
+  it('excludes a viewer as the author of a reported comment', async () => {
+    const id = f.sides[0].ids.reportCommentId;
+    await f.db.query('UPDATE community_comments SET author_user_id=$1 WHERE id=$2', [f.accounts.admin.id, id]);
+    try {
+      expect(await kindsFor('admin')).toEqual(kinds.filter(k => k !== 'COMMENT').sort());
+    } finally {
+      await f.db.query('UPDATE community_comments SET author_user_id=$1 WHERE id=$2', [f.accounts.a.id, id]);
+    }
+  });
+  it('excludes a viewer as the uploader of a photo, but not where they may still take it down', async () => {
+    const side = f.sides[0];
+    await f.db.query('UPDATE calendar_event_photos SET uploader_user_id=$1 WHERE event_id=$2', [f.accounts.admin.id, side.ids.eventId]);
+    try {
+      // Taking their own photo down is still theirs to decide (content-reports.service.ts).
+      expect(await kindsFor('admin')).toContain('EVENT_PHOTO');
+    } finally {
+      await f.db.query('UPDATE calendar_event_photos SET uploader_user_id=$1 WHERE event_id=$2', [f.accounts.a.id, side.ids.eventId]);
+    }
+  });
+  it.each([
+    ['COMMENT', 'community_comment_reports'],
+    ['POST', 'community_reports'],
+    ['EVENT', 'content_reports'],
+    ['EVENT_PHOTO', 'content_reports'],
+    ['CHAT_MESSAGE', 'chat_message_reports'],
+  ])('a %s the viewer reported is not theirs to answer; another person reporting it still counts', async (kind, table) => {
+    const column = table === 'chat_message_reports' ? 'reporter_id' : 'reporter_user_id';
+    const only = table === 'content_reports' ? `AND target_type='${kind}'` : '';
+    // The other family's report of its own thing stays as it was: this person never sees it.
+    const mine = table === 'community_comment_reports' ? 'comment_id IN (SELECT id FROM community_comments WHERE id=$3)'
+      : table === 'community_reports' ? 'post_id=$3' : table === 'content_reports' ? 'event_id=$3' : 'message_id=$3';
+    const target = f.sides[0].ids[{ COMMENT: 'reportCommentId', POST: 'postId', EVENT: 'eventId', EVENT_PHOTO: 'eventId', CHAT_MESSAGE: 'messageId' }[kind] as string];
+    await f.db.query(`UPDATE ${table} SET ${column}=$1 WHERE ${column}=$2 AND ${mine} ${only}`, [f.accounts.admin.id, f.accounts.M.id, target]);
+    try {
+      expect(await kindsFor('admin')).not.toContain(kind);
+      const second = {
+        community_comment_reports: "INSERT INTO community_comment_reports(comment_id,reporter_user_id,category,reason) VALUES($1,$2,'OTHER','Fictional second')",
+        community_reports: "INSERT INTO community_reports(post_id,reporter_user_id,reason) VALUES($1,$2,'Fictional second')",
+        content_reports: `INSERT INTO content_reports(target_type,target_id,event_id,reporter_user_id,reason)
+          SELECT target_type,target_id,event_id,$2,'Fictional second' FROM content_reports WHERE event_id=$1 AND target_type='${kind}'`,
+        chat_message_reports: "INSERT INTO chat_message_reports(message_id,reporter_id,reason) VALUES($1,$2,'Fictional second')",
+      }[table] as string;
+      await f.db.query(second, [target, f.accounts.M.id]);
+      const answer = await get('admin', f.sides[0].family).expect(200);
+      const item = answer.body.items.find((i: { kind: string }) => i.kind === kind);
+      // A post or a comment they reported themselves cannot be decided by them at all (moderate refuses it);
+      // a comment may still be kept, and an event or message report of another person may be answered.
+      if (kind === 'POST') expect(item).toBeUndefined();
+      else expect(item.reportCount).toBe(1);
+    } finally {
+      await f.db.query(`DELETE FROM ${table} WHERE reason='Fictional second'`);
+      await f.db.query(`UPDATE ${table} SET ${column}=$1 WHERE ${column}=$2 AND ${mine} ${only}`, [f.accounts.M.id, f.accounts.admin.id, target]);
+    }
+  });
+  it('an appeal the viewer decided before is another admin\'s to answer', async () => {
+    const post = f.sides[0].ids.postId;
+    const decision = (await f.db.query<{ id: string }>(
+      `INSERT INTO community_moderation_decisions(post_id,version,reviewer_user_id,decision,notes)
+       VALUES($1,901,$2,'REJECTED','Fictional note') RETURNING id`, [post, f.accounts.admin.id])).rows[0].id;
+    await f.db.query("INSERT INTO community_post_appeals(decision_id,post_id,author_user_id,reason) VALUES($1,$2,$3,'Fictional appeal')",
+      [decision, post, f.accounts.a.id]);
+    try {
+      expect(await kindsFor('admin')).toEqual(kinds.filter(k => k !== 'POST').sort());
+      await f.db.query('UPDATE community_moderation_decisions SET reviewer_user_id=$1 WHERE id=$2', [f.accounts.b.id, decision]);
+      expect(await kindsFor('admin')).toContain('POST');
+    } finally {
+      await f.db.query('DELETE FROM community_post_appeals WHERE decision_id=$1', [decision]);
+      await f.db.query('DELETE FROM community_moderation_decisions WHERE id=$1', [decision]);
+    }
+  });
+  it('an escalated post is listed for the family admin and not for a branch admin', async () => {
+    const side = f.sides[0];
+    await f.db.query("INSERT INTO community_escalations(post_id,submitted_by,submitted_version,reason) VALUES($1,$2,1,'Fictional escalation')",
+      [side.ids.postId, f.accounts.a.id]);
+    await f.db.query('UPDATE community_posts SET branch_id=$1 WHERE id=$2', [side.ids.branchId, side.ids.postId]);
+    await f.db.query("DELETE FROM user_roles WHERE user_id=$1 AND role='BRANCH_ADMIN'", [f.accounts.M.id]);
+    await f.db.query("INSERT INTO user_roles(user_id,role,branch_id) VALUES($1,'BRANCH_ADMIN',$2)", [f.accounts.M.id, side.ids.branchId]);
+    // Their own report would keep it from them anyway.
+    await f.db.query('UPDATE community_reports SET reporter_user_id=$1 WHERE post_id=$2', [f.accounts.b.id, side.ids.postId]);
+    try {
+      expect(await kindsFor('admin')).toContain('POST');
+      expect(await kindsFor('M')).not.toContain('POST');
+    } finally {
+      await f.db.query('UPDATE community_reports SET reporter_user_id=$1 WHERE post_id=$2', [f.accounts.M.id, side.ids.postId]);
+      await f.db.query('UPDATE community_posts SET branch_id=NULL WHERE id=$1', [side.ids.postId]);
+      await f.db.query('DELETE FROM community_escalations WHERE post_id=$1', [side.ids.postId]);
+    }
+  });
+  it('tells a moderator the website does not let in nothing they would have to open there', async () => {
+    const side = f.sides[0];
+    await f.db.query("DELETE FROM user_roles WHERE user_id=$1 AND role<>'VERIFIED_MEMBER'", [f.accounts.M.id]);
+    await f.db.query("INSERT INTO user_roles(user_id,role,branch_id) VALUES($1,'COMMUNITY_MODERATOR',$2)", [f.accounts.M.id, side.ids.branchId]);
+    await f.db.query('UPDATE calendar_events SET branch_id=$1 WHERE id=$2', [side.ids.branchId, side.ids.eventId]);
+    await f.db.query('UPDATE community_posts SET branch_id=$1 WHERE id=$2', [side.ids.branchId, side.ids.postId]);
+    // Reported by somebody else, so that only the website decides what M is told.
+    await f.db.query('UPDATE content_reports SET reporter_user_id=$1 WHERE event_id=$2', [f.accounts.b.id, side.ids.eventId]);
+    await f.db.query('UPDATE community_reports SET reporter_user_id=$1 WHERE post_id=$2', [f.accounts.b.id, side.ids.postId]);
+    try {
+      expect(await kindsFor('M')).toEqual(['POST']);
+      await f.db.query("INSERT INTO user_roles(user_id,role,branch_id) VALUES($1,'BRANCH_ADMIN',$2)", [f.accounts.M.id, side.ids.branchId]);
+      expect(await kindsFor('M')).toEqual(['EVENT', 'EVENT_PHOTO', 'POST']);
+    } finally {
+      await f.db.query("DELETE FROM user_roles WHERE user_id=$1 AND role<>'VERIFIED_MEMBER'", [f.accounts.M.id]);
+      await f.db.query('UPDATE calendar_events SET branch_id=NULL WHERE id=$1', [side.ids.eventId]);
+      await f.db.query('UPDATE community_posts SET branch_id=NULL WHERE id=$1', [side.ids.postId]);
+      await f.db.query('UPDATE content_reports SET reporter_user_id=$1 WHERE event_id=$2', [f.accounts.M.id, side.ids.eventId]);
+      await f.db.query('UPDATE community_reports SET reporter_user_id=$1 WHERE post_id=$2', [f.accounts.M.id, side.ids.postId]);
     }
   });
   it('suspended and removed accounts cannot read metadata', async () => {
