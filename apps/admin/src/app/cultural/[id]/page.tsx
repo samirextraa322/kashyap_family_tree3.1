@@ -122,6 +122,8 @@ export default function StoryEditorPage() {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const loaded = useRef('');
+  /** What has been written on the server by the action under way: a failed read after it does not undo it. */
+  const wrote = useRef('');
 
   const load = useCallback(async () => {
     if (!accessToken || !user) return;
@@ -152,7 +154,9 @@ export default function StoryEditorPage() {
     const next = { ...form, ...change };
     setForm(next);
     setMessage('');
-    storage.write(draftKey, { version: detail?.version ?? 0, form: next });
+    // Typing back to what is saved leaves nothing unsaved to keep.
+    if (JSON.stringify(next) === JSON.stringify(saved)) storage.clear(draftKey);
+    else storage.write(draftKey, { version: detail?.version ?? 0, form: next });
   };
 
   // The saved picture, fetched with the sign-in; it takes a few seconds to prepare after upload.
@@ -197,10 +201,12 @@ export default function StoryEditorPage() {
     setBusy(true);
     setError('');
     setMessage('');
+    wrote.current = '';
     try {
       await work(accessToken);
     } catch (e) {
-      setError((e as Error).message);
+      if (wrote.current) setMessage(`${wrote.current} The page could not be read again. Reload it before you go on.`);
+      else setError((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -245,6 +251,13 @@ export default function StoryEditorPage() {
       detail ? `/documents/${detail.id}/revisions` : '/documents', token, 'POST', body,
     );
     storage.clear(draftKey);
+    wrote.current = 'Saved.';
+    const kept = { ...form, pictureAssetId };
+    setForm(kept);
+    setSaved(kept);
+    setFile(null);
+    setRestored(false);
+    setDetail((now) => now && { ...now, version: result.version });
     return result;
   }
 
@@ -271,16 +284,21 @@ export default function StoryEditorPage() {
       let revision = detail?.revision.revision ?? 1;
       if (!story || dirty || detail?.revision.state !== 'DRAFT') {
         story = await save(token);
+        wrote.current = 'Saved, but not sent for check.';
         const now = await ApiClient.cultural<Detail>(`/documents/${story.id}`, token);
         revision = now.revision.revision;
         story = { id: now.id, version: now.version };
       }
       try {
         await ApiClient.cultural(`/documents/${story.id}/transition`, token, 'POST', { version: story.version, revision, action: 'SUBMIT' });
-      } finally {
-        // The text is saved by now, even if sending failed.
-        await reload(story.id);
+      } catch (e) {
+        // The text is saved by now, even though sending failed.
+        wrote.current = '';
+        await reload(story.id).catch(() => {});
+        throw e;
       }
+      wrote.current = 'Sent for check.';
+      await reload(story.id);
     });
   };
 
@@ -293,8 +311,9 @@ export default function StoryEditorPage() {
         action,
         ...extra,
       });
+      wrote.current = action === 'APPROVE' ? 'Published. Family members can read it now.' : action === 'RETURN' ? 'Sent back to the writer.' : 'Taken down. It is no longer in the app.';
       await load();
-      setMessage(action === 'APPROVE' ? 'Published. Family members can read it now.' : action === 'RETURN' ? 'Sent back to the writer.' : 'Taken down. It is no longer in the app.');
+      setMessage(wrote.current);
     });
 
   const family = detail?.family ?? null;
@@ -319,8 +338,9 @@ export default function StoryEditorPage() {
       if (!detail || !checker) return;
       await ApiClient.cultural(`/documents/${detail.id}/approver`, token, 'POST', { version: detail.version, approverPersonId: checker.id });
       setChecker(null);
+      wrote.current = 'They can now check this story from this portal.';
       await load();
-      setMessage('They can now check this story from this portal.');
+      setMessage(wrote.current);
     });
 
   const pickFile = (picked: File | undefined) => {

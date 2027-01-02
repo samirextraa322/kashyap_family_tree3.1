@@ -122,8 +122,10 @@ export default function MediaOperations() {
     setBusy(true);
     setError('');
     setNotice('');
+    let done = false;
     try {
       const result = await work();
+      done = true;
       if (mine !== generation.current || current.current !== owner) return;
       const id = runId || result?.id;
       if (id) {
@@ -146,7 +148,7 @@ export default function MediaOperations() {
       }
     } catch (e: unknown) {
       if (mine === generation.current) {
-        setError(plainError(e, 'Operation unavailable'));
+        setError(done ? 'Your request went through. The latest report could not be read. Open it again to see it.' : plainError(e, 'Operation unavailable'));
       }
     } finally {
       if (mine === generation.current) setBusy(false);

@@ -174,26 +174,35 @@ export function GroupManager({
     };
   }, [id, call]);
 
-  async function refresh() {
+  /** `keepTyped` leaves the title and description boxes as the person left them. */
+  async function refresh(keepTyped = false) {
     const next = await call(`/conversations/${id}`);
     setInfo(next);
-    setTitle(next.title);
-    setDescription(next.description);
+    if (!keepTyped) {
+      setTitle(next.title);
+      setDescription(next.description);
+    }
     onChanged(next);
   }
 
-  async function action(work: () => Promise<any>) {
+  async function action(work?: () => Promise<any>) {
     setBusy(true);
     setError('');
+    let done = false;
     try {
-      await work();
+      if (work) {
+        await work();
+        done = true;
+      }
       await refresh();
     } catch (e) {
-      setError((e as Error).message);
-      try {
-        await refresh();
-      } catch {
-        setInfo(null);
+      setError(done ? 'Saved. The group could not be read again. Press refresh to see it.' : (e as Error).message);
+      if (!done) {
+        try {
+          await refresh(Boolean(work));
+        } catch {
+          setInfo(null);
+        }
       }
     } finally {
       setBusy(false);
@@ -210,7 +219,7 @@ export function GroupManager({
       >
         <h2 className="text-lg font-semibold text-slate-900">{labels.info}</h2>
         {error && <Alert variant="error">{error}</Alert>}
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => void action(async () => {})}>
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => void action()}>
           {labels.refresh}
         </Button>
         {info && (

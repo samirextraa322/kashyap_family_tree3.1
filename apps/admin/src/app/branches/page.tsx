@@ -62,6 +62,7 @@ export default function BranchesPage() {
   const [history, setHistory] = useState<BranchAdministrationHistoryDto | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [moreOpen, setMoreOpen] = useState(false);
 
   const valid = (token: string, request: number) =>
@@ -83,6 +84,7 @@ export default function BranchesPage() {
     const token = accessToken;
     setBusy(true);
     setError('');
+    setNotice('');
     ApiClient.branchAdministration<BranchAdministrationPageDto>('', token)
       .then((data) => {
         if (!valid(token, request)) return;
@@ -105,6 +107,7 @@ export default function BranchesPage() {
     setCatalog({ items: [], nextAfter: null });
     setBusy(false);
     setError('');
+    setNotice('');
     if (accessToken && permitted) loadCatalog();
   }, [accessToken, permitted]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -115,6 +118,7 @@ export default function BranchesPage() {
     clearSelection();
     setBusy(true);
     setError('');
+    setNotice('');
     try {
       const [g, h] = await Promise.all([
         ApiClient.branchAdministration<BranchGenerationDto[]>(`/${item.id}/generations`, token),
@@ -154,6 +158,7 @@ export default function BranchesPage() {
     setHistory(null);
     setBusy(true);
     setError('');
+    setNotice('');
     try {
       const h = await ApiClient.branchAdministration<BranchAdministrationHistoryDto>(
         `/${branch.id}/generations/${item.generation}/history`,
@@ -189,6 +194,7 @@ export default function BranchesPage() {
     setHistory(null);
     setForm(empty);
     setError('');
+    setNotice('');
     // Code is required by the server when creating a new branch, so keep More details open then.
     setMoreOpen(next === 'BRANCH_CREATE');
     if (next === 'BRANCH_CREATE') {
@@ -204,6 +210,7 @@ export default function BranchesPage() {
     const request = ++epoch.current;
     setBusy(true);
     setError('');
+    setNotice('');
     const gen = mode.startsWith('GENERATION');
     const createMode = mode.endsWith('CREATE');
     const path = gen
@@ -226,13 +233,52 @@ export default function BranchesPage() {
             ...(createMode ? { code: form.code } : { version: branch!.version }),
           }),
     };
+    // The write and the reading after it fail apart: a saved change is never reported as a failed one.
+    let result: BranchAdministrationDto | BranchGenerationDto;
     try {
-      const result = await ApiClient.branchAdministration<BranchAdministrationDto | BranchGenerationDto>(
+      result = await ApiClient.branchAdministration<BranchAdministrationDto | BranchGenerationDto>(
         path,
         token,
         createMode ? 'POST' : 'PATCH',
         body,
       );
+    } catch (e: unknown) {
+      if (valid(token, request)) {
+        // What was typed stays in the form.
+        setError(plainError(e, 'Request failed'));
+        if (e instanceof SessionRefreshError && e.status === 409) {
+          setError('Someone else updated this record just now. Please select it again and check before saving.');
+          try {
+            const c = await ApiClient.branchAdministration<BranchAdministrationPageDto>('', token);
+            if (valid(token, request)) setCatalog(c);
+          } catch {}
+        }
+        if (valid(token, request)) setBusy(false);
+      }
+      return;
+    }
+    if (!valid(token, request)) return;
+    setForm((old) => ({ ...old, reason: '' }));
+    setNotice('Saved.');
+    if (gen) {
+      const saved = result as BranchGenerationDto;
+      setGeneration(saved);
+      setGenerations((old) =>
+        [...old.filter((g) => g.generation !== saved.generation), saved].sort((x, y) => x.generation - y.generation),
+      );
+      setMode('GENERATION_EDIT');
+    } else {
+      const saved = result as BranchAdministrationDto;
+      setBranch(saved);
+      setCatalog((old) => ({
+        ...old,
+        items: old.items.some((i) => i.id === saved.id)
+          ? old.items.map((i) => (i.id === saved.id ? saved : i))
+          : [saved, ...old.items],
+      }));
+      setMode('BRANCH_EDIT');
+    }
+    try {
       const branchId = gen ? branch!.id : (result as BranchAdministrationDto).id;
       const historyPath = gen
         ? `/${branchId}/generations/${(result as BranchGenerationDto).generation}/history`
@@ -254,28 +300,9 @@ export default function BranchesPage() {
             ? { items: h.items, nextBefore: h.nextBefore ?? null }
             : { items: [], nextBefore: null },
         );
-        setForm((old) => ({ ...old, reason: '' }));
-        if (gen) {
-          setGeneration(result as BranchGenerationDto);
-          setMode('GENERATION_EDIT');
-        } else {
-          setBranch(result as BranchAdministrationDto);
-          setMode('BRANCH_EDIT');
-        }
       }
-    } catch (e: unknown) {
-      if (valid(token, request)) {
-        clearSelection();
-        setCatalog({ items: [], nextAfter: null });
-        setError(plainError(e, 'Request failed'));
-        if (e instanceof SessionRefreshError && e.status === 409) {
-          setError('Someone else updated this record just now. Please select it again and check before saving.');
-        }
-        try {
-          const c = await ApiClient.branchAdministration<BranchAdministrationPageDto>('', token);
-          if (valid(token, request)) setCatalog(c);
-        } catch {}
-      }
+    } catch {
+      if (valid(token, request)) setNotice('Saved. The lists could not be read again. Reload the page to see them.');
     } finally {
       if (valid(token, request)) setBusy(false);
     }
@@ -287,6 +314,7 @@ export default function BranchesPage() {
     const request = ++epoch.current;
     setBusy(true);
     setError('');
+    setNotice('');
     try {
       const c = await ApiClient.branchAdministration<BranchAdministrationPageDto>(
         `?after=${catalog.nextAfter}`,
@@ -308,6 +336,7 @@ export default function BranchesPage() {
     const request = ++epoch.current;
     setBusy(true);
     setError('');
+    setNotice('');
     const path = `/${branch.id}${generation ? `/generations/${generation.generation}` : ''}/history?before=${history.nextBefore}`;
     try {
       const h = await ApiClient.branchAdministration<BranchAdministrationHistoryDto>(path, token);
@@ -376,6 +405,8 @@ export default function BranchesPage() {
       {error && !mode && (
         <ErrorState title="Could not load branches" message={error} onRetry={loadCatalog} />
       )}
+
+      {notice && !mode && <Alert variant="success">{notice}</Alert>}
 
       {busy && catalog.items.length === 0 ? (
         <div className="space-y-4 rounded-[24px] bg-[#F3F0EB] p-6" aria-label="Loading branch list">
@@ -578,6 +609,7 @@ export default function BranchesPage() {
         {mode && (
           <div className="space-y-6">
             {error && <Alert variant="error">{error}</Alert>}
+            {notice && <Alert variant="success">{notice}</Alert>}
             <form onSubmit={save} className="space-y-4">
               {mode === 'GENERATION_CREATE' && (
                 <Field label="Generation number" htmlFor="generation-number" required>

@@ -99,8 +99,10 @@ export default function FamilySettings() {
           const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(',')[1]); reader.onerror = reject; reader.readAsDataURL(file);
         });
         const result = await ApiClient.json<{url:string}>(`/families/${id}/picture`, accessToken, 'POST', {mimeType:file.type,dataBase64});
-        const response = await apiFetch(new URL(result.url, API).href, {headers:{Authorization:`Bearer ${accessToken}`},cache:'no-store'});
-        if (response.ok) { const url = URL.createObjectURL(await response.blob()); setPicture(old => { if (old) URL.revokeObjectURL(old); return url; }); }
+        // The picture is saved by now: failing to read its preview is not a failed save.
+        const blob = await apiFetch(new URL(result.url, API).href, {headers:{Authorization:`Bearer ${accessToken}`},cache:'no-store'})
+          .then(response => response.ok ? response.blob() : null).catch(() => null);
+        if (blob) { const url = URL.createObjectURL(blob); setPicture(old => { if (old) URL.revokeObjectURL(old); return url; }); }
         else { setPicture(null); setMessage('Picture saved. The preview is still being prepared. Reload to try again.'); }
         setFile(null);
       }

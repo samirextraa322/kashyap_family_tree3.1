@@ -126,12 +126,14 @@ export function RecurringReminders({ events }: { events: CalendarEventDetailDto[
     setBusy(true);
     setMessage('');
     setPreview(null);
+    let done = false;
     try {
       await action();
+      done = true;
       if (reload && epoch.current === generation) await refresh(generation);
     } catch (e: unknown) {
       if (epoch.current === generation) {
-        setMessage(plainError(e, 'Request failed'));
+        setMessage(done && reload ? 'Saved. The list could not be read again. Reload the page to see it.' : plainError(e, 'Request failed'));
       }
     } finally {
       if (epoch.current === generation) setBusy(false);

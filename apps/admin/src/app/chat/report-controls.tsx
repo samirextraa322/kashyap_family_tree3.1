@@ -49,13 +49,15 @@ export function ChatReports({
   async function resolve(decision: string) {
     setBusy(true);
     setError('');
+    let done = false;
     try {
       await call(`/reports/${selected}/resolve`, 'POST', { decision, note });
+      done = true;
       setSelected('');
       setNote('');
       setRows(await call('/reports'));
     } catch (e) {
-      setError((e as Error).message);
+      setError(done ? 'Done. The list could not be read again. Press “Review message reports” to see it.' : (e as Error).message);
     } finally {
       setBusy(false);
     }

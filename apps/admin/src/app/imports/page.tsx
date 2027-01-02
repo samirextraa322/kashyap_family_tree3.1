@@ -444,6 +444,7 @@ export default function ImportsPage() {
     setBlockerLines([]);
     setNotice(null);
 
+    let done = false;
     try {
       const payload = buildImportPayload(parsedSheet, {
         datasetKey: datasetTitle || 'FAMILY_IMPORT',
@@ -459,6 +460,7 @@ export default function ImportsPage() {
         'POST',
         payload,
       );
+      done = true;
       await ApiClient.genealogyImports<GenealogyImportRun>(
         `/${encodeURIComponent(batch.id)}/dry-runs`,
         token,
@@ -492,7 +494,12 @@ export default function ImportsPage() {
           : 'Spreadsheet uploaded as one batch. Review the items below before sending.',
       });
     } catch (x: unknown) {
-      if (valid(token, e)) setError(plainImportError(x, 'Upload failed.'));
+      if (!valid(token, e)) return;
+      if (done) {
+        setUploadOpen(false);
+        resetUploadForm();
+        setNotice({ type: 'warning', text: 'Uploaded. The check did not finish or could not be read. Reload the page and open the batch.' });
+      } else setError(plainImportError(x, 'Upload failed.'));
     } finally {
       if (valid(token, e)) setBusy(false);
     }
@@ -506,6 +513,7 @@ export default function ImportsPage() {
     setBusy(true);
     setError('');
     setBlockerLines([]);
+    let done = false;
     try {
       if (new TextEncoder().encode(sourceJson).length > 8 * 1024 * 1024) {
         throw new Error('This JSON file is larger than 8 MB.');
@@ -516,6 +524,7 @@ export default function ImportsPage() {
         'POST',
         JSON.parse(sourceJson),
       );
+      done = true;
       const [c, d] = await Promise.all([
         ApiClient.genealogyImports<Page>('', token),
         ApiClient.genealogyImports<GenealogyImportDetail>(`/${encodeURIComponent(b.id)}`, token),
@@ -533,7 +542,12 @@ export default function ImportsPage() {
         loadDuplicates(b.id, token, e),
       ]);
     } catch (x: unknown) {
-      if (valid(token, e)) setError(plainImportError(x, 'Upload failed.'));
+      if (!valid(token, e)) return;
+      if (done) {
+        setUploadOpen(false);
+        resetUploadForm();
+        setNotice({ type: 'warning', text: 'Batch uploaded. The page could not be read again. Reload it to see the batch.' });
+      } else setError(plainImportError(x, 'Upload failed.'));
     } finally {
       if (valid(token, e)) setBusy(false);
     }
@@ -548,6 +562,7 @@ export default function ImportsPage() {
     setNotice(null);
     setBusy(true);
     requestKey.current ??= crypto.randomUUID();
+    let done = false;
     try {
       await ApiClient.genealogyImports<GenealogyImportRun>(
         `/${encodeURIComponent(detail.id)}/dry-runs`,
@@ -559,6 +574,7 @@ export default function ImportsPage() {
           reason: 'Re-checked from admin imports page',
         },
       );
+      done = true;
       const r = await ApiClient.genealogyImports<Runs>(
         `/${encodeURIComponent(detail.id)}/runs`,
         token,
@@ -577,7 +593,9 @@ export default function ImportsPage() {
           : 'Problems were found. Read the list below.',
       });
     } catch (x: unknown) {
-      if (valid(token, e)) setError(plainImportError(x, 'Check failed.'));
+      if (!valid(token, e)) return;
+      if (done) setNotice({ type: 'warning', text: 'The check ran. Its result could not be read. Open the batch again to see it.' });
+      else setError(plainImportError(x, 'Check failed.'));
     } finally {
       if (valid(token, e)) setBusy(false);
     }
@@ -600,6 +618,7 @@ export default function ImportsPage() {
     setError('');
     setBlockerLines([]);
     setNotice(null);
+    let done = false;
     try {
       await ApiClient.genealogyImports(
         `/${encodeURIComponent(detail.id)}/match-decisions`,
@@ -607,6 +626,7 @@ export default function ImportsPage() {
         'POST',
         { sourceHash: detail.sourceHash, decisions },
       );
+      done = true;
       await ApiClient.genealogyImports<GenealogyImportRun>(
         `/${encodeURIComponent(detail.id)}/dry-runs`,
         token,
@@ -634,7 +654,9 @@ export default function ImportsPage() {
           : 'Choices saved. Some problems still need attention below.',
       });
     } catch (x: unknown) {
-      if (valid(token, e)) setError(plainImportError(x, 'Could not save your choices.'));
+      if (!valid(token, e)) return;
+      if (done) setNotice({ type: 'warning', text: 'Your choices were saved. The new check could not be run or read. Open the batch again to see it.' });
+      else setError(plainImportError(x, 'Could not save your choices.'));
     } finally {
       if (valid(token, e)) setBusy(false);
     }

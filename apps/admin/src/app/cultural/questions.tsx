@@ -35,12 +35,14 @@ export function WeeklyQuestions({ token }: { token: string }) {
   async function change(path: string, body: object) {
     setBusy(true);
     setError('');
+    let done = false;
     try {
       await ApiClient.cultural(path, token, 'POST', body);
-      await load();
+      done = true;
       setEditing(null);
+      await load();
     } catch (e) {
-      setError((e as Error).message);
+      setError(done ? 'Saved. The list could not be read again. Reload the page to see it.' : (e as Error).message);
     } finally {
       setBusy(false);
     }
