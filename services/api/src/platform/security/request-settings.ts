@@ -18,6 +18,7 @@ const INLINE_MEDIA = [
   /^\/calendar\/events\/[^/]+\/photos\/?$/i,
   /^\/cultural\/content\/pictures\/?$/i,
   /^\/families\/[^/]+\/picture\/?$/i,
+  /^\/family-groups\/[^/]+\/picture\/?$/i,
 ];
 export function applyRequestParsers(app: NestExpressApplication): void {
   // Register through the framework's production dependency, rather than importing dev-only express.

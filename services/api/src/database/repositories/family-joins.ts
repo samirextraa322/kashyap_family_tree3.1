@@ -1,4 +1,5 @@
 /** The notices of joined families (docs/22), and what a change of owner does to a join that is waiting. */
+import { familyCommonAncestorEnabled } from '../../common/family/common-ancestor';
 type Queryable = { query(sql: string, params?: unknown[]): Promise<unknown> };
 
 export const TREE_LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtext('kashyap_lineage_graph'))";
@@ -48,4 +49,24 @@ export async function resetApprovalsOfFamily(db: Queryable, familyId: string, ac
     [familyId])) as { rows: Array<{ id: string; side_b_family_id: string; version: number }> };
   await tellFamilies(db, actorId, reset.rows.flatMap((row) => [familyId, row.side_b_family_id].map((family) =>
     ({ action: 'FAMILY_JOIN_RESET', entityId: row.id, familyId: family, status: 'COMPARED', version: row.version }))));
+}
+
+export const isAncestorNotice = (action: string): boolean => action.startsWith('FAMILY_JOIN_') || action.startsWith('FAMILY_GROUP_');
+
+/** An objection and a shared name or picture are for owners only; the rest for owners and admins. */
+const ownersOnly = (action: string): boolean => action === 'FAMILY_JOIN_TO_OBJECT' || action.startsWith('FAMILY_GROUP_');
+
+/**
+ * The wall of these notices, as it stands now: asked at every sending and again at the tap. The receiver still runs
+ * the family the notice belongs to, and the switch is on.
+ */
+export async function ancestorNoticeReceivers(
+  db: { query(sql: string, params?: unknown[]): Promise<{ rows: any[] }> }, outboxId: string, action: string, accountIds: string[],
+): Promise<string[]> {
+  if (!familyCommonAncestorEnabled()) return [];
+  const may = new Set((await db.query(
+    `SELECT m.account_id AS id FROM audit_outbox o
+       JOIN family_memberships m ON m.family_id = o.family_id AND m.status = 'ACTIVE' AND m.role = ANY($3::text[])
+      WHERE o.id = $1 AND m.account_id = ANY($2::uuid[])`, [outboxId, accountIds, ownersOnly(action) ? ['OWNER'] : ['OWNER', 'ADMIN']])).rows.map((r) => r.id));
+  return accountIds.filter((id) => may.has(id));
 }

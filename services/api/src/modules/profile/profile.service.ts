@@ -621,7 +621,7 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
     return this.storeProfileImage(userId,mimeType,base64Data,cropInput);
   }
 
-  private async storeProfileImage(userId: string, mimeType: string, base64Data: string, cropInput?: unknown, evidenceType?:string, familyId?:string): Promise<MediaUploadResult> {
+  private async storeProfileImage(userId: string, mimeType: string, base64Data: string, cropInput?: unknown, evidenceType?:string, familyId?:string, group?:{id:string;allow:(client:import('pg').PoolClient)=>Promise<void>}): Promise<MediaUploadResult> {
     const crop = validateImageCrop(cropInput);
     const validMimes = ['image/jpeg', 'image/png', 'image/webp'];
     if (!validMimes.includes(mimeType)) {
@@ -662,19 +662,21 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
     const fileName = `${evidenceType?'evidence':'avatar'}_${assetId}.${ext}`;
     const scanResult = await this.malwareScanner.scanFile(buffer, fileName);
     if(scanResult.status==='CLEAN') await this.processor.inspect(buffer,mimeType);
-    const bucket = familyId ? 'private-family-pictures' : 'private-profiles';
+    const bucket = familyId || group ? 'private-family-pictures' : 'private-profiles';
     const storagePath = await this.storage.put(bucket, fileName, buffer, mimeType,userId);
 
     try {
       const quarantineStatus=scanResult.status===ScanResultStatus.CLEAN?'CLEAN':scanResult.status===ScanResultStatus.INFECTED?'QUARANTINED':'SCANNER_FAILED';
       await this.db.transaction(async client=>{
         if (familyId) await this.lockFamilyPictureAdmin(client, userId, familyId);
+        if (group) await group.allow(client);
         const account=(await client.query('SELECT is_active,is_suspended,deleted_at FROM user_accounts WHERE id=$1 FOR UPDATE',[userId])).rows[0];
         if(!account?.is_active||account.is_suspended||account.deleted_at)throw new ForbiddenException('Active account required to upload a photo');
         await client.query(`INSERT INTO media_assets(id,uploader_user_id,storage_key,bucket,file_name,mime_type,byte_size,sha256_checksum,is_private,quarantine_status,retention_status,storage_path,scan_evidence)
           VALUES($1,$2,$3,$10,$3,$4,$5,$6,TRUE,$7,'ACTIVE',$8,$9)`,
           [assetId,userId,fileName,mimeType,buffer.length,sha256,quarantineStatus,storagePath,JSON.stringify(scanResult.evidence),bucket]);
         if (familyId) await client.query('UPDATE media_assets SET family_picture_family_id=$2 WHERE id=$1', [assetId,familyId]);
+        if (group) await client.query('UPDATE media_assets SET family_group_picture_group_id=$2 WHERE id=$1', [assetId,group.id]);
         if(quarantineStatus==='CLEAN'&&!evidenceType){
           if(this.images)await this.images.enqueue(client,assetId,crop);
           if (familyId) {
@@ -682,9 +684,9 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
             await client.query('UPDATE families SET picture_asset_id=$2,updated_at=NOW() WHERE id=$1', [familyId,assetId]);
             if(previous)await this.retireFamilyPicture(client,previous);
             await this.auditOutboxRepo.recordAuditIntent({action:'FAMILY_PICTURE_CHANGED',entityType:'FAMILY',entityId:familyId,actorId:userId,actorRole:'MEMBER',oldValue:null,newValue:{}},client);
-          } else await this.writePhoto(client, userId, assetId);
+          } else if (!group) await this.writePhoto(client, userId, assetId);
         }
-        await this.auditOutboxRepo.recordAuditIntent({action:evidenceType?'PROFILE_CLAIM_EVIDENCE_UPLOADED':'PROFILE_PHOTO_UPLOADED',entityType:'MEDIA_ASSET',entityId:assetId,actorId:userId,actorRole:'MEMBER',newValue:{quarantineStatus,sha256,...(evidenceType?{documentType:evidenceType}:{})}},client);
+        await this.auditOutboxRepo.recordAuditIntent({action:evidenceType?'PROFILE_CLAIM_EVIDENCE_UPLOADED':group?'FAMILY_GROUP_PICTURE_UPLOADED':'PROFILE_PHOTO_UPLOADED',entityType:'MEDIA_ASSET',entityId:assetId,actorId:userId,actorRole:'MEMBER',newValue:{quarantineStatus,sha256,...(evidenceType?{documentType:evidenceType}:{})}},client);
       });
       if(quarantineStatus==='QUARANTINED')throw new BadRequestException(`File failed security scan and was quarantined: ${scanResult.threatName||'Malware detected'}`);
       if(quarantineStatus!=='CLEAN')throw new ServiceUnavailableException('Malware scanner engine is currently unavailable. File kept inaccessible in quarantine (fail-closed).');
@@ -706,6 +708,27 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
     if (typeof input.mimeType !== 'string' || typeof input.dataBase64 !== 'string') throw new BadRequestException('Image data required');
     await this.db.transaction(tx=>this.lockFamilyPictureAdmin(tx,userId,id));
     return this.storeProfileImage(userId,input.mimeType,input.dataBase64,input.crop,undefined,id);
+  }
+
+  /** A picture proposed for a big family: stored like a family picture. `allow` says who may, before and after the bytes are processed. */
+  async uploadGroupPicture(userId: string, groupId: string, mimeType: string, base64Data: string, allow: (client: import('pg').PoolClient) => Promise<void>) {
+    await this.db.transaction(allow);
+    const stored = await this.storeProfileImage(userId, mimeType, base64Data, undefined, undefined, undefined, { id: groupId, allow });
+    return { pictureAssetId: stored.assetId };
+  }
+
+  /** The bytes of a stored picture the caller has already authorized. */
+  async readPicture(asset: any, variant: string) {
+    if (variant !== 'original') {
+      if (!this.images) throw new ServiceUnavailableException('Image processing unavailable');
+      return this.images.read(asset, variant);
+    }
+    return { buffer: await this.storage.read(asset), fileName: asset.file_name, mimeType: asset.mime_type, byteSize: asset.byte_size };
+  }
+
+  /** A picture that was replaced is removed like a replaced family picture. */
+  async retirePicture(tx: import('pg').PoolClient, assetId: string) {
+    await this.retireFamilyPicture(tx, assetId);
   }
 
   private async lockFamilyPictureAdmin(client: import('pg').PoolClient, userId: string, familyId: string) {
@@ -751,11 +774,7 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
         AND a.bucket='private-family-pictures' AND a.is_private AND a.quarantine_status='CLEAN' AND a.retention_status IN ('ACTIVE','LEGAL_HOLD')
         FOR SHARE OF f,m,u,a`,[familyId,userId,assetId])).rows[0];
       if(!asset)throw new NotFoundException('Family picture not found');
-      if(variant!=='original') {
-        if(!this.images)throw new ServiceUnavailableException('Image processing unavailable');
-        return this.images.read(asset,variant);
-      }
-      return {buffer:await this.storage.read(asset),fileName:asset.file_name,mimeType:asset.mime_type,byteSize:asset.byte_size};
+      return this.readPicture(asset,variant);
     });
   }
 

@@ -367,6 +367,7 @@ export class FamilyJoinsService implements OnModuleInit, OnModuleDestroy {
         WHERE (status = 'OBJECTING' AND objection_deadline <= $1) OR (status = 'SEPARATING' AND separates_at <= $1)
         ORDER BY COALESCE(objection_deadline, separates_at), id LIMIT ${DUE_BATCH}`, [now])).rows;
     for (const { id, status } of due) {
+      // One join that cannot be carried out does not hold up the others.
       await this.change(async (tx) => {
         const row = await this.row(tx, id);
         if (!row || row.status !== status) return;
@@ -380,7 +381,7 @@ export class FamilyJoinsService implements OnModuleInit, OnModuleDestroy {
           await this.activate(tx, row, null);
           done.joined++;
         }
-      });
+      }).catch((error) => this.logger.warn(`A waiting join could not be carried out: ${(error as Error).name}`));
     }
     return done;
   }

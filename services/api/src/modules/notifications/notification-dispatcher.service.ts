@@ -8,6 +8,7 @@ import { familySqlScopeEnabled, requestPlace } from '../../common/family/request
 import { chatFamilySql } from '../chat';
 import { anyPrivateBranch, branchHidden } from '../../database/repositories/branch-wall';
 import { FAMILY_NOTICES, isFamilyNotice, OWN_RESULT_NOTICES } from '../../database/repositories/family-notices';
+import { ancestorNoticeReceivers, isAncestorNotice } from '../../database/repositories/family-joins';
 import { randomUUID } from 'crypto';
 import { Injectable, Logger, Inject, Optional, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { SMS_PROVIDER, ISmsProvider } from '../auth/sms/sms-provider.interface';
@@ -258,6 +259,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
       ids = ids.filter((id) => id === still?.recipient);
     }
     if (isJoinReviewNotice(action)) ids = await joinReviewReceivers(this.db, notice, ids);
+    if (isAncestorNotice(action)) ids = await ancestorNoticeReceivers(this.db, notice.id, action, ids);
     // Nothing about somebody a private branch hides reaches a person outside it. Family notices name nobody.
     if (!ids.length || isFamilyNotice(action) || action === ADDITION_NOT_CHECKED || !await anyPrivateBranch(this.db)) return ids;
     const about = await this.accountsBehind(notice);
@@ -1035,6 +1037,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
       case 'FAMILY_CONNECTION_OBJECTION_WITHDRAWN':
       case 'FAMILY_CONNECTION_OPENED':
       case 'FAMILY_CONNECTION_ENDED':
+      case 'FAMILY_JOIN_ASKED':
       case 'FAMILY_JOIN_ANSWERED':
       case 'FAMILY_JOIN_TO_APPROVE':
       case 'FAMILY_JOIN_TO_OBJECT':

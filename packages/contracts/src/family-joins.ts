@@ -321,3 +321,22 @@ export type FamilyJoinErrorCode =
   | 'EVENT_BRANCH_NOT_IN_GROUP'
   | 'EVENT_BRANCH_NOT_INVITED'
   | 'EVENT_ALREADY_ANSWERED_ELSEWHERE';
+
+/** POST /family-groups/:id/picture: an owner of a family inside puts a picture forward, then proposes it. */
+export interface UploadFamilyGroupPictureRequest {
+  familyId: string;
+  mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+  dataBase64: string;
+}
+export interface FamilyGroupPictureDto {
+  pictureAssetId: string;
+}
+// GET /family-groups/:id/picture?familyId=&assetId=&variant=display answers the image itself.
+
+/**
+ * Where a FAMILY_JOIN_* or FAMILY_GROUP_* notice leads (push kind `family_join`). `familyId` is the family it was
+ * sent for. The inbox line of a FAMILY_JOIN_* notice also carries `joinId`.
+ */
+export type FamilyJoinNoticeTarget =
+  | { kind: 'familyJoin'; id: string; familyId: string }
+  | { kind: 'familyGroup'; id: string; familyId: string };

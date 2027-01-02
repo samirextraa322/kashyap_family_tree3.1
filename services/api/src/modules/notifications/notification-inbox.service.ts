@@ -3,6 +3,8 @@ import { ownRequestSql } from '../../database/repositories/own-requests';
 import { chatFamilySql } from '../chat';
 import { accountPersonSql, familySqlScopeEnabled, selectedFamilySql } from '../../common/family/request-place';
 import { FAMILY_NOTICES, isFamilyNotice, OWN_RESULT_NOTICES } from '../../database/repositories/family-notices';
+import { ancestorNoticeReceivers, isAncestorNotice } from '../../database/repositories/family-joins';
+import { familyCommonAncestorEnabled } from '../../common/family/common-ancestor';
 import { BadRequestException, Injectable, NotFoundException, Optional, Inject, forwardRef } from '@nestjs/common';
 import { AnalyticsEventName } from '@kashyap/contracts';
 import { AnalyticsService, classifyPushKind, lagBucket } from '../analytics';
@@ -176,6 +178,9 @@ export type DeliveryTarget = ({familyId?:string;familyName?:string|null;
   | { kind: 'remembrance'; id: string }
   | { kind: 'post'; id: string }
   | { kind: 'familyConnections' }
+  /** One join through a shared ancestor, and the big family. */
+  | { kind: 'familyJoin'; id: string }
+  | { kind: 'familyGroup'; id: string }
   | { kind: 'myRequests' }
   | { kind: 'family' }
   /** "To review" on My family. An app that does not know the word opens the inbox. */
@@ -452,7 +457,8 @@ export class NotificationInboxService {
       page AS (
         SELECT v.id,v.outbox_id,${familyScope ? `v.family_id,(SELECT COALESCE(f.name_english,f.name_nepali) FROM families f WHERE f.id=v.family_id) AS family_name,` : ''}
           v.category,v.action,v.message,v.destination,v.created_at,v.read_at,
-          ${noticeBranchSql('v.action', 'v.outbox_id', '$1')} AS branch,
+          ${noticeBranchSql('v.action', 'v.outbox_id', '$1')} AS branch,${familyCommonAncestorEnabled() ? `
+          CASE WHEN starts_with(v.action,'FAMILY_JOIN_') THEN (SELECT jo.entity_id FROM audit_outbox jo WHERE jo.id=v.outbox_id) END AS join_id,` : ''}
           v.broadcast_id,
           v.birthday_person_id,
           CASE WHEN v.category='REMEMBRANCE' THEN (SELECT sr.person_id FROM shraddha_notice_recipients sr
@@ -567,6 +573,7 @@ export class NotificationInboxService {
       return {id:r.id,category:r.category,action:r.action,...(familySqlScopeEnabled() && r.family_id && !OWN_RESULT_NOTICES.includes(r.action) ? {familyId:r.family_id,familyName:r.family_name} : {}),
         message:texts.message,messageNe:texts.messageNe,messageEn:texts.messageEn,
         ...(ask?.settled ? {settled:true} : {}),
+        ...(r.join_id ? {joinId:r.join_id as string} : {}),
         ...(r.subject ? {subject:r.subject} : {}),...(answer ? {subject:answer.title,postId:answer.postId} : {}),destination:r.destination,createdAt:r.created_at,
         readAt:r.chat&&r.chat_unread>0 ? null : r.read_at,
         ...(r.chat ? {conversationId:r.chat_conversation_id,messageCount:r.chat_unread} : {}),
@@ -752,6 +759,13 @@ export class NotificationInboxService {
     if (action === 'UNPLACED_MEMBER_WAITING') return { kind: 'waitingForPlace' };
     // Their own refused or ended request: there is no page of that family to open.
     if (OWN_RESULT_NOTICES.includes(action)) return { kind: 'inbox' };
+    if (isAncestorNotice(action)) {
+      // The wall is asked again at the tap.
+      if (!row.outbox_id || !(await ancestorNoticeReceivers(this.db, row.outbox_id, action, [userId])).length) return { kind: 'inbox' };
+      if (action.startsWith('FAMILY_JOIN_')) return { kind: 'familyJoin', id: row.entity_id! };
+      const proposal = (await this.db.query<{ group_id: string }>('SELECT group_id FROM family_group_change_proposals WHERE id::text=$1', [row.entity_id])).rows[0];
+      return proposal ? { kind: 'familyGroup', id: proposal.group_id } : { kind: 'inbox' };
+    }
     if (isFamilyNotice(action)) {
       const branch = row.outbox_id && familyBranchesEnabled() && action.startsWith('FAMILY_BRANCH_')
         ? (await this.db.query<{ branch: BranchTarget | null }>(

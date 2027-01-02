@@ -31,6 +31,8 @@ export const PUSH_KINDS = {
   FAMILY_CODE_JOIN_ENDED: 'family_code_join_ended',
   FAMILY_CODE_JOIN_CHAT_MESSAGE: 'family_code_join_chat',
   FAMILY_SAFETY_: 'link_request',
+  FAMILY_JOIN_: 'family_join',
+  FAMILY_GROUP_: 'family_join',
   COMMUNITY_POST_COMMENTED: 'post_comment',
   LINK_REQUEST_: 'link_request',
   NOTIFICATION_BROADCAST_CREATED: 'notice',

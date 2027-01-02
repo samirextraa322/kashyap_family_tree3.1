@@ -1,4 +1,6 @@
-import { Body, Controller, Get, Header, HttpCode, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Optional, Param, Post, Query, Res, UseGuards } from '@nestjs/common';
+import type { Response } from 'express';
+import { AccountRateLimiterService } from '../../redis/redis.module';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { assertFamilyCommonAncestorEnabled } from '../../common/family/common-ancestor';
@@ -125,7 +127,27 @@ export class FamilyJoinsController {
 @Controller('family-groups')
 @UseGuards(CommonAncestorSwitchGuard, JwtAuthGuard)
 export class FamilyGroupsController {
-  constructor(private readonly groups: FamilyGroupsService) {}
+  constructor(private readonly groups: FamilyGroupsService, @Optional() private readonly rateLimiter?: AccountRateLimiterService) {}
+
+  @Post(':id/picture')
+  @Header('Cache-Control', PRIVATE)
+  upload(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: unknown) {
+    const work = () => this.groups.uploadPicture(user.id, id, body);
+    return this.rateLimiter ? this.rateLimiter.run('uploads', user.id, work) : work();
+  }
+
+  @Get(':id/picture')
+  async picture(
+    @CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Query('familyId') familyId: string,
+    @Query('assetId') assetId: string, @Query('variant') variant: string, @Res() res: Response,
+  ) {
+    const file = await this.groups.readPicture(user.id, id, familyId, assetId, variant ?? 'display');
+    res.setHeader('Cache-Control', PRIVATE);
+    res.setHeader('Content-Type', file.mimeType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', `attachment; filename="${file.fileName}"`);
+    res.send(file.buffer);
+  }
 
   @Get()
   @Header('Cache-Control', PRIVATE)

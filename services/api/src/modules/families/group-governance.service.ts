@@ -2,6 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import type { FamilyGroupDto, FamilyGroupsDto } from '@kashyap/contracts';
 import { allowedFields, uuid } from '../../common/validation/request-fields';
+import { ProfileService } from '../profile';
 import { DatabaseService } from '../../database/database.service';
 import { closeFamilies, familiesInGroups, familyRoots, groupKey, groupOfKey } from '../../database/repositories/family-groups';
 import { JoinNotice, tellFamilies, TREE_LOCK_SQL } from '../../database/repositories/family-joins';
@@ -29,7 +30,44 @@ interface Proposal {
  */
 @Injectable()
 export class FamilyGroupsService {
-  constructor(private readonly db: DatabaseService, private readonly clock: JoinClock) {}
+  constructor(private readonly db: DatabaseService, private readonly clock: JoinClock, private readonly profile: ProfileService) {}
+
+  /** An owner of a family inside may put a picture forward; it is shown to nobody until it is proposed. */
+  async uploadPicture(accountId: string, groupId: string, body: unknown): Promise<{ pictureAssetId: string }> {
+    allowedFields(body, ['familyId', 'mimeType', 'dataBase64']);
+    const input = body as Record<string, unknown>;
+    const familyId = uuid(input.familyId, 'familyId').toLowerCase();
+    const group = uuid(groupId, 'group').toLowerCase();
+    if (typeof input.mimeType !== 'string' || typeof input.dataBase64 !== 'string') throw new BadRequestException('Image data required');
+    return this.profile.uploadGroupPicture(accountId, group, input.mimeType, input.dataBase64, async (tx) => {
+      await tx.query(TREE_LOCK_SQL);
+      await this.ownerIn(tx, accountId, familyId, group);
+    });
+  }
+
+  /**
+   * The picture in use, for anybody of the big family; a proposed one, for the owners who decide about it.
+   * Anything else is not found.
+   */
+  async readPicture(accountId: string, groupId: string, familyIdValue: unknown, assetId: unknown, variant: string) {
+    const familyId = uuid(familyIdValue, 'familyId').toLowerCase();
+    const group = uuid(groupId, 'group').toLowerCase();
+    if (assetId === undefined) throw refusal('GROUP_NOT_FOUND');
+    const picture = uuid(assetId, 'picture').toLowerCase();
+    return this.db.transaction(async (tx) => {
+      const role = await roleIn(tx, accountId, familyId);
+      if ((await familyRoots(tx, [familyId])).get(familyId) !== groupKey(group)) throw refusal('GROUP_NOT_FOUND');
+      const asset = (await tx.query(
+        `SELECT a.* FROM media_assets a JOIN family_groups g ON g.id = a.family_group_picture_group_id
+          WHERE g.id = $1 AND g.status = 'ACTIVE' AND a.id = $2 AND a.bucket = 'private-family-pictures' AND a.is_private
+            AND a.quarantine_status = 'CLEAN' AND a.retention_status IN ('ACTIVE', 'LEGAL_HOLD')
+            AND (g.picture_asset_id = a.id OR ($3::boolean AND EXISTS (SELECT 1 FROM family_group_change_proposals p
+                  WHERE p.group_id = g.id AND p.status = 'PENDING' AND p.proposed_picture_asset_id = a.id)))
+          FOR SHARE OF a`, [group, picture, role === 'OWNER'])).rows[0];
+      if (!asset) throw refusal('GROUP_PICTURE_NOT_AVAILABLE');
+      return this.profile.readPicture(asset, variant);
+    });
+  }
 
   async mine(accountId: string, familyIdValue: unknown): Promise<FamilyGroupsDto> {
     const familyId = uuid(familyIdValue, 'familyId').toLowerCase();
@@ -97,6 +135,8 @@ export class FamilyGroupsService {
         await tx.query(
           "UPDATE family_group_change_proposals SET status = 'APPLIED', approved_by_family_id = $2, approved_by = $3, decided_at = $4 WHERE id = $1",
           [id, familyId, accountId, now]);
+        const replaced = proposal.proposal_kind === 'PICTURE'
+          ? (await tx.query<{ picture: string | null }>('SELECT picture_asset_id AS picture FROM family_groups WHERE id = $1', [group])).rows[0].picture : null;
         await tx.query(
           proposal.proposal_kind === 'NAME'
             ? 'UPDATE family_groups SET name_nepali = $2, name_english = $3, version = version + 1, updated_at = $4 WHERE id = $1'
@@ -104,6 +144,7 @@ export class FamilyGroupsService {
           proposal.proposal_kind === 'NAME'
             ? [group, proposal.proposed_name_nepali, proposal.proposed_name_english, now]
             : [group, proposal.proposed_picture_asset_id, now]);
+        if (replaced && replaced !== proposal.proposed_picture_asset_id) await this.profile.retirePicture(tx, replaced);
         // What was proposed against the old name or picture has to be asked again.
         await tx.query("UPDATE family_group_change_proposals SET status = 'SUPERSEDED', decided_at = $2 WHERE group_id = $1 AND status = 'PENDING'", [group, now]);
       } else {

@@ -30,6 +30,7 @@ export const FAMILY_NOTICES: Record<string, { ne: string; en: string }> = {
   FAMILY_CODE_JOIN_DECLINED: { ne: 'परिवारमा जोडिने तपाईंको अनुरोध स्वीकृत भएन।', en: 'Your request to join was not approved.' },
   FAMILY_CODE_JOIN_ENDED: { ne: 'परिवारमा जोडिने तपाईंको अनुरोध समाप्त भएको छ।', en: 'Your request to join has ended.' },
   FAMILY_CODE_JOIN_CHAT_MESSAGE: { ne: 'परिवारमा जोडिने अनुरोधबारे नयाँ सन्देश आएको छ।', en: 'There is a new message about a request to join.' },
+  FAMILY_JOIN_ASKED: { ne: 'अर्को परिवारलाई जोडिन निम्तो बनाइएको छ। कृपया हेर्नुहोस्।', en: 'An invitation to join families was made for your family. Please look.' },
   FAMILY_JOIN_ANSWERED: { ne: 'परिवार जोड्ने निम्तोको जवाफ आयो। कृपया हेर्नुहोस्।', en: 'Your invitation to join families was answered. Please look.' },
   FAMILY_JOIN_TO_APPROVE: { ne: 'परिवार जोड्न तपाईंको परिवारको सहमति चाहिएको छ। कृपया हेर्नुहोस्।', en: 'Joining families needs your family’s yes. Please look.' },
   FAMILY_JOIN_TO_OBJECT: { ne: 'ठूलो परिवारमा थप परिवार जोडिन लागेका छन्। ७ दिनभित्र आपत्ति जनाउन सकिन्छ।', en: 'More families are about to join your big family. You can object within 7 days.' },
