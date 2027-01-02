@@ -34,7 +34,7 @@
     }
   },
   "family-mine": {
-    "calls": 7,
+    "calls": 5,
     "status": 200,
     "body": {
       "families": [],
@@ -245,7 +245,7 @@
     }
   },
   "relative-issue": {
-    "calls": 28,
+    "calls": 27,
     "status": 201,
     "body": {
       "id": "UUID_9",
@@ -258,7 +258,7 @@
     }
   },
   "relative-answer": {
-    "calls": 29,
+    "calls": 28,
     "status": 200,
     "body": {
       "status": "WAITING",
@@ -375,7 +375,7 @@
     }
   },
   "community-feed-off": {
-    "calls": 5,
+    "calls": 4,
     "status": 200,
     "body": {
       "items": [],
@@ -430,7 +430,7 @@
     }
   },
   "community-detail-off": {
-    "calls": 11,
+    "calls": 10,
     "status": 200,
     "body": {
       "locality": null,
@@ -473,7 +473,7 @@
     }
   },
   "community-comments-off": {
-    "calls": 8,
+    "calls": 7,
     "status": 200,
     "body": []
   },

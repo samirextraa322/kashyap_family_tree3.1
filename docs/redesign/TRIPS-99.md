@@ -123,7 +123,10 @@ branch) were equal byte for byte, status included.
 
 Stored expectations changed on purpose: `several-shared-off-parity` "circles forPerson" compared the SQL text of the
 two old statements and now compares the answer with the old one and expects one statement; `several-r15` and
-`several-feed` give their pretend database `reading` where it had only `transaction`.
+`several-feed` give their pretend database `reading` where it had only `transaction`; `calendar-page` "bulk circles"
+answers the one bulk statement instead of the two old ones. The stored call counts of
+`several-family-off-parity` (T15) are lower for six requests (7→5, 28→27, 29→28, 5→4, 11→10, 8→7); its stored
+answers are unchanged.
 
 ## Proposals (not done; each needs a decision)
 
