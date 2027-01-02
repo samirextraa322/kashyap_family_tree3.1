@@ -441,6 +441,9 @@ class _RelativePickerSheetState extends State<_RelativePickerSheet> {
                   controller: _search,
                   onChanged: (v) => setState(() => _query = v),
                   decoration: InputDecoration(
+                    // Large letters: the whole hint, and no room kept once typing.
+                    hintMaxLines: 3,
+                    maintainHintSize: false,
                     hintText: copy(ne: 'नाम खोज्नुहोस्', en: 'Search by name'),
                     prefixIcon: const AppIcon(AppGlyph.search),
                   ),

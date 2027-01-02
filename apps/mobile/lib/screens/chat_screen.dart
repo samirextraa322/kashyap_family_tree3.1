@@ -607,6 +607,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                 color: context.colors.muted,
                               ),
                             ),
+                            // Large letters: the whole hint, and no room kept once typing.
+                            hintMaxLines: 3,
+                            maintainHintSize: false,
                             hintText: context.launchText(
                               ne: 'कुराकानी खोज्नुहोस्',
                               en: 'Search conversations',

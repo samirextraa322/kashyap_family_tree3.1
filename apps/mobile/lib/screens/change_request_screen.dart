@@ -1417,6 +1417,9 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
           textCapitalization: TextCapitalization.words,
           decoration: InputDecoration(
               // The visible label above can wrap without ellipsis.
+              // Large letters: the whole hint, and no room kept once typing.
+              hintMaxLines: 3,
+              maintainHintSize: false,
               hintText: hint,
               helper: formatters == null
                   ? null

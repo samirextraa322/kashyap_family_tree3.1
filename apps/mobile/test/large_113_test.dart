@@ -11,11 +11,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 import 'package:kashyap_mobile/screens/change_request_screen.dart';
 import 'package:kashyap_mobile/screens/family_code_join/family_code_tree_view.dart';
+import 'package:kashyap_mobile/screens/person_search_screen.dart';
 import 'package:kashyap_mobile/screens/read_only_tree_screen.dart';
 import 'package:kashyap_mobile/screens/tree_graph.dart';
 import 'package:kashyap_mobile/screens/tree_look_helpers.dart';
 import 'package:kashyap_mobile/services/family_code_join.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
+import 'package:kashyap_mobile/widgets/person_finder.dart';
 import 'package:kashyap_mobile/widgets/throw_away_question.dart';
 
 import 'support/pictures.dart';
@@ -282,27 +284,61 @@ void main() {
         await _done(tester, '113-title-$language-$scale');
       });
 
-      testWidgets('a hint in a one-line field is whole, $language $scale',
+      testWidgets('a long hint is whole and leaves no gap, $language $scale',
           (tester) async {
+        final api = GenealogyApiService(client: MockClient(_family().answer))
+          ..setAuthToken(
+              'x.${base64Url.encode(utf8.encode(jsonEncode({'sub': 'me'})))}.y');
+        addTearDown(api.dispose);
+        await _show(tester, PersonSearchScreen(apiService: api),
+            language: language, scale: scale);
+        await tester.tap(find.byKey(const ValueKey('home-search-button')));
+        await tester.pumpAndSettle();
         final hint = language == 'ne'
             ? 'परिवारका सदस्य खोज्नुहोस्…'
             : 'Search family members…';
-        await _show(
-            tester,
-            Scaffold(
-                body: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: TextField(
-                        decoration: InputDecoration(hintText: hint)))),
-            language: language,
-            scale: scale);
         expect(
             tester
                 .renderObject<RenderParagraph>(find.descendant(
                     of: find.text(hint), matching: find.byType(RichText)))
                 .didExceedMaxLines,
             isFalse);
+        final field = find.byKey(const Key('family-search-query'));
+        final empty = tester.getSize(field).height;
+        await tester.enterText(field, 'a');
+        await tester.pumpAndSettle();
+        // One typed letter takes one line, not the room of the hidden hint.
+        expect(tester.getSize(field).height, lessThanOrEqualTo(empty));
+        expect(tester.getSize(field).height, lessThan(52 * scale));
         await _done(tester, '113-hint-$language-$scale');
+      });
+
+      testWidgets('the label of a name finder is whole, $language $scale',
+          (tester) async {
+        final api = GenealogyApiService(client: MockClient(_family().answer));
+        addTearDown(api.dispose);
+        final label = language == 'ne'
+            ? 'आफन्तको नाम खोज्नुहोस्'
+            : 'Find a relative by name';
+        await _show(
+            tester,
+            Scaffold(
+                body: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: PersonFinder(
+                        api: api,
+                        label: label,
+                        onTap: (_) {},
+                        trailing: (_) => const SizedBox.shrink()))),
+            language: language,
+            scale: scale);
+        expect(
+            tester
+                .renderObject<RenderParagraph>(find.descendant(
+                    of: find.text(label), matching: find.byType(RichText)))
+                .didExceedMaxLines,
+            isFalse);
+        await _done(tester, '113-finder-$language-$scale');
       });
     }
 
