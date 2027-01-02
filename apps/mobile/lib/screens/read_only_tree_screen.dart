@@ -1639,7 +1639,10 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
           entry.key: entry.value.personId,
       };
       if (drawing.length > treeLargeAbove) {
-        sheet = _Sheet(made, drawing.large(context, root, _sideways));
+        sheet = _Sheet(
+            made,
+            drawing.large(context, root, _sideways,
+                _cardWidth(context, drawing.people.values)));
         _sheet = sheet;
       } else {
         _sheet = null;
@@ -1681,6 +1684,9 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
       ringGround: colors.background,
       ringStroke: treeRingGold(context),
       faces: faces,
+      cardWidth: _cardWidth(context, people.values),
+      bandHead: treeBandLabelHeight *
+          treeLabelScale(MediaQuery.textScalerOf(context)),
       bandStyle: TreeBandStyle(
         sideways: _sideways,
         dark: dark,
@@ -1897,6 +1903,10 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        // The two small rounds are only decoration: large
+                        // letters get their room.
+                        if (!treeLargeWords(
+                            MediaQuery.textScalerOf(context))) ...[
                         SizedBox(
                           width: 26,
                           height: 17,
@@ -1908,6 +1918,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                           ),
                         ),
                         const SizedBox(width: 5),
+                        ] else
+                          const SizedBox(width: 4),
                         Text(
                           text,
                           maxLines: 1,
@@ -2927,6 +2939,14 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     );
   }
 
+  /// How wide this drawing's cards are; larger letters ask for more.
+  double _cardWidth(BuildContext context, Iterable<TreePerson> cards) =>
+      TreePerson.cardWidthFor(
+          context,
+          cards,
+          context.launchText(
+              ne: '+${context.bsNumber(88)} जना', en: '+88 people'));
+
   /// "+12 people": parts of the family that are not drawn yet. One opens there.
   List<Widget> _foldedUp(BuildContext context, TreeNode node,
           [int cutUp = 0]) =>
@@ -3188,7 +3208,8 @@ class _Drawing {
 
   /// A large family is laid out from measured-ahead heights: every face gets
   /// room for its circle + 2-line name + relation + badge without building it.
-  TreeDrawn large(BuildContext context, TreeSpot root, bool sideways) {
+  TreeDrawn large(BuildContext context, TreeSpot root, bool sideways,
+      double cardWidth) {
     final scaler = MediaQuery.textScalerOf(context);
     final words = 2 * scaler.scale(TreePerson.nameSize) * 1.3 +
         scaler.scale(13) * 1.3 +
@@ -3207,10 +3228,11 @@ class _Drawing {
       plan: (sideways ? layoutTreeSideways : layoutTree)(
         root,
         cells,
-        width: treeCardWidth,
+        width: cardWidth,
         gap: treeFaceGap,
-        bandHead: treeBandLabelHeight,
+        bandHead: treeBandLabelHeight * treeLabelScale(scaler),
       ),
+      cardWidth: cardWidth,
       people: people,
       order: order(root),
       above: {

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/my_birth_date.dart';
 import '../widgets/other_parent.dart';
 import '../widgets/date_typing.dart';
@@ -717,7 +718,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
             copy(ne: 'मिति थाहा छैन।', en: 'Date not known.');
         final yes = await showDialog<bool>(
           context: context,
-          builder: (dialog) => AlertDialog(
+          builder: (dialog) => AppDialog(
             scrollable: true,
             title: Text(copy(ne: 'मृत्यु विवरण', en: 'Record a passing'),
                 textScaler: MediaQuery.textScalerOf(dialog).clamp(maxScaleFactor: 1.3)),
@@ -1416,6 +1417,9 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
           textCapitalization: TextCapitalization.words,
           decoration: InputDecoration(
               // The visible label above can wrap without ellipsis.
+              // Large letters: the whole hint, and no room kept once typing.
+              hintMaxLines: 3,
+              maintainHintSize: false,
               hintText: hint,
               helper: formatters == null
                   ? null
@@ -1436,7 +1440,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         copy(ne: 'अंग्रेजीमा नाम (ऐच्छिक)', en: 'Name in English (optional)');
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.recordedBirth != null
+        title: BarTitle(widget.recordedBirth != null
             ? copy(ne: 'जन्म मिति सच्याउने', en: 'Change birth date')
             : widget.recordedName != null
                 ? copy(ne: 'नाम सच्याउने', en: 'Change name')

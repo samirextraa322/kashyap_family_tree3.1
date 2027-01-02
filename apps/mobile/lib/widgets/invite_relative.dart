@@ -10,6 +10,7 @@ import '../services/genealogy_api_service.dart';
 import '../services/qr_join.dart';
 import '../services/relative_invitations.dart';
 import '../theme/app_theme.dart';
+import 'app_dialog.dart';
 import 'heritage.dart';
 import 'look/app_icon.dart';
 
@@ -429,7 +430,7 @@ class _InviteRelativeBoxState extends State<InviteRelativeBox> {
     final copy = context.launchText;
     final sure = await showDialog<bool>(
         context: context,
-        builder: (dialog) => AlertDialog(
+        builder: (dialog) => AppDialog(
                 scrollable: true,
                 title: Text(copy(ne: 'निम्तो रद्द गर्ने?', en: 'Cancel the invitation?')),
                 content: Text(copy(

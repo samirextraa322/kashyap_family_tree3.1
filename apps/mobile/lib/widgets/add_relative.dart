@@ -7,6 +7,7 @@ import '../screens/change_request_screen.dart';
 import '../screens/link_request_create_screen.dart';
 import '../services/friendly_error.dart';
 import '../services/genealogy_api_service.dart';
+import 'app_dialog.dart';
 import 'look/app_icon.dart';
 import '../theme/app_theme.dart';
 
@@ -145,7 +146,7 @@ Future<void> _showNoticeDialog(
   var closed = false;
   return showDialog<void>(
     context: context,
-    builder: (dialog) => AlertDialog(
+    builder: (dialog) => AppDialog(
       key: key,
       scrollable: true,
       title: Text(title),
@@ -218,7 +219,7 @@ Future<void> _openAddSibling(
     var answered = false;
     final addParent = await showDialog<bool>(
       context: context,
-      builder: (dialog) => AlertDialog(
+      builder: (dialog) => AppDialog(
         key: const ValueKey('add-sibling-no-parent-dialog'),
         scrollable: true,
         title: Text(copy(
@@ -265,7 +266,7 @@ Future<void> _openAddSibling(
     var answered = false;
     chosen = await showDialog<ParentRelation>(
       context: context,
-      builder: (dialog) => AlertDialog(
+      builder: (dialog) => AppDialog(
         key: const ValueKey('add-sibling-choose-parent-dialog'),
         scrollable: true,
         title: Text(copy(

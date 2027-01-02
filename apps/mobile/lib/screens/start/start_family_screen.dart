@@ -7,6 +7,7 @@ import '../../services/family_code_join.dart';
 import '../../services/friendly_error.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_dialog.dart';
 import '../../widgets/look/app_icon.dart';
 import '../../widgets/look/quiet_loading.dart';
 import '../../widgets/notification_invite.dart';
@@ -409,7 +410,7 @@ class _StartFamilyScreenState extends State<StartFamilyScreen> {
     final copy = context.launchText;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialog) => AlertDialog(
+      builder: (dialog) => AppDialog(
         title: Text(
           copy(
             ne: 'अनुरोध फिर्ता लिने?',

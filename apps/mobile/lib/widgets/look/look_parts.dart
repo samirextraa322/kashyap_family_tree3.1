@@ -314,3 +314,15 @@ class LinkRow extends StatelessWidget {
     );
   }
 }
+
+/// A page title that takes a smaller step of letters instead of being cut.
+class BarTitle extends StatelessWidget {
+  const BarTitle(this.text, {super.key});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: AlignmentDirectional.centerStart,
+      child: Text(text));
+}

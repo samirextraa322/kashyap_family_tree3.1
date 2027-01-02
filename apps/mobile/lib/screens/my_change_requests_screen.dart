@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/date_typing.dart';
 import '../widgets/family_choice.dart';
 import '../widgets/family_date_picker.dart';
@@ -860,7 +861,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
     final copy = context.launchText;
     final yes = await showDialog<bool>(
       context: context,
-      builder: (dialog) => AlertDialog(
+      builder: (dialog) => AppDialog(
         scrollable: true,
         title: Text(copy(ne: 'यो अनुरोध फिर्ता लिने?', en: 'Withdraw this request?')),
         content: Text([
@@ -1041,7 +1042,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
     // Back asks first when words written here have not been sent.
     return AskBeforeThrowingAway(typed: () => _current && _hasUnsentWords, child: Scaffold(
         appBar: AppBar(
-            title: Text(copy(ne: 'थप र सच्याउने अनुरोध', en: 'Additions and changes')),
+            title: BarTitle(copy(ne: 'थप र सच्याउने अनुरोध', en: 'Additions and changes')),
             actions: [
               if (_id != null)
                 IconButton(

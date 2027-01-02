@@ -9,6 +9,7 @@ import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../services/waiting_additions.dart';
 import '../theme/app_theme.dart';
+import 'app_dialog.dart';
 import 'heritage.dart';
 import 'look/app_icon.dart';
 
@@ -423,7 +424,7 @@ class _WaitingSheetState extends State<_WaitingSheet> {
     final others = _all.hangingOn(_item);
     final yes = await showDialog<bool>(
       context: context,
-      builder: (dialog) => AlertDialog(
+      builder: (dialog) => AppDialog(
         scrollable: true,
         title: Text(copy(ne: '$nameलाई फिर्ता लिने?', en: 'Take back $name?')),
         content: Text([

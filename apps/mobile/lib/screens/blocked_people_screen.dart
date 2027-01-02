@@ -5,6 +5,7 @@ import '../localization/member_name.dart';
 import '../services/friendly_error.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/look/quiet_loading.dart';
 
 /// Shared confirmation dialog before blocking another member in community or chat.
@@ -14,7 +15,7 @@ Future<bool> confirmBlockMember(BuildContext context, {String? name}) async {
   final who = name?.trim() ?? '';
   final confirmed = await showDialog<bool>(
     context: context,
-    builder: (dialog) => AlertDialog(
+    builder: (dialog) => AppDialog(
       scrollable: true,
       title: Text(who.isEmpty
           ? copy(ne: 'यो व्यक्तिलाई रोक्ने?', en: 'Block this person?')
@@ -94,7 +95,7 @@ class _BlockedPeopleScreenState extends State<BlockedPeopleScreen> {
     final copy = context.launchText;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialog) => AlertDialog(
+      builder: (dialog) => AppDialog(
         scrollable: true,
         title: Text(copy(ne: 'रोक हटाउने?', en: 'Unblock this person?')),
         content: Text(

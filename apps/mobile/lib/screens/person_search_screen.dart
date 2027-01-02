@@ -1089,6 +1089,9 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
         focusNode: _searchFocusNode,
         onChanged: _performSearch,
         decoration: InputDecoration(
+            // Large letters: the whole hint, and no room kept once typing.
+            hintMaxLines: 3,
+            maintainHintSize: false,
             hintText: context.launchText(
                 ne: 'परिवारका सदस्य खोज्नुहोस्…', en: 'Search family members…'),
             prefixIcon: const AppIcon(AppGlyph.search, size: 20),

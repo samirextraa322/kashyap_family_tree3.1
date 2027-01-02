@@ -13,6 +13,7 @@ import '../services/our_roots.dart';
 import '../services/voice_audio.dart';
 import '../services/voice_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/article_photo.dart';
 import '../widgets/elder_stories.dart';
 import '../widgets/look/app_icon.dart';
@@ -306,7 +307,7 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
     final copy = context.launchText;
     final yes = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => AppDialog(
         title: Text(copy(ne: 'फिर्ता लिने?', en: 'Take this back?')),
         content: Text(seen
             ? copy(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../localization/claim_labels.dart';
 import '../localization/launch_copy.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/look_parts.dart';
 import '../widgets/pull_to_refresh.dart';
@@ -265,7 +266,7 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
       final dialogLabels = myClaimLabels(nepali: context.usesNepali);
       final accepted = await showDialog<bool>(
           context: context,
-          builder: (dialogContext) => AlertDialog(
+          builder: (dialogContext) => AppDialog(
                 title: Text(dialogLabels['resolve']!),
                 content: Text(dialogLabels['resolveExplanation']!),
                 actions: [
@@ -381,7 +382,7 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
     final statuses = claimStatusLabels(nepali: usesNepali);
     return Scaffold(
         appBar: AppBar(
-          title: Text(labels['title']!),
+          title: BarTitle(labels['title']!),
           actions: [
             IconButton(
                 tooltip: labels['reload'],

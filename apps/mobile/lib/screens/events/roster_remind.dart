@@ -5,6 +5,7 @@ import '../../services/friendly_error.dart';
 import '../../services/friendly_time.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_dialog.dart';
 import '../calendar_event_card.dart';
 import '../../widgets/look/app_icon.dart';
 
@@ -97,7 +98,7 @@ class _RosterRemindButtonState extends State<RosterRemindButton> {
     final count = localDigits('${widget.waiting}', nepali: context.usesNepali);
     final yes = await showDialog<bool>(
       context: context,
-      builder: (dialog) => AlertDialog(
+      builder: (dialog) => AppDialog(
         title: Text(copy(
             ne: '$count जनालाई सम्झाउने?',
             en: widget.waiting == 1

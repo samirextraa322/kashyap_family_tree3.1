@@ -9,6 +9,7 @@ import '../../services/friendly_time.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/add_relative.dart';
+import '../../widgets/app_dialog.dart';
 import '../../widgets/look/app_icon.dart';
 import '../../widgets/look/look_parts.dart';
 import '../../widgets/look/page_header.dart';
@@ -687,7 +688,7 @@ Future<bool> showConnectConfirmDialog(
 }) async {
   final said = await showDialog<bool>(
     context: context,
-    builder: (dialog) => AlertDialog(
+    builder: (dialog) => AppDialog(
       scrollable: true,
       title: Text(title),
       contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 20),

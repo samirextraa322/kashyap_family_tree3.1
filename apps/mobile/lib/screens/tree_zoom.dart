@@ -46,10 +46,12 @@ class TreeDrawn {
     required this.order,
     this.above = const {},
     this.below = const {},
+    this.cardWidth = treeCardWidth,
   }) : grid = TreeGrid(plan);
 
   final TreePlan plan;
   final TreeGrid grid;
+  final double cardWidth;
   final Map<String, TreePerson> people;
 
   /// Where each place comes for a screen reader.
@@ -284,7 +286,7 @@ class _TreeWindowState extends State<TreeWindow> {
   /// meeting the next one.
   Widget _card(TreePerson person) => FittedBox(
         fit: BoxFit.scaleDown,
-        child: SizedBox(width: treeCardWidth, child: person),
+        child: SizedBox(width: widget.drawn.cardWidth, child: person),
       );
 
   Iterable<Widget> _chips(String id) sync* {

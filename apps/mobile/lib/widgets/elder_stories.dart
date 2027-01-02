@@ -16,6 +16,7 @@ import '../widgets/content_report_dialog.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
 import '../widgets/voice_message.dart';
+import 'app_dialog.dart';
 
 /// Shown in a direct chat when the elder receives a weekly family question.
 /// Large plain words, one big "Answer by voice" button, and a smaller "Write".
@@ -727,7 +728,7 @@ class _PersonStoriesSectionState extends State<PersonStoriesSection> {
     final copy = context.launchText;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AppDialog(
         title: Text(copy(ne: 'यो कथा फिर्ता लिने?', en: 'Take this story back?')),
         content: Text(answer.isVoice
             ? copy(

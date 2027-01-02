@@ -1,6 +1,7 @@
 import '../localization/bs_calendar_labels.dart';
 import '../services/friendly_error.dart';
 import '../localization/launch_copy.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/notification_invite.dart';
 import '../services/bs_calendar.dart';
 import '../services/event_names.dart';
@@ -1201,7 +1202,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
           busy: busy,
           typed: () => !needsReload && (title.text != was[0] || description.text != was[1] ||
               location.text != was[2] || start.text != was[3]),
-          child: AlertDialog(
+          child: AppDialog(
         scrollable: true,
         title: Text(cancel
             ? copy(ne: 'यो कार्यक्रम रद्द गर्ने?', en: 'Cancel this event?')
@@ -1392,7 +1393,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
               final copy = dialogContext.launchText;
               final leave = await showDialog<bool>(
                   context: dialogContext,
-                  builder: (ask) => AlertDialog(
+                  builder: (ask) => AppDialog(
                         scrollable: true,
                         title: Text(copy(
                             ne: 'नसुरक्षित गरी बन्द गर्ने?',

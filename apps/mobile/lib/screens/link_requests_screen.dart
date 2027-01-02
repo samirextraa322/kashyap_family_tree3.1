@@ -6,6 +6,7 @@ import '../services/genealogy_api_service.dart';
 import '../services/relation_to_me.dart' show parentWord, parentWordNepali;
 import '../services/waiting_additions.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/family_code.dart';
 import '../widgets/invite_relative.dart';
 import '../widgets/heritage.dart';
@@ -552,7 +553,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
     });
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialog) => AlertDialog(
+      builder: (dialog) => AppDialog(
         scrollable: true,
         title: Text(title),
         content: _usesSelfReportedName(request)
@@ -732,7 +733,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
     });
     final yes = await showDialog<bool>(
       context: context,
-      builder: (dialog) => AlertDialog(
+      builder: (dialog) => AppDialog(
         scrollable: true,
         title: Text(copy(ne: 'यी सबै सही हुन्?', en: 'Are these all right?')),
         content: Text([
@@ -892,7 +893,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
     });
     final yes = await showDialog<bool>(
       context: context,
-      builder: (dialog) => AlertDialog(
+      builder: (dialog) => AppDialog(
         scrollable: true,
         title: Text(confirm
             ? copy(ne: 'यो सही हो?', en: 'Is this right?')

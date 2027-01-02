@@ -109,7 +109,7 @@ class _PersonFinderState extends State<PersonFinder> {
     _search();
   }
 
-  Widget _box() => TextField(
+  Widget _box(bool above) => TextField(
         key: const Key('person-finder'),
         controller: _query,
         enabled: widget.enabled,
@@ -117,7 +117,7 @@ class _PersonFinderState extends State<PersonFinder> {
         onChanged: _changed,
         onSubmitted: (_) => _search(),
         decoration: InputDecoration(
-          labelText: widget.labelAbove ? null : widget.label,
+          labelText: above ? null : widget.label,
           hintText: widget.hint,
           hintMaxLines: widget.hint == null ? null : 3,
           prefixIcon: const AppIcon(AppGlyph.search),
@@ -129,13 +129,16 @@ class _PersonFinderState extends State<PersonFinder> {
     final copy = context.launchText;
     final nepali = context.usesNepali;
     final error = _error;
+    // A label inside the box is one line; large letters put it above.
+    final above =
+        widget.labelAbove || MediaQuery.textScalerOf(context).scale(10) > 13;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (widget.labelAbove)
-          LabelAbove(label: widget.label, field: _box())
+        if (above)
+          LabelAbove(label: widget.label, field: _box(above))
         else
-          _box(),
+          _box(above),
         if (_searching)
           const Padding(
             padding: EdgeInsets.only(top: 8),

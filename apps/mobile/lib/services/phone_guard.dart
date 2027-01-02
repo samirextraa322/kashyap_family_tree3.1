@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../localization/launch_copy.dart';
+import '../widgets/app_dialog.dart';
 
 const _channel = MethodChannel('kashyap/guard');
 
@@ -37,7 +38,7 @@ Future<bool> unlockPhone(BuildContext context) async {
   if (answer != 'none' || !context.mounted) return answer == 'yes';
   return await showDialog<bool>(
           context: context,
-          builder: (dialog) => AlertDialog(
+          builder: (dialog) => AppDialog(
                   scrollable: true,
                   title: Text(copy(
                       ne: 'यो फोनमा लक छैन', en: 'This phone has no lock')),

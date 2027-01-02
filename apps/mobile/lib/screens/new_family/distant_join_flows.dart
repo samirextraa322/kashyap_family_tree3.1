@@ -7,6 +7,7 @@ import '../../services/distant_join.dart';
 import '../../services/friendly_error.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_dialog.dart';
 import '../../widgets/look/app_icon.dart';
 import '../../widgets/look/look_parts.dart';
 import '../../widgets/person_finder.dart';
@@ -348,7 +349,7 @@ class _HowRelatedPathFlowScreenState extends State<HowRelatedPathFlowScreen> {
       builder: (dialog) => StatefulBuilder(
         builder: (ctx, setLocal) {
           final copy = ctx.launchText;
-          return AlertDialog(
+          return AppDialog(
             scrollable: true,
             title: Text(copy(ne: 'अर्को आफन्त थप्नुहोस्', en: 'Next relative')),
             content: Column(
@@ -1140,7 +1141,7 @@ class _UnplacedChatScreenState extends State<UnplacedChatScreen> {
         ? await confirmBlockMember(context, name: name)
         : await showDialog<bool>(
             context: context,
-            builder: (ctx) => AlertDialog(
+            builder: (ctx) => AppDialog(
               title: Text(copy(ne: 'सन्देश फेरि खोल्ने?', en: 'Unblock messages?')),
               actions: [
                 TextButton(
@@ -1184,7 +1185,7 @@ class _UnplacedChatScreenState extends State<UnplacedChatScreen> {
     final submitted = await showDialog<String>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, update) => AlertDialog(
+        builder: (ctx, update) => AppDialog(
           title: Text(copy(ne: 'उजुरी', en: 'Report message')),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1495,7 +1496,7 @@ class _UnplacedChatScreenState extends State<UnplacedChatScreen> {
 Future<bool> _confirmAlone(BuildContext context, String words) async {
   final yes = await showDialog<bool>(
     context: context,
-    builder: (dialog) => AlertDialog(
+    builder: (dialog) => AppDialog(
       scrollable: true,
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

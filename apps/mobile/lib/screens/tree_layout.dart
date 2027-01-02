@@ -127,6 +127,7 @@ class TreePlan {
     this.cells = const {},
     this.bands = const [],
     this.rings = const [],
+    this.labelScale = 1,
   });
   final Size size;
   final Map<String, Rect> cards;
@@ -140,6 +141,10 @@ class TreePlan {
 
   /// Gold rings drawn at the midpoint of confirmed adjacent couple lines.
   final List<TreeCoupleRing> rings;
+
+  /// How much larger than usual the generation labels are written; their room
+  /// at the top of each band has grown by the same.
+  final double labelScale;
 
   /// The smallest frame around those of [ids] that are drawn.
   Rect? around(Iterable<String> ids) {
@@ -215,6 +220,7 @@ const _edge = 8.0;
 /// _bandPad) and minimum gap between neighbouring bands.
 const _bandPad = 10.0;
 const _bandGap = 10.0;
+const _bandHeadUsual = 34.0;
 
 /// Pure: the same family and heights always give the same drawing.
 TreePlan layoutTree(
@@ -959,6 +965,7 @@ class _Layout {
       for (final b in bands) TreeBand(b.delta, b.start + move.dy, b.end + move.dy),
     ]..sort((a, b) => a.delta.compareTo(b.delta));
     return TreePlan(
+        labelScale: math.max(1, bandHead / _bandHeadUsual),
         Size(frame.width + 2 * _edge, frame.height + 2 * _edge),
         {for (final entry in cards.entries) entry.key: entry.value.shift(move)},
         [
@@ -1514,6 +1521,7 @@ class _SidewaysLayout {
       for (final b in bands) TreeBand(b.delta, b.start + move.dx, b.end + move.dx),
     ]..sort((a, b) => a.delta.compareTo(b.delta));
     return TreePlan(
+      labelScale: math.max(1, bandHead / _bandHeadUsual),
       Size(frame.width + 2 * _edge, frame.height + 2 * _edge),
       {for (final entry in cards.entries) entry.key: entry.value.shift(move)},
       [

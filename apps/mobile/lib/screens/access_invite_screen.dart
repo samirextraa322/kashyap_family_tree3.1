@@ -5,6 +5,7 @@ import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
 import '../services/bs_calendar.dart';
 import '../services/families.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/family_code.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
@@ -803,7 +804,7 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
     final copy = context.launchText;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialog) => AlertDialog(
+      builder: (dialog) => AppDialog(
         title: Text(
           copy(ne: 'निमन्त्रणा रद्द गर्ने?', en: 'Cancel this invite?'),
         ),
@@ -861,7 +862,7 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialog) => StatefulBuilder(
-        builder: (dialog, setDialogState) => AlertDialog(
+        builder: (dialog, setDialogState) => AppDialog(
           title: Text(copy(ne: 'यो कोड रद्द गर्ने?', en: 'Cancel this code?')),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1073,7 +1074,7 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
     final copy = context.launchText;
     return Scaffold(
       appBar: AppBar(
-        title: Text(
+        title: BarTitle(
           copy(ne: 'परिवारको सदस्यलाई निम्तो', en: 'Invite family member'),
         ),
       ),

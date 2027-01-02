@@ -6,6 +6,7 @@ import '../services/friendly_time.dart';
 import '../services/voice_audio.dart';
 import '../services/voice_controller.dart';
 import '../theme/app_theme.dart';
+import 'app_dialog.dart';
 import 'look/app_icon.dart';
 
 /// "0:42", in the reader's digits.
@@ -188,7 +189,7 @@ Future<bool> confirmMicrophoneOnce(
   final ok = await showDialog<bool>(
     context: context,
     barrierDismissible: false,
-    builder: (ctx) => AlertDialog(
+    builder: (ctx) => AppDialog(
       scrollable: true,
       title: Text(copy(ne: 'माइक्रोफोन प्रयोग', en: 'Use microphone')),
       content: Text(copy(
@@ -223,7 +224,7 @@ Future<void> showMicrophoneRefused(BuildContext context, VoiceAudio audio) async
   final copy = context.launchText;
   final open = await showDialog<bool>(
     context: context,
-    builder: (ctx) => AlertDialog(
+    builder: (ctx) => AppDialog(
       scrollable: true,
       title: Text(copy(ne: 'माइक्रोफोन अनुमति चाहियो', en: 'Allow the microphone')),
       content: Text(copy(

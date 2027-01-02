@@ -8,6 +8,7 @@ import '../services/family_connections.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
@@ -343,7 +344,7 @@ class _FamilyGroupScreenState extends State<FamilyGroupScreen>
     try {
       said = await showDialog<bool>(
         context: context,
-        builder: (dialog) => AlertDialog(
+        builder: (dialog) => AppDialog(
               scrollable: true,
               title: Text(title),
               contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 20),

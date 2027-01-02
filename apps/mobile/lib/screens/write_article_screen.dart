@@ -7,6 +7,7 @@ import '../services/article_writing.dart';
 import '../services/friendly_error.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
 import 'community/community_photo.dart';
@@ -220,7 +221,7 @@ class _WriteArticleScreenState extends State<WriteArticleScreen> {
     final copy = context.launchText;
     final yes = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => AppDialog(
         title: Text(copy(ne: 'लेखेको कुरा हटाउने?', en: 'Throw this away?')),
         content: Text(copy(
             ne: 'तपाईंले लेखेको कुरा पठाइएको छैन।',

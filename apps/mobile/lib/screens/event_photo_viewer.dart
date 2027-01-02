@@ -9,6 +9,7 @@ import '../services/event_photo_cache.dart';
 import '../services/friendly_error.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/content_report_dialog.dart';
 import '../widgets/look/app_icon.dart';
 
@@ -98,7 +99,7 @@ class _EventPhotoViewerState extends State<EventPhotoViewer> {
     }
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
+      builder: (dialogContext) => AppDialog(
         title: Text(
           dialogContext.launchText(
             ne: 'फोटो हटाउने हो?',

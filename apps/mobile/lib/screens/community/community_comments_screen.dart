@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../widgets/app_dialog.dart';
 import '../../widgets/draft_keeper.dart';
 import '../../services/friendly_error.dart';
 import '../../localization/launch_copy.dart';
@@ -793,7 +794,7 @@ class _RemoveCommentDialogState extends State<_RemoveCommentDialog> {
     final copy = context.launchText;
     final words = _reason.text.trim();
     final short = !widget.own && words.length < minReasonLetters;
-    return AlertDialog(
+    return AppDialog(
       scrollable: true,
       title: Text(copy(ne: 'यो टिप्पणी हटाउने?', en: 'Remove this comment?')),
       content: widget.own

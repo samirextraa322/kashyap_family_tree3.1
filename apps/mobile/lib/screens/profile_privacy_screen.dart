@@ -4,6 +4,7 @@ import '../localization/launch_copy.dart';
 import '../services/friendly_error.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/family_visibility_choice.dart';
 import '../widgets/heritage.dart';
 import '../widgets/my_birth_date.dart';
@@ -411,7 +412,7 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
     final copy = context.launchText;
     final save = await showDialog<bool>(
       context: context,
-      builder: (dialog) => AlertDialog(
+      builder: (dialog) => AppDialog(
         title:
             Text(copy(ne: 'लेखेको कुरा राख्ने?', en: 'Save what you wrote?')),
         actions: [

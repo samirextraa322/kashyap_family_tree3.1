@@ -1,6 +1,7 @@
 import 'dart:async';
 import '../screens/family_code_join/family_code_tree_view.dart';
 import 'package:flutter/material.dart';
+import 'app_dialog.dart';
 import 'profile_photo_editor.dart';
 import '../localization/launch_copy.dart';
 import '../services/friendly_time.dart';
@@ -32,7 +33,7 @@ class _FamilyPlacesViewState extends State<FamilyPlacesView> {
     if (leave) {
       final yes = await showDialog<bool>(
           context: context,
-          builder: (context) => AlertDialog(
+          builder: (context) => AppDialog(
                 title: Text(copy(ne: 'परिवार छोड्ने?', en: 'Leave family?')),
                 content: Text(copy(
                     ne: 'तपाईंका पोस्ट परिवारमै रहन्छन्। परिवार प्रमुखले पहिले जिम्मा हस्तान्तरण गर्नुपर्छ।',

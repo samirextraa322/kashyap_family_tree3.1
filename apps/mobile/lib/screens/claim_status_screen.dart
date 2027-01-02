@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../localization/claim_labels.dart';
 import '../localization/launch_copy.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/heritage.dart';
 import '../widgets/localized_counter.dart';
 import '../services/genealogy_api_service.dart';
@@ -102,7 +103,7 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
     final copy = context.launchText;
     final confirmed = await showDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
+        builder: (context) => AppDialog(
                 title: Text(copy(ne: 'अनुरोध फिर्ता लिने?', en: 'Take back this request?')),
                 content: Text(copy(
                     ne: 'यो कार्यले अनुरोध फिर्ता लिन्छ; वंशावलीको व्यक्ति वा पारिवारिक सम्बन्ध हटाउँदैन।',

@@ -1,3 +1,4 @@
+import '../widgets/app_dialog.dart';
 import 'chat/chat_photo.dart';
 import '../services/review_features.dart';
 import 'dart:async';
@@ -161,7 +162,7 @@ Future<void> showCannotMessageDialog({
   final needsDate = reach == 'BIRTH_DATE';
   final next = await showDialog<bool>(
     context: context,
-    builder: (dialogContext) => AlertDialog(
+    builder: (dialogContext) => AppDialog(
       title: Text(
         copy(ne: 'सन्देश पठाउन मिल्दैन', en: 'Cannot message yet'),
       ),
@@ -606,6 +607,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                 color: context.colors.muted,
                               ),
                             ),
+                            // Large letters: the whole hint, and no room kept once typing.
+                            hintMaxLines: 3,
+                            maintainHintSize: false,
                             hintText: context.launchText(
                               ne: 'कुराकानी खोज्नुहोस्',
                               en: 'Search conversations',
@@ -1610,7 +1614,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     if(discard){
       final outboxLabels = chatOutboxLabels(nepali: context.usesNepali);
       final cancelLabel = context.launchText(ne: 'रद्द', en: 'Cancel');
-      final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(outboxLabels['confirmDiscard']!),content:Text(outboxLabels['discardNote']!),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(cancelLabel)),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(outboxLabels['discard']!))]));
+      final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AppDialog(title:Text(outboxLabels['confirmDiscard']!),content:Text(outboxLabels['discardNote']!),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(cancelLabel)),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(outboxLabels['discard']!))]));
       if(confirmed!=true){return;}
     }
     try {if(discard){await widget.api.chatOutbox.discard(row.id);}else{await widget.api.chatOutbox.retry(row.id);unawaited(_pump());}}
@@ -1641,7 +1645,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     final copy = context.launchText;
     final submittedMsg = copy(ne: 'उजुरी पठाइयो', en: 'Report submitted');
     var reason='';
-    final submitted=await showDialog<String>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>AlertDialog(
+    final submitted=await showDialog<String>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>AppDialog(
       scrollable:true,
       title:Text(copy(ne:'उजुरी',en:'Report message')),
       content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[Text(copy(ne:'यो सन्देश र कारण समीक्षकलाई पठाइनेछ।',en:'This message and reason will be shared with a moderator.')),Text(copy(ne:'उजुरीको कारण',en:'Report reason')),TextField(minLines:2,maxLines:5,maxLength:1000,decoration:InputDecoration(hintText:copy(ne:'के भयो?',en:'What happened?')),onChanged:(value)=>update(()=>reason=value))]),
@@ -1712,7 +1716,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     final confirmed=action=='Block'?await confirmBlockMember(context,name:partner)
        : await showDialog<bool>(
           context: context,
-          builder: (ctx) => AlertDialog(
+          builder: (ctx) => AppDialog(
             scrollable: true,
             title: Text(title),
             content: action == 'Leave'
@@ -1969,7 +1973,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     final copy = context.launchText;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AppDialog(
         title: Text(copy(ne: 'सन्देश हटाउने?', en: 'Remove this message?')),
         actions: [
           TextButton(
@@ -3005,7 +3009,7 @@ class _ChatGroupDialogState extends State<_ChatGroupDialog> {
   Widget build(BuildContext context){
     final usesNepali = context.usesNepali;
     final copy = context.launchText;
-    return AlertDialog(
+    return AppDialog(
     title:Text(copy(ne:'शाखा समूह',en:'Branch group')),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
       DropdownButtonFormField<String>(
         initialValue: _branch,
