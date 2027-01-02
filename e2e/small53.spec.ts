@@ -58,6 +58,8 @@ test('NEXT-53 profile identity also uses the unnamed-account label', async ({ pa
   await setup(page);
   await page.route('**/profile/me', route => route.fulfill({ json: {
     phoneNumber: '+9779800000000', email: 'fictional@example.invalid', roles: ['BRANCH_ADMIN'],
+    // The server always sends both, and the page opens only with them.
+    privacySettings: { profileVisibility: 'PRIVATE', contactVisibility: 'PRIVATE', dobVisibility: 'PRIVATE' }, preferences: {},
   } }));
   await page.goto('/profile');
   await expect(page.getByRole('heading', { name: 'Profile and privacy settings' })).toBeVisible();
