@@ -118,7 +118,8 @@ export interface TreeNodeDto {
   ancestors?: TreeNodeDto[];
   hasMoreAncestors: boolean;
   hasMoreDescendants: boolean;
-  /** Children this viewer may see who are not in this answer. Counts only people the viewer may see. */
+  /** Children this viewer may see who are not in this answer, and in a very big tree also a wife or husband who did not fit.
+   * Counts only people the viewer may see. */
   hiddenChildren?: number;
   /** The same for parents. */
   hiddenAncestors?: number;

@@ -2981,8 +2981,9 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
               en:
                   'Show $count more ${count == 1 ? 'parent' : 'parents'} of $name')
           : copy(
-              ne: '$name का थप $number सन्तान देखाउनुहोस्',
-              en: 'Show $count more ${count == 1 ? 'child' : 'children'} of $name'),
+              // Children, and a wife or husband who did not fit.
+              ne: '$name सँगका थप $number जना देखाउनुहोस्',
+              en: 'Show $count more ${count == 1 ? 'person' : 'people'} with $name'),
       excludeSemantics: true,
       child: _groupPill(
         context,

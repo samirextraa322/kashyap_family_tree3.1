@@ -101,11 +101,16 @@ describe('Tree of a very big family (PostgreSQL/HTTP)', () => {
   it('folds instead of refusing, and every folded part opens from its own person', async () => {
     const { tree, people, ms, queries: asked } = await open('top', blood[0][0], 0, 10);
     process.stdout.write(`BIG FAMILY ten generations ${JSON.stringify({ people: people.length, queries: asked, ms: Math.round(ms) })}\n`);
-    // Husbands and wives of the people drawn come on top of the limit, never more than one each here.
-    expect(people.length).toBeLessThanOrEqual(TREE_PEOPLE_BUDGET * 2);
+    // Husbands and wives count toward the limit too.
+    expect(people.length).toBeLessThanOrEqual(TREE_PEOPLE_BUDGET);
     const folded = people.filter((p) => (p.hiddenChildren ?? 0) > 0);
     expect(folded.length).toBeGreaterThan(0);
-    expect(folded.every((p) => p.hiddenChildren === 6 && p.hasMoreDescendants)).toBe(true);
+    // All six children or none of them; a wife or husband who did not fit in the 300 is counted with them.
+    const born = new Set(blood.flat());
+    const expected = (p: TreeNodeDto) => 6 + (born.has(p.id) && p.spouses.length === 0 ? 1 : 0);
+    expect(folded.filter((p) => p.hiddenChildren !== expected(p) || !p.hasMoreDescendants)
+      .map((p) => ({ hidden: p.hiddenChildren, expected: expected(p), children: p.children.length }))).toEqual([]);
+    expect(folded.every((p) => p.children.length === 0)).toBe(true);
     expect(tree.children).toHaveLength(6);
     const part = await open('top', folded[0].id);
     expect(part.tree.children).toHaveLength(6);
