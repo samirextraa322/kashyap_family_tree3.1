@@ -148,21 +148,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // Pages keep the token they started with while the account and its roles are unchanged, so a
-  // renewal never clears what someone is typing. apiFetch always sends the newest one.
+  // renewal never clears what someone is typing, also after the server was out of reach.
+  // apiFetch always sends the newest one.
   const adopt = useCallback((token: string, next: AuthSessionDto['user'] | null, quiet: boolean) => {
     if (userRef.current && next && userRef.current.id !== next.id) clearPortalDrafts();
     rememberToken(token, next?.id);
-    if (
-      quiet &&
-      accessTokenRef.current &&
-      !reconnectingRef.current &&
-      next &&
-      JSON.stringify(userRef.current) === JSON.stringify(next)
-    ) {
-      return;
-    }
     reconnectingRef.current = false;
     setReconnecting(false);
+    if (quiet && accessTokenRef.current && next && JSON.stringify(userRef.current) === JSON.stringify(next)) {
+      return;
+    }
     accessTokenRef.current = token;
     setAccessToken(token);
     if (next) setUser(next);
@@ -520,7 +515,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (refreshPromiseRef.current) return;
       clearTimer();
       attempt += 1;
-      const token = await refreshSession();
+      const token = await refreshSession(true);
       if (stopped || signedOutRef.current || token || !reconnectingRef.current || !hasSavedIdentity()) return;
       schedule();
     };

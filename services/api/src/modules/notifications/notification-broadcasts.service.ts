@@ -169,10 +169,17 @@ export class NotificationBroadcastsService {
         OR (b.branch_id IS NOT NULL AND EXISTS(SELECT 1 FROM user_roles role WHERE role.user_id=u.id
           AND role.role='BRANCH_ADMIN' AND role.branch_id=b.branch_id)))))${selectedContentFamilySql('b.family_id')}`; }
 
-  async list(user: AuthenticatedUser) {
+  /** The newest 50, or the 50 before a notice this person can read. */
+  async list(user: AuthenticatedUser, before?: string) {
     member(user);
+    if (before !== undefined) {
+      const known = await this.db.query(`SELECT b.id ${this.visibleSql} AND b.id=$2`, [user.id, uuid(before, 'before')]);
+      if (!known.rows.length) throw new NotFoundException('Notice not found');
+    }
     const rows = await this.db.query(`SELECT b.id,b.title,b.scope,b.branch_id,b.generation,b.created_at${selectedFamilySql() ? `,b.family_id,(SELECT COALESCE(f.name_english,f.name_nepali) FROM families f WHERE f.id=b.family_id) AS family_name` : ''}
-      ${this.visibleSql} ORDER BY b.created_at DESC,b.id DESC LIMIT 50`, [user.id]);
+      ${this.visibleSql}${before === undefined ? '' : `
+        AND (b.created_at,b.id) < (SELECT c.created_at,c.id FROM notification_broadcasts c WHERE c.id=$2)`}
+      ORDER BY b.created_at DESC,b.id DESC LIMIT 50`, before === undefined ? [user.id] : [user.id, before]);
     return rows.rows.map(row => ({ id: row.id, title: row.title, scope: row.scope,
       branchId: row.branch_id, generation: row.generation, ...(selectedFamilySql() ? {familyId:row.family_id,familyName:row.family_name} : {}), createdAt: row.created_at }));
   }

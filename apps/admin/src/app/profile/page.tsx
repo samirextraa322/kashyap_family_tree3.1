@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { User } from 'lucide-react';
 import { ProfilePhoto } from '../../components/ProfilePhoto';
@@ -35,6 +35,9 @@ export default function ProfileAdminPage() {
   const [profile, setProfile] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+  /** Whose settings the forms hold. Until they are that account's, there is nothing to save. */
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
+  const reads = useRef(0);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -59,17 +62,26 @@ export default function ProfileAdminPage() {
     communityPostsEnabled: false,
   });
 
+  // The account, not its token: a renewed sign-in must not read over what is being typed.
+  const signedIn = Boolean(accessToken);
   useEffect(() => {
     if (isLoading) return;
     void loadProfile();
-  }, [accessToken, isLoading]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [user?.id, signedIn, isLoading]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function loadProfile() {
-    if (isLoading || !accessToken) return;
+    const activeToken = latestToken() || accessToken;
+    if (isLoading || !activeToken) return;
+    const read = ++reads.current;
     setLoading(true);
     setLoadError('');
+    setLoadedFor(null);
+    setMessage(null);
     try {
-      const data = await ApiClient.getProfile(accessToken);
+      const data = await ApiClient.getProfile(activeToken);
+      if (read !== reads.current) return;
+      // Without both, the choices on the page would be guesses that a Save would store.
+      if (!data?.privacySettings || !data?.preferences) throw new Error('The answer was incomplete.');
       setProfile(data);
       const p = data?.person || data?.personDetail || data;
       if (p) {
@@ -80,12 +92,13 @@ export default function ProfileAdminPage() {
           currentAddress: p.currentAddress || p.current_address || '',
         });
       }
-      if (data.privacySettings) setPrivacy(data.privacySettings);
-      if (data.preferences) setPreferences(data.preferences);
+      setPrivacy(data.privacySettings);
+      setPreferences(data.preferences);
+      setLoadedFor(user?.id ?? null);
     } catch (err: unknown) {
-      setLoadError(plainError(err, 'Unable to load profile'));
+      if (read === reads.current) setLoadError(plainError(err, 'Please try again.'));
     } finally {
-      setLoading(false);
+      if (read === reads.current) setLoading(false);
     }
   }
 
@@ -162,6 +175,19 @@ export default function ProfileAdminPage() {
     );
   }
 
+  if (!user || loadedFor !== user.id) {
+    return (
+      <PageContainer width="reading">
+        <PageHeader eyebrow="Account" title="Profile and privacy settings" />
+        <ErrorState
+          title="Could not load profile"
+          message={`Your profile and settings could not be read, so nothing can be changed yet. ${loadError}`}
+          onRetry={() => void loadProfile()}
+        />
+      </PageContainer>
+    );
+  }
+
   const verifiedMember = Boolean(profile?.personId && profile?.roles?.includes('VERIFIED_MEMBER'));
 
   const displayName =
@@ -181,13 +207,6 @@ export default function ProfileAdminPage() {
         description="Manage personal details, visibility scope, and notification channels."
       />
 
-      {loadError && (
-        <ErrorState
-          title="Could not load profile"
-          message={loadError}
-          onRetry={() => void loadProfile()}
-        />
-      )}
       {message && (
         <Alert variant={message.type === 'success' ? 'success' : 'error'}>{message.text}</Alert>
       )}

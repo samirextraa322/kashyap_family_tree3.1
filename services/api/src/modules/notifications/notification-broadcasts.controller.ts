@@ -7,7 +7,9 @@ import { NotificationBroadcastsService } from './notification-broadcasts.service
 @UseGuards(JwtAuthGuard)
 export class NotificationBroadcastsController {
   constructor(private readonly broadcasts: NotificationBroadcastsService) {}
-  @Get() list(@CurrentUser() user: AuthenticatedUser) { return this.broadcasts.list(user); }
+  @Get() list(@CurrentUser() user: AuthenticatedUser, @Query('before') before?: string) {
+    return this.broadcasts.list(user, before);
+  }
   @Get('eligible-members') eligibleMembers(@CurrentUser() user: AuthenticatedUser,
     @Query('query') query?: string, @Query('branchId') branchId?: string) {
     return this.broadcasts.eligibleMembers(user, query, branchId);

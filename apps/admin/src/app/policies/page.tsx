@@ -34,7 +34,8 @@ type Policy = {
 
 export default function PoliciesPage() {
   const { accessToken, user, isLoading } = useAuth();
-  const scope = JSON.stringify([user?.id, accessToken, isLoading]);
+  // The account, not its token: a renewed sign-in must not take the ticks away.
+  const scope = JSON.stringify([user?.id, Boolean(accessToken), isLoading]);
   const scopeRef = useRef(scope);
   scopeRef.current = scope;
   const [loaded, setLoaded] = useState('');

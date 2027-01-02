@@ -98,8 +98,10 @@ function getSettingTopic(setting: ApplicationSettingDto): string {
 
 export default function SettingsPage() {
   const { accessToken, user, isLoading } = useAuth();
-  const current = useRef(accessToken);
-  current.current = accessToken;
+  // Answers belong to the account that asked, whichever of its tokens asked.
+  const current = useRef(user?.id);
+  current.current = user?.id;
+  const signedIn = Boolean(accessToken);
   const epoch = useRef(0);
   const [settings, setSettings] = useState<ApplicationSettingDto[]>([]);
   const [branches, setBranches] = useState<Array<{ id: string; nameEnglish: string }>>([]);
@@ -119,19 +121,20 @@ export default function SettingsPage() {
     if (!accessToken || !permitted) return;
     const request = ++epoch.current;
     const token = accessToken;
+    const owner = user?.id;
     setBusy(true);
     setError('');
     ApiClient.applicationSettings<ApplicationSettingDto[]>('', token)
       .then((data) => {
-        if (current.current === token && epoch.current === request) setSettings(data);
+        if (current.current === owner && epoch.current === request) setSettings(data);
       })
       .catch((e: unknown) => {
-        if (current.current === token && epoch.current === request) {
+        if (current.current === owner && epoch.current === request) {
           setError(plainError(e, 'Unable to load settings'));
         }
       })
       .finally(() => {
-        if (current.current === token && epoch.current === request) setBusy(false);
+        if (current.current === owner && epoch.current === request) setBusy(false);
       });
   };
 
@@ -149,7 +152,7 @@ export default function SettingsPage() {
         .then((list) => setBranches(list.map((b) => ({ id: b.id.toLowerCase(), nameEnglish: b.nameEnglish }))))
         .catch(() => setBranches([]));
     }
-  }, [accessToken, permitted]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [user?.id, signedIn, permitted]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const groupedSettings = useMemo(() => {
     const groups = new Map<string, ApplicationSettingDto[]>();
@@ -165,6 +168,7 @@ export default function SettingsPage() {
   async function choose(setting: ApplicationSettingDto) {
     if (!accessToken) return;
     const token = accessToken;
+    const owner = user?.id;
     const request = ++epoch.current;
     setSelected(setting);
     if (setting.type === 'STRING_ARRAY') {
@@ -193,11 +197,11 @@ export default function SettingsPage() {
         `/${setting.key}/history`,
         token,
       );
-      if (current.current === token && epoch.current === request) setHistory(data);
+      if (current.current === owner && epoch.current === request) setHistory(data);
     } catch (e) {
-      if (current.current === token && epoch.current === request) setError(`The change history could not be loaded. ${plainError(e, '')}`.trim());
+      if (current.current === owner && epoch.current === request) setError(`The change history could not be loaded. ${plainError(e, '')}`.trim());
     } finally {
-      if (current.current === token && epoch.current === request) setBusy(false);
+      if (current.current === owner && epoch.current === request) setBusy(false);
     }
   }
 
@@ -205,6 +209,7 @@ export default function SettingsPage() {
     e.preventDefault();
     if (!accessToken || !selected) return;
     const token = accessToken;
+    const owner = user?.id;
     const request = ++epoch.current;
     const setting = selected;
     setBusy(true);
@@ -246,13 +251,13 @@ export default function SettingsPage() {
           : `Not saved: ${plainError(err)}.`.replace(/\.\.$/, '.');
       try {
         const [catalog, h] = await reread();
-        if (current.current !== token || epoch.current !== request) return;
+        if (current.current !== owner || epoch.current !== request) return;
         show(catalog, h);
         problem += ' The current value is shown above: check it before saving again.';
       } catch {
         problem += ' Close this and open the page again to see the current value.';
       }
-      if (current.current === token && epoch.current === request) {
+      if (current.current === owner && epoch.current === request) {
         setError(problem);
         setBusy(false);
       }
@@ -260,25 +265,26 @@ export default function SettingsPage() {
     }
     try {
       const [catalog, h] = await reread();
-      if (current.current === token && epoch.current === request) {
+      if (current.current === owner && epoch.current === request) {
         show(catalog, h);
         setValue(String(catalog.find((s) => s.key === setting.key)!.value));
         setReason('');
         setSaved(true);
       }
     } catch {
-      if (current.current === token && epoch.current === request) {
+      if (current.current === owner && epoch.current === request) {
         setReason('');
         setError('Saved, but the new value could not be loaded. Close this and open the page again.');
       }
     } finally {
-      if (current.current === token && epoch.current === request) setBusy(false);
+      if (current.current === owner && epoch.current === request) setBusy(false);
     }
   }
 
   async function older() {
     if (!accessToken || !selected || !history?.nextBefore) return;
     const token = accessToken;
+    const owner = user?.id;
     const request = ++epoch.current;
     const key = selected.key;
     const cursor = history.nextBefore;
@@ -289,16 +295,16 @@ export default function SettingsPage() {
         `/${key}/history?before=${cursor}`,
         token,
       );
-      if (current.current === token && epoch.current === request) {
+      if (current.current === owner && epoch.current === request) {
         setHistory((old) => ({
           items: [...(old?.items ?? []), ...data.items],
           nextBefore: data.nextBefore,
         }));
       }
     } catch (e) {
-      if (current.current === token && epoch.current === request) setError(`Older history could not be loaded. ${plainError(e, '')}`.trim());
+      if (current.current === owner && epoch.current === request) setError(`Older history could not be loaded. ${plainError(e, '')}`.trim());
     } finally {
-      if (current.current === token && epoch.current === request) setBusy(false);
+      if (current.current === owner && epoch.current === request) setBusy(false);
     }
   }
 

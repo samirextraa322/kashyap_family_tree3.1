@@ -179,4 +179,20 @@ describe('Governed broadcast notices (disposable PostgreSQL and HTTP)', () => {
     const snapshot=await db.query('SELECT user_id FROM notification_broadcast_recipients WHERE broadcast_id=$1',[sent.id]);
     expect(snapshot.rows.map(row=>row.user_id).sort()).toEqual([memberB.id,otherGen.id].sort());
   });
+
+  it('reaches notices older than the newest fifty, only for someone who can read them', async () => {
+    const early = (await send(branchAdmin,{requestId:randomUUID(),title:'Fictional hall arrangements',body:'Fictional text',scope:'BRANCH',branchId:branchA}).expect(201)).body;
+    for (let i = 0; i < 50; i++) await send(branchAdmin,{requestId:randomUUID(),title:`Fictional later notice ${i}`,body:'Fictional text',scope:'BRANCH',branchId:branchA}).expect(201);
+    // (memberA has lost the member role in an earlier test; otherGen is also in this branch.)
+    const list = (u:{token:string}, query = '') => request(app.getHttpServer()).get(`/notifications/broadcasts${query}`).set('Authorization',header(u));
+    const newest = (await list(otherGen).expect(200)).body;
+    expect(newest).toHaveLength(50);
+    expect(newest.map((n:any) => n.id)).not.toContain(early.id);
+    const older = (await list(otherGen, `?before=${newest[49].id}`).expect(200)).body;
+    expect(older.map((n:any) => n.id)).toContain(early.id);
+    expect(older.filter((n:any) => newest.some((m:any) => m.id === n.id))).toHaveLength(0);
+    // The other branch's member can neither read them nor use one as a place to start.
+    await list(memberB, `?before=${newest[49].id}`).expect(404);
+    await list(otherGen, '?before=not-an-id').expect(400);
+  }, 60000);
 });
