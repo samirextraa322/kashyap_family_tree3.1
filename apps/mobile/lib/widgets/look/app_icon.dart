@@ -1025,13 +1025,13 @@ final Map<AppGlyph, (Path?, Path?)> _paths = {
   AppGlyph.ring: (
     null,
     Path()
-      ..addOval(Rect.fromCircle(center: const Offset(12, 12), radius: 8.5)),
+      ..addOval(Rect.fromCircle(center: const Offset(12, 12), radius: 9.5)),
   ),
   // The choice made.
   AppGlyph.ringChosen: (
     null,
     Path()
-      ..addOval(Rect.fromCircle(center: const Offset(12, 12), radius: 8.5))
+      ..addOval(Rect.fromCircle(center: const Offset(12, 12), radius: 9.5))
       ..addOval(Rect.fromCircle(center: const Offset(12, 12), radius: .8))
       ..addOval(Rect.fromCircle(center: const Offset(12, 12), radius: 2.2))
       ..addOval(Rect.fromCircle(center: const Offset(12, 12), radius: 3.4)),

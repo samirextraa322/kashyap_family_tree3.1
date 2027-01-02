@@ -441,6 +441,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
           if (_maySayDuplicate(p))
             PopupMenuButton<void>(
               key: const Key('person-menu'),
+              icon: const AppIcon(AppGlyph.more),
               tooltip: copy(ne: 'थप', en: 'More'),
               itemBuilder: (_) => [
                 if (!_isSelf(p) && p.livingStatus != LivingStatus.deceased)

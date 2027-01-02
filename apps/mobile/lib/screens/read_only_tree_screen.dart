@@ -1369,6 +1369,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         );
     return PopupMenuButton<VoidCallback>(
       key: const ValueKey('tree-menu'),
+      icon: const AppIcon(AppGlyph.more),
       tooltip: copy(ne: 'थप', en: 'More'),
       enabled: ready,
       onSelected: (act) => act(),

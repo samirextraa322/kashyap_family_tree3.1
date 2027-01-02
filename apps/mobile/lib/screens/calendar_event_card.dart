@@ -179,6 +179,7 @@ class CalendarEventCard extends StatelessWidget {
                     key: ValueKey('event-actions-${event['id']}'),
                     tooltip:
                         copy(ne: 'कार्यक्रमका विकल्प', en: 'Event actions'),
+                    icon: const AppIcon(AppGlyph.more),
                     onSelected: onAction,
                     itemBuilder: (_) => [
                       PopupMenuItem(

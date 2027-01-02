@@ -439,6 +439,10 @@ class AppTheme {
           label: MaterialLocalizations.of(context).backButtonTooltip,
           child: const AppIcon(AppGlyph.back, size: 24),
         ),
+        closeButtonIconBuilder: (context) => Semantics(
+          label: MaterialLocalizations.of(context).closeButtonTooltip,
+          child: const AppIcon(AppGlyph.close, size: 24),
+        ),
       ),
       filledButtonTheme: FilledButtonThemeData(
           style: FilledButton.styleFrom(

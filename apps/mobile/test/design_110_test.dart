@@ -68,6 +68,17 @@ void main() {
               '${file.path}:${i + 1}'
     ];
     expect(left, isEmpty);
+    // A menu with no icon of its own draws Material's three dots.
+    final bare = [
+      for (final file in Directory('lib').listSync(recursive: true))
+        if (file is File && file.path.endsWith('.dart'))
+          for (final menu in file.readAsStringSync().split(
+              RegExp(r'PopupMenuButton<[^>]*>\(')).skip(1))
+            if (!RegExp(r'\b(icon|child):')
+                .hasMatch(menu.split('itemBuilder').first))
+              file.path
+    ];
+    expect(bare, isEmpty);
     await _show(
         tester,
         Scaffold(
