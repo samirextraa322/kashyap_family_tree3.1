@@ -295,6 +295,12 @@ String reviewRefusal(Object error, {required bool nepali}) {
     'SELF_VERIFICATION_PROHIBITED' || 'SELF_ELEVATION_PROHIBITED' => say(
         'आफ्नो वा नजिकको परिवारको कुरामा अर्को व्यवस्थापकले निर्णय गर्नुपर्छ।',
         'Another admin has to decide what is about you or your close family.'),
+    'SECOND_PARENT_UNAVAILABLE' => say(
+        'अहिले दुवै अभिभावकमा जोड्न मिलेन: उहाँहरूको नाता वा विवरण बदलिएको छ। ‘होइन’ भन्नुहोस् वा थप सोध्नुहोस्।',
+        'It cannot be added under both parents now: their link or a record has changed. Say no, or ask for more.'),
+    'CHILD_HAS_TWO_PARENTS' => say(
+        'यो सन्तानको अर्कै अभिभावक लेखिएको छ। ‘होइन’ भन्नुहोस् वा थप सोध्नुहोस्।',
+        'This child already has another parent recorded. Say no, or ask for more.'),
     'SEPARATION_OF_DUTIES_VIOLATION' => say(
         'तपाईंले पहिलो पटक ‘हो’ भनिसक्नुभयो। दोस्रो पटक अर्को व्यवस्थापकले भन्नुपर्छ।',
         'You already gave the first yes. Another admin has to give the second.'),

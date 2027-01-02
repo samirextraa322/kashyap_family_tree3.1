@@ -601,6 +601,15 @@ class _ReviewSectionState extends State<ReviewSection>
       'RECORD_DEATH' => copy(
           ne: '$who $person दिवंगत हुनुभएको लेख्न चाहनुहुन्छ।',
           en: '$who asks to record that $person has passed away.'),
+      'ADD_CHILD' when item.json['secondParentName'] is Map => () {
+          // A name this admin may not see is left out by the server.
+          final names = item.json['secondParentName'] as Map;
+          final second = (nepali ? names['ne'] ?? names['en'] : names['en'] ?? names['ne']) ??
+              copy(ne: 'तपाईंले हेर्न नमिल्ने अर्का अभिभावक', en: 'another parent you cannot see');
+          return copy(
+              ne: '$who $otherलाई $person र $secondको सन्तानका रूपमा थप्न चाहनुहुन्छ।',
+              en: '$who asks to add $other as a child of $person and $second.');
+        }(),
       'ADD_CHILD' => add('सन्तान', 'a child'),
       'ADD_PARENT' => add('आमा वा बुबा', 'a parent'),
       'ADD_SPOUSE' => add('जीवनसाथी', 'the spouse'),

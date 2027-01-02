@@ -29,7 +29,8 @@ class FamilyChoice<T> extends StatelessWidget {
               children: [
                 for (final option in options.entries)
                   ChoiceChip(
-                    label: Text(option.value),
+                    // A long name goes on to a second line, never out of sight.
+                    label: Text(option.value, softWrap: true, maxLines: 4),
                     selected: option.key == value,
                     onSelected: onChanged == null
                         ? null

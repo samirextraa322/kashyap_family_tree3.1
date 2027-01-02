@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../widgets/my_birth_date.dart';
+import '../widgets/other_parent.dart';
 import '../widgets/date_typing.dart';
 import '../widgets/heritage.dart';
 import 'package:flutter/services.dart';
@@ -142,6 +143,8 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
       _spouseEnglishName = TextEditingController(),
       _parentNepaliName = TextEditingController(),
       _parentEnglishName = TextEditingController();
+  List<SpouseRelation> _recordedSpouses = [];
+  String? _secondParent;
   String? _childGender,
       _childLivingStatus,
       _spouseGender,
@@ -184,6 +187,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         field.text = typed;
       }
     }
+    if (widget.waitsForId == null && _changeType == 'ADD_CHILD') _loadSpouses();
     final birth = widget.recordedBirth;
     if (birth != null) {
       _editCalendar = birth.bs ? 'BS' : 'AD';
@@ -208,6 +212,13 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         if (c.text.isNotEmpty && _changeType == 'EDIT_PERSON') _loadPerson();
       });
     }
+  }
+
+  Future<void> _loadSpouses() async {
+    try {
+      final person = await _api.getPerson(_targetPersonId);
+      if (_current) setState(() => _recordedSpouses = person.spouses);
+    } catch (_) {}
   }
 
   /// Shown beside each correction as "now". Without it the form still works.
@@ -276,6 +287,8 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         _spouseSelection.clear();
         _childGender = null;
         _childLivingStatus = null;
+        _recordedSpouses = [];
+        _secondParent = null;
         _spouseGender = null;
         _spouseLivingStatus = null;
         _parentGender = null;
@@ -571,6 +584,10 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
             'gender': _childGender,
             'livingStatus': _childLivingStatus,
           };
+        }
+        if (_waitsFor == null &&
+            _recordedSpouses.any((s) => s.targetPersonId == _secondParent)) {
+          proposedChanges['secondParentPersonId'] = _secondParent;
         }
       } else if ((_changeType == 'ADD_SPOUSE' || _addingParent) &&
           _relativeSelection.existing) {
@@ -1105,6 +1122,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         _spouseSelection.clear();
         _childGender = null;
         _childLivingStatus = null;
+        _secondParent = null;
         _parentGender = null;
         _parentLivingStatus = null;
         _spouseGender = null;
@@ -1112,6 +1130,8 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         _evidence.clear();
         _editGender = null;
         _isSuccess = false;
+        // A husband or wife added a moment ago is asked about too.
+        if (_changeType == 'ADD_CHILD' && _waitsFor == null) _loadSpouses();
       });
 
   /// Clears the form and goes on with [type]: for the one just added, or for
@@ -1511,6 +1531,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                                   _parentSelection.invalidateSearch();
                                   _spouseSelection.invalidateSearch();
                                   _changeType = value;
+                                  if (value == 'ADD_CHILD' && _waitsFor == null) _loadSpouses();
                                   _message = null;
                                 })
                             : null,
@@ -1546,6 +1567,14 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                                   en: 'Brother or sister’s name in English (optional)')
                               : englishNameLabel,
                         ),
+                        if (_waitsFor == null)
+                          OtherParentQuestion(
+                            spouses: {for (final spouse in _recordedSpouses)
+                              spouse.targetPersonId: spouse.person?.displayName(context.usesNepali) ??
+                                copy(ne: 'नाम उपलब्ध छैन', en: 'Name unavailable')},
+                            value: _secondParent,
+                            onChanged: enabled ? (value) => setState(() => _secondParent = value) : null,
+                          ),
                         FamilyChoice<String>(
                           key: ValueKey(_addingSibling
                               ? 'sibling-gender'

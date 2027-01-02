@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import '../widgets/date_typing.dart';
+import '../widgets/family_choice.dart';
+import '../widgets/family_date_picker.dart';
 import '../localization/birth_date_words.dart';
 import '../localization/launch_copy.dart';
 import '../localization/record_labels.dart';
@@ -15,6 +17,7 @@ import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
 import '../widgets/pull_to_refresh.dart';
+import '../widgets/throw_away_question.dart';
 import '../widgets/waiting_person.dart';
 import 'chat_screen.dart' show openDirectChatWithPerson;
 import '../widgets/look/quiet_loading.dart';
@@ -87,6 +90,8 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
       _deathYear = TextEditingController(),
       _childNepali = TextEditingController(),
       _childEnglish = TextEditingController();
+  final _birthDate = TextEditingController();
+  String _birthCalendar = 'BS';
   String? _childGender;
   List<Map<String, dynamic>> _items = [];
   final Map<Object?, PersonSummary> _names = {};
@@ -119,6 +124,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
           ne: 'बच्चाको नाम र लिङ्ग आवश्यक छ',
           en: 'Child name and gender required',
         ),
+      'birthDateInvalid' => copy(ne: 'सही जन्म मिति लेख्नुहोस्।', en: 'Write a valid birth date.'),
       'deathDateInvalid' => copy(
           ne: 'पूरा वि.सं. मिति वा वर्ष मात्र लेख्नुहोस्',
           en: 'Enter the full BS date, or only the year',
@@ -175,6 +181,8 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
     _deathYear.clear();
     _childNepali.clear();
     _childEnglish.clear();
+    _birthDate.clear();
+    _birthCalendar = 'BS';
     _childGender = null;
   }
 
@@ -202,6 +210,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
     _deathYear.dispose();
     _childNepali.dispose();
     _childEnglish.dispose();
+    _birthDate.dispose();
     super.dispose();
   }
 
@@ -278,6 +287,9 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                 result['proposedChanges']['birthPlace']?.toString() ?? '';
             _occupation.text =
                 result['proposedChanges']['occupation']?.toString() ?? '';
+            final proposal = result['proposedChanges'] as Map;
+            _birthCalendar = proposal['birthDateBs'] != null || proposal['birthYearBs'] != null ? 'BS' : 'AD';
+            _birthDate.text = (proposal['birthDateBs'] ?? proposal['birthYearBs'] ?? proposal['birthDateAd'])?.toString() ?? '';
             _reason.text = result['reason']?.toString() ?? '';
             _childNepali.text =
                 result['proposedChanges']['primaryNameNepali']?.toString() ??
@@ -312,6 +324,49 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
     } finally {
       if (_current && epoch == _epoch) setState(() => _busy = false);
     }
+  }
+
+  bool _hasBirthProposal(Map proposal) =>
+      ['birthDateBs', 'birthDateAd', 'birthYearBs'].any((key) => proposal[key] != null);
+
+  Future<void> _pickBirthDate() async {
+    final day = await showFamilyDatePicker(context,
+        first: DateTime.utc(1900), last: DateTime.now().toUtc(),
+        startInBs: _birthCalendar == 'BS', startWithYear: true,
+        title: context.launchText(ne: 'जन्म मिति', en: 'Birth date'));
+    if (day == null || !_current) return;
+    setState(() {
+      final bs = day.bs;
+      _birthCalendar = bs == null ? 'AD' : 'BS';
+      _birthDate.text = bs == null ? day.ad.toIso8601String().substring(0, 10) :
+          '${bs.year}-${'${bs.month}'.padLeft(2, '0')}-${'${bs.day}'.padLeft(2, '0')}';
+    });
+  }
+
+  List<Widget> _birthDateFields(BuildContext context) {
+    final copy = context.launchText;
+    return [
+      FamilyChoice<String>(key: const ValueKey('proposal-birth-calendar'),
+        label: copy(ne: 'जन्म मिति कुन पात्रोमा?', en: 'Birth date in which calendar?'),
+        options: {'BS': copy(ne: 'वि.सं.', en: 'Nepali (BS)'), 'AD': copy(ne: 'ई.सं.', en: 'English (AD)')},
+        value: _birthCalendar,
+        onChanged: _busy || _resubmitUnconfirmed ? null : (value) => setState(() {
+          if (_birthCalendar != value) _birthDate.clear();
+          _birthCalendar = value;
+        })),
+      TextField(key: const ValueKey('proposal-birth-date'), controller: _birthDate,
+        enabled: !_busy && !_resubmitUnconfirmed,
+        keyboardType: TextInputType.number, inputFormatters: dateTyping,
+        decoration: InputDecoration(
+          labelText: copy(ne: 'जन्म मिति', en: 'Birth date'),
+          hintText: dateTypingHint(context, bs: _birthCalendar == 'BS'),
+          suffixIcon: IconButton(key: const ValueKey('proposal-birth-date-pick'),
+            tooltip: copy(ne: 'पात्रोबाट छान्नुहोस्', en: 'Pick from calendar'),
+            onPressed: _busy || _resubmitUnconfirmed ? null : _pickBirthDate,
+            icon: const Icon(Icons.calendar_month_outlined)))),
+      TypedDateWords(_birthDate, bs: _birthCalendar == 'BS'),
+      const SizedBox(height: 12),
+    ];
   }
 
   Future<void> _resubmit() async {
@@ -374,6 +429,19 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
         }
         proposed[entry.key] = entry.value.text.trim();
       }
+      if (_hasBirthProposal(proposed)) {
+        final value = typedDate(_birthDate.text);
+        final yearOnly = _birthCalendar == 'BS' && RegExp(r'^\d{4}$').hasMatch(value);
+        if (!yearOnly && !validBirthDate(value, _birthCalendar)) {
+          setState(() => _errorKey = 'birthDateInvalid');
+          return;
+        }
+        proposed.remove('birthDateBs');
+        proposed.remove('birthDateAd');
+        proposed.remove('birthYearBs');
+        proposed[yearOnly ? 'birthYearBs' : _birthCalendar == 'BS' ? 'birthDateBs' : 'birthDateAd'] =
+            yearOnly ? int.parse(value) : value;
+      }
       // Preserve unrelated original proposal fields.
       if (proposed.containsKey('birthPlace') || _birth.text.trim().isNotEmpty) {
         proposed['birthPlace'] = _birth.text.trim();
@@ -417,6 +485,10 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
     final row = _selected;
     if (row == null) return false;
     final sent = row['proposedChanges'] as Map;
+    if (_hasBirthProposal(sent) && (_birthDate.text != (sent['birthDateBs'] ?? sent['birthYearBs'] ?? sent['birthDateAd'])?.toString() ||
+        _birthCalendar != (sent['birthDateBs'] != null || sent['birthYearBs'] != null ? 'BS' : 'AD'))) {
+      return true;
+    }
     return {
       _birth: sent['birthPlace'],
       _occupation: sent['occupation'],
@@ -966,7 +1038,8 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
         {'CORRECTION_REQUESTED', 'CONFLICT_DETECTED'}.contains(row['status']);
     // What went wrong with sending is said where the send button is.
     final besideSend = editable && _errorKey != 'notRefreshed';
-    return Scaffold(
+    // Back asks first when words written here have not been sent.
+    return AskBeforeThrowingAway(typed: () => _current && _hasUnsentWords, child: Scaffold(
         appBar: AppBar(
             title: Text(copy(ne: 'थप र सच्याउने अनुरोध', en: 'Additions and changes')),
             actions: [
@@ -975,7 +1048,9 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                     tooltip: copy(ne: 'सबै मेरा अनुरोधहरू', en: 'All my requests'),
                     onPressed: _busy || !_current
                         ? null
-                        : () {
+                        : () async {
+                            if (_hasUnsentWords && !await askToThrowAway(context)) return;
+                            if (!mounted) return;
                             _id = null;
                             _load();
                           },
@@ -1160,6 +1235,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                 if ((row['proposedChanges'] as Map).containsKey('primaryNameEnglish'))
                   _editField('proposal-edit-english', _childEnglish,
                       copy(ne: 'अंग्रेजीमा सही नाम', en: 'Correct name in English')),
+                if (_hasBirthProposal(row['proposedChanges'] as Map)) ..._birthDateFields(context),
                 _editField('proposal-birth', _birth,
                     copy(ne: 'जन्मस्थान', en: 'Birth place')),
                 _editField('proposal-occupation', _occupation,
@@ -1202,6 +1278,6 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                   child: Text(copy(ne: 'अनुरोध फिर्ता लिनुहोस्', en: 'Withdraw request'))),
             ],
           ],
-        ])));
+        ]))));
   }
 }

@@ -21,6 +21,14 @@ const Map<String, ({String ne, String en})> _errorCodeMessages = {
     ne: 'यो व्यक्ति थप्न तपाईंले पहिले नै अनुरोध गर्नुभएको छ। पुष्टि हुन बाँकी छ।',
     en: 'You already asked to add this person. It is waiting to be confirmed.',
   ),
+  'SECOND_PARENT_UNAVAILABLE': (
+    ne: 'अहिले दुवै अभिभावकमा जोड्न मिलेन। अर्को अभिभावक फेरि छान्नुहोस् वा पछि थप्नुहोस्।',
+    en: 'It cannot be added under both parents now. Choose the other parent again, or add them later.',
+  ),
+  'CHILD_HAS_TWO_PARENTS': (
+    ne: 'यो सन्तानको अर्कै अभिभावक लेखिएको छ। परिवारको व्यवस्थापकसँग कुरा गर्नुहोस्।',
+    en: 'This child already has another parent recorded. Please ask your family admin.',
+  ),
   'WAITING_PERSON_ADDED': (
     ne: 'उहाँ वंशवृक्षमा थपिइसक्नुभयो। वंशवृक्ष फेरि खोलेर त्यहीँबाट थप्नुहोस्।',
     en: 'They are in the family tree now. Open the tree again and add from there.',

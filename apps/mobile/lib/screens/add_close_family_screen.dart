@@ -15,6 +15,7 @@ import '../services/waiting_additions.dart';
 import '../theme/app_theme.dart';
 import '../widgets/notification_invite.dart';
 import '../widgets/date_typing.dart';
+import '../widgets/other_parent.dart';
 import '../widgets/family_date_picker.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
@@ -49,6 +50,7 @@ class _Entry {
   final String id;
   final name = TextEditingController(), born = TextEditingController();
   String? living, gender, existingId, existingName;
+  String? secondParent;
   String calendar = 'BS';
   bool notTheSame = false, more = false;
 
@@ -60,6 +62,7 @@ class _Entry {
         'name': name.text,
         'born': born.text,
         'calendar': calendar,
+        if (secondParent != null) 'secondParent': secondParent,
         if (living != null) 'living': living,
         if (gender != null) 'gender': gender,
         if (existingId != null) 'existingId': existingId,
@@ -284,6 +287,7 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
         final entry = _Entry(raw['id'] as String)
           ..name.text = '${raw['name'] ?? ''}'
           ..born.text = '${raw['born'] ?? ''}'
+          ..secondParent = raw['secondParent'] as String?
           ..calendar = raw['calendar'] == 'AD' ? 'AD' : 'BS'
           ..living = raw['living'] as String?
           ..gender = raw['gender'] as String?
@@ -681,6 +685,10 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
                 ? {'personId': above.personId}
                 : {'requestId': above.requestId},
       if (entry.existingId != null) 'existingPersonId': entry.existingId,
+      // Only somebody still recorded as a husband or wife: a kept draft may be older than that.
+      if (slot.startsWith('c') &&
+          _spouses.any((s) => s.personId != null && s.personId == entry.secondParent))
+        'secondParentPersonId': entry.secondParent,
       if (entry.existingId == null) ...{
         RegExp('[\u0900-\u097F]').hasMatch(name)
             ? 'primaryNameNepali'
@@ -950,6 +958,13 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
                     textInputAction: TextInputAction.next,
                     decoration: const InputDecoration(counterText: ''),
                   ),
+                  if (slot.startsWith('c'))
+                    OtherParentQuestion(
+                      spouses: {for (final spouse in _spouses)
+                        if (spouse.personId != null) spouse.personId!: spouse.name},
+                      value: entry.secondParent,
+                      onChanged: _sending ? null : (value) => _set(() => entry.secondParent = value),
+                    ),
                   if (written) ...[
                     const SizedBox(height: 8),
                     _chips(
