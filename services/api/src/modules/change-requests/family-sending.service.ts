@@ -150,11 +150,9 @@ export class FamilySendingService {
     const rows = readRows((body as { people?: unknown }).people);
 
     return this.db.transaction(async (client) => {
-      // A founder who is alone adds to the tree at once. The tree is then held before the member's own lock, in
-      // the order a single addition takes them.
-      if (await this.familyAdd.foundingAlone(client, userId)) {
-        await client.query("SELECT pg_advisory_xact_lock(hashtext('kashyap_lineage_graph'))");
-      }
+      // The tree before the member's own lock, always: a founder who is alone adds to it at once, and a second
+      // parent is checked under it. Whether the member is alone can change while this waits, so it is not asked.
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('kashyap_lineage_graph'))");
       // Before anything is read, so the same sending arriving twice at once waits and then finds itself.
       await this.familyAdd.lockRequester(client, userId);
       const account = (await client.query(`SELECT ${accountPersonSql('local_account')} AS person_id FROM user_accounts local_account WHERE id = $1`, [userId])).rows[0];
