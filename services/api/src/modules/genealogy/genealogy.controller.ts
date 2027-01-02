@@ -484,7 +484,7 @@ export class GenealogyController {
     @Param('id') childId: string,
     @Body() body: { oldParentId: string; newParentId: string; parentType?: ParentType; oldParentType?: ParentType },
     @CurrentUser() user: AuthenticatedUser,
-    @Req() req: any,
+    @Req() req: Request,
   ): Promise<{ success: true }> {
     allowedFields(body, ['oldParentId', 'newParentId', 'parentType', 'oldParentType']);
     const types = Object.values(ParentType) as string[];

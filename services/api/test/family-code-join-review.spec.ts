@@ -87,7 +87,7 @@ describe('CODE-50 security regressions', () => {
     });
     const tx = { query } as unknown as PoolClient;
     const db = { transaction: async (run: (client: PoolClient) => Promise<unknown>) => run(tx) };
-    const service = Object.assign(Object.create(FamilyCodeJoinService.prototype) as object, { db }) as unknown as FamilyCodeJoinService;
+    const service = Object.assign(Object.create(FamilyCodeJoinService.prototype) as object, { db, links: { acquireGraphMutationLock: jest.fn() } }) as unknown as FamilyCodeJoinService;
     const grant = jest.spyOn(claims, 'joinAccountToPerson').mockRejectedValue(new Error('Unexpected membership grant'));
     jest.spyOn(access, 'assertAccountActive').mockResolvedValue({ id: accountId, person_id: null });
     jest.spyOn(access, 'canAdministerJoinRequest').mockResolvedValue(true);
@@ -126,7 +126,7 @@ describe('CODE-50 security regressions', () => {
     const tx = { query: jest.fn(async (sql: string) => ({ rows: sql.includes('SELECT id, family_id, branch_id') && hiddenTarget
       ? [{ id: personId, family_id: personId, is_archived: false }] : [] })) } as unknown as PoolClient;
     const db = { transaction: async (run: (client: PoolClient) => Promise<unknown>) => run(tx) };
-    const service = Object.assign(Object.create(FamilyCodeJoinService.prototype) as object, { db }) as unknown as FamilyCodeJoinService;
+    const service = Object.assign(Object.create(FamilyCodeJoinService.prototype) as object, { db, links: { acquireGraphMutationLock: jest.fn() } }) as unknown as FamilyCodeJoinService;
     jest.spyOn(access, 'assertAccountActive').mockResolvedValue({ id: personId, person_id: null });
     jest.spyOn(access, 'findActiveCodeUse').mockImplementation(async () => {
       checks.push('code');

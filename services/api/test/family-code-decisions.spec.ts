@@ -33,7 +33,7 @@ describe('CODE-50 shared undo and child approvals', () => {
     const db = { transaction: async (run: (client: PoolClient) => Promise<unknown>) => run(tx) };
     const audit = { recordAuditIntent: jest.fn() };
     const service = Object.assign(Object.create(FamilyCodeJoinService.prototype) as object,
-      { db, audit, users: {}, loadRequestDto: jest.fn(async () => req) }) as unknown as FamilyCodeJoinService;
+      { db, audit, users: {}, links: { acquireGraphMutationLock: jest.fn() }, loadRequestDto: jest.fn(async () => req) }) as unknown as FamilyCodeJoinService;
     jest.spyOn(access, 'assertAccountActive').mockResolvedValue({ id: actorId, person_id: null });
     jest.spyOn(access, 'canAdministerJoinRequest').mockResolvedValue(true);
     jest.spyOn(access, 'activeFamilyAdmins').mockResolvedValue([actorId]);
