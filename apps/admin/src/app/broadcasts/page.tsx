@@ -1,9 +1,11 @@
 'use client';
 
-import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Megaphone, Plus, RefreshCw } from 'lucide-react';
 import { Role } from '@kashyap/contracts';
 import { useAuth } from '../../context/auth-context';
+import { useAsk } from '../../components/confirm';
+import { isRefusal, plainError } from '../../lib/plain-error';
 import { formatDateTimeNepal, formatEnumLabel } from '../../lib/format';
 import { branchDisplayLabel } from '../../lib/family-admin';
 import {
@@ -40,6 +42,8 @@ type Notice = {
 };
 type Branch = { id: string; nameEnglish?: string; nameNepali?: string; code: string };
 type EligibleMember = { id: string; label: string };
+/** The server's list length: a full answer may have older notices behind it. */
+const PAGE = 50;
 
 export default function BroadcastsPage() {
   const { accessToken, isLoading, user } = useAuth();
@@ -58,8 +62,13 @@ export default function BroadcastsPage() {
   const [memberQuery, setMemberQuery] = useState('');
   const [results, setResults] = useState<EligibleMember[]>([]);
   const [selectedMembers, setSelectedMembers] = useState<EligibleMember[]>([]);
-  const [preview, setPreview] = useState<number | null>(null);
-  const [requestId, setRequestId] = useState('');
+  /** A count, with the choice of receivers it was counted for. */
+  const [counted, setCounted] = useState<{ key: string; count: number } | null>(null);
+  /** Sends that got no answer: the same text and receivers go again under the same number. */
+  const [unanswered, setUnanswered] = useState<{ key: string; id: string }[]>([]);
+  const [sending, setSending] = useState(false);
+  const [more, setMore] = useState(false);
+  const ask = useAsk();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
@@ -73,8 +82,15 @@ export default function BroadcastsPage() {
         headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
         ...(data === undefined ? {} : { body: JSON.stringify(data) }),
       });
-      const result = await res.json();
-      if (!res.ok) throw new Error(result.message || `Request failed (${res.status})`);
+      const result = await res.json().catch((e: unknown) => {
+        if (res.ok) throw e;
+        return {};
+      });
+      if (!res.ok) {
+        throw Object.assign(new Error(result.message || 'The server could not do that. Please try again.'), {
+          status: res.status,
+        });
+      }
       return result;
     },
     [accessToken],
@@ -90,6 +106,7 @@ export default function BroadcastsPage() {
         request('/genealogy/branches'),
       ]);
       setNotices(all);
+      setMore(all.length === PAGE);
       setBranches(options);
       const permitted: string[] =
         profile.roleAssignments
@@ -107,7 +124,7 @@ export default function BroadcastsPage() {
       );
       setError('');
     } catch (e) {
-      setError((e as Error).message);
+      setError(plainError(e));
     } finally {
       setLoadingList(false);
     }
@@ -124,27 +141,41 @@ export default function BroadcastsPage() {
     ...(scope === 'DEFINED' ? { targetUserIds: selectedMembers.map((item) => item.id) } : {}),
   });
 
+  const receiversKey = JSON.stringify(audience());
+  const receivers = useRef(receiversKey);
+  receivers.current = receiversKey;
+  const preview = counted?.key === receiversKey ? counted.count : null;
+  const noticeKey = JSON.stringify({ ...audience(), title, body });
+  const sameAsUnanswered = unanswered.find((item) => item.key === noticeKey);
+  const changedSinceUnanswered = unanswered.length > 0 && !sameAsUnanswered;
+
   async function searchMembers() {
+    const asked = receivers.current;
+    const branch = branchId;
     setBusy(true);
     setError('');
     try {
-      const qs = new URLSearchParams({ query: memberQuery, ...(branchId ? { branchId } : {}) });
-      setResults(await request(`/notifications/broadcasts/eligible-members?${qs}`));
+      const qs = new URLSearchParams({ query: memberQuery, ...(branch ? { branchId: branch } : {}) });
+      const found = await request(`/notifications/broadcasts/eligible-members?${qs}`);
+      // Members found for a branch that is no longer chosen are not offered.
+      if (receivers.current === asked) setResults(found);
     } catch (e) {
-      setError((e as Error).message);
+      if (receivers.current === asked) setError(plainError(e));
     } finally {
       setBusy(false);
     }
   }
 
   async function previewAudience() {
+    const asked = receivers.current;
     setBusy(true);
     setError('');
     try {
       const result = await request('/notifications/broadcasts/preview', 'POST', audience());
-      setPreview(result.recipientCount);
+      // A late answer for another choice of receivers is thrown away.
+      if (receivers.current === asked) setCounted({ key: asked, count: result.recipientCount });
     } catch (e) {
-      setError((e as Error).message);
+      if (receivers.current === asked) setError(plainError(e));
     } finally {
       setBusy(false);
     }
@@ -152,17 +183,38 @@ export default function BroadcastsPage() {
 
   async function send(e: FormEvent) {
     e.preventDefault();
-    setBusy(true);
-    setError('');
-    try {
-      const id = requestId || crypto.randomUUID();
-      setRequestId(id);
-      const result = await request('/notifications/broadcasts', 'POST', {
-        ...audience(),
-        requestId: id,
-        title,
-        body,
+    if (sending || !preview) return;
+    if (changedSinceUnanswered) {
+      const answer = await ask({
+        title: 'Send a changed notice?',
+        message:
+          'We do not know whether your earlier notice went out. If it did, members will get both. Check the list of notices first.',
+        confirmLabel: 'Send this one too',
       });
+      if (answer === null) return;
+    }
+    const id = sameAsUnanswered?.id ?? crypto.randomUUID();
+    const payload = { ...audience(), requestId: id, title, body };
+    const key = noticeKey;
+    setBusy(true);
+    setSending(true);
+    setError('');
+    setStatus('');
+    try {
+      let result;
+      try {
+        result = await request('/notifications/broadcasts', 'POST', payload);
+      } catch (e) {
+        if (!isRefusal(e)) {
+          setUnanswered((old) => [...old.filter((item) => item.key !== key), { key, id }]);
+          setError(
+            'We did not get an answer, so we cannot tell whether the notice went out. Your text is kept. Sending it again without changes will not send it twice.',
+          );
+        } else {
+          setError(`Not sent: ${plainError(e)}`);
+        }
+        return;
+      }
       setStatus(
         `Notice recorded for ${result.recipientCount} members${
           result.alreadySent ? ' (previous request)' : ''
@@ -170,14 +222,30 @@ export default function BroadcastsPage() {
       );
       setTitle('');
       setBody('');
-      setPreview(null);
-      setRequestId('');
+      setCounted(null);
+      setUnanswered([]);
       setSelectedMembers([]);
       setResults([]);
       setComposeOpen(false);
+      setSending(false);
       await refresh();
+    } finally {
+      setSending(false);
+      setBusy(false);
+    }
+  }
+
+  async function loadOlder() {
+    const last = notices[notices.length - 1];
+    if (!last) return;
+    setBusy(true);
+    setError('');
+    try {
+      const older: Notice[] = await request(`/notifications/broadcasts?before=${last.id}`);
+      setNotices((old) => [...old, ...older.filter((n) => !old.some((o) => o.id === n.id))]);
+      setMore(older.length === PAGE);
     } catch (e) {
-      setError((e as Error).message);
+      setError(`Older notices could not be loaded. ${plainError(e)}`);
     } finally {
       setBusy(false);
     }
@@ -189,7 +257,7 @@ export default function BroadcastsPage() {
     try {
       setSelected(await request(`/notifications/broadcasts/${id}`));
     } catch (e) {
-      setError((e as Error).message);
+      setError(plainError(e));
     } finally {
       setBusy(false);
     }
@@ -261,7 +329,9 @@ export default function BroadcastsPage() {
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
           <Card className="overflow-hidden">
             <CardHeader className="py-3">
-              <CardTitle className="text-sm">Sent and received ({notices.length})</CardTitle>
+              <CardTitle className="text-sm">
+                Sent and received ({more ? `newest ${notices.length} shown` : notices.length})
+              </CardTitle>
             </CardHeader>
             <ul aria-label="Official notices" className="divide-y divide-slate-100">
               {notices.map((n) => {
@@ -288,6 +358,19 @@ export default function BroadcastsPage() {
                 );
               })}
             </ul>
+            {more && (
+              <div className="border-t border-slate-100 p-3">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="w-full sm:min-h-[44px]"
+                  disabled={busy}
+                  onClick={() => void loadOlder()}
+                >
+                  Load older notices
+                </Button>
+              </div>
+            )}
           </Card>
 
           <div>
@@ -332,6 +415,14 @@ export default function BroadcastsPage() {
       >
         <form onSubmit={(e) => void send(e)} className="space-y-4">
           {error && <Alert variant="error">{error}</Alert>}
+          {changedSinceUnanswered && !sending && (
+            <Alert variant="warning">
+              We do not know whether your earlier notice went out. This one is different, so sending it may give
+              members both. Check the list of notices first.
+            </Alert>
+          )}
+          {/* What is being sent cannot be changed until the server has answered. */}
+          <fieldset disabled={sending} className="m-0 min-w-0 space-y-4 border-0 p-0">
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="Audience" htmlFor="notice-audience">
@@ -340,8 +431,6 @@ export default function BroadcastsPage() {
                 value={scope}
                 onChange={(e) => {
                   setScope(e.target.value as Scope);
-                  setPreview(null);
-                  setRequestId('');
                   setResults([]);
                   setSelectedMembers([]);
                 }}
@@ -359,8 +448,6 @@ export default function BroadcastsPage() {
                   value={branchId}
                   onChange={(e) => {
                     setBranchId(e.target.value);
-                    setPreview(null);
-                    setRequestId('');
                     setResults([]);
                     setSelectedMembers([]);
                   }}
@@ -390,8 +477,6 @@ export default function BroadcastsPage() {
                 value={generation}
                 onChange={(e) => {
                   setGeneration(e.target.value);
-                  setPreview(null);
-                  setRequestId('');
                 }}
                 className="w-32"
               />
@@ -440,8 +525,6 @@ export default function BroadcastsPage() {
                       }
                       onClick={() => {
                         setSelectedMembers((old) => [...old, item]);
-                        setPreview(null);
-                        setRequestId('');
                       }}
                       className="inline-flex min-h-[44px] items-center break-words text-left text-maroon-700 underline disabled:opacity-50 sm:min-h-0"
                     >
@@ -462,8 +545,6 @@ export default function BroadcastsPage() {
                       className="inline-flex min-h-[44px] items-center text-xs font-medium text-red-700 underline sm:min-h-0"
                       onClick={() => {
                         setSelectedMembers((old) => old.filter((entry) => entry.id !== item.id));
-                        setPreview(null);
-                        setRequestId('');
                       }}
                     >
                       Remove
@@ -482,7 +563,6 @@ export default function BroadcastsPage() {
               value={title}
               onChange={(e) => {
                 setTitle(e.target.value);
-                setRequestId('');
               }}
             />
           </Field>
@@ -494,7 +574,6 @@ export default function BroadcastsPage() {
               value={body}
               onChange={(e) => {
                 setBody(e.target.value);
-                setRequestId('');
               }}
               className="min-h-32"
             />
@@ -528,6 +607,8 @@ export default function BroadcastsPage() {
               Recipient eligibility is checked again when sending and when a member reads a notice.
             </p>
           </div>
+
+          </fieldset>
 
           <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
             <Button size="sm" variant="outline" onClick={() => setComposeOpen(false)}>
