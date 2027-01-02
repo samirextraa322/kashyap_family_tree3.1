@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/my_birth_date.dart';
 import '../widgets/other_parent.dart';
 import '../widgets/date_typing.dart';
@@ -717,7 +718,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
             copy(ne: 'मिति थाहा छैन।', en: 'Date not known.');
         final yes = await showDialog<bool>(
           context: context,
-          builder: (dialog) => AlertDialog(
+          builder: (dialog) => AppDialog(
             scrollable: true,
             title: Text(copy(ne: 'मृत्यु विवरण', en: 'Record a passing'),
                 textScaler: MediaQuery.textScalerOf(dialog).clamp(maxScaleFactor: 1.3)),

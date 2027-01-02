@@ -9,6 +9,7 @@ import '../../services/friendly_time.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../services/join_invitation.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_dialog.dart';
 import '../../widgets/heritage.dart';
 import '../../widgets/look/app_logo.dart';
 import '../../widgets/look/look_parts.dart';
@@ -346,7 +347,7 @@ class _HalfApprovedShellState extends State<HalfApprovedShell>
     final copy = context.launchText;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialog) => AlertDialog(
+      builder: (dialog) => AppDialog(
         title: Text(
           copy(
             ne: 'अनुरोध फिर्ता लिने?',
@@ -1456,7 +1457,7 @@ class _EndedOutcomeScreen extends StatelessWidget {
       builder: (dialog) => StatefulBuilder(
         builder: (dialog, setDialogState) {
           final copy = dialog.launchText;
-          return AlertDialog(
+          return AppDialog(
             title: Text(
               copy(
                 ne: 'निम्तोको लिङ्क राख्नुहोस्',

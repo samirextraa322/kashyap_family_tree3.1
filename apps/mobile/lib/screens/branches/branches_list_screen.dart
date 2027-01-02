@@ -5,6 +5,7 @@ import '../../services/families.dart';
 import '../../services/family_branches.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_dialog.dart';
 import '../../widgets/heritage.dart';
 import '../../widgets/look/app_icon.dart';
 import '../../widgets/look/look_parts.dart';
@@ -112,7 +113,7 @@ class _FamilyBranchesListScreenState extends State<FamilyBranchesListScreen> {
     final copy = context.launchText;
     await showDialog<void>(
       context: context,
-      builder: (dialog) => AlertDialog(
+      builder: (dialog) => AppDialog(
         scrollable: true,
         title: Text(
           dialog.launchText(

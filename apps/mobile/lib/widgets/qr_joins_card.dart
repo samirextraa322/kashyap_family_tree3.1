@@ -6,6 +6,7 @@ import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../services/qr_join.dart';
 import '../theme/app_theme.dart';
+import 'app_dialog.dart';
 import 'heritage.dart';
 
 /// Close family who joined by a QR code lately, for the one who showed the code
@@ -56,7 +57,7 @@ class _QrJoinsCardState extends State<QrJoinsCard> {
         en: 'That did not go through. Try again, or tell your family admin.');
     final sure = await showDialog<bool>(
         context: context,
-        builder: (dialog) => AlertDialog(
+        builder: (dialog) => AppDialog(
                 scrollable: true,
                 title: Text(title),
                 content: Text(text),

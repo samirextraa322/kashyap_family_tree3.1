@@ -12,6 +12,7 @@ import '../../services/genealogy_api_service.dart';
 import '../../services/post_audience.dart';
 import '../../services/several_events.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_dialog.dart';
 import '../../widgets/draft_keeper.dart';
 import '../../widgets/family_places_view.dart';
 import 'community_audience.dart';
@@ -210,7 +211,7 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
     final editing = widget.post != null;
     final leave = await showDialog<bool>(
       context: context,
-      builder: (dialog) => AlertDialog(
+      builder: (dialog) => AppDialog(
         scrollable: true,
         title: Text(editing
             ? copy(ne: 'नसुरक्षित गरी फर्कने?', en: 'Leave without saving?')

@@ -2,13 +2,14 @@ import 'package:flutter/material.dart';
 
 import '../localization/launch_copy.dart';
 import '../theme/app_theme.dart';
+import 'app_dialog.dart';
 
 /// Asks before unsent words are lost. True means throw them away.
 Future<bool> askToThrowAway(BuildContext context) async {
   final copy = context.launchText;
   final leave = await showDialog<bool>(
     context: context,
-    builder: (context) => AlertDialog(
+    builder: (context) => AppDialog(
       scrollable: true,
       title: Text(copy(ne: 'लेखेको कुरा हटाउने?', en: 'Throw this away?')),
       content: Text(copy(

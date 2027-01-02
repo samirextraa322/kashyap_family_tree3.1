@@ -8,6 +8,7 @@ import '../services/genealogy_api_service.dart';
 import '../models/person.dart';
 import '../localization/chat_group_labels.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/heritage.dart';
 import '../widgets/localized_counter.dart';
 import '../widgets/look/app_icon.dart';
@@ -213,7 +214,7 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
     if(_busy||_info==null){return;}
     if(confirm!=null){
       final labels = chatGroupLabels(nepali: context.usesNepali);
-      final accepted=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(confirm),actions:[
+      final accepted=await showDialog<bool>(context:context,builder:(ctx)=>AppDialog(title:Text(confirm),actions:[
       TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(labels['close']!)),
       FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(labels['confirm']!))]));if(accepted!=true||!mounted){return;}}
     setState((){_busy=true;_error=null;

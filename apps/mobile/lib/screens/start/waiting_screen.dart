@@ -11,6 +11,7 @@ import '../../services/genealogy_api_service.dart';
 import '../../services/newcomer.dart';
 import '../../services/waiting_additions.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_dialog.dart';
 import '../../widgets/look/app_icon.dart';
 import '../../widgets/look/look_parts.dart';
 import '../../widgets/look/quiet_loading.dart';
@@ -214,7 +215,7 @@ class _WaitingScreenState extends State<WaitingScreen> {
     final copy = context.launchText;
     final yes = await showDialog<bool>(
         context: context,
-        builder: (dialog) => AlertDialog(
+        builder: (dialog) => AppDialog(
                 scrollable: true,
                 title: Text(copy(
                     ne: 'अनुरोध फिर्ता लिने?', en: 'Take this request back?')),

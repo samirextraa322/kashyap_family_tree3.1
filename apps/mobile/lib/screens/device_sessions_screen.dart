@@ -3,6 +3,7 @@ import '../localization/launch_copy.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/look/quiet_loading.dart';
 import '../widgets/look/look_parts.dart';
 
@@ -46,7 +47,7 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
   }
   Future<void> _revoke(String id) async {
     final copy = context.launchText;
-    final confirmed=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(scrollable:true,
+    final confirmed=await showDialog<bool>(context:context,builder:(context)=>AppDialog(scrollable:true,
       title:Text(copy(ne:'साइन आउट गर्ने?',en:'Sign out device?')),
       content:Text(copy(ne:'यो अर्को उपकरणलाई फेरि साइन इन गर्नुपर्नेछ।',en:'The selected other device will need to sign in again.')),
       actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:Text(copy(ne:'रद्द',en:'Cancel'))),
@@ -64,7 +65,7 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
     if(_busy || _owner==null || _owner!=widget.apiService.chatAccountId) return;
     final copy = context.launchText;
     final generation=widget.apiService.pushSessionGeneration;
-    final yes=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(scrollable:true,title:Text(copy(ne:'सबै उपकरणबाट साइन आउट?',en:'Sign out everywhere?')),
+    final yes=await showDialog<bool>(context:context,builder:(context)=>AppDialog(scrollable:true,title:Text(copy(ne:'सबै उपकरणबाट साइन आउट?',en:'Sign out everywhere?')),
       content:Text(copy(ne:'यो फोन पनि साइन आउट हुन्छ। फेरि साइन इन गर्नुपर्नेछ। यो फोनका नपठाइएका सन्देश र मस्यौदा हट्छन्।',en:'This phone signs out too. You must sign in again. Unsent messages and drafts on this phone are removed.')),
       actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:Text(copy(ne:'रद्द',en:'Cancel'))),FilledButton(onPressed:()=>Navigator.pop(context,true),child:Text(copy(ne:'सबै फोनबाट साइन आउट',en:'Sign out everywhere')))]));
     if(!mounted || yes!=true || _busy || widget.apiService.pushSessionGeneration!=generation) return;

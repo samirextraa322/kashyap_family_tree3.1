@@ -9,6 +9,7 @@ import '../services/genealogy_api_service.dart';
 import '../services/phone_guard.dart';
 import '../services/qr_join.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/quiet_loading.dart';
 import '../widgets/qr_picture.dart';
@@ -297,7 +298,7 @@ class _QrShowScreenState extends State<QrShowScreen>
     final name = widget.name;
     final sure = await showDialog<bool>(
         context: context,
-        builder: (dialog) => AlertDialog(
+        builder: (dialog) => AppDialog(
                 scrollable: true,
                 title: Text(copy(ne: 'जोडिएको हटाउने?', en: 'Undo this join?')),
                 content: Text(copy(

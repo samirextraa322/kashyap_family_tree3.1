@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../localization/launch_copy.dart';
 import '../../services/friendly_error.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_dialog.dart';
 import '../../widgets/heritage.dart';
 import '../../widgets/look/app_icon.dart';
 import '../../widgets/look/look_parts.dart';
@@ -64,7 +65,7 @@ class _PlaceNotKnownScreenState extends State<PlaceNotKnownScreen> {
     final copy = context.launchText;
     showDialog<void>(
       context: context,
-      builder: (dialog) => AlertDialog(
+      builder: (dialog) => AppDialog(
         scrollable: true,
         title: Text(
           copy(

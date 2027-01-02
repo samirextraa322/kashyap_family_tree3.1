@@ -8,6 +8,7 @@ import '../services/calendar_time.dart';
 import '../services/family_dates.dart' show rsvpStatusLabel;
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/content_report_dialog.dart';
 import '../widgets/event_party_size.dart';
 import '../widgets/event_photos_section.dart';
@@ -633,7 +634,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
         context: context,
         builder: (dialog) {
           final copy = dialog.launchText;
-          return AlertDialog(
+          return AppDialog(
             key: const ValueKey('event-group-left-out'),
             scrollable: true,
             title: Text(copy(

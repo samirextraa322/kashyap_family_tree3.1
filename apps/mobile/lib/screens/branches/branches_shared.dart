@@ -7,6 +7,7 @@ import '../../services/calendar_time.dart';
 import '../../services/family_branches.dart';
 import '../../services/friendly_time.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_dialog.dart';
 import '../../widgets/look/app_icon.dart';
 import '../../widgets/look/look_parts.dart';
 import '../new_family/family_page_parts.dart';
@@ -222,7 +223,7 @@ Future<bool> showBranchConfirmDialog(
 }) async {
   final said = await showDialog<bool>(
     context: context,
-    builder: (dialog) => AlertDialog(
+    builder: (dialog) => AppDialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
       title: Text(title, textScaler: MediaQuery.textScalerOf(dialog).clamp(maxScaleFactor: 1.3)),
       content: SingleChildScrollView(child: Text(body)),

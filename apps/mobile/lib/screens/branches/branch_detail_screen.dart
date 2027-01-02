@@ -6,6 +6,7 @@ import '../../services/family_branches.dart';
 import '../../services/friendly_error.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_dialog.dart';
 import '../../widgets/heritage.dart';
 import '../../widgets/label_above.dart';
 import '../../widgets/look/app_icon.dart';
@@ -996,7 +997,7 @@ class _RenameDialogState extends State<_RenameDialog> {
   @override
   Widget build(BuildContext context) {
     final copy = context.launchText;
-    return AlertDialog(
+    return AppDialog(
       scrollable: true,
       title: Text(copy(ne: 'शाखाको नाम बदल्नुहोस्', en: 'Rename branch')),
       content: Column(

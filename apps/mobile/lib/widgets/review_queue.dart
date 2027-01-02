@@ -16,6 +16,7 @@ import '../screens/family_code_join/admin_join_review_screen.dart';
 import '../screens/new_family/distant_join_flows.dart';
 import '../screens/reported_thing_screen.dart';
 import '../theme/app_theme.dart';
+import 'app_dialog.dart';
 import 'look/look_parts.dart';
 import 'look/quiet_loading.dart';
 import 'person_avatar.dart';
@@ -419,7 +420,7 @@ class _ReviewSectionState extends State<ReviewSection>
     final nepali = context.usesNepali;
     final yes = await showDialog<bool>(
         context: context,
-        builder: (dialog) => AlertDialog(
+        builder: (dialog) => AppDialog(
               scrollable: true,
               content: Text(dialog.launchText(
                   ne: '${decided.name(nepali)} परिवारबाट अलग हुनुहुन्छ र फेरि प्रतीक्षामा पर्नुहुन्छ। फिर्ता लिने?',
@@ -488,7 +489,7 @@ class _ReviewSectionState extends State<ReviewSection>
                 en: 'Say yes only if you know that $asker is $person. Another admin then has to say yes too.');
     final yes = await showDialog<bool>(
         context: context,
-        builder: (dialog) => AlertDialog(
+        builder: (dialog) => AppDialog(
               scrollable: true,
               title: Text(item.isClaim
                   ? dialog.launchText(ne: '‘हो’ भन्ने?', en: 'Say yes?')
@@ -1087,7 +1088,7 @@ class _ReasonState extends State<_Reason> {
     final ask = widget.answer == ReviewAnswer.ask;
     final own = _own.text.trim();
     final note = own.isNotEmpty ? own : _chosen;
-    return AlertDialog(
+    return AppDialog(
       scrollable: true,
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       title: Text(ask

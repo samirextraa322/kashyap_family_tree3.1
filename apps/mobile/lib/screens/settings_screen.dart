@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/appearance.dart';
 import '../widgets/language_choice.dart';
 import '../widgets/look/app_icon.dart';
@@ -56,7 +57,7 @@ class SettingsScreen extends StatelessWidget {
     if (!context.mounted) return;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialog) => AlertDialog(
+      builder: (dialog) => AppDialog(
         scrollable: true,
         title: Text(copy(ne: 'साइन आउट गर्ने?', en: 'Log out?')),
         content: Text([
@@ -289,7 +290,7 @@ class _EmailRowState extends State<_EmailRow> {
         en: 'That did not go through. Try again.');
     final sure = await showDialog<bool>(
         context: context,
-        builder: (dialog) => AlertDialog(
+        builder: (dialog) => AppDialog(
                 scrollable: true,
                 title: Text(title),
                 content: Text(text),

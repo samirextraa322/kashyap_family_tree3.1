@@ -11,6 +11,7 @@ import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
 import '../services/post_audience.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/page_header.dart';
 import '../widgets/look/app_icon.dart';
@@ -709,7 +710,7 @@ class _CommunityScreenState extends State<CommunityScreen>
     final copy = context.launchText;
     final leave = await showDialog<bool>(
       context: context,
-      builder: (dialog) => AlertDialog(
+      builder: (dialog) => AppDialog(
         title: Text(
             copy(ne: 'पोस्ट अझै पठाइएको छैन', en: 'Your post is not sent yet')),
         content: Text(copy(
@@ -922,7 +923,7 @@ class _CommunityScreenState extends State<CommunityScreen>
     final photoOnly = outgoing.postId != null;
     final discard = await showDialog<bool>(
       context: context,
-      builder: (dialog) => AlertDialog(
+      builder: (dialog) => AppDialog(
         scrollable: true,
         title: Text(photoOnly
             ? copy(
@@ -1194,7 +1195,7 @@ class _CommunityScreenState extends State<CommunityScreen>
     final copy = context.launchText;
     return showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (dialog) => AlertDialog(
+      builder: (dialog) => AppDialog(
         title: Text(copy(ne: 'फोटो हटाउने?', en: 'Remove the photo?')),
         actions: [
           TextButton(
@@ -1275,7 +1276,7 @@ class _CommunityScreenState extends State<CommunityScreen>
     final copy = context.launchText;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AppDialog(
         title: Text(copy(ne: 'पोस्ट हटाउने?', en: 'Remove post?')),
         actions: [
           TextButton(

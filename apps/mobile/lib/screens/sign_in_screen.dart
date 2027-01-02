@@ -12,6 +12,7 @@ import '../services/join_invitation.dart';
 import '../services/sign_in_draft.dart';
 import '../localization/account_deletion_labels.dart';
 import '../localization/launch_copy.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/language_menu.dart';
 import '../widgets/look/page_header.dart' show pageBars;
 import 'help_screen.dart';
@@ -347,7 +348,7 @@ class _SignInScreenState extends State<SignInScreen>
     final day = friendlyDateTime(ready.toIso8601String(), nepali: context.usesNepali);
     return showDialog<void>(
         context: context,
-        builder: (dialog) => AlertDialog(
+        builder: (dialog) => AppDialog(
                 scrollable: true,
                 title: Text(copy(
                     ne: 'इमेल दुई दिनपछि जोडिन्छ',

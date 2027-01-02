@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../localization/launch_copy.dart';
 import '../theme/app_theme.dart';
+import 'app_dialog.dart';
 import 'look/app_icon.dart';
 
 /// Why something is reported: the kind, and the words the admins read.
@@ -110,7 +111,7 @@ class _ContentReportDialogState extends State<_ContentReportDialog> {
         : ready == null && words.length < minReasonLetters
             ? reasonTooShort(context)
             : null;
-    return AlertDialog(
+    return AppDialog(
       scrollable: true,
       title: Text(copy(ne: widget.titleNe, en: widget.titleEn)),
       content: Column(
