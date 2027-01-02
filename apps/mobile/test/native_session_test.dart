@@ -85,7 +85,8 @@ void main() {
       }));
       addTearDown(service.dispose);
       await service.verifyOtp('challenge', '123456');
-      final profiles = await Future.wait([service.getMyProfile(), service.getMyProfile()]);
+      // Two different questions: the same one twice would be sent once.
+      final profiles = await Future.wait([service.getMyProfile(), service.requestJson('/profile/privacy')]);
       expect(profiles.length, 2);
       expect(refreshes, 1);
       expect(jsonDecode(store.value!)['refreshToken'], 'refresh-new');

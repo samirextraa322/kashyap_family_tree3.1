@@ -299,7 +299,7 @@ class GenealogyApiService {
 
   /// Questions on their way to the server, by everything that shapes the
   /// answer. A second one asked at the same moment shares the first.
-  final _asking = <String, (DateTime, Future<http.Response>)>{};
+  final _asking = <String, Future<http.Response>>{};
   static const _sameMoment = Duration(milliseconds: 500);
   final serverWait = ServerWait();
   DateTime? _lastAnswer;
@@ -778,13 +778,18 @@ class GenealogyApiService {
         '|${familyId ?? (binding == null ? familyPlaces.chosenFamilyId : binding.familyId)}'
         '|${familyPlaces.epoch}|$accountWide|$uri';
     final waiting = _asking[key];
-    if (waiting != null && _now().difference(waiting.$1).abs() < _sameMoment) {
-      return waiting.$2;
-    }
+    if (waiting != null) return waiting;
     final asked = ask();
-    _asking[key] = (_now(), asked);
+    _asking[key] = asked;
+    void forgetIt() {
+      if (identical(_asking[key], asked)) _asking.remove(key);
+    }
+
+    // Only a moment: a later tap on "try again" asks the server anew.
+    final moment = Timer(_sameMoment, forgetIt);
     void done() {
-      if (identical(_asking[key]?.$2, asked)) _asking.remove(key);
+      moment.cancel();
+      forgetIt();
     }
 
     asked.then<void>((_) => done(), onError: (Object _) => done());

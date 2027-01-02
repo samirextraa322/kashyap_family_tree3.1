@@ -550,7 +550,8 @@ void main() {
       comeBack(tester);
       await tester.pumpAndSettle();
       expect(server.count('GET /community/posts'), posts + 1);
-      expect(server.count('GET /genealogy/link-requests'), links + 1);
+      // What waits for a yes is asked again at every return, short or long.
+      expect(server.count('GET /genealogy/link-requests'), links + 2);
     });
 
     testWidgets('a new post on Home waits when reading further down',

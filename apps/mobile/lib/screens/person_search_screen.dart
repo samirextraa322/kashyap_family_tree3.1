@@ -191,11 +191,13 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     } else if (widget.findFamilyOnOpen && _shows(AppTab.tree)) {
       _tab = AppTab.tree;
     }
-    // Signed in, Home shows no list of names: it is asked for when the search
+    // A member's Home shows no list of names: it is asked for when the search
     // or the chooser opens.
     if (!widget.findFamilyOnOpen &&
         pendingTree == null &&
-        (widget.apiService.authToken == null || _tab != AppTab.home)) {
+        (widget.apiService.authToken == null ||
+            widget.canFindFamily ||
+            _tab != AppTab.home)) {
       _performSearch('');
     }
     if (widget.findFamilyOnOpen && pendingTree == null) _lookForMyName();
