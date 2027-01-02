@@ -1,4 +1,5 @@
 import { familySqlScopeEnabled } from '../../common/family/request-place';
+import { OWN_RESULT_NOTICES } from '../../database/repositories/family-notices';
 import { Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { DatabaseService } from '../../database/database.service';
@@ -83,7 +84,7 @@ export class PushDeliveryService {
           lease_expires_at=clock_timestamp()+INTERVAL '2 minutes'
           WHERE id=$1 AND (status='PLANNED' OR (status='RETRY' AND (next_attempt_at IS NULL OR next_attempt_at<=clock_timestamp())))
           RETURNING *,(SELECT CASE WHEN o.new_value->>'voice'='true' THEN 'CHAT_VOICE_MESSAGE' ELSE d.event_type END
-            FROM notification_dispatches d LEFT JOIN audit_outbox o ON o.id=d.outbox_id WHERE d.id=dispatch_id) AS event_type${familySqlScopeEnabled() ? `,(SELECT jsonb_build_object('familyId',o.family_id,'familyName',COALESCE(f.name_english,f.name_nepali,'')) FROM notification_dispatches d JOIN audit_outbox o ON o.id=d.outbox_id JOIN families f ON f.id=o.family_id WHERE d.id=dispatch_id) AS family` : ''}`,[attempt.id,claim])).rows[0];
+            FROM notification_dispatches d LEFT JOIN audit_outbox o ON o.id=d.outbox_id WHERE d.id=dispatch_id) AS event_type${familySqlScopeEnabled() ? `,(SELECT jsonb_build_object('familyId',o.family_id,'familyName',COALESCE(f.name_english,f.name_nepali,'')) FROM notification_dispatches d JOIN audit_outbox o ON o.id=d.outbox_id JOIN families f ON f.id=o.family_id WHERE d.id=dispatch_id AND o.action NOT IN (${OWN_RESULT_NOTICES.map(a=>`'${a}'`).join(',')})) AS family` : ''}`,[attempt.id,claim])).rows[0];
         if (!row) continue;
         let outcome: PushProviderOutcome={status:'REJECTED'};
         // Definite pre-send failures and ambiguous provider failures stay distinct.

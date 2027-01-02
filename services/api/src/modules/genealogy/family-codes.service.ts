@@ -1,3 +1,4 @@
+import { tellRequestsEnded } from '../../database/repositories/family-code-ended';
 import { selectedContentFamilySql } from '../../common/family/request-place';
 import { codeIssuerOwnsPersonSql } from '../../database/repositories/family-code-waiting';
 import {
@@ -210,6 +211,13 @@ export class FamilyCodesService {
         );
       }
 
+      // Whoever waits with this code can no longer be let in by it, whether or not their row is removed.
+      if (!row.revoked_at && familyCodeJoinEnabled()) {
+        const stranded = (await tx.query<{ id: string }>(
+          "SELECT id FROM family_code_join_requests WHERE code_id = $1 AND status = 'WAITING' FOR UPDATE", [id])).rows;
+        await tellRequestsEnded(tx, stranded.map((r) => r.id), true);
+      }
+
       let removedWaitingCount = 0;
       if (familyCodeJoinEnabled() && removeWaiting) {
         const waiting = (await tx.query<{ id: string; account_id: string }>(
@@ -250,17 +258,6 @@ export class FamilyCodesService {
             )).rows[0]?.keep === true;
             if (!keep) await endSessions(tx, accountId);
           }
-          await this.audit.recordAuditIntent(
-            {
-              action: 'FAMILY_CODE_JOIN_ENDED',
-              entityType: 'family_code',
-              entityId: id,
-              actorId: actor.id,
-              oldValue: null,
-              newValue: { recipientIds: uniqueAccounts, reason: 'CODE_REVOKED' },
-            },
-            tx,
-          );
           removedWaitingCount = waiting.length;
         }
       }

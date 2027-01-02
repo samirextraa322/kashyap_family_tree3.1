@@ -33,3 +33,6 @@ export const FAMILY_NOTICES: Record<string, { ne: string; en: string }> = {
 };
 
 export const isFamilyNotice = (action: string): boolean => action in FAMILY_NOTICES;
+
+/** An applicant's own request ended without them getting in: the only notice of that family they may still have. */
+export const OWN_RESULT_NOTICES = ['FAMILY_CODE_JOIN_DECLINED', 'FAMILY_CODE_JOIN_ENDED'];

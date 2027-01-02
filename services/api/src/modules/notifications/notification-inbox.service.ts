@@ -1,7 +1,8 @@
-import { noticeFamilyAccessSql, noticeSelectedSql } from './notice-family';
+import { noticeFamilyAccessSql, noticeSelectedSql, ownJoinResultSql } from './notice-family';
+import { ownRequestSql } from '../../database/repositories/own-requests';
 import { chatFamilySql } from '../chat';
 import { accountPersonSql, familySqlScopeEnabled, selectedFamilySql } from '../../common/family/request-place';
-import { FAMILY_NOTICES, isFamilyNotice } from '../../database/repositories/family-notices';
+import { FAMILY_NOTICES, isFamilyNotice, OWN_RESULT_NOTICES } from '../../database/repositories/family-notices';
 import { BadRequestException, Injectable, NotFoundException, Optional, Inject, forwardRef } from '@nestjs/common';
 import { AnalyticsEventName } from '@kashyap/contracts';
 import { AnalyticsService, classifyPushKind, lagBucket } from '../analytics';
@@ -15,7 +16,8 @@ import { familyBranchesEnabled } from '../../platform/config/family-branches';
 import { broadcastEligibility } from './broadcast-eligibility';
 import { calendarNoticeEligibility, syncLateClaimerCalendarInbox } from '../calendar/calendar-eligibility';
 import { BIRTHDAY_ACTION, BIRTHDAY_MESSAGE, birthdayNoticePersonId, birthdayNoticeStillValid, eventManageability, validateViewerTimeZone,
-  REMEMBRANCE_MESSAGE, isRemembranceAction, remembranceNoticeStillValid, eventNoticeDetails } from '../calendar';
+  REMEMBRANCE_MESSAGE, isRemembranceAction, remembranceNoticeStillValid, eventNoticeDetails,
+  heldForReader, personInFamiliesSql, personNoticeFactsSql, personNoticeReaders, type PersonNoticeFact } from '../calendar';
 import { FamilyCirclesService } from '../genealogy';
 import { memberNames, type MemberName } from '../../common/names/member-names';
 import { inboxEventDetails } from './inbox-event-details';
@@ -289,7 +291,7 @@ export class NotificationInboxService {
   async record(outbox: {id: string; action: string; entity_id?: string; new_value?: Record<string, unknown> | null; family_id?: string; family_name?: string}, recipientId: string, prefs: any): Promise<void> {
     const kind = this.classify(outbox.action, outbox.new_value);
     if (!kind || prefs.in_app_enabled === false || !notificationCategoryEnabled(outbox.action, prefs)) return;
-    const familyPrefix = familySqlScopeEnabled() && outbox.family_id && outbox.family_name?.trim()
+    const familyPrefix = familySqlScopeEnabled() && outbox.family_id && outbox.family_name?.trim() && !OWN_RESULT_NOTICES.includes(outbox.action)
       ? `${outbox.family_name.trim()}: `
       : '';
     // A message already read on screen before its notice arrived stays read.
@@ -299,7 +301,7 @@ export class NotificationInboxService {
         (SELECT now() FROM chat_messages m JOIN chat_participants p ON p.conversation_id=m.conversation_id AND p.user_id=u.id
           WHERE m.id=$7::uuid AND p.last_read_sequence>=m.sequence)${familySqlScopeEnabled() ? ',(SELECT family_id FROM audit_outbox WHERE id=$1)' : ''}
       FROM user_accounts u
-      WHERE u.id=$2${familySqlScopeEnabled() && ['WORKFLOW','BROADCAST'].includes(kind.category) ? ` AND ${noticeFamilyAccessSql('u.id','(SELECT family_id FROM audit_outbox WHERE id=$1)')}` : ''} AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
+      WHERE u.id=$2${familySqlScopeEnabled() && ['WORKFLOW','BROADCAST'].includes(kind.category) ? ` AND (${noticeFamilyAccessSql('u.id','(SELECT family_id FROM audit_outbox WHERE id=$1)')} OR ${ownJoinResultSql('u.id','$1')})` : ''} AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
       ON CONFLICT (outbox_id,recipient_user_id) DO NOTHING`,
       [outbox.id,recipientId,kind.category,outbox.action,`${familyPrefix}${kind.message}`,kind.destination,
         kind.category === 'CHAT' ? outbox.entity_id : null]);
@@ -310,8 +312,8 @@ export class NotificationInboxService {
   // Likewise a line about answers goes when nobody is left to count.
   // And, as at sending time, nothing somebody did, hosts or wrote who is now behind a private branch's wall:
   // these lines carry names and titles without the account beside them.
-  private visible(directIdsParameter: string, answeredParameter: string, hiddenParameter: string) {
-    return notificationVisibleSql(directIdsParameter,answeredParameter,hiddenParameter);
+  private visible(directIdsParameter: string, answeredParameter: string, hiddenParameter: string, heldParameter: string) {
+    return notificationVisibleSql(directIdsParameter,answeredParameter,hiddenParameter,heldParameter);
   }
 
   async list(userId: string, limitRaw?: string, cursor?: string) {
@@ -326,7 +328,7 @@ export class NotificationInboxService {
       before = [new Date(parts[0]).toISOString(), parts[1]];
     }
     // The calendar notices are caught up before anything is listed or counted.
-    const [directIds, answers, hidden] = await Promise.all([eligibleDirectConversationIds(this.db,userId), postAnswers(this.db,this.circles,userId,'LINE'), this.behind(userId), syncLateClaimerCalendarInbox(this.db, userId)]);
+    const [directIds, answers, behind] = await Promise.all([eligibleDirectConversationIds(this.db,userId), postAnswers(this.db,this.circles,userId,'LINE'), this.behind(userId), syncLateClaimerCalendarInbox(this.db, userId)]);
     const answered = [...answers.keys()];
     const inFamily = (family: string) => `${family}=ANY(actor.families)`;
     const activeFamily = (family: string) => `${family}=ANY(actor.active_families)`;
@@ -417,10 +419,11 @@ export class NotificationInboxService {
             })}
           LIMIT 1
         ) modpost ON TRUE
-        WHERE (n.category NOT IN ('WORKFLOW','BROADCAST') OR ${familyScope ? 'n.family_id=ANY(actor.notice_families)' : 'TRUE'})
-          ${selectedFamilySql() ? `AND (n.family_id IS NULL OR n.family_id=${selectedFamilySql()})` : ''}
+        WHERE (n.category NOT IN ('WORKFLOW','BROADCAST') OR ${familyScope ? `n.family_id=ANY(actor.notice_families) OR ${ownJoinResultSql('actor.id','n.outbox_id')}` : 'TRUE'})
+          ${selectedFamilySql() ? `AND (n.family_id IS NULL OR n.family_id=${selectedFamilySql()} OR ${ownJoinResultSql('actor.id','n.outbox_id')})` : ''}
+          AND (n.category NOT IN ('BIRTHDAY','REMEMBRANCE') OR NOT (n.outbox_id=ANY($8::uuid[])))
           AND (cardinality($7::uuid[])=0 OR n.action IN (${Object.keys(FAMILY_NOTICES).map((action) => `'${action}'`).join(',')})
-            OR NOT EXISTS(SELECT 1 FROM audit_outbox w WHERE w.id=n.outbox_id AND (w.actor_id=ANY(($7::uuid[])::text[])
+            OR NOT EXISTS(SELECT 1 FROM audit_outbox w WHERE w.id=n.outbox_id AND NOT ${ownRequestSql('actor.id','w.entity_id')} AND (w.actor_id=ANY(($7::uuid[])::text[])
               OR EXISTS(SELECT 1 FROM calendar_events we WHERE we.id::text=w.entity_id AND we.host_user_id=ANY($7::uuid[]))
               OR EXISTS(SELECT 1 FROM community_posts wp WHERE wp.id::text=w.entity_id AND wp.author_user_id=ANY($7::uuid[])))))
           AND (n.action <> '${POST_ANSWERED_ACTION}' OR n.outbox_id=ANY($6::uuid[]))
@@ -470,12 +473,18 @@ export class NotificationInboxService {
       unread AS (
         SELECT count(DISTINCT line_key)::int AS count FROM visible WHERE read_at IS NULL
       )
-      SELECT u.count AS unread_count, p.*
+      SELECT u.count AS unread_count, p.*,
+        (SELECT json_agg(f) FROM (${personNoticeFactsSql(
+          "SELECT v.outbox_id, $1::uuid AS account_id FROM visible v WHERE v.category IN ('BIRTHDAY','REMEMBRANCE')",
+          personInFamiliesSql('(SELECT a.families FROM actor a)::uuid[]'))}) f) AS person_notices
       FROM unread u
       LEFT JOIN page p ON TRUE
       ORDER BY p.created_at DESC NULLS LAST, p.id DESC NULLS LAST`;
-    const listParams = [userId, before?.[0] ?? null, before?.[1] ?? null, number + 1, directIds, answered, hidden];
-    const combined = await pureRequestRead(() => this.db.query(listSql, listParams));
+    const listParams = (held: string[]) => [userId, before?.[0] ?? null, before?.[1] ?? null, number + 1, directIds, answered, behind.accounts, held];
+    let combined = await pureRequestRead(() => this.db.query(listSql, listParams([])));
+    // Whom the reader may still be told of is asked on every list; only a notice that no longer holds costs a second read.
+    const held = await heldForReader(this.circles, (combined.rows[0]?.person_notices ?? []) as PersonNoticeFact[], behind.persons);
+    if (held.length) combined = await pureRequestRead(() => this.db.query(listSql, listParams(held)));
     const allPageRows = combined.rows.filter(r => r.id !== null && r.id !== undefined);
     const unreadCount = Number(combined.rows[0]?.unread_count ?? 0);
     const pageRows = allPageRows.slice(0, number);
@@ -555,7 +564,7 @@ export class NotificationInboxService {
         ?? (asked ? { message: `${asked.messageNe} (${asked.messageEn})`, messageNe: asked.messageNe, messageEn: asked.messageEn } : null)
         ?? (join ? { message: `${join.messageNe} (${join.messageEn})`, messageNe: join.messageNe, messageEn: join.messageEn } : null)
         ?? { message: r.message, ...inboxTexts(r.message) };
-      return {id:r.id,category:r.category,action:r.action,...(familySqlScopeEnabled() && r.family_id ? {familyId:r.family_id,familyName:r.family_name} : {}),
+      return {id:r.id,category:r.category,action:r.action,...(familySqlScopeEnabled() && r.family_id && !OWN_RESULT_NOTICES.includes(r.action) ? {familyId:r.family_id,familyName:r.family_name} : {}),
         message:texts.message,messageNe:texts.messageNe,messageEn:texts.messageEn,
         ...(ask?.settled ? {settled:true} : {}),
         ...(r.subject ? {subject:r.subject} : {}),...(answer ? {subject:answer.title,postId:answer.postId} : {}),destination:r.destination,createdAt:r.created_at,
@@ -578,8 +587,16 @@ export class NotificationInboxService {
       nextCursor:allPageRows.length>number ? `${new Date(last.created_at).toISOString()}|${last.id}` : null};
   }
 
-  private async behind(userId: string): Promise<string[]> {
-    return (await branchHidden(this.db, userId)).accounts;
+  private async behind(userId: string) {
+    return branchHidden(this.db, userId);
+  }
+
+  /** The reader's notices about a Person that they may no longer be told of. */
+  private async held(userId: string, hiddenPersons: readonly string[]): Promise<string[]> {
+    const facts = (await this.db.query<PersonNoticeFact>(personNoticeFactsSql(
+      "SELECT outbox_id, recipient_user_id AS account_id FROM notification_inbox WHERE recipient_user_id=$1 AND category IN ('BIRTHDAY','REMEMBRANCE')",
+      personInFamiliesSql(`ARRAY(${accountFamiliesSql('$1::uuid')})`)), [userId])).rows;
+    return heldForReader(this.circles, facts, hiddenPersons);
   }
 
   /** The reader's own Person and everybody they may see now; null without a place in the tree. */
@@ -614,13 +631,14 @@ export class NotificationInboxService {
 
   async markRead(userId:string,id:string) {
     if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id)) throw new NotFoundException();
-    const [directIds,answered,hidden]=await Promise.all([eligibleDirectConversationIds(this.db,userId),this.answered(userId),this.behind(userId)]);
+    const [directIds,answered,behind]=await Promise.all([eligibleDirectConversationIds(this.db,userId),this.answered(userId),this.behind(userId)]);
+    const hidden=behind.accounts,held=await this.held(userId,behind.persons);
     const updated=await this.db.query(`WITH target AS (
       SELECT n.id,n.action,n.read_at AS prev_read_at FROM notification_inbox n
-      WHERE n.id=$1 AND n.recipient_user_id=$2 AND ${this.visible('$3','$4','$5')}
+      WHERE n.id=$1 AND n.recipient_user_id=$2 AND ${this.visible('$3','$4','$5','$6')}
     )
     UPDATE notification_inbox n SET read_at=COALESCE(n.read_at,NOW())
-      FROM target t WHERE n.id=t.id RETURNING n.id,n.read_at,t.action,t.prev_read_at`,[id,userId,directIds,answered,hidden]);
+      FROM target t WHERE n.id=t.id RETURNING n.id,n.read_at,t.action,t.prev_read_at`,[id,userId,directIds,answered,hidden,held]);
     if(!updated.rows.length)throw new NotFoundException();
     const row=updated.rows[0];
     // One line stands for the whole chat, so opening it reads all of that chat's notices.
@@ -628,7 +646,7 @@ export class NotificationInboxService {
       WHERE n.recipient_user_id=$2 AND n.read_at IS NULL AND n.category='CHAT' AND n.chat_message_id IN (
         SELECT s.id FROM notification_inbox x JOIN chat_messages t ON t.id=x.chat_message_id
         JOIN chat_messages s ON s.conversation_id=t.conversation_id
-        WHERE x.id=$1 AND x.recipient_user_id=$2) AND ${this.visible('$3','$4','$5')}`,[id,userId,directIds,answered,hidden]);
+        WHERE x.id=$1 AND x.recipient_user_id=$2) AND ${this.visible('$3','$4','$5','$6')}`,[id,userId,directIds,answered,hidden,held]);
     if(row.prev_read_at===null){
       this.analytics?.record(AnalyticsEventName.PUSH_OPENED,userId,{kind:classifyPushKind(row.action)});
     }
@@ -653,8 +671,8 @@ export class NotificationInboxService {
        LEFT JOIN audit_outbox o ON o.id = d.outbox_id
        WHERE (d.id = $1 OR d.outbox_id = $1)
          AND d.recipient_user_id = $2
-         AND d.channel = 'PUSH'${noticeSelectedSql('o.family_id')}
-         AND (${noticeFamilyAccessSql('u.id','o.family_id')} OR (o.family_id IS NULL AND d.event_type='CHAT_MESSAGE_CREATED'))
+         AND d.channel = 'PUSH'${noticeSelectedSql('o.family_id', ownJoinResultSql('u.id','d.outbox_id'))}
+         AND (${noticeFamilyAccessSql('u.id','o.family_id')} OR ${ownJoinResultSql('u.id','d.outbox_id')} OR (o.family_id IS NULL AND d.event_type='CHAT_MESSAGE_CREATED'))
          AND u.is_active = TRUE
          AND u.is_suspended = FALSE
          AND u.deleted_at IS NULL
@@ -719,7 +737,9 @@ export class NotificationInboxService {
       const person = await this.db.query<{ person_id: string }>(
         `SELECT person_id FROM shraddha_notice_recipients WHERE outbox_id=$1 AND user_id=$2 AND ${remembranceNoticeStillValid('$1', '$2')}`,
         [row.outbox_id, userId]);
-      return person.rows[0] ? { kind: 'remembrance', id: person.rows[0].person_id } : { kind: 'inbox' };
+      // The wall, the circle and the reader's age as they are at this tap.
+      return person.rows[0] && (await personNoticeReaders(this.db, this.circles, row.outbox_id!, [userId])).length
+        ? { kind: 'remembrance', id: person.rows[0].person_id } : { kind: 'inbox' };
     }
     // Taken back or answered meanwhile: the notice list says so, where the other page would be empty.
     if (row.outbox_id && ASKING_ACTIONS.includes(action) && await askingIsSettled(this.db, row.outbox_id, userId)) return { kind: 'inbox' };
@@ -730,6 +750,8 @@ export class NotificationInboxService {
     if (action === 'CHANGE_REQUEST_CONFIRMED_BY_RELATIVE' || action === 'FAMILY_ADD_OBJECTED' || action === ADDITION_NOT_CHECKED) return { kind: 'myRequests' };
     if (action === 'DISTANT_SECOND_YES_NEEDED') return { kind: 'secondYes' };
     if (action === 'UNPLACED_MEMBER_WAITING') return { kind: 'waitingForPlace' };
+    // Their own refused or ended request: there is no page of that family to open.
+    if (OWN_RESULT_NOTICES.includes(action)) return { kind: 'inbox' };
     if (isFamilyNotice(action)) {
       const branch = row.outbox_id && familyBranchesEnabled() && action.startsWith('FAMILY_BRANCH_')
         ? (await this.db.query<{ branch: BranchTarget | null }>(
@@ -740,7 +762,7 @@ export class NotificationInboxService {
     return { kind: 'inbox' };
     };
     const target=await choose();
-    return familySqlScopeEnabled() && row.family_id ? {...target,familyId:row.family_id,familyName:row.family_name} : target;
+    return familySqlScopeEnabled() && row.family_id && !OWN_RESULT_NOTICES.includes(action) ? {...target,familyId:row.family_id,familyName:row.family_name} : target;
   }
 
   async recordDeviceReceipt(userId:string,intentId:string,appState?:ReceiptAppState) {
@@ -749,7 +771,8 @@ export class NotificationInboxService {
       SELECT id,event_type,dispatched_at,created_at,device_received_at
       FROM notification_dispatches
       WHERE (id=$1 OR outbox_id=$1) AND recipient_user_id=$2 AND channel='PUSH'
-        ${familySqlScopeEnabled() ? `AND EXISTS(SELECT 1 FROM audit_outbox source WHERE source.id=notification_dispatches.outbox_id AND source.family_id=${selectedFamilySql()})` : ''}
+        ${familySqlScopeEnabled() ? `AND (EXISTS(SELECT 1 FROM audit_outbox source WHERE source.id=notification_dispatches.outbox_id AND source.family_id=${selectedFamilySql()})
+          OR ${ownJoinResultSql('$2::uuid', 'notification_dispatches.outbox_id')})` : ''}
       ORDER BY (id=$1) DESC LIMIT 1 FOR UPDATE
     ), saved AS (
       UPDATE notification_dispatches d
@@ -773,18 +796,20 @@ export class NotificationInboxService {
 
   async markUnread(userId:string,id:string) {
     if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id)) throw new NotFoundException();
-    const [directIds,answered,hidden]=await Promise.all([eligibleDirectConversationIds(this.db,userId),this.answered(userId),this.behind(userId)]);
+    const [directIds,answered,behind]=await Promise.all([eligibleDirectConversationIds(this.db,userId),this.answered(userId),this.behind(userId)]);
+    const hidden=behind.accounts,held=await this.held(userId,behind.persons);
     const updated=await this.db.query(`UPDATE notification_inbox n SET read_at=NULL
-      WHERE n.id=$1 AND n.recipient_user_id=$2 AND ${this.visible('$3','$4','$5')} RETURNING n.id`,[id,userId,directIds,answered,hidden]);
+      WHERE n.id=$1 AND n.recipient_user_id=$2 AND ${this.visible('$3','$4','$5','$6')} RETURNING n.id`,[id,userId,directIds,answered,hidden,held]);
     if(!updated.rows.length)throw new NotFoundException();
     return {id:updated.rows[0].id,readAt:null};
   }
 
   async markAllRead(userId:string) {
     await syncLateClaimerCalendarInbox(this.db, userId);
-    const [directIds,answered,hidden]=await Promise.all([eligibleDirectConversationIds(this.db,userId),this.answered(userId),this.behind(userId)]);
+    const [directIds,answered,behind]=await Promise.all([eligibleDirectConversationIds(this.db,userId),this.answered(userId),this.behind(userId)]);
+    const hidden=behind.accounts,held=await this.held(userId,behind.persons);
     const result=await this.db.query(`UPDATE notification_inbox n SET read_at=NOW()
-      WHERE n.recipient_user_id=$1 AND n.read_at IS NULL AND ${this.visible('$2','$3','$4')}`,[userId,directIds,answered,hidden]);
+      WHERE n.recipient_user_id=$1 AND n.read_at IS NULL AND ${this.visible('$2','$3','$4','$5')}`,[userId,directIds,answered,hidden,held]);
     return {updated:result.rowCount};
   }
 
@@ -836,9 +861,10 @@ export class NotificationInboxService {
   }
 }
 
-export function notificationVisibleSql(directIdsParameter: string, answeredParameter: string, hiddenParameter: string) { return `((n.category NOT IN ('WORKFLOW','BROADCAST') OR ${noticeFamilyAccessSql('n.recipient_user_id','n.family_id')}) AND ${selectedFamilySql() ? `(n.family_id IS NULL OR n.family_id=${selectedFamilySql()}) AND` : ''}
+export function notificationVisibleSql(directIdsParameter: string, answeredParameter: string, hiddenParameter: string, heldParameter?: string) { return `((n.category NOT IN ('WORKFLOW','BROADCAST') OR ${noticeFamilyAccessSql('n.recipient_user_id','n.family_id')} OR ${ownJoinResultSql('n.recipient_user_id','n.outbox_id')}) AND ${selectedFamilySql() ? `(n.family_id IS NULL OR n.family_id=${selectedFamilySql()} OR ${ownJoinResultSql('n.recipient_user_id','n.outbox_id')}) AND` : ''}
+    ${heldParameter ? `(n.category NOT IN ('BIRTHDAY','REMEMBRANCE') OR NOT (n.outbox_id=ANY(${heldParameter}::uuid[]))) AND` : ''}
     (cardinality(${hiddenParameter}::uuid[])=0 OR n.action IN (${Object.keys(FAMILY_NOTICES).map((action) => `'${action}'`).join(',')})
-      OR NOT EXISTS(SELECT 1 FROM audit_outbox w WHERE w.id=n.outbox_id AND (w.actor_id=ANY((${hiddenParameter}::uuid[])::text[])
+      OR NOT EXISTS(SELECT 1 FROM audit_outbox w WHERE w.id=n.outbox_id AND NOT ${ownRequestSql('n.recipient_user_id','w.entity_id')} AND (w.actor_id=ANY((${hiddenParameter}::uuid[])::text[])
         OR EXISTS(SELECT 1 FROM calendar_events we WHERE we.id::text=w.entity_id AND we.host_user_id=ANY(${hiddenParameter}::uuid[]))
         OR EXISTS(SELECT 1 FROM community_posts wp WHERE wp.id::text=w.entity_id AND wp.author_user_id=ANY(${hiddenParameter}::uuid[]))))) AND
     (n.action <> '${POST_ANSWERED_ACTION}' OR n.outbox_id=ANY(${answeredParameter}::uuid[])) AND

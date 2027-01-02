@@ -93,8 +93,8 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
   private async purgeCategory(cat: RetentionCategory, now: Date): Promise<number> {
     const pick = `SELECT ${cat.pk} FROM ${cat.table} WHERE ${cat.where} ORDER BY ${cat.pk} LIMIT $2 FOR UPDATE SKIP LOCKED`;
     const sql = cat.set
-      ? `UPDATE ${cat.table} SET ${cat.set} WHERE ${cat.pk} IN (${pick})`
-      : `DELETE FROM ${cat.table} WHERE ${cat.pk} IN (${pick})`;
+      ? `UPDATE ${cat.table} SET ${cat.set} WHERE ${cat.pk} = ANY(ARRAY(${pick}))`
+      : `DELETE FROM ${cat.table} WHERE ${cat.pk} = ANY(ARRAY(${pick}))`;
     let total = 0;
     for (let batch = 0; batch < MAX_BATCHES_PER_CATEGORY; batch++) {
       const res = await this.db.query(sql, [now.toISOString(), BATCH_SIZE]);

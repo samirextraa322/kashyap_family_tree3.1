@@ -10,6 +10,7 @@ import { allowedFields, uuid } from '../../common/validation/request-fields';
 import { runsBackgroundJobs } from '../../platform/runtime/process-role';
 import { FamilyCirclesService, type FamilyCircle } from '../genealogy';
 import type { AuthenticatedUser } from '../auth';
+import { accountsWalledFrom } from '../auth';
 import { verifiedCalendarIdentity } from './calendar-eligibility';
 import { CALENDAR_CLOCK, nptDateString, shiftCalendarDate } from './calendar-notification-time';
 import { remembrancePerson, shraddhaRemindersEnabled } from './shraddha-eligibility';
@@ -351,9 +352,10 @@ export class ShraddhaService implements OnModuleInit, OnModuleDestroy {
          AND ${accountPersonSql('u')}<>$1
        ORDER BY u.id LIMIT ${CANDIDATE_CAP}`, [personId])).rows;
     const seen = await this.circles.viewersOf(personId, rows.map((r) => r.person_id), client, { withLine: audience === 'LINE' });
+    const walled = await accountsWalledFrom(client as never, rows.map((r) => r.id), personId);
     return rows.flatMap((r) => {
       const s = seen.get(r.person_id);
-      return s && withinAudience(s.circle, audience) ? [{ userId: r.id, circle: s.circle, immediate: s.immediate, adult: !r.minor }] : [];
+      return !walled.has(r.id) && s && withinAudience(s.circle, audience) ? [{ userId: r.id, circle: s.circle, immediate: s.immediate, adult: !r.minor }] : [];
     });
   }
 

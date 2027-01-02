@@ -163,12 +163,12 @@ export class AnalyticsService implements OnModuleInit, OnModuleDestroy {
     for (let batch = 0; batch < PURGE_MAX_BATCHES_PER_TICK; batch++) {
       const result = await this.db.query(
         `DELETE FROM analytics_events
-         WHERE id IN (
+         WHERE id = ANY(ARRAY(
            SELECT id FROM analytics_events
            WHERE occurred_at < $1::timestamptz
            ORDER BY occurred_at ASC
            LIMIT $2
-         )`,
+         ))`,
         [cutoff, PURGE_BATCH_SIZE],
       );
       const deleted = result.rowCount ?? 0;

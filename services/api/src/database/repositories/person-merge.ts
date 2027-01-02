@@ -1,3 +1,4 @@
+import { closeEndedRequests, endRequestsWithoutPlace } from './family-code-ended';
 import type { PoolClient } from 'pg';
 import { isLivingMinor } from '../../common/privacy/known-minor';
 
@@ -273,16 +274,18 @@ export async function moveRecordsForMerge(
   await move('family_codes', 'issuer_person_id');
   await move('family_code_uses', 'issuer_person_id');
   await move('family_code_uses', 'account_person_id');
-  await run(
+  const doubled = await run(
     `UPDATE family_code_join_requests
         SET status = 'ENDED_PLACE_TAKEN', ended_at = COALESCE(ended_at, NOW()), updated_at = NOW()
       WHERE status = 'WAITING' AND kind = 'CLAIM_EXISTING' AND target_person_id = $1
         AND EXISTS (
           SELECT 1 FROM family_code_join_requests k
            WHERE k.status = 'WAITING' AND k.kind = 'CLAIM_EXISTING' AND k.target_person_id = $2
-        )`,
+        )
+      RETURNING id, account_id, code_id`,
     [m.from, m.to],
   );
+  await closeEndedRequests(client, doubled.rows as Array<{ id: string; account_id: string; code_id: string }>);
   // A merge changes the proposed placement: require two fresh reviewers.
   await run(`UPDATE family_code_join_requests SET first_approval_by = NULL, first_approval_at = NULL, first_approval_key = NULL, first_approval_target_person_id = NULL, first_approval_relative_person_id = NULL, first_approval_details = NULL
     WHERE status = 'WAITING' AND $1::uuid IN (target_person_id, relative_person_id, first_approval_target_person_id, first_approval_relative_person_id)`, [m.from]);
@@ -292,6 +295,8 @@ export async function moveRecordsForMerge(
   await move('family_code_join_requests', 'target_person_id');
   await move('family_code_join_requests', 'relative_person_id');
   await move('family_code_join_requests', 'placed_person_id');
+  // The record that stays may already be somebody's: whoever waited for either is then without a place.
+  await endRequestsWithoutPlace(client, [m.to]);
 
   // Follows. A follower who already follows the survivor in the same way needs one.
   await run(`DELETE FROM notification_follows t WHERE t.person_id = $1::uuid AND EXISTS (SELECT 1 FROM notification_follows k
