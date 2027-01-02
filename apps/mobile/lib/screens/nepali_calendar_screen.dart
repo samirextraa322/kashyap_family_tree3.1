@@ -232,11 +232,16 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
             row['id'] as String: _eventOf(row)
       };
 
-  /// [day] is one of the days, first to last, of an event of several.
-  bool _spanned(DateTime day) {
-    final date = DateTime.utc(day.year, day.month, day.day);
-    return _spans.values.any((event) =>
-        EventSchedule.of({'schedule': event.schedule})?.covers(date) == true);
+  /// The reader has a program of an event of several days on [day]; with
+  /// [and], the same event has one on that day too.
+  bool _spanned(DateTime day, {DateTime? and}) {
+    DateTime utc(DateTime d) => DateTime.utc(d.year, d.month, d.day);
+    return _spans.values.any((event) {
+      final schedule = EventSchedule.of({'schedule': event.schedule});
+      return schedule != null &&
+          schedule.covers(utc(day)) &&
+          (and == null || schedule.covers(utc(and)));
+    });
   }
 
   /// The chosen day's events, with those of several days that run through it.
@@ -246,8 +251,14 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
     final shown = {for (final event in _events) event.id};
     return [
       for (final event in _events)
-        // The list of the month knows more than a kept day does.
-        _spans[event.id] ?? event,
+        // The list of the month knows more than a kept day does; and an event
+        // of several days is listed on the reader's own days only.
+        if (EventSchedule.of({'schedule': _spans[event.id]?.schedule})?.dates
+                ?.contains(date) ==
+            false)
+          ...const <_AgendaEvent>[]
+        else
+          _spans[event.id] ?? event,
       for (final event in _spans.values)
         if (!shown.contains(event.id) &&
             EventSchedule.of({'schedule': event.schedule})?.covers(date) ==
@@ -979,10 +990,11 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
                   key: ValueKey('day-span-${day.iso}'),
                   top: 0,
                   height: 2,
-                  left: _spanned(date.subtract(const Duration(days: 1)))
+                  left: _spanned(date,
+                          and: date.subtract(const Duration(days: 1)))
                       ? 0
                       : box.maxWidth * .25,
-                  right: _spanned(date.add(const Duration(days: 1)))
+                  right: _spanned(date, and: date.add(const Duration(days: 1)))
                       ? 0
                       : box.maxWidth * .25,
                   child: const IgnorePointer(

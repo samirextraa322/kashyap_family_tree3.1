@@ -43,6 +43,11 @@ class _EventDaysRosterScreenState extends State<EventDaysRosterScreen>
   final _open = <String>{};
   int _epoch = 0;
 
+  /// The programs as last read: the event page's, and again after one changed.
+  late Map<String, EventDay> _names = {
+    for (final day in EventDay.listOf(widget.event['days'])) day.id: day
+  };
+
   EventDaysApi get _api => EventDaysApi(widget.api, widget.family);
   String get _eventId => widget.event['id'] as String;
 
@@ -101,15 +106,32 @@ class _EventDaysRosterScreenState extends State<EventDaysRosterScreen>
       _failedAnswer = null;
     });
     try {
-      await _api.answer(_eventId, dayId, response, onBehalfOf: personId);
+      await _api.answer(_eventId, dayId, response,
+          onBehalfOf: personId, seenVersion: _names[dayId]?.version);
       if (mounted && checkCalendarSession()) await _load();
     } catch (error) {
       if (!mounted || !checkCalendarSession()) return;
       final message = proxyRsvpErrorMessage(context, error);
+      if (error is ApiRequestException && error.errorCode == 'EVENT_CHANGED') {
+        await _readDays();
+      }
       if (!isConnectionProblem(error)) await _load();
       if (mounted) setState(() => _failedAnswer = message);
     } finally {
       if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  /// The new day and time are on the page before it is answered again.
+  Future<void> _readDays() async {
+    try {
+      final json = await _api.days(_eventId);
+      if (!mounted) return;
+      setState(() => _names = {
+            for (final day in EventDay.listOf(json['days'])) day.id: day
+          });
+    } catch (_) {
+      // The old version stays, so the next answer is refused again.
     }
   }
 
@@ -273,9 +295,7 @@ class _EventDaysRosterScreenState extends State<EventDaysRosterScreen>
     final copy = context.launchText;
     final theme = Theme.of(context);
     final days = _days;
-    final names = {
-      for (final day in EventDay.listOf(widget.event['days'])) day.id: day
-    };
+    final names = _names;
     return Scaffold(
       appBar: AppBar(
           title: FittedBox(

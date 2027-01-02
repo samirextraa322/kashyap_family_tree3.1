@@ -11,6 +11,7 @@ import 'package:kashyap_mobile/screens/calendar_events_screen.dart';
 import 'package:kashyap_mobile/screens/events/days/day_editor.dart';
 import 'package:kashyap_mobile/screens/events/days/event_days_edit_screen.dart';
 import 'package:kashyap_mobile/screens/nepali_calendar_screen.dart';
+import 'package:kashyap_mobile/services/bs_calendar.dart';
 import 'package:kashyap_mobile/services/event_days.dart';
 import 'package:kashyap_mobile/services/family_dates.dart';
 import 'package:kashyap_mobile/services/several_events.dart';
@@ -329,7 +330,60 @@ void main() {
     await tap(tester, find.text('Going').last);
     expect(server.sent.single.path, '/calendar/events/wedding/days/d2/rsvp');
     expect(server.sent.single.body,
-        {'response': 'GOING', 'onBehalfOfPersonId': 'p-hari'});
+        {'response': 'GOING', 'onBehalfOfPersonId': 'p-hari', 'seenVersion': 1});
+  });
+
+  testWidgets('a changed program is shown again before a relative’s answer',
+      (tester) async {
+    final server = DaysServer();
+    server.days[1]['answerFor'] = [
+      {'personId': 'p-hari', 'response': 'INVITED', 'partySize': null}
+    ];
+    server.answer = (request) {
+      if (request.method != 'POST' || server.days[1]['version'] != 1) {
+        return null;
+      }
+      server.days[1]
+        ..['time'] = '16:45'
+        ..['version'] = 2;
+      return ok({'errorCode': 'EVENT_CHANGED', 'message': 'raw'}, 409);
+    };
+    await openEvent(tester, server: server);
+    await tap(
+        tester,
+        find.descendant(
+            of: find.byKey(const ValueKey('day-answer-for-d2')),
+            matching: find.byType(InkWell)));
+    String subject() => tester
+        .widget<Text>(find.byKey(const ValueKey('answer-for-subject')))
+        .data!;
+    expect(subject(), contains('11:30'));
+    await tap(tester, find.text('Going').last);
+    expect(subject(), contains('4:45'));
+    expect(server.sent, hasLength(1));
+    await tap(tester, find.text('Going').last);
+    expect(server.sent.last.body['seenVersion'], 2);
+  });
+
+  testWidgets('the organizer answers the program as it is now', (tester) async {
+    final server = DaysServer(manage: true);
+    server.answer = (request) {
+      if (request.method != 'POST' || server.days[1]['version'] != 1) {
+        return null;
+      }
+      server.days[1]
+        ..['time'] = '16:45'
+        ..['version'] = 2;
+      return ok({'errorCode': 'EVENT_CHANGED', 'message': 'raw'}, 409);
+    };
+    await openEvent(tester, manage: true, server: server);
+    await tap(tester, 'days-roster');
+    await tap(tester, 'days-roster-open-d2');
+    await tap(tester, 'day-roster-d2-p-hari-GOING');
+    expect(server.sent.last.body['seenVersion'], 1);
+    expect(says('4:45'), findsWidgets);
+    await tap(tester, 'day-roster-d2-p-hari-GOING');
+    expect(server.sent.last.body['seenVersion'], 2);
   });
 
   testWidgets('the organizer sees who comes to each program', (tester) async {
@@ -341,7 +395,7 @@ void main() {
     expect(find.text('Sita Kalpanik'), findsOneWidget);
     await tap(tester, 'day-roster-d2-p-hari-GOING');
     expect(server.sent.single.body,
-        {'response': 'GOING', 'onBehalfOfPersonId': 'p-hari'});
+        {'response': 'GOING', 'onBehalfOfPersonId': 'p-hari', 'seenVersion': 1});
   });
 
   testWidgets('somebody else changed the list: typed words stay',
@@ -428,6 +482,61 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     }
   });
+
+  // Made-up days inside one BS month: the 3rd, 4th and 7th of January.
+  for (final withDates in [true, false]) {
+    testWidgets(
+        'the month marks only the reader’s days, ${withDates ? 'as listed' : 'without a list'}',
+        (tester) async {
+      Map<String, dynamic> on(int day) =>
+          {'date': '2027-01-0$day', 'solarDate': null};
+      final server = DaysServer();
+      final event = {
+        ...server.event,
+        'schedule': {
+          'dayCount': 3,
+          'first': on(3),
+          'last': on(7),
+          'next': {...server.days[1], ...on(5)},
+          if (withDates) 'dates': [on(3), on(4), on(7)],
+        },
+      };
+      server.answer = (request) => request.url.path == '/calendar/period'
+          ? ok({
+              'items': request.url.queryParameters['view'] == 'MONTH' ||
+                      withDates
+                  ? [event]
+                  : <Object>[],
+              'days': <Object>[],
+            })
+          : null;
+      final api = server.api();
+      addTearDown(api.dispose);
+      await open(tester,
+          NepaliCalendarScreen(api: api, now: () => DateTime.utc(2027, 1, 2, 6)),
+          height: 1600);
+      String bs(int day) => BsDay.fromAd(DateTime.utc(2027, 1, day))!.iso;
+      final marked = withDates ? [3, 4, 7] : [3, 5, 7];
+      for (var day = 2; day <= 8; day++) {
+        expect(find.byKey(ValueKey('day-span-${bs(day)}')),
+            marked.contains(day) ? findsOneWidget : findsNothing,
+            reason: 'January $day');
+      }
+      Positioned line(int day) =>
+          tester.widget(find.byKey(ValueKey('day-span-${bs(day)}')));
+      expect(line(7).left, greaterThan(0));
+      if (withDates) {
+        expect(line(3).right, 0);
+        expect(line(4).left, 0);
+        await tap(tester, 'bs-calendar-day-${bs(5)}');
+        expect(says('आशा र दीपकको विवाह'), findsNothing);
+        await tap(tester, 'bs-calendar-day-${bs(4)}');
+        expect(says('आशा र दीपकको विवाह'), findsOneWidget);
+      } else {
+        expect(line(3).right, greaterThan(0));
+      }
+    });
+  }
 
   testWidgets('320 wide with letters at twice the size', (tester) async {
     await openEvent(tester, manage: true, width: 320, scale: 2);

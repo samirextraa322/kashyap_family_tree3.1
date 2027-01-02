@@ -314,7 +314,11 @@ class AnswerForSheet extends StatefulWidget {
     this.onOpenRoster,
     this.over = false,
     this.cancelled = false,
+    this.subject,
   });
+
+  /// What is being answered, read again after every answer.
+  final String Function()? subject;
 
   final GenealogyApiService api;
   final FamilyOperation? family;
@@ -430,6 +434,10 @@ class _AnswerForSheetState extends State<AnswerForSheet> {
                   ),
                 ],
               ),
+              if (widget.subject case final subject?)
+                Text(subject(),
+                    key: const ValueKey('answer-for-subject'),
+                    style: theme.textTheme.titleMedium),
               if (_cancelled)
                 _NoticeBanner(
                   key: const ValueKey('answer-for-cancelled'),

@@ -5,8 +5,12 @@ Shown only when `GET /capabilities` says `eventDays`. With it off, and for every
 ## What is there
 - **Making an event:** "One day / Several days" after the title; who can see it; a suggestion (the server's names and distances) or our family's way or empty; day cards (name, date, time, place, note, who is invited) with add, remove and up/down. The first date fills the others by the template's distance. "Keep this for next time?" after saving.
 - **Event page:** first to last date, the reader's programs, one answer each, "I'm coming to all", answering for a relative per program, past programs quiet, "Who's coming" per program, "Change the programs" in the menu. A list changed by somebody else is merged with what was typed.
-- **Calendar, list, Home, search:** one entry showing the reader's next program; one thin gold line over every day on the month page.
+- **Calendar, list, Home, search:** one entry showing the reader's next program; on the month page a thin gold line over the reader's own days only (joined between neighbouring days of one event).
 - Code: `lib/services/event_days.dart`, `lib/screens/events/days/`.
+
+## Repairs after review 119 (FIX-120)
+- A relative's answer sends `seenVersion`. After `EVENT_CHANGED` the sheet (and the organizer's list) shows the new day and time, and the person is asked again.
+- The month marks and lists an event only on `schedule.dates` (`[{date, solarDate}]`, the reader's own days, each once). **Needs the server to send it**; without it only first, last and next are marked.
 
 ## Limits
 - Answers to a program are not queued offline; a failure is said.

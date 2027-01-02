@@ -96,7 +96,8 @@ class EventDay {
 
 /// What every calendar entry of an event with days carries.
 class EventSchedule {
-  const EventSchedule._(this.dayCount, this.first, this.last, this.next);
+  const EventSchedule._(
+      this.dayCount, this.first, this.last, this.next, this.dates);
 
   /// Null for an event of one day, and for anything unreadable.
   static EventSchedule? of(Map<dynamic, dynamic>? event) {
@@ -110,12 +111,21 @@ class EventSchedule {
         json['dayCount'] is int ? json['dayCount'] as int : 1,
         first,
         day(json['last']) ?? first,
-        EventDay.fromJson(json['next']));
+        EventDay.fromJson(json['next']),
+        json['dates'] is List
+            ? {
+                for (final row in json['dates'] as List)
+                  if (day(row) case final one?) one
+              }
+            : null);
   }
 
   final int dayCount;
   final DateTime first, last;
   final EventDay? next;
+
+  /// The reader's own days; null from a server that does not send them.
+  final Set<DateTime>? dates;
 
   /// All the reader's days are behind them. Judged by the dates, so that a
   /// copy kept on the phone does not stay "to come" for ever.
@@ -128,7 +138,10 @@ class EventSchedule {
     return day == null || day.isPast(now) ? null : day;
   }
 
-  bool covers(DateTime day) => !day.isBefore(first) && !day.isAfter(last);
+  /// The reader has a program on [day]. Without the list only the days that
+  /// are named are known: never the ones between them.
+  bool covers(DateTime day) =>
+      dates?.contains(day) ?? (day == first || day == last || day == next?.date);
 }
 
 /// A day being written by an organizer.

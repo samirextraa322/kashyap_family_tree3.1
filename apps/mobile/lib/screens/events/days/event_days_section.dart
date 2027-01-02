@@ -142,6 +142,8 @@ class _EventDaysSectionState extends State<EventDaysSection> {
   Future<void> _answerFor(EventDay day) async {
     final targets = _targets(widget.event, day);
     if (targets.isEmpty) return;
+    // The day as the sheet shows it; an answer says which version that was.
+    var shown = day;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -152,12 +154,17 @@ class _EventDaysSectionState extends State<EventDaysSection> {
         total: targets.length,
         over: day.isPast(),
         cancelled: _cancelled,
+        subject: () => [
+          if (shown.name(context.usesNepali) case final name?) name,
+          dayLine(context, shown.date, time: shown.time),
+        ].join(' · '),
         onAnswer: (personId, response) async {
           String? notice;
           var failed = false;
           Map<String, dynamic>? fresh;
           try {
-            await _api.answer(_eventId, day.id, response, onBehalfOf: personId);
+            await _api.answer(_eventId, shown.id, response,
+                onBehalfOf: personId, seenVersion: shown.version);
             fresh = await widget.onReload();
             if (mounted) {
               notice = context.launchText(ne: 'सुरक्षित भयो', en: 'Saved');
@@ -173,6 +180,7 @@ class _EventDaysSectionState extends State<EventDaysSection> {
           final now = EventDay.listOf(event['days'])
               .where((d) => d.id == day.id)
               .firstOrNull;
+          if (now != null) shown = now;
           final list = now == null ? const <ProxyTarget>[] : _targets(event, now);
           return (
             targets: list,
