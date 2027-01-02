@@ -256,17 +256,29 @@ void main() {
           ..setAuthToken(
               'x.${base64Url.encode(utf8.encode(jsonEncode({'sub': 'me'})))}.y');
         addTearDown(api.dispose);
+        // Opened over another page, so the back arrow takes its room too.
         await _show(
             tester,
-            ChangeRequestScreen(
-                personId: 'maya', personName: 'Maya', apiService: api),
+            Builder(
+                builder: (context) => TextButton(
+                    onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                            builder: (_) => ChangeRequestScreen(
+                                personId: 'maya',
+                                personName: 'Maya',
+                                apiService: api))),
+                    child: const Text('Open'))),
             language: language,
             scale: scale);
+        await tester.tap(find.text('Open'));
+        await tester.pumpAndSettle();
         final title = _paragraphs(tester, find.byType(AppBar)).firstWhere(
             (words) =>
                 words.text.toPlainText() ==
                 (language == 'ne' ? 'थप्नुहोस् वा सच्याउनुहोस्' : 'Add or fix'));
-        expect(title.didExceedMaxLines, isFalse);
+        // Nothing of it is behind the three dots.
+        expect(title.getMaxIntrinsicWidth(double.infinity),
+            lessThanOrEqualTo(title.size.width + .5));
         await _done(tester, '113-title-$language-$scale');
       });
 
