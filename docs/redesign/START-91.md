@@ -20,8 +20,12 @@ Tests: `apps/mobile/test/start_91_test.dart`.
 Names are compared with spaces tidied and capitals ignored. A name written in Nepali
 does not match the same name written in English; then nothing is marked.
 
-The other half-approved pages (Home, Profile, banner) and the app's notices were read:
-none of them says the person is already in the tree.
+The other half-approved pages (Home, Profile, banner) were read, and the app's and
+server's code was searched for the same words: nothing else says the person is already
+in the tree before an admin's yes.
+
+"Start my family" is now reachable (one step deeper) while an invitation is awaited.
+It was hidden before on purpose, so the owner may want to confirm this.
 
 ## What was run
 
