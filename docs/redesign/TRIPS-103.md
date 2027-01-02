@@ -77,3 +77,15 @@ post 10 → 9, comments 7 → 6, event page 19 → 10); bodies and statuses unch
 
 One difference that no stored data can reach: a reach setting holding a value that is not a number would now fail
 in the SQL cast instead of in the validation (writes already validate).
+
+## Checks
+
+- `build:packages`; `tsc --noEmit`, normal and strict: pass.
+- Unit tests (all but integration): 219 suites; three tests first failed on the changed reads, were updated as above,
+  and their suites pass.
+- Database tests, in pieces: calendar and speed 20 suites (three failed on the items above; rerun 6 suites, 34 passed),
+  chat, elder, reports and doors 27 suites (232 passed), several, community and circles 45 suites (367 of 368, then
+  the updated parity file passed), several-privacy 30 suites (1,077 passed) and its write shards 20 suites
+  (372 passed). The whole database suite was not run.
+- On the old code: the trip budgets fail for 8 requests (`fb732c76a`), and 4 of the 8 wall tests fail (`bc80113a1`).
+  The other 4 pin what was already right.
