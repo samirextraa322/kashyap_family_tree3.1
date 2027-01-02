@@ -30,6 +30,18 @@ export const FAMILY_NOTICES: Record<string, { ne: string; en: string }> = {
   FAMILY_CODE_JOIN_DECLINED: { ne: 'परिवारमा जोडिने तपाईंको अनुरोध स्वीकृत भएन।', en: 'Your request to join was not approved.' },
   FAMILY_CODE_JOIN_ENDED: { ne: 'परिवारमा जोडिने तपाईंको अनुरोध समाप्त भएको छ।', en: 'Your request to join has ended.' },
   FAMILY_CODE_JOIN_CHAT_MESSAGE: { ne: 'परिवारमा जोडिने अनुरोधबारे नयाँ सन्देश आएको छ।', en: 'There is a new message about a request to join.' },
+  FAMILY_JOIN_ANSWERED: { ne: 'परिवार जोड्ने निम्तोको जवाफ आयो। कृपया हेर्नुहोस्।', en: 'Your invitation to join families was answered. Please look.' },
+  FAMILY_JOIN_TO_APPROVE: { ne: 'परिवार जोड्न तपाईंको परिवारको सहमति चाहिएको छ। कृपया हेर्नुहोस्।', en: 'Joining families needs your family’s yes. Please look.' },
+  FAMILY_JOIN_TO_OBJECT: { ne: 'ठूलो परिवारमा थप परिवार जोडिन लागेका छन्। ७ दिनभित्र आपत्ति जनाउन सकिन्छ।', en: 'More families are about to join your big family. You can object within 7 days.' },
+  FAMILY_JOIN_OBJECTED: { ne: 'आपत्ति जनाइएकाले परिवार जोडिएनन्।', en: 'There was an objection, so the families were not joined.' },
+  FAMILY_JOIN_ENDED: { ne: 'परिवार जोड्ने कुरा रोकिएको छ।', en: 'Joining the families was stopped.' },
+  FAMILY_JOIN_ACTIVATED: { ne: 'परिवारहरू अब एउटै ठूलो परिवारमा जोडिएका छन्।', en: 'The families are now joined in one big family.' },
+  FAMILY_JOIN_RESET: { ne: 'फेरबदल भएकाले परिवार जोड्न फेरि सहमति चाहिन्छ।', en: 'Something changed, so joining the families needs a new yes.' },
+  FAMILY_JOIN_SEPARATION_ASKED: { ne: '७ दिनपछि परिवार अलग हुनेछन्। त्यसअघि रद्द गर्न सकिन्छ।', en: 'The families will separate in 7 days. It can be cancelled before then.' },
+  FAMILY_JOIN_SEPARATION_CANCELLED: { ne: 'परिवार अलग गर्ने कुरा रद्द भएको छ।', en: 'The separation was cancelled.' },
+  FAMILY_JOIN_SEPARATED: { ne: 'परिवारहरू अलग भएका छन्।', en: 'The families are now separate.' },
+  FAMILY_GROUP_PROPOSAL_MADE: { ne: 'ठूलो परिवारको नाम वा तस्बिर फेर्ने प्रस्ताव आएको छ।', en: 'A new name or picture was proposed for the big family.' },
+  FAMILY_GROUP_PROPOSAL_DECIDED: { ne: 'ठूलो परिवारको नाम वा तस्बिरको प्रस्तावको जवाफ आएको छ।', en: 'The proposed name or picture was answered.' },
 };
 
 export const isFamilyNotice = (action: string): boolean => action in FAMILY_NOTICES;

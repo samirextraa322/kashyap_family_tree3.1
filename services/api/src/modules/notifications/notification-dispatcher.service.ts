@@ -1035,6 +1035,18 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
       case 'FAMILY_CONNECTION_OBJECTION_WITHDRAWN':
       case 'FAMILY_CONNECTION_OPENED':
       case 'FAMILY_CONNECTION_ENDED':
+      case 'FAMILY_JOIN_ANSWERED':
+      case 'FAMILY_JOIN_TO_APPROVE':
+      case 'FAMILY_JOIN_TO_OBJECT':
+      case 'FAMILY_JOIN_OBJECTED':
+      case 'FAMILY_JOIN_ENDED':
+      case 'FAMILY_JOIN_ACTIVATED':
+      case 'FAMILY_JOIN_RESET':
+      case 'FAMILY_JOIN_SEPARATION_ASKED':
+      case 'FAMILY_JOIN_SEPARATION_CANCELLED':
+      case 'FAMILY_JOIN_SEPARATED':
+      case 'FAMILY_GROUP_PROPOSAL_MADE':
+      case 'FAMILY_GROUP_PROPOSAL_DECIDED':
         return `${FAMILY_NOTICES[action].ne} (${FAMILY_NOTICES[action].en})`;
       case ADDITION_FOR_ADMIN:
         return FAMILY_ADD_FOR_ADMIN_MESSAGE;

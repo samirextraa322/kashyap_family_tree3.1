@@ -1,3 +1,5 @@
+import { familyCommonAncestorEnabled } from '../../common/family/common-ancestor';
+import { resetApprovalsOfFamily, TREE_LOCK_SQL } from '../../database/repositories/family-joins';
 import { tellRequestsEnded } from '../../database/repositories/family-code-ended';
 import { ownPlaceNameSql, placeAssignmentsSql, placeVersionSql } from '../../common/family/place-summary';
 import { familyPictureUrl } from '../../common/family/family-picture';
@@ -58,7 +60,7 @@ const notFound = () => new NotFoundException({ errorCode: 'FAMILY_NOT_FOUND', me
  * A name of a family or a place: any script, plain punctuation, at least one letter. Nothing about who the family
  * is may be asked or checked, so only the characters and the length are.
  */
-function plainName(value: unknown, field: string, length: number): string | null {
+export function plainName(value: unknown, field: string, length: number): string | null {
   if (value === undefined || value === null) return null;
   if (typeof value !== 'string') throw new BadRequestException({ errorCode: 'NAME_INVALID', field, message: 'Enter text' });
   const text = value.normalize('NFC').replace(/\s+/g, ' ').trim();
@@ -311,6 +313,9 @@ export class FamiliesService {
     const personId = this.personOf(body);
     const id = uuid(familyId, 'family');
     await this.db.transaction(async (tx) => {
+      const joins = familyCommonAncestorEnabled();
+      // The tree lock before any row lock: a join waiting on the old owner's yes is changed below.
+      if (joins) await tx.query(TREE_LOCK_SQL);
       const me = await this.runner(tx, accountId, id);
       const target = await this.memberAt(tx, id, personId);
       // Sent twice: it is already theirs, and the sender stepped down to admin.
@@ -319,6 +324,7 @@ export class FamiliesService {
       // First down, then up: a family has one owner at every moment.
       await this.setRole(tx, id, accountId, 'ADMIN');
       await this.setRole(tx, id, target.account_id, 'OWNER');
+      if (joins) await resetApprovalsOfFamily(tx, id, accountId);
       await this.tell(tx, FAMILY_OWNER_CHANGED, id, accountId, [target.account_id]);
     });
     return this.one(accountId, id);
