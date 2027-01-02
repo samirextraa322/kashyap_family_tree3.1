@@ -10,6 +10,7 @@ import '../../widgets/person_avatar.dart';
 import '../../services/post_audience.dart';
 import '../../widgets/look/app_icon.dart';
 import 'community_audience.dart';
+import 'community_editors.dart' show communityMayReview;
 import 'community_filters.dart';
 import '../../widgets/look/page_action_button.dart';
 import 'community_format.dart';
@@ -102,9 +103,7 @@ class CommunityPostCard extends StatelessWidget {
           value: CommunityPostMenuAction.report,
           child: Text(copy(ne: 'रिपोर्ट', en: 'Report')),
         ),
-      if (post['canModerate'] == true &&
-          (status == 'PENDING' ||
-              isPublished && ((post['reportsCount'] as num?) ?? 0) > 0))
+      if (communityMayReview(post))
         PopupMenuItem(
           value: CommunityPostMenuAction.review,
           child: Text(copy(ne: 'समीक्षा', en: 'Review')),

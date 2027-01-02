@@ -1203,25 +1203,11 @@ class _CommunityScreenState extends State<CommunityScreen>
     bool appeal = false,
     bool escalate = false,
   }) async {
-    final result = await Navigator.push<Map<String, dynamic>>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => CommunityReviewEditor(
-          title: post['title'] as String,
-          review: review,
-          appeal: appeal,
-          escalate: escalate,
-        ),
-      ),
-    );
+    final result = await askPostReason(context, post,
+        review: review, appeal: appeal, escalate: escalate);
     if (result == null || !mounted) return;
-    await _action(() async {
-      await widget.apiService.requestJson(
-        '/community/posts/${post['id']}/${review ? 'moderate' : escalate ? 'escalate' : 'appeal'}',
-        method: 'POST',
-        data: {...result, 'version': post['version']},
-      );
-    });
+    await _action(() => sendPostReason(widget.apiService, post, result,
+        review: review, escalate: escalate));
   }
 
   Future<void> _confirmRemove(Map post) async {

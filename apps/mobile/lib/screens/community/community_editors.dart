@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../../services/friendly_error.dart';
 import '../../services/friendly_time.dart';
 import '../../localization/launch_copy.dart';
+import '../../localization/member_name.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../services/post_audience.dart';
 import '../../services/several_events.dart';
@@ -777,6 +778,50 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
   }
 }
 
+/// Whether the person looking may decide on this post now.
+bool communityMayReview(Map post) =>
+    post['canModerate'] == true &&
+    (post['moderationStatus'] == 'PENDING' ||
+        post['moderationStatus'] == 'PUBLISHED' &&
+            ((post['reportsCount'] as num?) ?? 0) > 0);
+
+/// The page where a decision, an appeal or an escalation is written. Nothing is
+/// sent yet: [sendPostReason] sends what this returns.
+Future<Map<String, dynamic>?> askPostReason(
+  BuildContext context,
+  Map post, {
+  bool review = false,
+  bool appeal = false,
+  bool escalate = false,
+  String? decision,
+}) =>
+    Navigator.push<Map<String, dynamic>>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CommunityReviewEditor(
+          title: post['title'] as String,
+          review: review,
+          appeal: appeal,
+          escalate: escalate,
+          decision: decision,
+          hidden: post['moderationStatus'] != 'PUBLISHED',
+        ),
+      ),
+    );
+
+Future<void> sendPostReason(
+  GenealogyApiService api,
+  Map post,
+  Map<String, dynamic> result, {
+  bool review = false,
+  bool escalate = false,
+}) =>
+    api.requestJson(
+      '/community/posts/${post['id']}/${review ? 'moderate' : escalate ? 'escalate' : 'appeal'}',
+      method: 'POST',
+      data: {...result, 'version': post['version']},
+    );
+
 class CommunityReviewEditor extends StatefulWidget {
   const CommunityReviewEditor({
     super.key,
@@ -785,7 +830,15 @@ class CommunityReviewEditor extends StatefulWidget {
     this.appeal = false,
     this.mediaChange = false,
     this.escalate = false,
+    this.decision,
+    this.hidden = false,
   });
+
+  /// Chosen before this page was opened: one sentence says what it does.
+  final String? decision;
+
+  /// Whether the post is hidden from the family now.
+  final bool hidden;
 
   final String title;
   final bool review;
@@ -812,7 +865,9 @@ class _CommunityReviewEditorState extends State<CommunityReviewEditor> {
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          widget.escalate
+          widget.decision != null
+              ? copy(ne: 'रिपोर्ट समीक्षा', en: 'Review report')
+              : widget.escalate
               ? copy(ne: 'केन्द्रीय समीक्षा', en: 'Escalate to central')
               : widget.mediaChange
                   ? copy(ne: 'फोटो हटाउनुहोस्', en: 'Remove image')
@@ -825,6 +880,21 @@ class _CommunityReviewEditorState extends State<CommunityReviewEditor> {
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
         children: [
           Text(widget.title),
+          if (widget.decision != null) ...[
+            const SizedBox(height: 12),
+            Text(widget.decision == 'REJECTED'
+                ? copy(
+                    ne: 'यो पोस्ट लुकाइन्छ। लेख्ने व्यक्ति र व्यवस्थापकले मात्र देख्न सक्नुहुन्छ।',
+                    en: 'The post is hidden. Only the person who wrote it and admins can still see it.')
+                : widget.hidden
+                    ? copy(
+                        ne: 'जसका लागि लेखिएको हो, उनीहरूले पोस्ट फेरि देख्न सक्नुहुन्छ, र रिपोर्ट बन्द हुन्छ।',
+                        en: 'The people it was written for see the post again, and the reports are closed.')
+                    : copy(
+                        ne: 'पोस्ट जस्ताको तस्तै रहन्छ, र रिपोर्ट बन्द हुन्छ।',
+                        en: 'The post stays, and the reports are closed.')),
+            const SizedBox(height: 16),
+          ],
           TextField(
             controller: _notes,
             minLines: 3,
@@ -838,7 +908,18 @@ class _CommunityReviewEditorState extends State<CommunityReviewEditor> {
                   : null,
             ),
           ),
-          if (widget.review)
+          if (widget.decision != null)
+            FilledButton(
+              key: const Key('post-review-send'),
+              onPressed: _notes.text.trim().length < 5
+                  ? null
+                  : () => Navigator.pop(context, {
+                        'decision': widget.decision,
+                        'notes': _notes.text.trim(),
+                      }),
+              child: Text(copy(ne: 'समीक्षा पठाउनुहोस्', en: 'Send review')),
+            )
+          else if (widget.review)
             Wrap(
               spacing: 12,
               children: ['PUBLISHED', 'REJECTED']
@@ -1488,10 +1569,15 @@ class CommunityReportEvidenceScreen extends StatefulWidget {
     super.key,
     required this.api,
     required this.post,
+    this.decide = false,
   });
 
   final GenealogyApiService api;
   final Map post;
+
+  /// Opened from the list of things to review: [post] need only name the post.
+  /// The page shows it, takes the decision and closes with what was decided.
+  final bool decide;
 
   @override
   State<CommunityReportEvidenceScreen> createState() =>
@@ -1501,15 +1587,45 @@ class CommunityReportEvidenceScreen extends StatefulWidget {
 class _CommunityReportEvidenceScreenState
     extends State<CommunityReportEvidenceScreen> {
   Map? _page;
+
+  /// The post itself, read only where it is decided here.
+  Map? _post;
   String? _error;
+
+  /// Why the decision was not taken.
+  String? _refused;
   String? _before;
   String? _beforeEscalation;
   bool _loading = true;
+  bool _sending = false;
 
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  Future<void> _decide(String decision) async {
+    final post = _post;
+    if (post == null || _sending) return;
+    final result = await askPostReason(context, post,
+        review: true, decision: decision);
+    if (result == null || !mounted) return;
+    setState(() {
+      _sending = true;
+      _refused = null;
+    });
+    try {
+      await sendPostReason(widget.api, post, result, review: true);
+      if (mounted) Navigator.pop(context, decision);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _refused = friendlyError(e, nepali: context.usesNepali));
+      // The next try is about the post as it is now.
+      await _load();
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
   }
 
   Future<void> _load({String? before, String? beforeEscalation}) async {
@@ -1526,11 +1642,18 @@ class _CommunityReportEvidenceScreenState
       },
     ).query;
     try {
+      final post = widget.decide
+          ? await widget.api
+              .requestJson('/community/posts/${widget.post['id']}') as Map
+          : null;
       final result = await widget.api.requestJson(
         '/community/posts/${widget.post['id']}/reports?$query',
       ) as Map;
       if (mounted) {
-        setState(() => _page = result);
+        setState(() {
+          _post = post;
+          _page = result;
+        });
       }
     } catch (e) {
       if (mounted) {
@@ -1551,13 +1674,29 @@ class _CommunityReportEvidenceScreenState
     final copy = context.launchText;
     return Scaffold(
       appBar: AppBar(
-        title: Text(copy(ne: 'रिपोर्ट प्रमाण', en: 'Report evidence')),
+        title: widget.decide
+            // Smaller rather than cut off at large text.
+            ? FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(copy(
+                    ne: 'रिपोर्ट गरिएको पोस्ट', en: 'Reported post')))
+            : Text(copy(ne: 'रिपोर्ट प्रमाण', en: 'Report evidence')),
       ),
       body: _loading
           ? const LoadingRows.page()
           : ListView(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+              padding: widget.decide
+                  ? pageInsets(context, const EdgeInsets.all(20))
+                  : const EdgeInsets.fromLTRB(20, 16, 20, 16),
               children: [
+                if (_refused != null) ...[
+                  Semantics(
+                      liveRegion: true,
+                      child: Text(_refused!,
+                          key: const Key('post-review-refused'),
+                          style: TextStyle(color: context.colors.accent))),
+                  const SizedBox(height: 12),
+                ],
                 if (_error != null) ...[
                   Text(_error!),
                   TextButton(
@@ -1568,7 +1707,9 @@ class _CommunityReportEvidenceScreenState
                     child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry')),
                   ),
                 ],
-                if (_page != null) ...[
+                if (widget.decide && _page != null && _post != null)
+                  ..._decision(context, _post!, _page!),
+                if (!widget.decide && _page != null) ...[
                   Text(
                     copy(
                       ne: "हालको पोस्ट संस्करण: ${_page!['version']}। रिपोर्टकर्ताको पहिचान गोप्य रहन्छ।",
@@ -1677,6 +1818,136 @@ class _CommunityReportEvidenceScreenState
               ],
             ),
     );
+  }
+
+  /// The post, why it was reported, and the two answers.
+  List<Widget> _decision(BuildContext context, Map post, Map page) {
+    final copy = context.launchText;
+    final nepali = context.usesNepali;
+    final text = Theme.of(context).textTheme;
+    final words = post['content']?.toString() ?? '';
+    final photos = communityPhotos(post);
+    final reports = page['reports']['items'] as List;
+    final older = page['reports']['nextBefore'] as String?;
+    final sentOn = [
+      for (final r in page['escalations']['items'] as List)
+        if (r['status'] == 'OPEN') r
+    ];
+    return [
+      SoftCard(
+        key: const Key('reported-post'),
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                  communityAuthorAndTime(
+                      authorName:
+                          memberName(post, 'authorName', nepali: nepali),
+                      createdAt: post['createdAt'],
+                      nepali: nepali),
+                  style: text.bodySmall),
+              if (communityShowsTitle(post)) ...[
+                const SizedBox(height: 8),
+                Text('${post['title']}', style: text.titleMedium),
+              ],
+              if (words.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(words, style: text.bodyLarge),
+              ],
+              if (photos.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                CommunityPostPhotos(
+                    api: widget.api,
+                    postId: '${post['id']}',
+                    photos: photos),
+              ],
+              if (post['reel'] != null) ...[
+                const SizedBox(height: 8),
+                Text(copy(
+                    ne: 'यो पोस्टमा भिडियो पनि छ।',
+                    en: 'This post also has a video.')),
+              ],
+            ],
+          ),
+        ),
+      ),
+      if (post['moderationStatus'] == 'PENDING') ...[
+        const SizedBox(height: 12),
+        Text(
+            copy(
+                ne: 'अहिले यो पोस्ट लेख्ने व्यक्ति र व्यवस्थापकले मात्र देख्न सक्नुहुन्छ।',
+                en: 'Right now only the writer and admins can see this post.'),
+            style: text.bodyLarge),
+      ],
+      const SizedBox(height: 20),
+      Text(copy(ne: 'किन रिपोर्ट गरियो', en: 'Why it was reported'),
+          style: text.titleMedium),
+      const SizedBox(height: 4),
+      Text(
+          copy(
+              ne: 'रिपोर्ट गर्ने व्यक्तिको नाम गोप्य रहन्छ।',
+              en: 'Who reported it is kept private.'),
+          style: text.bodySmall),
+      for (final r in reports)
+        if (r['status'] == 'OPEN') ...[
+          const SizedBox(height: 8),
+          SoftCard(
+            margin: EdgeInsets.zero,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(r['reason'] as String, style: text.bodyLarge),
+                  const SizedBox(height: 4),
+                  Text(friendlyRelative(r['createdAt'], nepali: nepali),
+                      style: text.bodySmall),
+                ],
+              ),
+            ),
+          ),
+        ],
+      if (older != null)
+        TextButton(
+          onPressed: () => _load(before: older),
+          child: Text(copy(ne: 'पुराना रिपोर्ट', en: 'Older reports')),
+        ),
+      for (final r in sentOn) ...[
+        const SizedBox(height: 12),
+        Text(copy(
+            ne: 'केन्द्रीय समीक्षामा पठाइएको: ${r['reason']}',
+            en: 'Sent to the central admins: ${r['reason']}')),
+      ],
+      const SizedBox(height: 20),
+      if (communityMayReview(post)) ...[
+        if (_sending) const BusyLine(),
+        FilledButton(
+          key: const Key('post-review-keep'),
+          onPressed: _sending ? null : () => _decide('PUBLISHED'),
+          child: Text(copy(ne: 'पोस्ट राख्नुहोस्', en: 'Keep post'),
+              textAlign: TextAlign.center),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton(
+          key: const Key('post-review-hide'),
+          onPressed: _sending ? null : () => _decide('REJECTED'),
+          child: Text(copy(ne: 'पोस्ट लुकाउनुहोस्', en: 'Hide post'),
+              textAlign: TextAlign.center),
+        ),
+      ] else
+        Text(
+            post['canModerate'] == true
+                ? copy(
+                    ne: 'यसमा अघि नै निर्णय भइसक्यो। तपाईंले केही गर्नु पर्दैन।',
+                    en: 'This has already been decided. You do not need to do anything.')
+                : copy(
+                    ne: 'यसको निर्णय अर्को व्यवस्थापकले गर्नुपर्छ।',
+                    en: 'Another admin has to decide this.'),
+            style: text.bodyLarge),
+    ];
   }
 }
 

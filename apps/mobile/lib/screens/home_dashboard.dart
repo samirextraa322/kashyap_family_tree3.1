@@ -1,4 +1,3 @@
-import '../services/open_reports.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -39,6 +38,7 @@ import '../widgets/stale_notice.dart';
 import '../widgets/notification_invite.dart';
 import '../widgets/nepal_day.dart';
 import '../services/friendly_error.dart';
+import '../services/open_reports.dart';
 import '../services/review_queue.dart';
 import 'calendar_event_detail_screen.dart';
 import 'chat_screen.dart';
@@ -688,7 +688,7 @@ class _HomeDashboardState extends State<HomeDashboard>
         setState(() {
           _reviewItems = const [];
           _codeJoinCount = 0;
-        _reportedCount = _distantReviewCount = 0;
+          _reportedCount = _distantReviewCount = 0;
           _reviewFamilyId = null;
           _reviewFailedFamily = null;
         });

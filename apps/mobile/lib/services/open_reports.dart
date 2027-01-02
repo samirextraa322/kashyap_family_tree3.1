@@ -2,9 +2,14 @@ import 'distant_join.dart';
 import 'genealogy_api_service.dart';
 
 class OpenReport {
-  const OpenReport(this.kind, this.id, this.postId);
+  const OpenReport(this.kind, this.id, this.postId,
+      {this.reportedAt, this.reportCount = 1});
   final String kind, id;
   final String? postId;
+
+  /// The oldest open report, and how many there are.
+  final String? reportedAt;
+  final int reportCount;
   bool get onPhone => (kind == 'COMMENT' || kind == 'POST') && postId != null;
 }
 
@@ -26,7 +31,13 @@ Future<OpenReports> loadOpenReports(GenealogyApiService api) async {
       for (final row in page['items'] as List)
         if (row is Map && row['id'] is String && row['kind'] is String)
           OpenReport(row['kind'] as String, row['id'] as String,
-              row['postId'] as String?),
+              row['postId'] as String?,
+              reportedAt: row['reportedAt'] is String
+                  ? row['reportedAt'] as String
+                  : null,
+              reportCount: row['reportCount'] is int
+                  ? row['reportCount'] as int
+                  : 1),
     ]);
   } catch (_) {
     return const OpenReports();

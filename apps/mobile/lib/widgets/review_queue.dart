@@ -1,6 +1,3 @@
-import '../services/open_reports.dart';
-import '../screens/comment_cases_screen.dart';
-import '../screens/community/community_editors.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -11,7 +8,10 @@ import '../services/family_code_join.dart';
 import '../services/friendly_error.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
+import '../services/open_reports.dart';
 import '../services/review_queue.dart';
+import '../screens/comment_cases_screen.dart';
+import '../screens/community/community_editors.dart';
 import '../screens/family_code_join/admin_join_review_screen.dart';
 import '../screens/new_family/distant_join_flows.dart';
 import '../theme/app_theme.dart';
@@ -280,26 +280,137 @@ class _ReviewSectionState extends State<ReviewSection>
     };
   }
 
-  String _reportWords(BuildContext context, OpenReport report) {
+  Future<void> _openReport(OpenReport report) async {
+    if (!_current || !report.onPhone || _busy != null) return;
+    setState(() => _said = _saidFor = null);
+    final decided = await Navigator.push<Object?>(
+        context,
+        MaterialPageRoute<Object?>(
+            builder: (_) => report.kind == 'COMMENT'
+                ? CommentCasesScreen(api: widget.api, postId: report.postId!)
+                : CommunityReportEvidenceScreen(
+                    api: widget.api,
+                    post: {'id': report.postId!},
+                    decide: true)));
+    if (!mounted || !_current) return;
     final copy = context.launchText;
-    return switch (report.kind) {
-      'COMMENT' => copy(ne: 'पोस्टमा गरिएको टिप्पणी', en: 'A comment on a post'),
-      'POST' => copy(ne: 'समुदायको पोस्ट', en: 'A community post'),
-      'EVENT' => copy(ne: 'कार्यक्रम', en: 'An event'),
-      'EVENT_PHOTO' => copy(ne: 'कार्यक्रमको फोटो', en: 'A photo of an event'),
-      'CHAT_MESSAGE' => copy(ne: 'च्याटको सन्देश', en: 'A chat message'),
-      _ => copy(ne: 'रिपोर्ट गरिएको कुरा', en: 'A reported item'),
+    final said = switch (decided) {
+      'PUBLISHED' => copy(
+          ne: 'पोस्ट राखियो। रिपोर्ट बन्द भयो।',
+          en: 'The post stays. The reports are closed.'),
+      'REJECTED' => copy(
+          ne: 'पोस्ट लुकाइयो। रिपोर्ट बन्द भयो।',
+          en: 'The post is hidden. The reports are closed.'),
+      _ => null,
     };
+    if (said != null) setState(() => _said = said);
+    await _load();
+    if (said != null) _showSaid();
   }
 
-  Future<void> _openReport(OpenReport report) async {
-    if (!_current || !report.onPhone) return;
-    await Navigator.push(context, MaterialPageRoute<void>(builder: (_) =>
-        report.kind == 'COMMENT'
-            ? CommentCasesScreen(api: widget.api, postId: report.postId!)
-            : CommunityReportEvidenceScreen(api: widget.api,
-                post: {'id': report.postId!})));
-    if (_current) await _load();
+  /// One row for a comment or a post, one card together for what is decided on
+  /// the website, and a line for what the server did not list yet.
+  List<Widget> _reported(BuildContext context) {
+    if (_reports.total == 0) return const [];
+    final copy = context.launchText;
+    final nepali = context.usesNepali;
+    final theme = Theme.of(context).textTheme;
+    String number(int n) => localDigits('$n', nepali: nepali);
+    final website = [
+      for (final report in _reports.items)
+        if (!report.onPhone) report
+    ];
+    final unlisted = _reports.total - _reports.items.length;
+    String named(String kind, int n) {
+      final (one, many, ne) = switch (kind) {
+        'EVENT' => ('an event', 'events', 'कार्यक्रम'),
+        'EVENT_PHOTO' => (
+            'a photo of an event',
+            'photos of events',
+            'कार्यक्रमको फोटो'
+          ),
+        'CHAT_MESSAGE' => ('a chat message', 'chat messages', 'च्याटको सन्देश'),
+        _ => ('another item', 'other items', 'अन्य कुरा'),
+      };
+      return copy(
+          ne: n == 1 ? ne : '${number(n)} $ne',
+          en: n == 1 ? one : '$n $many');
+    }
+
+    final kinds = <String, int>{};
+    for (final report in website) {
+      kinds[report.kind] = (kinds[report.kind] ?? 0) + 1;
+    }
+    final names = [
+      for (final entry in kinds.entries) named(entry.key, entry.value)
+    ].join(', ');
+    // "More" only where something else in this list is not on the website.
+    final more = _reports.total +
+            _items.length +
+            _codeJoins.length +
+            _secondYes.length >
+        website.length;
+    final n = website.length;
+    return [
+      const SizedBox(height: 12),
+      Text(copy(ne: 'रिपोर्ट गरिएका', en: 'Reported'),
+          style: theme.titleMedium),
+      for (final report in _reports.items)
+        if (report.onPhone) ...[
+          const SizedBox(height: 10),
+          SoftCard(
+            key: Key('review-report-${report.kind}-${report.id}'),
+            margin: EdgeInsets.zero,
+            color: context.colors.softPeach,
+            child: ListTile(
+              minTileHeight: 64,
+              title: Text(
+                  report.kind == 'COMMENT'
+                      ? copy(
+                          ne: 'पोस्टमा गरिएको टिप्पणी',
+                          en: 'A comment on a post')
+                      : copy(ne: 'समुदायको पोस्ट', en: 'A community post'),
+                  style: theme.titleMedium),
+              subtitle: Text(
+                  [
+                    if (report.reportedAt != null)
+                      friendlyRelative(report.reportedAt, nepali: nepali),
+                    if (report.reportCount > 1)
+                      copy(
+                          ne: '${number(report.reportCount)} रिपोर्ट',
+                          en: '${report.reportCount} reports'),
+                  ].join(' · '),
+                  style: theme.bodySmall),
+              trailing: const RowArrow(),
+              onTap: () => _openReport(report),
+            ),
+          ),
+        ],
+      if (n > 0) ...[
+        const SizedBox(height: 10),
+        SoftCard(
+          key: const Key('review-report-website'),
+          margin: EdgeInsets.zero,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(
+                copy(
+                    ne: '${more ? 'अरू ' : ''}${number(n)} वटाको निर्णय एडमिन वेबसाइटमा हुन्छ: $names।',
+                    en: '$n ${more ? 'more' : 'reported'} ${n == 1 ? 'is' : 'are'} decided on the admin website: $names.'),
+                style: theme.bodyLarge),
+          ),
+        ),
+      ],
+      if (unlisted > 0) ...[
+        const SizedBox(height: 10),
+        Text(
+            copy(
+                ne: 'अरू ${number(unlisted)} वटा रिपोर्ट, पुरानाको निर्णय भएपछि यहाँ देखिन्छन्।',
+                en: '$unlisted more reported ${unlisted == 1 ? 'one appears' : 'ones appear'} here as older ones are decided.'),
+            key: const Key('review-report-unlisted'),
+            style: theme.bodyLarge),
+      ],
+    ];
   }
 
   Future<void> _openJoin(FamilyCodeJoinRequest join) async {
@@ -491,21 +602,7 @@ class _ReviewSectionState extends State<ReviewSection>
             const SizedBox(height: 8),
             KeyedSubtree(key: _saidPlace, child: _saidLine(theme)),
           ],
-          if (_reports.items.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Text(copy(ne: 'रिपोर्ट गरिएका', en: 'Reported'), style: theme.titleMedium),
-            for (final report in _reports.items)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: report.onPhone
-                    ? TextButton(
-                        onPressed: () => _openReport(report),
-                        child: Align(alignment: AlignmentDirectional.centerStart,
-                            child: Text(_reportWords(context, report))),
-                      )
-                    : Text('${_reportWords(context, report)} · ${copy(ne: 'यसको निर्णय एडमिन वेबसाइटमा हुन्छ।', en: 'This is decided on the admin website.')}'),
-              ),
-          ],
+          ..._reported(context),
           if (_loadProblem != null) ...[
             const SizedBox(height: 8),
             Text(_loadProblem!, style: theme.bodyLarge),

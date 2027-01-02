@@ -1,4 +1,3 @@
-import '../../services/open_reports.dart';
 
 import 'package:flutter/material.dart';
 
@@ -12,6 +11,7 @@ import '../../widgets/article_sources.dart';
 import '../../widgets/article_photo.dart';
 import '../../widgets/family_date_tile.dart';
 import '../../services/genealogy_api_service.dart';
+import '../../services/open_reports.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/heritage.dart';
 import '../../widgets/invite_relative.dart';

@@ -94,13 +94,19 @@ class _FakeBackend {
   Future<http.Response> _handle(http.Request req) async {
     final path = req.url.path;
     if (reports94Status != null) {
-      if (path == '/capabilities') return jsonResponse({'familyDistantJoin':true});
-      if (path == '/me/open-reports') return jsonResponse({'total':5,'items':[
-        {'kind':'COMMENT','id':'comment','postId':'post-1'}
-      ]}, reports94Status!);
-      if (path == '/distant-join/second-yes') return jsonResponse([
-        {'id':'d1','familyId':'fam-1','targetPersonId':'p1','inviterUserId':'other'}
-      ]);
+      if (path == '/capabilities') {
+        return jsonResponse({'familyDistantJoin':true});
+      }
+      if (path == '/me/open-reports') {
+        return jsonResponse({'total':5,'items':[
+          {'kind':'COMMENT','id':'comment','postId':'post-1'}
+        ]}, reports94Status!);
+      }
+      if (path == '/distant-join/second-yes') {
+        return jsonResponse([
+          {'id':'d1','familyId':'fam-1','targetPersonId':'p1','inviterUserId':'other'}
+        ]);
+      }
     }
     if (path == '/capabilities' && testCodeJoins) {
       return jsonResponse({'familyCodeJoin': true});
