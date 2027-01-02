@@ -301,6 +301,14 @@ class GenealogyApiService {
   /// answer. A second one asked at the same moment shares the first.
   final _asking = <String, Future<http.Response>>{};
   static const _sameMoment = Duration(milliseconds: 500);
+
+  /// A push or a live chat message has arrived: an answer asked for before it
+  /// may not tell of it, so the next question is sent anew. After a push the
+  /// pages also forget what they showed.
+  void newsArrived({bool push = false}) {
+    _asking.clear();
+    if (push) pageMemory.changed();
+  }
   final serverWait = ServerWait();
   DateTime? _lastAnswer;
   Duration get _patience {
@@ -990,7 +998,8 @@ class GenealogyApiService {
       if (method == 'GET' &&
           (status == 403 ||
               status == 404 &&
-                  (lastSeenSubject(path) ?? postSubject(path)) != null)) {
+                  (path == '/profile/me' ||
+                      (lastSeenSubject(path) ?? postSubject(path)) != null))) {
         pageMemory.forget();
       }
       if (status == 403 || status == 404) {
@@ -1005,6 +1014,9 @@ class GenealogyApiService {
           if (status == 404 || method == 'GET') {
             await forgetPost(post, gone: refusesWholePost(path));
           }
+        } else if (method == 'GET' && path == '/profile/me') {
+          // No longer this person here: nothing of theirs stays.
+          await Future.wait([lastSeen.clear(), photoDiskCache.clear(), eventRsvpOutbox.clear()]);
         } else if (method == 'GET' && keepsLastSeen(path)) {
           await lastSeen.remove(path);
         }
@@ -1017,6 +1029,8 @@ class GenealogyApiService {
           // phone kept about the former family goes.
           final before = (await lastSeen.get(path))?.value;
           if (before is Map && before['personId'] is String && before['personId'] != copy['personId']) {
+            pageMemory.forget();
+            _asking.clear();
             await Future.wait([lastSeen.clear(), photoDiskCache.clear(), eventRsvpOutbox.clear()]);
           }
         }

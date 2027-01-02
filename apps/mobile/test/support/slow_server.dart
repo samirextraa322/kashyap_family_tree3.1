@@ -43,6 +43,9 @@ class SlowServer {
   final List<Asked> log = [];
   final MemoryLastSeenStore lastSeen = MemoryLastSeenStore();
 
+  /// The chat line the app opened last.
+  ChatConnection? chat;
+
   /// Lets a test change or refuse an answer.
   http.Response? Function(http.Request request)? answer;
 
@@ -149,5 +152,5 @@ class _SlowApi extends GenealogyApiService {
 
   @override
   Future<ChatConnection> openChatConnection() async =>
-      GalleryChatConnection(server.fixture.messagesFor);
+      server.chat = GalleryChatConnection(server.fixture.messagesFor);
 }

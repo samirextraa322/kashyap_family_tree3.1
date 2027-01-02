@@ -27,8 +27,15 @@ class OpenReports {
   final int total;
 }
 
+/// A server which does not have this, or does not give it to this account.
+bool _notOffered(Object error) =>
+    error is ApiRequestException &&
+    const {400, 403, 404}.contains(error.statusCode);
+
 // Optional reads must never take away the existing review cards or their count.
-Future<OpenReports> loadOpenReports(GenealogyApiService api) async {
+// With [orFail] a lost answer is said, so that it is not shown as none.
+Future<OpenReports> loadOpenReports(GenealogyApiService api,
+    {bool orFail = false}) async {
   try {
     // `phone=1`: this app decides events, photos and chat messages itself.
     final page = await api.requestJson('/me/open-reports?phone=1',
@@ -51,18 +58,21 @@ Future<OpenReports> loadOpenReports(GenealogyApiService api) async {
                   ? row['reportCount'] as int
                   : 1),
     ]);
-  } catch (_) {
+  } catch (error) {
+    if (orFail && !_notOffered(error)) rethrow;
     return const OpenReports();
   }
 }
 
 Future<List<DistantJoinRequestItem>> loadReviewSecondYes(
-    GenealogyApiService api, String familyId) async {
+    GenealogyApiService api, String familyId,
+    {bool orFail = false}) async {
   try {
     if (!(await api.capabilities()).familyDistantJoin) return const [];
     return (await loadPendingSecondYes(api))
         .where((item) => item.familyId == familyId).toList();
-  } catch (_) {
+  } catch (error) {
+    if (orFail && !_notOffered(error)) rethrow;
     return const [];
   }
 }

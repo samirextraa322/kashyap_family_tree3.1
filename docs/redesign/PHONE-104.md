@@ -54,6 +54,12 @@ Lists: the long pages build their rows lazily (`ListView` or slivers); none was 
 
 The opening animation was not touched. No package, server change, push text or `review_queue.dart` change.
 
+## Repairs before release
+
+1. **Nothing old stands as current.** When a remembered page cannot be refreshed, Home's one "Showing what was saved at …" line (the same line and place as before) now also covers relatives' requests, additions waiting for a yes, invitation replies, remembrance days and the admin's "to review". It stays across tab changes and goes with the next good answer. A lost review count keeps its number and is never shown as none; "Could not check requests" is shown only when there is no earlier answer to stand by. Events and News already said this for their own lists.
+2. **A push or a chat message ends sharing.** A push while the app is open, a tapped push and a chat frame each stop older questions from answering new ones (`newsArrived`). A push also drops what pages remember. Every screen a push leads to asks after that point: chat list, one chat, unread numbers, notices, calendar and reviews.
+3. **Unlinked or moved while remembered.** A refused profile, or one naming another person, wipes everything on Home that belonged to the account's old place, drops answers still on their way, and asks anew. A refused profile also clears the saved copy on the phone, as a move already did.
+
 ## Not done
 
 - The Tree tab does not keep its place when left for another tab.

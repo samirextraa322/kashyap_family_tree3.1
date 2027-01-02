@@ -216,9 +216,12 @@ class NativePushInboxRouter {
     _started = true;
     final generation = api.authToken == null ? null : api.pushSessionGeneration;
     try {
-      _opened = source.opened.listen((_) => _tap(
-        api.authToken == null ? null : api.pushSessionGeneration), onError: (Object _) {});
+      _opened = source.opened.listen((_) {
+        api.newsArrived(push: true);
+        _tap(api.authToken == null ? null : api.pushSessionGeneration);
+      }, onError: (Object _) {});
       _foreground = source.foreground.listen((_) {
+        api.newsArrived(push: true);
         if (_current(_bindingGeneration)) {
           // An open event page reads itself again.
           if (const {PushKind.newEvent, PushKind.eventCancelled, PushKind.eventChanged,
@@ -238,7 +241,10 @@ class NativePushInboxRouter {
         }
       }, onError: (Object _) {});
       final opened = await source.initialOpen().timeout(const Duration(seconds: 10));
-      if (opened) { _tap(generation); }
+      if (opened) {
+        api.newsArrived(push: true);
+        _tap(generation);
+      }
     } catch (_) { /* Ordinary startup remains available without provider events. */ }
   }
 

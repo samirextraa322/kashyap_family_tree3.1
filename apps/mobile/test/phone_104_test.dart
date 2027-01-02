@@ -1,13 +1,16 @@
 // PHONE-104: the app feels quick on a cheap phone with a slow connection.
 // The server is made up (support/slow_server.dart): 300 ms an answer, six at a
 // time, on the test's own clock. Only made-up names.
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:kashyap_mobile/main.dart';
+import 'package:kashyap_mobile/screens/home/home_feed_cards.dart';
 import 'package:kashyap_mobile/screens/home_dashboard.dart';
+import 'package:kashyap_mobile/services/native_push_inbox_router.dart';
 import 'package:kashyap_mobile/widgets/heritage.dart';
 import 'package:kashyap_mobile/widgets/messages_icon_button.dart';
 
@@ -72,8 +75,201 @@ Future<void> away(WidgetTester tester, SlowServer server) async {
   binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
 }
 
+http.Response reply(Object body, [int status = 200]) =>
+    http.Response(jsonEncode(body), status,
+        headers: {'content-type': 'application/json; charset=utf-8'});
+
+/// Somebody waits for this member's yes to add a child.
+const _addition = {
+  'id': 'cr-1',
+  'type': 'ADD_CHILD',
+  'targetIsYou': true,
+  'requesterName': {'en': 'Sita Adhikari'},
+  'personName': {'en': 'Tara'},
+};
+
+class _Pushes implements PushInboxEventSource {
+  final tapped = StreamController<void>.broadcast(sync: true);
+  final arrived = StreamController<void>.broadcast(sync: true);
+  @override
+  Future<bool> initialOpen() async => false;
+  @override
+  Stream<void> get opened => tapped.stream;
+  @override
+  Stream<void> get foreground => arrived.stream;
+}
+
+/// Home is left, and comes back with [answer] for what it asks then.
+Future<void> leaveAndReturn(WidgetTester tester, SlowServer server,
+    http.Response? Function(http.Request) answer) async {
+  await tab(tester, 'events');
+  await wait(tester, 1500);
+  server.answer = answer;
+  await tab(tester, 'home');
+  await wait(tester);
+}
+
+final _notice = find.byKey(const ValueKey('stale-notice'));
+
 void main() {
   setUpAll(loadFonts);
+
+  testWidgets('a lost "to confirm" leaves its card, said to be from earlier',
+      (tester) async {
+    http.Response? good(http.Request request) =>
+        request.url.path == '/change-requests/to-confirm'
+            ? reply([_addition])
+            : null;
+    final server = await open(tester, settle: false);
+    server.answer = good;
+    await wait(tester);
+    expect(find.textContaining('Wants to add Tara'), findsOneWidget);
+    expect(_notice, findsNothing);
+
+    await leaveAndReturn(
+        tester,
+        server,
+        (request) => request.url.path == '/change-requests/to-confirm'
+            ? reply({}, 500)
+            : null);
+    expect(find.textContaining('Wants to add Tara'), findsOneWidget);
+    expect(_notice, findsOneWidget);
+
+    // Left and opened again while still lost: still said.
+    await leaveAndReturn(tester, server, server.answer!);
+    expect(_notice, findsOneWidget);
+
+    await leaveAndReturn(tester, server, good);
+    expect(find.textContaining('Wants to add Tara'), findsOneWidget);
+    expect(_notice, findsNothing);
+  });
+
+  testWidgets('a lost review count is not none, and is said to be old',
+      (tester) async {
+    http.Response? family(http.Request request) =>
+        switch (request.url.path) {
+          '/families/mine' => reply({
+              'canStartFamily': false,
+              'families': [
+                {
+                  'familyId': 'fam-1',
+                  'nameEnglish': 'Adhikari Family',
+                  'role': 'ADMIN',
+                  'isActive': true,
+                  'memberCount': 4,
+                  'peopleCount': 4,
+                }
+              ]
+            }),
+          '/me/open-reports' => reply({'items': [], 'total': 2}),
+          '/claims/to-decide' || '/change-requests/to-decide' => reply([]),
+          _ => null,
+        };
+    final server = await open(tester, settle: false);
+    server.answer = family;
+    await wait(tester);
+    expect(find.byType(HomeToReviewCard), findsOneWidget);
+    expect(_notice, findsNothing);
+
+    await leaveAndReturn(
+        tester,
+        server,
+        (request) => request.url.path == '/me/open-reports'
+            ? reply({}, 500)
+            : family(request));
+    expect(
+        tester
+            .widget<HomeToReviewCard>(find.byType(HomeToReviewCard))
+            .reported,
+        2);
+    expect(_notice, findsOneWidget);
+    expect(find.byKey(const ValueKey('review-count-unavailable')), findsNothing);
+
+    await leaveAndReturn(tester, server, family);
+    expect(find.byType(HomeToReviewCard), findsOneWidget);
+    expect(_notice, findsNothing);
+  });
+
+  testWidgets('remembered Events and News say so when they cannot refresh',
+      (tester) async {
+    final server = await open(tester);
+    for (final page in ['events', 'community']) {
+      server.answer = null;
+      await tab(tester, page);
+      await wait(tester);
+      await tab(tester, 'home');
+      await wait(tester);
+      server.answer = (_) => reply({}, 500);
+      await tab(tester, page);
+      await wait(tester);
+      expect(_notice, findsOneWidget, reason: page);
+    }
+  });
+
+  testWidgets('a push or a chat message ends the sharing of older questions',
+      (tester) async {
+    final server = await open(tester);
+    final api = tester.widget<HomeDashboard>(find.byKey(_home)).api;
+    final pushes = _Pushes();
+    final router = NativePushInboxRouter(api, pushes);
+    await router.start();
+    addTearDown(router.close);
+    await tester.tap(find.byType(MessagesIconButton));
+    await wait(tester, 2000);
+    await tester.tap(find.text('Family gathering').first);
+    await wait(tester, 2000);
+
+    final signals = <String, void Function()>{
+      'a push while open': () => pushes.arrived.add(null),
+      'a tapped push': () => pushes.tapped.add(null),
+      'a chat frame': () => server.chat!
+          .send({'type': 'subscribe', 'conversationId': 'made-up'}),
+    };
+    for (final signal in signals.entries) {
+      server.mark();
+      final before = api.requestJson('/calendar/events');
+      signal.value();
+      await tester.pump();
+      final after = api.requestJson('/calendar/events');
+      await wait(tester, 800);
+      await Future.wait([before, after]);
+      expect(paths(server).where((p) => p == '/calendar/events'), hasLength(2),
+          reason: signal.key);
+    }
+  });
+
+  for (final refused in [true, false]) {
+    testWidgets(
+        refused
+            ? 'a refused profile leaves nothing of the remembered person'
+            : 'moved to another person: nothing of the old one stays',
+        (tester) async {
+      final server = await open(tester, settle: false);
+      server.answer = (request) =>
+          request.url.path == '/change-requests/to-confirm'
+              ? reply([_addition])
+              : null;
+      await wait(tester);
+      expect(find.textContaining('Nisha'), findsWidgets);
+      expect(find.textContaining('Wants to add Tara'), findsOneWidget);
+
+      final moved = {
+        ...server.fixture.myProfile,
+        'personId': 'p-new',
+        'person': {'id': 'p-new', 'primaryNameEnglish': 'Maya'},
+      };
+      // Everything else is lost, so nothing new can cover the old.
+      await leaveAndReturn(
+          tester,
+          server,
+          (request) => request.url.path == '/profile/me'
+              ? (refused ? reply({}, 403) : reply(moved))
+              : reply({}, 500));
+      for (final old in ['Nisha', 'Wants to add Tara', 'Hari', 'Krishna']) {
+        expect(find.textContaining(old), findsNothing, reason: old);
+      }
+    });
+  }
 
   testWidgets('cold start: each question once, none for what Home does not show',
       (tester) async {

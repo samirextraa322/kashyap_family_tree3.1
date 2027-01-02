@@ -81,8 +81,25 @@ class HomeFeedController extends ChangeNotifier {
   bool get feedLoading => _feedLoading;
   bool get hasPendingUpdates => _hasPendingUpdates;
   bool get postsFailed => _postsFailed;
-  bool get isStale => _stale;
-  DateTime? get staleAt => _staleAt;
+  bool get isStale => _stale || _old.isNotEmpty;
+  DateTime? get staleAt => [if (_stale) _staleAt, ..._old.values]
+      .whereType<DateTime>()
+      .fold(null, (a, b) => a == null || b.isBefore(a) ? b : a);
+
+  /// For each kind of card that asks for an answer: when the server last gave
+  /// it, and since when what is shown is from earlier.
+  Map<String, DateTime> _at = {};
+  Map<String, DateTime> _old = {};
+  int _wipes = 0;
+
+  void _good(String kind) {
+    _at[kind] = DateTime.now();
+    _old.remove(kind);
+  }
+
+  void _lost(String kind, bool shown) {
+    if (shown) _old[kind] = _at[kind] ?? DateTime.now();
+  }
   bool get hasMoreOlderOnServer => _postsNextCursor != null;
   String? get inlineError => _inlineError;
   List<CultureArticle> get cultureArticles => _cultureArticles;
@@ -126,6 +143,16 @@ class HomeFeedController extends ChangeNotifier {
 
   void _onSessionChanged() {
     if (_disposed || api.pushSessionGeneration == _session) return;
+    clear();
+  }
+
+  /// Another account, or this one is no longer that person: all of it goes,
+  /// and answers still on their way are dropped.
+  void clear() {
+    _wipes++;
+    _at = {};
+    _old = {};
+    _feedLoading = false;
     _requestEpoch++;
     _linkEpoch++;
     _incomingLinks = const [];
@@ -193,7 +220,9 @@ class HomeFeedController extends ChangeNotifier {
       tree: _tree,
       dismissed: _dismissedGaps,
       invitations: _invitations,
-      joined: _joined);
+      joined: _joined,
+      at: _at,
+      old: _old);
 
   /// The first picture of a Home opened again; every part is then asked anew.
   void restore(Object memory) {
@@ -210,6 +239,8 @@ class HomeFeedController extends ChangeNotifier {
     _dismissedGaps = memory.dismissed;
     _invitations = memory.invitations;
     _joined = memory.joined;
+    _at = {...memory.at};
+    _old = {...memory.old};
   }
 
   /// Reads cached Home data already in memory for the very first frame,
@@ -283,6 +314,7 @@ class HomeFeedController extends ChangeNotifier {
       if (preloader != null) await preloader.waitUntilCanApply();
       if (!_current || epoch != _linkEpoch) return;
       final parsed = parseLinkRequestsResponse(raw);
+      _good('links');
       _whenAtTop('links', quiet && !mapEquals(_linkStates(_rawLinks), _linkStates(parsed.rawById)), () {
         _incomingLinks = parsed.incoming;
         _outgoingLinks = parsed.outgoing;
@@ -299,7 +331,9 @@ class HomeFeedController extends ChangeNotifier {
         _outgoingLinks = parsed.outgoing;
         _rawLinks = parsed.rawById;
         _markStale(saved.at);
+        _at.putIfAbsent('links', () => saved.at);
       }
+      _lost('links', _rawLinks.isNotEmpty);
       _notify();
     } finally {
       await additions;
@@ -326,8 +360,13 @@ class HomeFeedController extends ChangeNotifier {
           list.map((row) => row['id']).join(',');
       _whenAtTop('confirm', quiet && ids(_toConfirm) != ids(rows),
           () => _toConfirm = rows);
+      _good('confirm');
+      _notify();
     } catch (_) {
-      // Another page asks again; nothing else on Home depends on this.
+      // The cards stay, said to be from earlier.
+      if (!_current || epoch != _linkEpoch) return;
+      _lost('confirm', _toConfirm.isNotEmpty);
+      _notify();
     }
   }
 
@@ -390,17 +429,23 @@ class HomeFeedController extends ChangeNotifier {
   }
 
   Future<void> loadInvitations({bool usePreloader = false}) async {
+    final wipes = _wipes;
     try {
       final preloader = usePreloader ? HomePreloader.of(api) : null;
       final all = await (preloader != null
           ? preloader.relativeInvitations()
           : api.relativeInvitations());
       if (preloader != null) await preloader.waitUntilCanApply();
-      if (!_current) return;
+      if (!_current || wipes != _wipes) return;
       _invitations = all;
+      _good('invitations');
       _notify();
     } catch (_) {
-      // Home keeps what it showed; nothing else depends on this.
+      // Home keeps what it showed, said to be from earlier.
+      if (!_current || wipes != _wipes) return;
+      _lost('invitations',
+          _invitations.replies.isNotEmpty || _invitations.relatives.isNotEmpty);
+      _notify();
     }
   }
 
@@ -412,6 +457,7 @@ class HomeFeedController extends ChangeNotifier {
   Future<void> loadNewlyJoined(
       {bool quiet = false, bool usePreloader = false}) async {
     if (!_current || api.authToken == null) return;
+    final wipes = _wipes;
     try {
       final preloader = usePreloader ? HomePreloader.of(api) : null;
       final raw = await (preloader != null
@@ -421,7 +467,7 @@ class HomeFeedController extends ChangeNotifier {
       // Closed cards stay closed, also when Home has only just opened.
       final dismissals = await treeGapStore.readDismissals();
       if (preloader != null) await preloader.waitUntilCanApply();
-      if (!_current) return;
+      if (!_current || wipes != _wipes) return;
       _dismissedGaps = {...dismissals, ..._dismissedGaps};
       final joined = NewlyJoinedRelative.parse(raw);
       final before = newlyJoined?.personId;
@@ -820,7 +866,10 @@ class _FeedMemory {
       required this.tree,
       required this.dismissed,
       required this.invitations,
-      required this.joined});
+      required this.joined,
+      required this.at,
+      required this.old});
+  final Map<String, DateTime> at, old;
   final List<LinkRequest> incoming, outgoing;
   final Map<String, Map<String, dynamic>> rawLinks;
   final List<Map<String, dynamic>> toConfirm, posts;

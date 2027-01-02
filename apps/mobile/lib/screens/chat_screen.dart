@@ -1475,6 +1475,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
       if(!mounted||!_active||epoch!=_epoch){await connection.close();return;}_connection=connection;
       _subscription=connection.frames.listen((frame){
         if(!mounted||epoch!=_epoch){return;}
+        widget.api.newsArrived();
         if(frame['type']=='authenticated'){connection.send({'type':'subscribe','conversationId':widget.conversation['id']});}
         if(frame['type']=='snapshot'&&frame['conversationId']==widget.conversation['id']){
           final incoming=(frame['messages'] as List).whereType<Map>().toList();

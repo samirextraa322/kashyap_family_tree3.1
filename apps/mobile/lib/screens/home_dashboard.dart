@@ -185,7 +185,10 @@ class _HomeDashboardState extends State<HomeDashboard>
 
   /// Set when this Home opened with what the last one showed.
   bool _remembered = false;
-  late final int _memoryEpoch;
+  late int _memoryEpoch;
+  int _personEpoch = 0;
+  DateTime? _reviewAt, _remembranceAt;
+  bool _remembranceOld = false;
   String get _memoryKey => 'home:${widget.api.familyPlaces.chosenFamilyId}';
   double _offset = 0;
   final _away = AwayTime();
@@ -266,6 +269,10 @@ class _HomeDashboardState extends State<HomeDashboard>
     _distantReviewCount = memory.distant;
     _reviewFamilyId = memory.reviewFamilyId;
     _remembrances = memory.remembrances;
+    _remembranceAt = memory.remembranceAt;
+    _remembranceOld = memory.remembranceOld;
+    _reviewAt = memory.reviewAt;
+    _reviewFailedFamily = memory.reviewFailedFamily;
     _feed.restore(memory.feed);
     final id = memory.profile['personId'] as String;
     // The page around Home is still being built.
@@ -306,6 +313,10 @@ class _HomeDashboardState extends State<HomeDashboard>
             distant: _distantReviewCount,
             reviewFamilyId: _reviewFamilyId,
             remembrances: _remembrances,
+            remembranceAt: _remembranceAt,
+            remembranceOld: _remembranceOld,
+            reviewAt: _reviewAt,
+            reviewFailedFamily: _reviewFailedFamily,
             feed: _feed.remember()),
         _memoryEpoch);
   }
@@ -402,29 +413,51 @@ class _HomeDashboardState extends State<HomeDashboard>
   }
 
   void _sessionChanged() {
-    if (mounted && !_current) {
-      setState(() {
-        _profile = null;
-        _dates = null;
-        _remembrances = const [];
-        _family = [];
-        _myPhoto = null;
-        _familyKnown = false;
-        _activeFamily = null;
-        _reviewItems = const [];
-        _codeJoinCount = 0;
-        _reportedCount = _distantReviewCount = 0;
-        _reviewFamilyId = null;
-        _reviewFailedFamily = null;
-        _alertsOn = false;
-        _alertsBusy = false;
-        _hasParent = null;
-        _claimStatus = null;
-        _join = null;
-        _profileStale = false;
-        _datesStale = false;
-      });
-    }
+    if (mounted && !_current) setState(_wipeShown);
+  }
+
+  /// Everything on the page that belongs to one account and one person in it.
+  void _wipeShown() {
+    _personEpoch++;
+    _datesRequest++;
+    _reviewRequest++;
+    _profile = null;
+    _dates = null;
+    _remembrances = const [];
+    _remembranceOld = false;
+    _remembranceAt = null;
+    _family = [];
+    _roles = const {};
+    _myPhoto = null;
+    _familyKnown = false;
+    _activeFamily = null;
+    _reviewItems = const [];
+    _codeJoinCount = 0;
+    _reportedCount = _distantReviewCount = 0;
+    _reviewFamilyId = null;
+    _reviewFailedFamily = null;
+    _reviewAt = null;
+    _alertsOn = false;
+    _alertsBusy = false;
+    _hasParent = null;
+    _claimStatus = null;
+    _join = null;
+    _profileStale = false;
+    _datesStale = false;
+    _answeredOnCard.clear();
+  }
+
+  /// The account has left that person: wiped, and asked anew.
+  void _dropPerson() {
+    _feed.clear();
+    setState(_wipeShown);
+    _remembered = false;
+    _memoryEpoch = widget.api.pageMemory.epoch;
+    widget.onMyPersonId?.call(null);
+    _loadDates();
+    _feed.loadLinkRequests();
+    _feed.loadInvitations();
+    _feed.loadNewlyJoined();
   }
 
   @override
@@ -672,8 +705,11 @@ class _HomeDashboardState extends State<HomeDashboard>
       final profile = await asked;
       if (initial) await _preloader.waitUntilCanApply();
       if (!_current) return;
-      setState(() => _profile = profile);
       final id = profile['personId'];
+      // Unlinked, or moved to another person, since the page was drawn.
+      final before = _profile?['personId'];
+      if (before is String && before.isNotEmpty && before != id) _dropPerson();
+      setState(() => _profile = profile);
       widget.onMyPersonId?.call(id is String && id.isNotEmpty ? id : null);
       if (id is String && id.isNotEmpty) {
         setState(() => _claimStatus = null);
@@ -735,6 +771,7 @@ class _HomeDashboardState extends State<HomeDashboard>
           ? await _savedFamily(id)
           : null;
       if (!_current) return;
+      if (refused && _profile != null) _dropPerson();
       setState(() {
         if (refused) {
           _profile = null;
@@ -764,12 +801,13 @@ class _HomeDashboardState extends State<HomeDashboard>
           family.reviewsRequests);
 
   Future<void> _loadSoloFamily({bool initial = false}) async {
+    final person = _personEpoch;
     try {
       final mine = await (initial
           ? _preloader.myFamilies()
           : loadMyFamilies(widget.api));
       if (initial) await _preloader.waitUntilCanApply();
-      if (!_current) return;
+      if (!_current || person != _personEpoch) return;
       final active = mine.active;
       setState(() => _activeFamily = active);
       if (_isFamilyAdmin(active)) {
@@ -790,42 +828,57 @@ class _HomeDashboardState extends State<HomeDashboard>
         });
       }
     } catch (_) {
-      // Unread keeps the standard Home layout.
+      // Unread keeps the standard Home layout. An admin's card that is still
+      // there is checked all the same, and said to be old if that fails.
+      final family = _activeFamily;
+      if (_current && person == _personEpoch && _isFamilyAdmin(family)) {
+        unawaited(_loadReviewCount(family!.id));
+      }
     }
   }
 
   Future<void> _loadReviewCount(String familyId) async {
     if (!_current || widget.api.authToken == null) return;
     final request = ++_reviewRequest;
-    try {
-      final joins = () async {
-        if (!(await widget.api.capabilities()).familyCodeJoin) { return 0; }
-        final requests = await loadAdminFamilyCodeJoinRequests(widget.api, familyId);
-        return requests.where((item) => item.status.isWaiting).length;
-      }();
-      unawaited(joins.then<void>((_) {}, onError: (Object _) {}));
-      final extras = (loadOpenReports(widget.api),
-          loadReviewSecondYes(widget.api, familyId)).wait;
-      final items = await loadReviewQueue(widget.api, familyId);
-      final (reports, distant) = await extras;
-      final waiting = await joins;
-      if (!_current || request != _reviewRequest ||
-          _activeFamily?.id != familyId || !_isFamilyAdmin(_activeFamily)) {
+    // Each count stands on its own: a lost one keeps what it was, never none.
+    var lost = false;
+    Future<T?> part<T>(Future<T> work) =>
+        work.then<T?>((value) => value, onError: (Object _) {
+          lost = true;
+          return null;
+        });
+    final joins = part(() async {
+      if (!(await widget.api.capabilities()).familyCodeJoin) { return 0; }
+      final requests = await loadAdminFamilyCodeJoinRequests(widget.api, familyId);
+      return requests.where((item) => item.status.isWaiting).length;
+    }());
+    final reports = part(loadOpenReports(widget.api, orFail: true));
+    final distant = part(
+        loadReviewSecondYes(widget.api, familyId, orFail: true));
+    final items = await part(loadReviewQueue(widget.api, familyId));
+    final open = await reports;
+    final second = await distant;
+    final waiting = await joins;
+    if (!_current || request != _reviewRequest ||
+        _activeFamily?.id != familyId || !_isFamilyAdmin(_activeFamily)) {
+      return;
+    }
+    setState(() {
+      final same = _reviewFamilyId == familyId;
+      // Never counted yet and the requests are lost: no part-count is shown.
+      if (!same && (items == null || waiting == null)) {
+        _reviewFailedFamily = familyId;
         return;
       }
-      setState(() {
-        _reviewFailedFamily = null;
-        _reviewItems = items;
-        _codeJoinCount = waiting;
-        _reportedCount = reports.total;
-        _distantReviewCount = distant.length;
-        _reviewFamilyId = familyId;
-      });
-    } catch (_) {
-      if (_current && request == _reviewRequest && _activeFamily?.id == familyId && _isFamilyAdmin(_activeFamily)) {
-        setState(() => _reviewFailedFamily = familyId);
-      }
-    }
+      if (!same) _reviewAt = null;
+      _reviewItems = items ?? (same ? _reviewItems : const []);
+      _codeJoinCount = waiting ?? (same ? _codeJoinCount : 0);
+      _reportedCount = open?.total ?? (same ? _reportedCount : 0);
+      _distantReviewCount = second?.length ?? (same ? _distantReviewCount : 0);
+      _reviewFamilyId = familyId;
+      _reviewFailedFamily = lost ? familyId : null;
+      if (!lost) _reviewAt = DateTime.now();
+    });
   }
 
   Future<void> _openToReview() async {
@@ -947,7 +1000,7 @@ class _HomeDashboardState extends State<HomeDashboard>
   Future<void> _loadDates({bool initial = false}) async {
     final request = ++_datesRequest;
     bool latest() => _current && request == _datesRequest;
-    _loadRemembrances(request, initial: initial);
+    _loadRemembrances(initial: initial);
     final asked = loadUpcomingFamilyDates(
       widget.api,
       now: widget.now?.call(),
@@ -981,17 +1034,25 @@ class _HomeDashboardState extends State<HomeDashboard>
   }
 
   /// Remembrance days of the coming week; nothing while the server has them off.
-  Future<void> _loadRemembrances(int request, {bool initial = false}) async {
+  Future<void> _loadRemembrances({bool initial = false}) async {
+    final request = _datesRequest;
     try {
       final days = await (initial
           ? _preloader.shraddhaUpcoming()
           : widget.api.shraddhaUpcoming());
       if (initial) await _preloader.waitUntilCanApply();
       if (_current && request == _datesRequest) {
-        setState(() => _remembrances = days);
+        setState(() {
+          _remembrances = days;
+          _remembranceAt = DateTime.now();
+          _remembranceOld = false;
+        });
       }
     } catch (_) {
-      // No signal: what is on screen stays.
+      // No signal: what is on screen stays, said to be from earlier.
+      if (_current && request == _datesRequest && _remembrances.isNotEmpty) {
+        setState(() => _remembranceOld = true);
+      }
     }
   }
 
@@ -1007,7 +1068,7 @@ class _HomeDashboardState extends State<HomeDashboard>
     } catch (_) {
       if (_current) messenger.showSnackBar(SnackBar(content: Text(failed)));
     }
-    if (_current) await _loadRemembrances(_datesRequest);
+    if (_current) await _loadRemembrances();
     if (_current) setState(() => _remembranceBusy = false);
   }
 
@@ -1017,7 +1078,7 @@ class _HomeDashboardState extends State<HomeDashboard>
         MaterialPageRoute<void>(
             builder: (_) => PersonDetailScreen(
                 apiService: widget.api, personId: day.personId!)));
-    if (_current) await _loadRemembrances(_datesRequest);
+    if (_current) await _loadRemembrances();
   }
 
   /// The older of the copies still on screen.
@@ -1026,10 +1087,25 @@ class _HomeDashboardState extends State<HomeDashboard>
       if (_profileStale) _profileAt,
       if (_datesStale) _datesAt,
       if (_feed.isStale) _feed.staleAt,
+      if (_reviewOld) _reviewAt,
+      if (_remembranceOld) _remembranceAt,
     ].whereType<DateTime>().toList()
       ..sort();
     return times.firstOrNull;
   }
+
+  bool get _reviewShown =>
+      _reviewItems.isNotEmpty ||
+      _codeJoinCount > 0 ||
+      _reportedCount > 0 ||
+      _distantReviewCount > 0;
+
+  /// The admin's card stands from an earlier answer: the page says so.
+  bool get _reviewOld =>
+      _isFamilyAdmin(_activeFamily) &&
+      _reviewFailedFamily == _activeFamily?.id &&
+      _reviewAt != null &&
+      _reviewShown;
 
   Future<void> _composePost() async {
     final family = widget.api.captureFamily();
@@ -1534,7 +1610,9 @@ class _HomeDashboardState extends State<HomeDashboard>
           ),
         ));
       }
-      if (_isFamilyAdmin(_activeFamily) && _reviewFailedFamily == _activeFamily?.id) {
+      if (_isFamilyAdmin(_activeFamily) &&
+          _reviewFailedFamily == _activeFamily?.id &&
+          !_reviewOld) {
         topBlocks.add(TextButton(
           key: const ValueKey('review-count-unavailable'),
           onPressed: _openToReview,
@@ -1606,6 +1684,7 @@ class _HomeDashboardState extends State<HomeDashboard>
       }
       if (_buildStage >= 2) {
         topBlocks.add(HomeElderStoryCard(
+          key: ValueKey('home-story-$myPersonIdStr'),
           api: widget.api,
           viewerPersonId: myPersonIdStr,
           asked: _storyAsked,
@@ -2422,7 +2501,14 @@ class _HomeMemory {
       required this.distant,
       required this.reviewFamilyId,
       required this.remembrances,
+      required this.remembranceAt,
+      required this.remembranceOld,
+      required this.reviewAt,
+      required this.reviewFailedFamily,
       required this.feed});
+  final DateTime? reviewAt, remembranceAt;
+  final String? reviewFailedFamily;
+  final bool remembranceOld;
   final double offset;
   final Map<String, dynamic> profile;
   final DateTime? profileAt, datesAt;
