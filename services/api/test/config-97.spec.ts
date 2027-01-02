@@ -54,6 +54,10 @@ describe('CONFIG-97 a wrong setting is found at start', () => {
   it('starts the test server with nothing to look at, and says what is on and off by name only', async () => {
     const { warned, logged } = await start(testServer);
     expect(problems(testServer)).toEqual([]);
+    // Unchanged: any other spelling of a switch still stops the start.
+    for (const value of ['True', ' true', '1', 'yes']) {
+      expect(problems({ ...testServer, FAMILIES_START_ENABLED: value })).toEqual(['FAMILIES_START_ENABLED must be true or false']);
+    }
     expect(warned).toEqual([]);
     expect(logged).toHaveLength(1);
     const [, on, off] = /^SETTINGS on: (.*) \| off: (.*) \| to look at: 0$/.exec(logged[0])!;
@@ -120,11 +124,5 @@ describe('CONFIG-97 a wrong setting is found at start', () => {
     const { warned } = await start({ ...testServer, CHAT_MEDIA_ENABLED: 'true', CHAT_LIVEKIT_URL: 'https://fiction.invalid' });
     expect(named(warned)).toEqual(['CHAT_LIVEKIT_API_KEY', 'CHAT_LIVEKIT_API_SECRET', 'CHAT_LIVEKIT_URL']);
     expect(warned.join()).not.toContain('fiction.invalid');
-  });
-
-  it('keeps refusing a switch that is not exactly true or false', () => {
-    for (const value of ['True', ' true', '1', 'yes']) {
-      expect(problems({ ...testServer, FAMILIES_START_ENABLED: value })).toEqual(['FAMILIES_START_ENABLED must be true or false']);
-    }
   });
 });

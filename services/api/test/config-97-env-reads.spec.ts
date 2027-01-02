@@ -39,13 +39,11 @@ function directReads(text: string, names: string[]): string[] {
 describe('CONFIG-97 settings are read through the helpers', () => {
   const names = knownNames();
 
-  it('notices every way of reading them around the helpers', () => {
+  it('has no direct read of a switch or number beyond the listed exceptions', () => {
+    // The scan itself notices every way of reading them around the helpers.
     const sample = `process.env.SEED_ADMINS; env['PUSH_BATCH_SIZE']; process.env.NEW_THING === 'yes';
       Number(process.env.NEW_LIMIT ?? '6'); parseInt(env.NEW_PORT || '1', 10); envOn('SEED_ADMINS'); process.env.NODE_ENV === 'test';`;
     expect(directReads(sample, names).sort()).toEqual(['NEW_LIMIT', 'NEW_PORT', 'NEW_THING', 'PUSH_BATCH_SIZE', 'SEED_ADMINS']);
-  });
-
-  it('has no direct read of a switch or number beyond the listed exceptions', () => {
     const found = sourceFiles()
       .filter(file => !file.endsWith(join('platform', 'config', 'env-read.ts')))
       .flatMap(file => directReads(source(file), names).map(name => `${relative(SRC, file).split(sep).join('/')} ${name}`));
