@@ -5,7 +5,7 @@ import { createHmac, randomBytes } from 'crypto';
 import { DatabaseService } from '../../database/database.service';
 import { accountFamiliesSql, FIRST_FAMILY_ID, requestFamilySql } from '../../database/repositories/families';
 import { connectedPeople } from '../../database/repositories/family-door';
-import { anyPrivateBranch, BranchHidden, branchHidden, guardedAncestorsSql, hiddenChangeSql } from '../../database/repositories/branch-wall';
+import { accountsNotShown, anyPrivateBranch, BranchHidden, branchHidden, guardedAncestorsSql, hiddenChangeSql } from '../../database/repositories/branch-wall';
 import { familyCodeJoinEnabled } from '../../platform/config/family-code-join';
 import { isHalfApprovedRouteAllowed } from './half-approved-wall';
 
@@ -195,6 +195,21 @@ export async function hiddenIds(db: DatabaseService, accountId: string | null, i
   if (!ids.length) return [];
   const behind = await branchHiddenIds(db, accountId, [...ids], await branchHidden(db, accountId), false);
   return [...new Set([...behind, ...await otherFamilyIds(db, accountId, ids)])];
+}
+
+/**
+ * For notices about one Person: which of these accounts would be told "no such person" at the door of the page, by
+ * the family wall or by a private branch. One statement each, however many accounts. A connected family's way
+ * through (DOOR_ROUTES) is not counted here; the caller asks for it.
+ */
+export async function accountsWalledFrom(db: DatabaseService, accountIds: readonly string[], personId: string): Promise<Set<string>> {
+  if (!accountIds.length) return new Set();
+  const others = requestOtherFamilies() ?? (await db.query<{ others: boolean }>(
+    `SELECT EXISTS(SELECT 1 FROM families WHERE id <> '${FIRST_FAMILY_ID}') AS others`)).rows[0]?.others;
+  const elsewhere = !others ? [] : (await db.query<{ id: string }>(
+    `SELECT a.id FROM unnest($1::uuid[]) AS a(id) WHERE NOT EXISTS (
+       SELECT 1 FROM persons p WHERE p.id = $2 AND p.family_id IN (${accountFamiliesSql('a.id')}))`, [accountIds, personId])).rows.map((r) => r.id);
+  return new Set([...elsewhere, ...await accountsNotShown(db, accountIds, personId)]);
 }
 
 async function otherFamilyIds(db: DatabaseService, accountId: string | null, ids: readonly string[], readingContent = false): Promise<string[]> {

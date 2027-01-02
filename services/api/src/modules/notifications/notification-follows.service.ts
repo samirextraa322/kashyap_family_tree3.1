@@ -4,9 +4,12 @@ import { Role } from '@kashyap/contracts';
 import { DatabaseService } from '../../database/database.service';
 import { GenealogyService } from '../genealogy/genealogy.service';
 import type { ViewerContext } from '../genealogy';
+import { viewerOf } from '../genealogy/viewer-of';
 import { AuthenticatedUser } from '../auth';
 import { uuid, allowedFields } from '../../common/validation/request-fields';
 import { member } from '../auth';
+import { hiddenIds } from '../auth/family-wall';
+import { connectedPeople } from '../../database/repositories/family-door';
 
 type TargetType='PERSON'|'IMMEDIATE_FAMILY'|'BRANCH'|'GENERATION'|'RELATIONSHIP_GROUP';
 const groups=['PARENTS','CHILDREN','SPOUSES','SIBLINGS'] as const;
@@ -30,8 +33,17 @@ export class NotificationFollowsService {
   }
   /** The member with their family circles: read once, then used for every follow. */
   private viewer(user:AuthenticatedUser){
-    return this.genealogy.withCircles({userId:user.id,personId:user.personId,roles:user.roles,
-      roleAssignments:user.roleAssignments,branchIds:user.branchIds,isVerifiedMember:true});
+    return this.genealogy.withCircles(viewerOf(user));
+  }
+  /**
+   * The followed people whose page the request walls refuse this member (another family, a private branch). The
+   * walls look only at ids a request names, and a list names none. A connected family's way through stays open.
+   */
+  private async behindWalls(user:AuthenticatedUser,rows:FollowRow[]):Promise<Set<string>>{
+    const followed=rows.flatMap(r=>r.targetType==='PERSON'&&r.personId?[r.personId]:[]);
+    const walled=new Set(await hiddenIds(this.db,user.id,followed));
+    if(walled.size)for(const id of (await connectedPeople(this.db,user.id,[...walled])).keys())walled.delete(id);
+    return walled;
   }
   private async inSelectedFamily(id:string){
     if(selectedFamilySql() && !(await this.db.query(`SELECT 1 FROM persons WHERE id=$1${selectedContentFamilySql('family_id')}`,[id])).rows.length)throw new NotFoundException('Person not found');
@@ -95,11 +107,14 @@ export class NotificationFollowsService {
     const rows=(await this.db.query<FollowRow>(`SELECT ${followColumns}
       FROM notification_follows WHERE user_id=$1${selectedContentFamilySql('family_id')} ORDER BY created_at DESC,id DESC LIMIT 200`,[user.id])).rows;
     const viewer=rows.some(r=>r.targetType==='PERSON')?await this.viewer(user):undefined;
+    const walled=await this.behindWalls(user,rows);
     const result=[];
     for(const row of rows){
       try{
-        if(row.targetType==='PERSON')await this.visiblePerson(row.personId!,viewer);
-        else if(row.targetType==='IMMEDIATE_FAMILY'||row.targetType==='RELATIONSHIP_GROUP'){
+        if(row.targetType==='PERSON'){
+          if(walled.has(row.personId!))continue;
+          await this.visiblePerson(row.personId!,viewer);
+        }else if(row.targetType==='IMMEDIATE_FAMILY'||row.targetType==='RELATIONSHIP_GROUP'){
           if(row.personId!==await this.ownedPerson(user))continue;
         }else await this.accessibleBranch(row.branchId!,user);
         result.push(row);
@@ -128,11 +143,13 @@ export class NotificationFollowsService {
       ORDER BY created_at DESC,id DESC LIMIT $4`,[user.id,...before,limit+1])).rows;
     const shown=rows.slice(0,limit);
     const viewer=shown.some(r=>r.targetType==='PERSON')?await this.viewer(user):undefined;
+    const walled=await this.behindWalls(user,shown);
     const items=[];
     for(const {at:_at,personId,branchId,...row} of shown){
       let personName:{nepali:string;english:string}|null=null,open=false,active=false;
       try{
         if(row.targetType==='PERSON'){
+          if(walled.has(personId!))throw new NotFoundException('Person not found');
           const person=await this.readablePerson(personId!,viewer);
           personName={nepali:person.primaryNameNepali,english:person.primaryNameEnglish??''};
           active=open=!person.nameOnly;
@@ -194,8 +211,9 @@ export class NotificationFollowsService {
       return row.roles.some(r=>globalRoles.includes(r))||row.ownBranchId===row.branchId||
         row.roleAssignments.some(a=>a.branchId===row.branchId&&!noMember.includes(a.role));
     };
-    const followers=new Map(results.filter(applies).map(row=>[row.userId,{userId:row.userId,personId:row.personId??undefined,
-      roles:row.roles!,roleAssignments:row.roleAssignments,isVerifiedMember:true}]));
+    // Each follower is read by the privacy rules as their own request for the page would be.
+    const followers=new Map(results.filter(applies).map(row=>[row.userId,{...viewerOf({id:row.userId,personId:row.personId??undefined,
+      roles:row.roles!,roleAssignments:row.roleAssignments} as AuthenticatedUser)!,userId:row.userId}]));
     return this.genealogy.whoMayOpen(personId,[...followers.values()]);
   }
 }

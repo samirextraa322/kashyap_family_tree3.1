@@ -3,6 +3,7 @@ import { familiesConnectEnabled } from '../../platform/config/families-connect';
 import { hiddenIds } from '../auth';
 import { inFamilySql } from '../../database/repositories/families';
 import { branchHidden } from '../../database/repositories/branch-wall';
+import { accountsWalledFrom } from '../auth/family-wall';
 import { highestRole } from '../auth';
 import { isLivingMinor, MinorFacts } from '../../common/privacy/known-minor';
 import { assertLifeDates, isoDay } from './life-dates';
@@ -1105,16 +1106,21 @@ export class GenealogyService {
   }
 
   /**
-   * For notices to many members about one Person: the accounts among these viewers that getOpenPerson would answer,
-   * by the same rules, with one read of the Person and one of the family however many viewers there are.
+   * For notices to many members about one Person: the accounts among these viewers whose own request for the page
+   * would be answered in full (the request walls, then getOpenPerson's rules), with a number of reads that does not
+   * grow with the number of viewers.
    */
   async whoMayOpen(id: string, viewers: Array<ViewerContext & { userId: string }>): Promise<string[]> {
     if (!viewers.length) return [];
     const person = await this.personRepo!.findById(id, false);
     if (!person) return [];
     const seen = await this.familyCircles?.viewersOf(id, viewers.flatMap((v) => v.personId ?? []), undefined, { withLine: true });
+    const walled = await accountsWalledFrom(this.db!, viewers.map((v) => v.userId), id);
     const open = viewers.filter((viewer) => {
-      const hit = viewer.personId ? seen?.get(viewer.personId) : undefined;
+      if (walled.has(viewer.userId)) return false;
+      const found = viewer.personId ? seen?.get(viewer.personId) : undefined;
+      // As withCircles has it: an account that is not a verified member sees its close family only.
+      const hit = found && (viewer.isVerifiedMember || viewer.roles?.includes(Role.VERIFIED_MEMBER) || found.circle === 'CLOSE') ? found : undefined;
       const seeing: ViewerContext = { ...viewer, circles: {
         seen: new Map(hit ? [[id, hit.circle]] : []), immediate: new Set(hit?.immediate ? [id] : []),
       } };

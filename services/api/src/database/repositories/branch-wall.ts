@@ -138,6 +138,15 @@ export function hiddenEventHostsSql(viewer?: string, event?: string): string {
   return `SELECT viewer_id,host_id FROM calendar_hidden_event_hosts('${graph}',${viewer ?? 'NULL::uuid'},${event ?? 'NULL::uuid'})`;
 }
 
+/** branchHidden asked the other way round: which of these accounts a private branch keeps this person from, in one statement. */
+export async function accountsNotShown(db: Queryable, accountIds: readonly string[], personId: string): Promise<string[]> {
+  if (!(await anyPrivateBranch(db))) return [];
+  const found = (await db.query(
+    `SELECT viewer_id FROM (${hiddenReadersSql('SELECT unnest($1::uuid[]) AS id', 'SELECT $2::uuid AS person_id', true)}) hidden_from
+      WHERE person_id = $2::uuid`, [accountIds, personId])) as { rows: Array<{ viewer_id: string }> };
+  return found.rows.map((r) => r.viewer_id);
+}
+
 export interface BranchHidden {
   /** Person ids. */
   persons: string[];
