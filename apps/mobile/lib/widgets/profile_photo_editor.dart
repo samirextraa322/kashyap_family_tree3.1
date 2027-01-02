@@ -469,7 +469,7 @@ class _ProfilePhotoEditorState extends State<ProfilePhotoEditor> {
                 behavior:HitTestBehavior.opaque,onPanUpdate:_busy?null:(event)=>
                   _adjustCrop(event.delta,width,height,x,y),
                 child:const SizedBox(width:32,height:32,
-                  child:Center(child:AppIcon(AppGlyph.record,color:Colors.white,size:15))))),
+                  child:Center(child:AppIcon(AppGlyph.record,color:Colors.white,size:26))))),
       ]),
     );
   });
