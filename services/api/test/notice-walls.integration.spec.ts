@@ -487,7 +487,13 @@ describe('NOTICE-112 background notices keep the walls', () => {
         expect(JSON.stringify(page)).not.toMatch(new RegExp(`Dorvan|${t.family}|Freetwo|${freed}`));
         const dispatch = (await q('SELECT id FROM notification_dispatches WHERE outbox_id=$1', [declined])).rows[0].id;
         expect(await api(lila.token, first, `/notifications/deliveries/${dispatch}/target`)).toEqual({ kind: 'inbox' });
+        // The phone can say it arrived, and Home's number agrees with the list.
+        expect((await api(lila.token, first, `/notifications/${dispatch}/received`, { appState: 'opened' })).id).toBe(dispatch);
+        const home = await api(lila.token, first, '/me/home');
+        expect([home.unread.status, home.unread.notifications]).toEqual(['available', page.unreadCount]);
+        expect(JSON.stringify(home)).not.toMatch(new RegExp(`Dorvan|${t.family}`));
         await api(lila.token, first, `/notifications/${page.items[0].id}/read`, {});
+        expect((await api(lila.token, first, '/me/home')).unread.notifications).toBe(0);
 
         // The retry and the device ask the same and answer the same.
         await clear();
@@ -516,7 +522,7 @@ describe('NOTICE-112 background notices keep the walls', () => {
         // The family of the request is what the notice is filed under.
         several(true);
         await api(t.who.Pokowner.token, t.family, `/genealogy/family-codes/${issued.id}/revoke`, { removeWaiting: true });
-        const ended = await latest('FAMILY_CODE_JOIN_ENDED', issued.id);
+        const ended = await latest('FAMILY_CODE_JOIN_ENDED', waiting);
         await clear();
         expect(await send(ended)).toEqual(['second']);
         const result = await api(hari.token, first, '/notifications?limit=50');
