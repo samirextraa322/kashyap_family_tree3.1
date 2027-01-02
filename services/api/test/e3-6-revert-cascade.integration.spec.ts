@@ -29,6 +29,7 @@ import { NotificationDispatcherService } from '../src/modules/notifications/noti
 import { NotificationInboxService } from '../src/modules/notifications/notification-inbox.service';
 import { PUSH_NOTIFICATION_PROVIDER, PushNotificationProvider } from '../src/modules/notifications/push-provider.interface';
 import { sealPushToken } from '../src/modules/notifications/push-token.crypto';
+import { HealthController } from '../src/health/health.controller';
 import { assertDatabaseIsolation, createDisposableDatabase, DisposableDatabase } from './helpers/disposable-db';
 import { FakePushProvider } from './helpers/fake-push-provider';
 
@@ -838,6 +839,8 @@ describe('E3-6 Edge-archive cascade (I-11, AC-REV-2..5)', () => {
       const status = await auditDelivery.deliveryStatus();
       expect(status.event_audience_stale_seconds).toBeGreaterThanOrEqual(950);
 
+      // The number is refreshed every minute outside the probe (DRAIN-91); do that round now.
+      await (app.get(HealthController) as unknown as { refreshAudienceStaleness(): Promise<void> }).refreshAudienceStaleness();
       const readyRes = await request(app.getHttpServer()).get('/health/ready').expect(200);
       expect(readyRes.body.event_audience_stale_seconds).toBeGreaterThanOrEqual(950);
 

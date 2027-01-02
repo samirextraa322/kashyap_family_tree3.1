@@ -267,7 +267,7 @@ void main() {
       expect(_key('family-step-have-code'), findsOneWidget);
       expect(_key('family-step-not-listed'), findsOneWidget);
       expect(_key('newcomer-scan-qr'), findsOneWidget);
-      expect(_key('newcomer-start-family'), findsOneWidget);
+      expect(_key('newcomer-start-family'), findsNothing);
       await _close(tester);
     });
 

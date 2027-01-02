@@ -154,7 +154,8 @@ class _NewcomerHomeState extends State<NewcomerHome> {
                   if (every) ...[
                     const SizedBox(height: 16),
                     if (_qr) _scanRow(),
-                    if (_canStart) _startRow(),
+                    // Not "start a family": with a family of one's own the relative's
+                    // yes could no longer connect this account. Stop waiting first.
                   ],
                   ]))))));
 

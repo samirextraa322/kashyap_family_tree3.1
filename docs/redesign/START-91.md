@@ -24,7 +24,10 @@ The other half-approved pages (Home, Profile, banner) were read, and the app's a
 server's code was searched for the same words: nothing else says the person is already
 in the tree before an admin's yes.
 
-"Start my family" is now reachable (one step deeper) while an invitation is awaited.
+**Manager's decision:** "start my family" stays hidden while an invitation is awaited. The server would allow it,
+but an account holds one family for now, so the relative's later yes could no longer connect it. "Stop waiting" first, then start.
+
+Before that decision: "Start my family" is now reachable (one step deeper) while an invitation is awaited.
 It was hidden before on purpose, so the owner may want to confirm this.
 
 ## What was run
