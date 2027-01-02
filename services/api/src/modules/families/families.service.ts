@@ -161,7 +161,7 @@ export class FamiliesService {
   }
 
   async mine(accountId: string): Promise<MyFamiliesDto> {
-    return this.db.transaction(async (tx) => {
+    return this.db.reading(async (tx) => {
       const families = await this.summaries(tx, accountId, null, true);
       const { refused, hasAppRole } = await this.startStatus(tx, accountId);
       return {

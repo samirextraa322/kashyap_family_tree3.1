@@ -142,7 +142,7 @@ export class WaitingAdditionsService {
 
   /** The caller's own additions that are not in the tree yet. There is no way to ask for anybody else's. */
   async mine(userId: string): Promise<MyWaitingAdditionDto[]> {
-    return this.db.transaction(async (client) => {
+    return this.db.reading(async (client) => {
       const rows = (await client.query<ChangeRequestRecord>(
         `SELECT r.* FROM genealogy_change_requests r
           WHERE requester_user_id = $1${selectedContentFamilySql(requestFamilySql('r'))} AND ${notFormerCodeFamilySql('$1::uuid', requestFamilySql('r'))} AND request_type = ANY($2::text[]) AND status = ANY($3::text[])

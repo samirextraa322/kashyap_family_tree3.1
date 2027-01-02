@@ -16,7 +16,8 @@ describe('R13 feed boundaries and fixed database budget',()=>{
     const user=randomUUID(),person=randomUUID();
     const query=jest.fn(async(sql:string)=>sql.startsWith('SELECT EXISTS')?{rows:[{found:privateBranch}],rowCount:1}:{rows:[],rowCount:privateBranch?1:0});
     const service=Object.assign(Object.create(FamilyAddService.prototype),{
-      db:{transaction:(work:(client:{query:typeof query})=>Promise<unknown>)=>work({query})},
+      // TRIPS-99: the same statements, without BEGIN/COMMIT around them.
+      db:{reading:(work:(client:{query:typeof query})=>Promise<unknown>)=>work({query})},
       adultMember:async()=>({userId:user,personId:person}),
     }) as FamilyAddService;
     expect(await service.toConfirm(user)).toEqual([]);

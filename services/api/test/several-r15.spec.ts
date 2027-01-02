@@ -39,7 +39,8 @@ describe('R15 explicit capability and live local rights', () => {
     unregister=registerFamilySqlPolicy(()=>true);
     const assignments=[{role:'BRANCH_VERIFIER',branchId:A},{role:'COMMUNITY_MODERATOR',branchId:A},{role:'CULTURAL_HISTORIAN',branchId:A}];
     const query=jest.fn(async (sql:string) => ({rows:sql.startsWith('SELECT family_id FROM family_memberships') ? [{family_id:A}] : sql.includes('SELECT f.picture_asset_id') ? [{id:A,role:'ADMIN',person_id:A,assignments,created_at:'2026-01-01',code_sharing:'EVERYBODY'}] : []}));
-    const db={query,transaction:async (work:(tx:unknown)=>Promise<unknown>)=>work({query})} as unknown as DatabaseService;
+    // TRIPS-99: the list is read without BEGIN/COMMIT, through reading().
+    const db={query,reading:async (work:(tx:unknown)=>Promise<unknown>)=>work({query})} as unknown as DatabaseService;
     const service=new FamiliesService(db, {} as AuditOutboxRepository, {} as UserRepository);
     const result=await runFamilyRequest(()=>service.mine(A));
     expect(result.families[0]).toMatchObject({rights:{owner:false,admin:true,assignments}});

@@ -290,6 +290,16 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /** Several plain reads on one connection, without BEGIN and COMMIT. Under READ COMMITTED every statement
+   * sees what is committed when it starts, inside a transaction or not, so they add two trips and nothing else.
+   * Only for SELECTs that lock nothing: a write or a row lock belongs in transaction().
+   */
+  async reading<T>(callback: (client: PoolClient) => Promise<T>): Promise<T> {
+    const client = await this.getClient();
+    try { return await callback(client); }
+    finally { client.release(); }
+  }
+
   getIsMemoryDb(): boolean {
     return this.isMemoryDb;
   }

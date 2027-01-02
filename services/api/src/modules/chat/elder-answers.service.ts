@@ -349,7 +349,7 @@ export class ElderAnswersService {
    * message can reach. `eldest` is true when nobody living in the viewer's circle is older.
    */
   async elders(user: AuthenticatedUser): Promise<ElderChoices> {
-    return this.db.transaction(async (client) => {
+    return this.db.reading(async (client) => {
       const viewer = await this.viewerContext(user, client);
       const answeredQuestionIds = (await client.query<{ question_id: string }>(
         `SELECT q.question_id FROM chat_messages q
@@ -753,7 +753,7 @@ export class ElderAnswersService {
 
   /** At most one kept story card for Home, restricted strictly to what this viewer may see. */
   async forHome(user: AuthenticatedUser): Promise<{ answer: ElderAnswerDto | null }> {
-    return this.db.transaction(async (client) => {
+    return this.db.reading(async (client) => {
       const viewer = await this.viewerContext(user, client);
       const candidatePersonIds = [...(viewer.circles?.seen.keys() ?? [])];
       if (!candidatePersonIds.length) return { answer: null };
@@ -789,7 +789,7 @@ export class ElderAnswersService {
    * the elder must be of the viewer's own branch or confirmed gotra: another family's kuldevta is not ours.
    */
   async forTopics(user: AuthenticatedUser): Promise<{ items: (ElderAnswerDto & { topic: string })[] }> {
-    return this.db.transaction(async (client) => {
+    return this.db.reading(async (client) => {
       const viewer = await this.viewerContext(user, client);
       const candidatePersonIds = [...(viewer.circles?.seen.keys() ?? [])];
       if (!viewer.personId || !candidatePersonIds.length) return { items: [] };

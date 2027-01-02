@@ -723,7 +723,7 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
 
   /** Only what the viewer may confirm now, and only what they need to recognise it. */
   async toConfirm(userId: string) {
-    return this.db.transaction(async (client) => {
+    return this.db.reading(async (client) => {
       const viewer = await this.adultMember(client, userId);
       if (!viewer) return [];
       const rows = (await client.query<ChangeRequestRecord>(
