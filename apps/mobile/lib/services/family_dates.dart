@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
 import 'bs_calendar.dart';
+import 'event_days.dart';
 import 'calendar_time.dart';
 import 'friendly_error.dart';
 import 'friendly_time.dart';
@@ -57,6 +58,12 @@ class FamilyDateItem {
   final bool isPrivate;
   final List<FamilyDateProxyInvite> pendingProxyInvites;
   final Map<String, dynamic>? rawEvent;
+
+  /// DAYS-116: set for an event of several days.
+  EventSchedule? get schedule => EventSchedule.of(rawEvent);
+
+  /// The name of the reader's next program, when the event has a list.
+  String? programName(bool nepali) => schedule?.upcoming()?.name(nepali);
 
   /// The birthday person's photo, only when the server lets this member see it.
   final String? photoVersion;
@@ -333,7 +340,7 @@ List<FamilyDateItem> parseUpcomingEvents(
     final id = raw['id'];
     if (id is! String || id.isEmpty) continue;
     final startsAt = raw['startsAt'] is String ? raw['startsAt'] as String : null;
-    final solarDate = raw['solarDate'] is String ? raw['solarDate'] as String : null;
+    var solarDate = raw['solarDate'] is String ? raw['solarDate'] as String : null;
     DateTime? eventDay;
     String? validStartsAt;
     if (startsAt != null) {
@@ -344,20 +351,32 @@ List<FamilyDateItem> parseUpcomingEvents(
         validStartsAt = startsAt;
       }
     }
-    final allDay = raw['isAllDay'] == true;
+    var allDay = raw['isAllDay'] == true;
     if ((eventDay == null || allDay) && solarDate != null) {
       final bs = BsDay.parse(solarDate);
       if (bs != null && bs.ad != null) {
         eventDay = bs.ad!;
       }
     }
+    // Several days: one entry, standing at the reader's next program, and
+    // past only when all of theirs are.
+    final schedule = EventSchedule.of(raw);
+    EventDay? program;
+    if (schedule != null) {
+      program = schedule.upcoming(now);
+      eventDay = program?.date ?? schedule.last;
+      validStartsAt = program?.startsAt;
+      solarDate = program?.solarDate;
+      allDay = program?.time == null;
+    }
     if (eventDay == null) continue;
     final daysAway = eventDay.difference(today).inDays;
     if (past ? daysAway >= 0 : daysAway < 0 || daysAway > days) continue;
     final title = raw['title'] is String ? (raw['title'] as String).trim() : '';
-    final location =
-        raw['location'] is String ? (raw['location'] as String).trim() : '';
-    final rsvp = raw['myRsvp'] is String ? raw['myRsvp'] as String : null;
+    final place = schedule == null ? raw['location'] : program?.place;
+    final location = place is String ? place.trim() : '';
+    final rsvp = program?.myResponse ??
+        (raw['myRsvp'] is String ? raw['myRsvp'] as String : null);
     final pendingProxyInvites = <FamilyDateProxyInvite>[];
     final rawAnswerFor = raw['answerFor'];
     if (rawAnswerFor is List) {

@@ -1152,6 +1152,8 @@ class _HomeDashboardState extends State<HomeDashboard>
   /// An invitation this member has not answered, or answered here just now.
   bool _asksMe(FamilyDateItem item) =>
       !item.isBirthday &&
+      // Several days are answered one by one, on the event page.
+      item.schedule == null &&
       !item.isPrivate &&
       item.rawEvent?['createdByUserId'] != widget.api.chatAccountId &&
       (item.myRsvp == null ||
@@ -2231,6 +2233,7 @@ class _HomeDashboardState extends State<HomeDashboard>
           ? null
           : eventDateTile(context, item, color: context.colors.field),
       lines: [
+        if (item.programName(context.usesNepali) case final program?) program,
         item.formattedDate(context),
         if (item.yourTime(context) case final mine?) mine,
         if (venue != null) venue,

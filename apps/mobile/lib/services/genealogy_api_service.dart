@@ -2409,6 +2409,16 @@ class GenealogyApiService {
         boundAccountId: owner,
       );
 
+  /// A big family's picture; [path] comes from `JoinApi.picturePath`.
+  Future<Uint8List> downloadGroupPicture(String path, String owner) async {
+    final response =
+        await _send('GET', Uri.parse('$baseUrl$path'), boundAccountId: owner);
+    if (response.statusCode != 200) {
+      throw ApiRequestException(response.statusCode, 'Picture unavailable');
+    }
+    return response.bodyBytes;
+  }
+
   /// The picture of a published article. [version] only names the copy kept on
   /// the phone; the server always sends the published one.
   Future<http.Response> downloadArticlePicture(

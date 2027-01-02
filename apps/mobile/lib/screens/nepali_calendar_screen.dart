@@ -7,6 +7,8 @@ import '../services/family_dates.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../services/several_events.dart';
+import '../services/event_days.dart';
+import 'events/days/day_words.dart';
 import '../widgets/family_places_view.dart';
 import 'calendar_event_detail_screen.dart';
 import 'calendar_events_screen.dart';
@@ -72,6 +74,7 @@ typedef _AgendaEvent = ({
   bool cancelled,
   String? familyId,
   String? familyName,
+  Map<dynamic, dynamic>? schedule,
 });
 
 class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
@@ -82,6 +85,9 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
   var _failed = false;
   var _events = <_AgendaEvent>[];
   var _eventDays = <String>{};
+
+  /// DAYS-116: the events of several days that reach into this month.
+  var _spans = <String, _AgendaEvent>{};
   var _birthdaysByDay = <String, List<FamilyDateItem>>{};
   var _severalByDay = <String, List<SeveralEventItem>>{};
   String? _localFilterFamilyId;
@@ -167,6 +173,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
     _request++;
     _events = [];
     _eventDays = {};
+    _spans = {};
     _birthdaysByDay = {};
     _severalByDay = {};
     _severalUnsupported = false;
@@ -188,14 +195,20 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
   String _adIso(DateTime date) => date.toIso8601String().substring(0, 10);
 
   /// What was last seen of [month]: its marked days and the days opened in it.
-  Future<({Set<String> days, Map<String, dynamic> agendas, DateTime at})?>
-      _savedMonth(String month) async {
+  Future<
+      ({
+        Set<String> days,
+        Map<String, dynamic> agendas,
+        Map<String, _AgendaEvent> spans,
+        DateTime at
+      })?> _savedMonth(String month) async {
     final saved = await widget.api.lastSeen.get('calendar/$month');
     final value = saved?.value;
     if (saved == null || value is! Map) return null;
     return (
       days: {...(value['days'] as List).cast<String>()},
       agendas: Map<String, dynamic>.from(value['agendas'] as Map),
+      spans: _spansOf(value['spans'] is List ? value['spans'] as List : const []),
       at: saved.at
     );
   }
@@ -206,7 +219,53 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
         cancelled: row['lifecycleState'] == 'CANCELLED',
         familyId: row['familyId'] as String?,
         familyName: row['familyName'] as String?,
+        schedule: row['schedule'] is Map ? row['schedule'] as Map : null,
       );
+
+  /// One entry for each event of several days among [rows].
+  static Map<String, _AgendaEvent> _spansOf(Iterable<Object?> rows) => {
+        for (final row in rows.whereType<Map>())
+          if (EventSchedule.of(row) != null &&
+              row['id'] is String &&
+              row['title'] is String &&
+              row['lifecycleState'] != 'CANCELLED')
+            row['id'] as String: _eventOf(row)
+      };
+
+  /// The reader has a program of an event of several days on [day]; with
+  /// [and], the same event has one on that day too.
+  bool _spanned(DateTime day, {DateTime? and}) {
+    DateTime utc(DateTime d) => DateTime.utc(d.year, d.month, d.day);
+    return _spans.values.any((event) {
+      final schedule = EventSchedule.of({'schedule': event.schedule});
+      return schedule != null &&
+          schedule.covers(utc(day)) &&
+          (and == null || schedule.covers(utc(and)));
+    });
+  }
+
+  /// The chosen day's events, with those of several days that run through it.
+  List<_AgendaEvent> get _dayEvents {
+    final day = _day.ad!;
+    final date = DateTime.utc(day.year, day.month, day.day);
+    final shown = {for (final event in _events) event.id};
+    return [
+      for (final event in _events)
+        // The list of the month knows more than a kept day does; and an event
+        // of several days is listed on the reader's own days only.
+        if (EventSchedule.of({'schedule': _spans[event.id]?.schedule})?.dates
+                ?.contains(date) ==
+            false)
+          ...const <_AgendaEvent>[]
+        else
+          _spans[event.id] ?? event,
+      for (final event in _spans.values)
+        if (!shown.contains(event.id) &&
+            EventSchedule.of({'schedule': event.schedule})?.covers(date) ==
+                true)
+          event,
+    ];
+  }
 
   static List<_AgendaEvent>? _agendaOf(Object? rows) => rows is List
       ? [
@@ -241,6 +300,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
                 cancelled: item.isCancelled,
                 familyId: item.familyId,
                 familyName: item.familyName,
+                schedule: item.span,
               ),
         ];
       });
@@ -254,6 +314,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
         _staleAt = null;
         _events = [];
         _eventDays = {};
+        _spans = {};
         _birthdaysByDay = {};
         _severalByDay = {};
         _loadedMonth = null;
@@ -264,6 +325,15 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
       final byDay = <String, List<SeveralEventItem>>{};
       final days = <String>{};
       final birthdays = <String, List<FamilyDateItem>>{};
+      final spans = _spansOf([
+        for (final item in items)
+          if (item.span != null)
+            {
+              ...item.toJson(),
+              'title': item.title ?? '',
+              'schedule': item.span
+            }
+      ]);
       for (final item in items) {
         final bs = item.bsDay;
         if (bs == null || bs.year != day.year || bs.month != day.month) {
@@ -280,6 +350,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
       setState(() {
         _severalByDay = byDay;
         _eventDays = days;
+        _spans = spans;
         _birthdaysByDay = birthdays;
         _events = [
           for (final item in dayItems)
@@ -290,6 +361,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
                 cancelled: item.isCancelled,
                 familyId: item.familyId,
                 familyName: item.familyName,
+                schedule: item.span,
               ),
         ];
         _loadedMonth = first.iso;
@@ -348,6 +420,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
             _failed = true;
             _events = [];
             _eventDays = {};
+            _spans = {};
             _birthdaysByDay = {};
             _severalByDay = {};
           });
@@ -391,6 +464,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
         _events = [];
         if (loadMonth) {
           _eventDays = {};
+          _spans = {};
           _loadedMonth = null;
         }
       });
@@ -401,7 +475,10 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
     final agenda = _agendaOf(saved?.agendas[day.iso]);
     if (saved != null && !quiet) {
       setState(() {
-        if (loadMonth) _eventDays = saved.days;
+        if (loadMonth) {
+          _eventDays = saved.days;
+          _spans = saved.spans;
+        }
         if (agenda != null) {
           _events = agenda;
           _loading = false;
@@ -452,6 +529,10 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
           }
         }
       }
+      final spans = _spansOf([
+        for (final result in results)
+          if (result['items'] case final List rows) ...rows
+      ]);
       final birthdays = <String, List<FamilyDateItem>>{};
       if (birthdayResult != null && birthdayResult.enabled) {
         for (final item in birthdayResult.items) {
@@ -464,6 +545,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
         _events = events.values.toList();
         if (loadMonth) {
           _eventDays = markers;
+          _spans = spans;
           if (loadBirthdays) {
             _birthdaysByDay = birthdays;
           } else {
@@ -477,6 +559,15 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
       final latestDays = _eventDays;
       await widget.api.lastSeen.put('calendar/${first.iso}', {
         'days': latestDays.toList(),
+        if (_spans.isNotEmpty)
+          'spans': [
+            for (final event in _spans.values)
+              {
+                'id': event.id,
+                'title': event.title,
+                'schedule': event.schedule
+              }
+          ],
         'agendas': {
           ...?saved?.agendas,
           day.iso: [
@@ -506,7 +597,10 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
           _staleAt = kept.at;
         } else {
           _events = [];
-          if (kept == null) _eventDays = {};
+          if (kept == null) {
+            _eventDays = {};
+            _spans = {};
+          }
           _failed = true;
         }
       });
@@ -630,6 +724,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
 
   Widget _agenda(BuildContext context) {
     final theme = Theme.of(context);
+    final dayEvents = _dayEvents;
     final dayBirthdays = _birthdaysByDay[_day.iso] ?? const <FamilyDateItem>[];
     final remembranceIds = {
       for (final item in _severalByDay[_day.iso] ?? const <SeveralEventItem>[])
@@ -660,7 +755,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
                 child: Text(context.launchText(
                     ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry')),
               )),
-            ] else if (_events.isEmpty && dayBirthdays.isEmpty)
+            ] else if (dayEvents.isEmpty && dayBirthdays.isEmpty)
               Text(context.launchText(
                   ne: 'यस दिन कुनै पारिवारिक कार्यक्रम छैन।',
                   en: 'No family events for this day.'))
@@ -721,7 +816,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
                       familyId: birthday.familyId,
                     )),
                   )),
-                for (final event in _events)
+                for (final event in dayEvents)
                   _clear(ListTile(
                     contentPadding:
                         const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -738,7 +833,9 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
                                 color: context.colors.muted,
                                 decoration: TextDecoration.lineThrough)
                             : null),
-                    subtitle: event.cancelled || (_useSeveral && event.familyId != null)
+                    subtitle: event.cancelled ||
+                            event.schedule != null ||
+                            (_useSeveral && event.familyId != null)
                         ? Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -756,6 +853,14 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
                                     ),
                                   ),
                                 ),
+                              if (EventSchedule.of({'schedule': event.schedule})
+                                  case final schedule?) ...[
+                                Text(daySpan(context, schedule),
+                                    style: theme.textTheme.bodySmall),
+                                if (nextProgramLine(context, schedule)
+                                    case final next?)
+                                  Text(next, style: theme.textTheme.bodySmall),
+                              ],
                               if (event.cancelled)
                                 Text(
                                     context.launchText(
@@ -854,7 +959,9 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
     final isToday = day.iso == today?.iso;
     final hasEvents = _eventDays.contains(day.iso);
     final hasBirthdays = _birthdaysByDay[day.iso]?.isNotEmpty == true;
-    return _clear(CalendarDay(
+    final date = day.ad!;
+    final spanned = _spanned(date);
+    final cell = CalendarDay(
       key: ValueKey('bs-calendar-day-${day.iso}'),
       number: context.bsNumber(number),
       // Always in English digits, so the two dates are never mixed up.
@@ -867,13 +974,32 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
         context.bsDate(day),
         MaterialLocalizations.of(context).formatFullDate(day.ad!),
         if (isToday) context.launchText(ne: 'आज', en: 'Today'),
-        if (hasEvents)
+        if (hasEvents || spanned)
           context.launchText(ne: 'कार्यक्रम छन्', en: 'Has family events'),
         if (hasBirthdays)
           context.launchText(ne: 'जन्मदिन छन्', en: 'Has birthdays'),
       ].join(', '),
       onTap: () => _select(day),
-    ));
+    );
+    if (!spanned) return _clear(cell);
+    // One thin line over the days of an event of several.
+    return _clear(LayoutBuilder(
+        builder: (context, box) => Stack(children: [
+              cell,
+              Positioned(
+                  key: ValueKey('day-span-${day.iso}'),
+                  top: 0,
+                  height: 2,
+                  left: _spanned(date,
+                          and: date.subtract(const Duration(days: 1)))
+                      ? 0
+                      : box.maxWidth * .25,
+                  right: _spanned(date, and: date.add(const Duration(days: 1)))
+                      ? 0
+                      : box.maxWidth * .25,
+                  child: const IgnorePointer(
+                      child: ColoredBox(color: AppTheme.gold))),
+            ])));
   }
 
   static Widget _clear(Widget child) =>

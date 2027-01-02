@@ -136,13 +136,15 @@ class _NeedsReplyRow extends StatelessWidget {
       final venue = event.venue;
       final dateText = event.formattedDate(context, besideTile: true);
       subtitle = [
+        if (event.programName(context.usesNepali) case final program?) program,
         venue != null ? '$dateText · $venue' : dateText,
         if (event.yourTime(context) case final mine?) mine,
       ].join('\n');
       actionLabel = copy(ne: 'जवाफ दिनुहोस्', en: 'Reply');
       // The member's own answer is given right here. Answering for someone
       // else still opens the event page.
-      if (isEvent) {
+      // With several days the answers are given on the event page.
+      if (isEvent && event.schedule == null) {
         return _EventReplyCard(
             api: api,
             event: event,

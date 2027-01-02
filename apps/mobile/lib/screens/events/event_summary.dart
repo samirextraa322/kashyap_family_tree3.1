@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../localization/launch_copy.dart';
+import '../../services/event_days.dart';
 import '../../services/event_names.dart';
 import '../../services/friendly_time.dart';
 import '../calendar_event_card.dart';
@@ -26,13 +27,19 @@ class EventSummary extends StatelessWidget {
     final copy = context.launchText;
     final theme = Theme.of(context);
     final cancelled = event['lifecycleState'] == 'CANCELLED';
+    final schedule = EventSchedule.of(event);
     final countdown = cancelled
         ? null
-        : eventCountdown(event['startsAt'], nepali: context.usesNepali);
-    final location = event['location'];
+        : eventCountdown(
+            schedule == null ? event['startsAt'] : schedule.upcoming()?.startsAt,
+            nepali: context.usesNepali);
+    // With days, each has its own place.
+    final location = schedule == null ? event['location'] : null;
     final description = event['description'];
-    final deviceTime = yourTimeLine(event['startsAt'],
-        nepali: context.usesNepali, allDay: event['isAllDay'] == true);
+    final deviceTime = schedule != null
+        ? null
+        : yourTimeLine(event['startsAt'],
+            nepali: context.usesNepali, allDay: event['isAllDay'] == true);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (cancelled) ...[
         Container(
@@ -98,7 +105,7 @@ class EventSummary extends StatelessWidget {
                 title: '${copy(ne: 'स्थान', en: 'Venue')}: $location',
                 subtitle: copy(ne: 'नक्सामा हेर्नुहोस्', en: 'See on a map'))),
       ],
-      if (!cancelled)
+      if (!cancelled && schedule == null)
         for (final changed in eventChangeLines(context, event)) ...[
           const SizedBox(height: 8),
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [

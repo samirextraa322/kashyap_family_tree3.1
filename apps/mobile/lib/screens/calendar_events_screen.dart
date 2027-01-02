@@ -15,6 +15,10 @@ import 'calendar_event_form_widgets.dart';
 import 'calendar_audience_picker.dart';
 import 'calendar_session_guard.dart';
 import 'event_guests_row.dart';
+import '../services/event_days.dart';
+import '../services/review_features.dart';
+import 'events/days/day_editor.dart';
+import 'events/days/day_words.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -393,6 +397,15 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
     var busy = false;
     var submitted = false;
     var moreOpen = false;
+    // DAYS-116: asked only while the form is open; nothing waits for it.
+    final capabilities = widget.apiService.capabilities();
+    var manyDays = false;
+    final drafts = <DayDraft>[];
+    var dayErrors = <DayDraft, String>{};
+    final daysField = GlobalKey();
+    String? daysError;
+    EventDaysApi? daysApi;
+    ({String? familyId, List<DayDraft> drafts})? keepWay;
     String? error;
     String? titleError, descriptionError, locationError, dateError, audienceError;
     Map<String, dynamic>? audience;
@@ -416,6 +429,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
       description.clear();
       location.clear();
       selected = null;
+      drafts.clear();
       audience = null;
       privateEvent = false;
       community = false;
@@ -457,9 +471,147 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                     community = false;
                     privateEvent = false;
                     audienceError = null;
+                    final invited = {
+                      for (final guest in _dayGuests(context, picked)) guest.id
+                    };
+                    for (final day in drafts) {
+                      day.guests = day.guests?.intersection(invited);
+                    }
                   });
                 }
               }
+              final audienceSection = <Widget>[
+                          Text(
+                              key: audienceField,
+                              copy(
+                                  ne: 'कसले देख्न सक्छ?',
+                                  en: 'Who can see it'),
+                              style: Theme.of(context).textTheme.titleMedium),
+                          CalendarAudienceOption(
+                              key:
+                                  const ValueKey('calendar-audience-invited'),
+                              title: copy(
+                                  ne: 'परिवार वा छानिएका मानिस',
+                                  en: 'Family or chosen people'),
+                              subtitle: copy(
+                                  ne: 'नातेदार वा तपाईंले छानेका मानिस',
+                                  en: 'Relatives, or people you choose'),
+                              selected: !community && !privateEvent,
+                              onTap: busy || submitted ? null : choosePeople),
+                          if (!community && !privateEvent)
+                            Padding(
+                              padding: const EdgeInsetsDirectional.only(
+                                  start: 40, bottom: 8),
+                              child: Column(
+                                  key: const ValueKey('calendar-chosen'),
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    if (audience != null) ...[
+                                      Text(_guestNames(dialogContext, audience!),
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .titleSmall),
+                                      Text(_guestCount(dialogContext, audience!),
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodySmall),
+                                    ],
+                                    OutlinedButton.icon(
+                                        key: const ValueKey(
+                                            'calendar-choose-people'),
+                                        onPressed: busy || submitted
+                                            ? null
+                                            : choosePeople,
+                                        icon: const AppIcon(AppGlyph.addPerson),
+                                        label: Text(audience == null
+                                            ? copy(
+                                                ne: 'मानिस छान्नुहोस्',
+                                                en: 'Choose people')
+                                            : copy(
+                                                ne: 'फेर्नुहोस्',
+                                                en: 'Change'))),
+                                    if (audienceError != null)
+                                      Text(audienceError!,
+                                          style: TextStyle(
+                                              color: Theme.of(context)
+                                                  .colorScheme
+                                                  .error)),
+                                  ]),
+                            ),
+                          CalendarAudienceOption(
+                              key: const ValueKey(
+                                  'calendar-audience-community'),
+                              title: copy(
+                                  ne: 'मेरो परिवारका सबै जना',
+                                  en: 'Everyone in my family'),
+                              subtitle: copy(
+                                  ne: 'सबैले देख्छन्, तर कसैलाई खबर जाँदैन। खबर पठाउन मानिस छान्नुहोस्।',
+                                  en: 'Everyone can see it, but nobody gets a message. To send invitations, choose people.'),
+                              selected: community,
+                              onTap: busy || submitted
+                                  ? null
+                                  : () {
+                                      if (dialogContext.mounted &&
+                                          checkCalendarSession() &&
+                                          !busy &&
+                                          !submitted) {
+                                        update(() {
+                                          community = true;
+                                          privateEvent = false;
+                                          audience = null;
+                                          audienceError = null;
+                                          for (final day in drafts) {
+                                            day.guests = null;
+                                          }
+                                        });
+                                      }
+                                    }),
+                          CalendarAudienceOption(
+                              key: const ValueKey('calendar-private-event'),
+                              title: copy(
+                                  ne: 'निजी · तपाईं मात्र',
+                                  en: 'Private · only you'),
+                              subtitle: copy(
+                                  ne: 'अरू कसैले देख्दैनन्',
+                                  en: 'Nobody else can see it'),
+                              selected: privateEvent,
+                              onTap: busy || submitted
+                                  ? null
+                                  : () {
+                                      if (dialogContext.mounted &&
+                                          checkCalendarSession() &&
+                                          !busy &&
+                                          !submitted) {
+                                        update(() {
+                                          community = false;
+                                          privateEvent = true;
+                                          audience = null;
+                                          audienceError = null;
+                                          for (final day in drafts) {
+                                            day.guests = null;
+                                          }
+                                        });
+                                      }
+                                    }),
+                          if (audience != null)
+                            TextButton(
+                                onPressed: busy || submitted
+                                    ? null
+                                    : () {
+                                        if (dialogContext.mounted &&
+                                            checkCalendarSession() &&
+                                            !busy &&
+                                            !submitted) {
+                                          update(() {
+                                            audience = null;
+                                            audienceError = null;
+                                          });
+                                        }
+                                      },
+                                child: Text(copy(
+                                    ne: 'यो सूची हटाउनुहोस्',
+                                    en: 'Remove this list'))),
+              ];
               return _askBeforeLosing(
                   dialogContext,
                   busy: busy,
@@ -470,6 +622,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                           description.text.trim().isNotEmpty ||
                           location.text.trim().isNotEmpty ||
                           selected != null ||
+                          drafts.any((day) => !day.isEmpty) ||
                           audience != null),
                   child: Scaffold(
                   key: const ValueKey('calendar-create-form'),
@@ -599,6 +752,46 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                       errorText: titleError,
                                       errorMaxLines: 3,
                                       border: const OutlineInputBorder()))),
+                          FutureBuilder<Capabilities>(
+                              future: capabilities,
+                              builder: (context, found) {
+                                if (found.data?.eventDays != true) {
+                                  return const SizedBox.shrink();
+                                }
+                                return Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      const SizedBox(height: 8),
+                                      for (final (value, key, ne, en) in const [
+                                        (false, 'calendar-one-day', 'एक दिन', 'One day'),
+                                        (true, 'calendar-many-days', 'धेरै दिन', 'Several days'),
+                                      ])
+                                        Semantics(
+                                          inMutuallyExclusiveGroup: true,
+                                          checked: manyDays == value,
+                                          child: ListTile(
+                                            key: ValueKey(key),
+                                            contentPadding: EdgeInsets.zero,
+                                            enabled: !busy && !submitted,
+                                            onTap: () => update(() {
+                                              manyDays = value;
+                                              dateError = null;
+                                              daysError = null;
+                                            }),
+                                            leading: AppIcon(
+                                                manyDays == value
+                                                    ? AppGlyph.ringChosen
+                                                    : AppGlyph.ring,
+                                                color: manyDays == value
+                                                    ? context.colors.accent
+                                                    : null),
+                                            title: Text(copy(ne: ne, en: en)),
+                                          ),
+                                        ),
+                                    ]);
+                              }),
+                          if (!manyDays) ...[
                           const SizedBox(height: 16),
                           KeyedSubtree(
                               key: dateField,
@@ -694,130 +887,62 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                       errorMaxLines: 3,
                                       border: const OutlineInputBorder()))),
                           const SizedBox(height: 16),
-                          Text(
-                              key: audienceField,
-                              copy(
-                                  ne: 'कसले देख्न सक्छ?',
-                                  en: 'Who can see it'),
-                              style: Theme.of(context).textTheme.titleMedium),
-                          CalendarAudienceOption(
-                              key:
-                                  const ValueKey('calendar-audience-invited'),
-                              title: copy(
-                                  ne: 'परिवार वा छानिएका मानिस',
-                                  en: 'Family or chosen people'),
-                              subtitle: copy(
-                                  ne: 'नातेदार वा तपाईंले छानेका मानिस',
-                                  en: 'Relatives, or people you choose'),
-                              selected: !community && !privateEvent,
-                              onTap: busy || submitted ? null : choosePeople),
-                          if (!community && !privateEvent)
-                            Padding(
-                              padding: const EdgeInsetsDirectional.only(
-                                  start: 40, bottom: 8),
-                              child: Column(
-                                  key: const ValueKey('calendar-chosen'),
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    if (audience != null) ...[
-                                      Text(_guestNames(dialogContext, audience!),
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .titleSmall),
-                                      Text(_guestCount(dialogContext, audience!),
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .bodySmall),
-                                    ],
-                                    OutlinedButton.icon(
-                                        key: const ValueKey(
-                                            'calendar-choose-people'),
-                                        onPressed: busy || submitted
-                                            ? null
-                                            : choosePeople,
-                                        icon: const AppIcon(AppGlyph.addPerson),
-                                        label: Text(audience == null
-                                            ? copy(
-                                                ne: 'मानिस छान्नुहोस्',
-                                                en: 'Choose people')
-                                            : copy(
-                                                ne: 'फेर्नुहोस्',
-                                                en: 'Change'))),
-                                    if (audienceError != null)
-                                      Text(audienceError!,
-                                          style: TextStyle(
-                                              color: Theme.of(context)
-                                                  .colorScheme
-                                                  .error)),
-                                  ]),
-                            ),
-                          CalendarAudienceOption(
-                              key: const ValueKey(
-                                  'calendar-audience-community'),
-                              title: copy(
-                                  ne: 'मेरो परिवारका सबै जना',
-                                  en: 'Everyone in my family'),
-                              subtitle: copy(
-                                  ne: 'सबैले देख्छन्, तर कसैलाई खबर जाँदैन। खबर पठाउन मानिस छान्नुहोस्।',
-                                  en: 'Everyone can see it, but nobody gets a message. To send invitations, choose people.'),
-                              selected: community,
-                              onTap: busy || submitted
-                                  ? null
-                                  : () {
-                                      if (dialogContext.mounted &&
-                                          checkCalendarSession() &&
-                                          !busy &&
-                                          !submitted) {
-                                        update(() {
-                                          community = true;
-                                          privateEvent = false;
-                                          audience = null;
-                                          audienceError = null;
-                                        });
-                                      }
-                                    }),
-                          CalendarAudienceOption(
-                              key: const ValueKey('calendar-private-event'),
-                              title: copy(
-                                  ne: 'निजी · तपाईं मात्र',
-                                  en: 'Private · only you'),
-                              subtitle: copy(
-                                  ne: 'अरू कसैले देख्दैनन्',
-                                  en: 'Nobody else can see it'),
-                              selected: privateEvent,
-                              onTap: busy || submitted
-                                  ? null
-                                  : () {
-                                      if (dialogContext.mounted &&
-                                          checkCalendarSession() &&
-                                          !busy &&
-                                          !submitted) {
-                                        update(() {
-                                          community = false;
-                                          privateEvent = true;
-                                          audience = null;
-                                          audienceError = null;
-                                        });
-                                      }
-                                    }),
-                          if (audience != null)
-                            TextButton(
-                                onPressed: busy || submitted
-                                    ? null
-                                    : () {
-                                        if (dialogContext.mounted &&
-                                            checkCalendarSession() &&
-                                            !busy &&
-                                            !submitted) {
-                                          update(() {
-                                            audience = null;
-                                            audienceError = null;
-                                          });
-                                        }
-                                      },
-                                child: Text(copy(
-                                    ne: 'यो सूची हटाउनुहोस्',
-                                    en: 'Remove this list'))),
+                          ],
+                          if (!manyDays) ...audienceSection,
+                          if (manyDays) ...[
+                            const SizedBox(height: 8),
+                            ...audienceSection,
+                            const SizedBox(height: 16),
+                            KeyedSubtree(
+                                key: daysField,
+                                child: drafts.isEmpty
+                                    ? EventTemplatePicker(
+                                        key: ValueKey(
+                                            'day-templates-$targetFamilyId'),
+                                        days: daysApi = EventDaysApi(
+                                            widget.apiService, targetOp),
+                                        familyId: targetFamilyId,
+                                        enabled: !busy && !submitted,
+                                        onPick: (picked) => update(() {
+                                              drafts.addAll(picked);
+                                              daysError = null;
+                                            }))
+                                    : DayListEditor(
+                                        drafts: drafts,
+                                        guests: community || privateEvent
+                                            ? const []
+                                            : _dayGuests(context, audience),
+                                        enabled: !busy && !submitted,
+                                        errors: dayErrors,
+                                        onChanged: () => update(() {}))),
+                            if (drafts.isNotEmpty && !submitted)
+                              TextButton(
+                                  key: const ValueKey('day-start-again'),
+                                  onPressed: busy
+                                      ? null
+                                      : () async {
+                                          if (drafts.any((d) => !d.isEmpty) &&
+                                              !await _startAgain(
+                                                  dialogContext)) {
+                                            return;
+                                          }
+                                          if (dialogContext.mounted &&
+                                              checkCalendarSession()) {
+                                            update(() {
+                                              drafts.clear();
+                                              dayErrors = {};
+                                            });
+                                          }
+                                        },
+                                  child: Text(copy(
+                                      ne: 'अर्को सुझावबाट सुरु गर्ने',
+                                      en: 'Start again from a suggestion'))),
+                            if (daysError != null)
+                              Text(daysError!,
+                                  style: TextStyle(
+                                      color:
+                                          Theme.of(context).colorScheme.error)),
+                          ],
                           const SizedBox(height: 8),
                           Align(
                               alignment: AlignmentDirectional.centerStart,
@@ -883,6 +1008,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                       border: const OutlineInputBorder()))),
                           const SizedBox(height: 16),
                           const SizedBox(height: 8),
+                          if (!manyDays)
                           CheckboxListTile(
                               contentPadding: EdgeInsets.zero,
                               title: Text(labels['reminder']!),
@@ -980,8 +1106,17 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                             : trimmedTitle.length > 255
                                                 ? labels['titleLimit']
                                                 : null;
-                                        dateError = selected == null
-                                            ? labels['required']
+                                        dateError =
+                                            !manyDays && selected == null
+                                                ? labels['required']
+                                                : null;
+                                        dayErrors = manyDays
+                                            ? dayProblems(context, drafts)
+                                            : {};
+                                        daysError = manyDays && drafts.isEmpty
+                                            ? copy(
+                                                ne: 'कार्यक्रमको सूची बनाउनुहोस्।',
+                                                en: 'Make the list of programs.')
                                             : null;
                                         audienceError = expired
                                             ? labels['audienceExpired']
@@ -997,10 +1132,11 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                                     10000
                                                 ? labels['descriptionLimit']
                                                 : null;
-                                        locationError =
-                                            location.text.trim().length > 255
-                                                ? labels['locationLimit']
-                                                : null;
+                                        locationError = !manyDays &&
+                                                location.text.trim().length >
+                                                    255
+                                            ? labels['locationLimit']
+                                            : null;
                                       });
                                       if (descriptionError != null) {
                                         update(() => moreOpen = true);
@@ -1015,11 +1151,15 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                                       ? descriptionField
                                                       : locationError != null
                                                           ? locationField
-                                                          : null;
+                                                          : daysError != null
+                                                              ? daysField
+                                                              : null;
                                       if (invalid != null) {
                                         reveal(invalid);
                                         return;
                                       }
+                                      // The list shows the card itself.
+                                      if (dayErrors.isNotEmpty) return;
                                       update(() {
                                         busy = true;
                                         submitted = true;
@@ -1032,7 +1172,8 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                           'title': title.text.trim(),
                                           'description':
                                               description.text.trim(),
-                                          'location': location.text.trim(),
+                                          if (!manyDays)
+                                            'location': location.text.trim(),
                                           'eventType': eventType,
                                           'audienceScope': privateEvent
                                               ? 'PRIVATE'
@@ -1045,11 +1186,18 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                           if (audience != null)
                                             'audiencePreviewId':
                                                 audience!['audiencePreviewId'],
-                                          'startsAt':
-                                              nepalWallTimeToUtc(selected!)
-                                                  .toIso8601String(),
-                                          'reminderOffsets':
-                                              reminder ? [60] : <int>[],
+                                          if (manyDays)
+                                            'days': [
+                                              for (final day in drafts)
+                                                day.toInput()
+                                            ]
+                                          else ...{
+                                            'startsAt':
+                                                nepalWallTimeToUtc(selected!)
+                                                    .toIso8601String(),
+                                            'reminderOffsets':
+                                                reminder ? [60] : <int>[],
+                                          },
                                           if (!privateEvent)
                                             if (askPartySize) 'askPartySize': true,
                                         };
@@ -1085,18 +1233,31 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                         _createdId = created is Map
                                             ? created['id']?.toString()
                                             : null;
+                                        if (manyDays) {
+                                          keepWay = (
+                                            familyId: chosenTarget,
+                                            drafts: [
+                                              for (final d in drafts) d.copy()
+                                            ]
+                                          );
+                                        }
                                         _justSaved = privateEvent
                                             ? null
                                             : {
                                                 'title': title.text.trim(),
                                                 'invitedCount':
                                                     audience?['recipientCount'],
-                                                'location':
-                                                    location.text.trim(),
-                                                'startsAt':
-                                                    nepalWallTimeToUtc(
-                                                            selected!)
-                                                        .toIso8601String(),
+                                                if (manyDays)
+                                                  'schedule':
+                                                      _draftSchedule(drafts)
+                                                else ...{
+                                                  'location':
+                                                      location.text.trim(),
+                                                  'startsAt':
+                                                      nepalWallTimeToUtc(
+                                                              selected!)
+                                                          .toIso8601String(),
+                                                },
                                               };
                                         if (dialogContext.mounted) {
                                           Navigator.pop(dialogContext);
@@ -1109,7 +1270,14 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                             checkCalendarSession()) {
                                           final offline = isConnectionProblem(failure)
                                               ? offlineMessage(nepali: context.usesNepali)
-                                              : null;
+                                              : failure is ApiRequestException &&
+                                                      (failure.errorCode
+                                                              ?.startsWith(
+                                                                  'EVENT_DAY') ??
+                                                          false)
+                                                  ? friendlyError(failure,
+                                                      nepali: context.usesNepali)
+                                                  : null;
                                           update(() {
                                             busy = false;
                                             error = offline ?? labels['createFailed'];
@@ -1148,6 +1316,12 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
       await route.completed;
       final saved = _justSaved;
       _justSaved = null;
+      final way = keepWay;
+      if (way != null && mounted && checkCalendarSession()) {
+        await offerToKeepTemplate(
+            context, daysApi ?? EventDaysApi(widget.apiService, targetOp),
+            way.familyId, way.drafts);
+      }
       if (saved != null && mounted && checkCalendarSession()) {
         await showEventCardPreview(context, event: saved, justSaved: true);
       }
@@ -1163,13 +1337,59 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
     }
   }
 
+  /// The invited people who may be chosen for a single day.
+  List<DayGuest> _dayGuests(
+          BuildContext context, Map<String, dynamic>? audience) =>
+      [
+        for (final guest in (audience?['recipients'] as List? ?? const []))
+          if (guest is Map && guest['personId'] is String)
+            DayGuest(
+                guest['personId'] as String,
+                personNameIn(guest, context.usesNepali, guest['name']) ?? ''),
+      ];
+
+  /// The first and last day of what was just saved, for the card to share.
+  static Map<String, dynamic>? _draftSchedule(List<DayDraft> drafts) {
+    final days = [for (final d in drafts) if (d.day != null) d.day!]..sort();
+    if (days.isEmpty) return null;
+    String iso(DateTime day) => day.toIso8601String().substring(0, 10);
+    return {
+      'dayCount': drafts.length,
+      'first': {'date': iso(days.first)},
+      'last': {'date': iso(days.last)},
+    };
+  }
+
+  Future<bool> _startAgain(BuildContext context) async =>
+      await showDialog<bool>(
+          context: context,
+          builder: (dialog) {
+            final copy = dialog.launchText;
+            return AppDialog(
+              scrollable: true,
+              title: Text(copy(
+                  ne: 'यो सूची हटाएर फेरि सुरु गर्ने?',
+                  en: 'Remove this list and start again?')),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(dialog, false),
+                    child: Text(copy(ne: 'राख्नुहोस्', en: 'Keep it'))),
+                FilledButton(
+                    onPressed: () => Navigator.pop(dialog, true),
+                    child: Text(copy(ne: 'फेरि सुरु', en: 'Start again'))),
+              ],
+            );
+          }) ==
+      true;
+
   Future<void> _manage(Map event, {bool cancel = false}) async {
     if (!checkCalendarSession() || _activeDialog != null || _blockedEdits.contains(event['id'])) return;
     final title = TextEditingController(text: cancel ? '' : event['title'] as String? ?? '');
     final ordinary = !cancel && ['GENERAL_EVENT', 'COMMUNITY_MEETING'].contains(event['eventType']);
     final description = TextEditingController(text: ordinary ? event['description'] as String? ?? '' : '');
     final location = TextEditingController(text: ordinary ? event['location'] as String? ?? '' : '');
-    final canReschedule = ordinary && event['startsAt'] != null && event['recurrenceRuleId'] == null;
+    final hasDays = EventSchedule.of(event) != null;
+    final canReschedule = ordinary && !hasDays && event['startsAt'] != null && event['recurrenceRuleId'] == null;
     final start = TextEditingController(text: canReschedule ? nepalWallClock(DateTime.parse(event['startsAt'] as String)).toIso8601String().substring(0,16).replaceFirst('T', ' ') : '');
     var timeChanged = false;
     var askPartySize = event['askPartySize'] == true;
@@ -1259,6 +1479,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
           ],
           if(ordinary) ...[
             const SizedBox(height: 12),
+            if (!hasDays)
             KeyedSubtree(key: locationField, child: TextField(key: const ValueKey('calendar-location'), controller: location, enabled: !busy,
               decoration: InputDecoration(labelText: labels['location'], errorText: locationError, errorMaxLines: 3, border: const OutlineInputBorder()))),
             const SizedBox(height: 8),
@@ -1332,7 +1553,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
               Future<dynamic> save() => widget.apiService.requestJson('/calendar/events/${event['id']}${cancel ? '/cancel' : ''}', method: cancel ? 'POST' : 'PATCH',
                 data: {'version': event['version'],
                   if (!cancel || title.text.trim().isNotEmpty) (cancel ? 'reason' : 'title'): title.text.trim(),
-                  if(ordinary) 'description': description.text.trim(), if(ordinary) 'location': location.text.trim(),
+                  if(ordinary) 'description': description.text.trim(), if(ordinary && !hasDays) 'location': location.text.trim(),
                   if(ordinary && event['audienceScope'] != 'PRIVATE' && askPartySize != (event['askPartySize'] == true)) 'askPartySize': askPartySize,
                   if(updatedStart != null) 'startsAt': updatedStart});
               final family = widget._family;
@@ -1879,6 +2100,8 @@ class _CalendarBrowseScreenState extends State<CalendarBrowseScreen>
                   color: Theme.of(context).colorScheme.error,
                   fontWeight: FontWeight.w700)),
         Text(_eventDate(event)),
+        if (EventSchedule.of(event) case final schedule?)
+          if (nextProgramLine(context, schedule) case final next?) Text(next),
       ]),
       trailing: const AppIcon(AppGlyph.next),
       onTap: () {
@@ -1913,6 +2136,9 @@ class _CalendarBrowseScreenState extends State<CalendarBrowseScreen>
   }
 
   String _eventDate(Map<String, dynamic> event) {
+    if (EventSchedule.of(event) != null) {
+      return calendarEventDateLine(context, event);
+    }
     final solar = event['solarDate'] as String?;
     final start = event['startsAt'] as String?;
     final bs = solar == null ? null : BsDay.parse(solar);

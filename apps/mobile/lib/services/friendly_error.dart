@@ -8,6 +8,30 @@ import 'genealogy_api_service.dart';
 /// Plain-language English and Nepali messages for known server error codes.
 /// Never include raw error codes or English text in Nepali strings.
 const Map<String, ({String ne, String en})> _errorCodeMessages = {
+  'EVENT_DAYS_INVALID': (
+    ne: 'कार्यक्रमको सूचीमा केही मिलेन। नाम र मिति हेर्नुहोस्।',
+    en: 'Something in the list of programs is not right. Check the names and dates.',
+  ),
+  'EVENT_DAY_GUEST_NOT_INVITED': (
+    ne: 'छानिएका एक जना यो कार्यक्रममा बोलाइएका छैनन्।',
+    en: 'Someone you chose is not invited to this event.',
+  ),
+  'EVENT_DAY_NOT_FOUND': (
+    ne: 'यो कार्यक्रम अब सूचीमा छैन।',
+    en: 'This program is not on the list any more.',
+  ),
+  'EVENT_DAYS_CHANGED': (
+    ne: 'अरू कसैले सूची बदल्नुभयो। नयाँ सूची हेर्नुहोस्।',
+    en: 'Somebody else changed the list. Look at the new one.',
+  ),
+  'EVENT_TEMPLATE_LIMIT': (
+    ne: 'परिवारका धेरै तरिका राखिसकिए। पुरानो एउटा हटाउनुहोस्।',
+    en: 'Your family has kept as many as it can. Remove an old one first.',
+  ),
+  'EVENT_TEMPLATE_NOT_FOUND': (
+    ne: 'यो तरिका अब छैन।',
+    en: 'This one is not there any more.',
+  ),
   'FAMILY_CODE_ADMINS_ONLY': (ne: 'परिवारका व्यवस्थापकले मात्र कोड बाँड्न सक्नुहुन्छ।', en: 'Only family admins can share the code.'),
   'MINOR_BIRTH_DATE_LOCKED': (
     ne: 'तपाईंको मितिअनुसार तपाईं १८ वर्ष नपुगेको हुनुहुन्छ, त्यसैले यो तपाईं आफैँ बदल्न सक्नुहुन्न। मिति गलत भए आफ्नो शाखाको एडमिनलाई सच्याउन भन्नुहोस्।',

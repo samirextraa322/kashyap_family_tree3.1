@@ -73,6 +73,8 @@ class FamilyDateTile extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(item.displayTitle(context), style: theme.textTheme.titleMedium),
+        if (item.programName(context.usesNepali) case final program?)
+          Text(program, style: theme.textTheme.bodyMedium),
         _clear(Text(
             item.isBirthday
                 ? '${copy(ne: 'जन्मदिन', en: 'Birthday')} · $date'

@@ -24,9 +24,13 @@ class PersonFinder extends StatefulWidget {
     this.clearOnTap = false,
     this.labelAbove = false,
     this.hint,
+    this.family,
   });
 
   final GenealogyApiService api;
+
+  /// The family searched; the open one when null.
+  final FamilyOperation? family;
   final String label;
   final ValueChanged<PersonSummary> onTap;
   final Widget Function(PersonSummary person) trailing;
@@ -84,7 +88,11 @@ class _PersonFinderState extends State<PersonFinder> {
       _error = null;
     });
     try {
-      final people = await widget.api.searchPersons(query: text);
+      Future<List<PersonSummary>> search() =>
+          widget.api.searchPersons(query: text);
+      final family = widget.family;
+      final people =
+          await (family == null ? search() : family.run(search));
       if (!mounted || serial != _serial) return;
       setState(() {
         _people = people;
@@ -164,6 +172,7 @@ class _PersonFinderState extends State<PersonFinder> {
             contentPadding: EdgeInsets.zero,
             leading: PersonAvatar(
               api: widget.api,
+              family: widget.family,
               personId: person.id,
               name: person.displayName(nepali),
               photoVersion: person.photoVersion,

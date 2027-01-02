@@ -16,6 +16,8 @@ import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/nepal_day.dart';
 import 'calendar_event_detail_screen.dart';
+import 'events/days/day_words.dart';
+import '../services/event_days.dart';
 import 'calendar_events_screen.dart';
 import 'nepali_calendar_screen.dart';
 import 'past_events_screen.dart';
@@ -790,9 +792,12 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
           SeveralEventKind.event =>
             copy(ne: 'पारिवारिक कार्यक्रम', en: 'Family event'),
         };
-    final dateText = item.isEvent && item.date != null && item.date!.contains('T')
-        ? friendlyEventDateTime(item.date!, nepali: nepali)
-        : (ymd != null ? friendlyDateOnly(ymd, nepali: nepali) : null);
+    final schedule = EventSchedule.of({'schedule': item.span});
+    final dateText = schedule != null
+        ? daySpan(context, schedule)
+        : item.isEvent && item.date != null && item.date!.contains('T')
+            ? friendlyEventDateTime(item.date!, nepali: nepali)
+            : (ymd != null ? friendlyDateOnly(ymd, nepali: nepali) : null);
     final details = <String>[
       if (item.isBirthday) copy(ne: 'जन्मदिन', en: 'Birthday'),
       if (item.isRemembrance) copy(ne: 'सम्झना दिन', en: 'Remembrance day'),

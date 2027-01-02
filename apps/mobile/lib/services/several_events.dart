@@ -20,7 +20,25 @@ class SeveralEventItem {
     this.location,
     this.dateBs,
     this.lifecycleState,
+    this.lastDate,
   });
+
+  /// DAYS-116: the reader's last day of an event of several days
+  /// (`YYYY-MM-DD`). [date] is then their first day in the months asked for.
+  final String? lastDate;
+
+  /// The days this row runs over, or null when it is one day.
+  Map<String, dynamic>? get span {
+    final first = nepalDateYmd, last = lastDate;
+    if (!isEvent || first == null || last == null || last.compareTo(first) <= 0) {
+      return null;
+    }
+    return {
+      'dayCount': 2,
+      'first': {'date': first},
+      'last': {'date': last},
+    };
+  }
 
   final String id;
   final String familyId;
@@ -110,6 +128,7 @@ class SeveralEventItem {
         if (location != null) 'location': location,
         if (dateBs != null) 'dateBs': dateBs,
         if (lifecycleState != null) 'lifecycleState': lifecycleState,
+        if (lastDate != null) 'lastDate': lastDate,
       };
 
   static SeveralEventItem? fromJson(Object? raw) {
@@ -141,6 +160,9 @@ class SeveralEventItem {
       title: title != null && title.isNotEmpty ? title : null,
       location: location != null && location.isNotEmpty ? location : null,
       dateBs: raw['dateBs'] is String ? raw['dateBs'] as String : null,
+      lastDate: raw['lastDate'] is String && (raw['lastDate'] as String).length >= 10
+          ? (raw['lastDate'] as String).substring(0, 10)
+          : null,
       lifecycleState:
           raw['lifecycleState'] is String ? raw['lifecycleState'] as String : null,
     );
