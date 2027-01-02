@@ -128,6 +128,11 @@ export interface EventScheduleSummaryDto {
   last: EventDayDateDto;
   /** The first day from today on; null when all the reader's days are past. */
   next: EventDayDto | null;
+  /**
+   * The days on which this reader has a program, each date once, in order (at most 20). A month page marks exactly
+   * these: the days between `first` and `last` are not all theirs.
+   */
+  dates: EventDayDateDto[];
 }
 
 export interface EventDaysDto {

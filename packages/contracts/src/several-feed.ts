@@ -1,3 +1,4 @@
+import type { EventScheduleSummaryDto } from './event-days.js';
 /** R13, dormant account-only reads. Never send these results to another member. */
 export interface SeveralFamilyDto {
   id: string;
@@ -34,6 +35,10 @@ export interface SeveralItemDto {
   commentsCount?: number;
   dateBs?: string | null;
   lifecycleState?: string;
+  /** DAYS-116: an event with several days is one item; `date` is the reader's first day in the window, this the last of all. */
+  lastDate?: string | null;
+  /** The reader's own first, last and next day of such an event. */
+  schedule?: EventScheduleSummaryDto;
 }
 export type SeveralPageDto =
   | { status: 'available'; items: SeveralItemDto[]; nextCursor: string | null }
