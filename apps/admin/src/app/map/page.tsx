@@ -48,6 +48,9 @@ export default function HouseholdMapPage() {
   const [activeTab, setActiveTab] = useState<MapTab>('map');
   const [points, setPoints] = useState<Array<Record<string, any>>>([]);
   const [mine, setMine] = useState<Record<string, any> | null>(null);
+  /** Whose own record has been read: nothing can be saved over one that has not. */
+  const [mineReadFor, setMineReadFor] = useState<string | null>(null);
+  const signedIn = Boolean(accessToken);
   const [form, setForm] = useState(empty);
   const [queue, setQueue] = useState<Array<Record<string, any>>>([]);
   const [loading, setLoading] = useState(true);
@@ -75,7 +78,8 @@ export default function HouseholdMapPage() {
       if (!r.ok) throw new Error(data?.message || 'Map request failed');
       return data;
     },
-    [accessToken],
+    // The account, not its token: a renewed sign-in must not refill the form.
+    [user?.id, signedIn], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   const load = useCallback(async () => {
@@ -93,6 +97,7 @@ export default function HouseholdMapPage() {
       ]);
       setPoints(householdsRes.data);
       setMine(record);
+      setMineReadFor(user?.id ?? null);
       if (record) {
         setForm({
           title: record.title,
@@ -113,7 +118,7 @@ export default function HouseholdMapPage() {
     } finally {
       setLoading(false);
     }
-  }, [request, isLoading, accessToken, branch, district]);
+  }, [request, isLoading, signedIn, branch, district]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     void load();
@@ -302,6 +307,17 @@ export default function HouseholdMapPage() {
               <CardTitle>Your household locality</CardTitle>
             </CardHeader>
             <CardContent>
+              {mineReadFor !== (user?.id ?? null) ? (
+                loading ? (
+                  <Skeleton className="h-40 w-full rounded-xl" />
+                ) : (
+                  <ErrorState
+                    title="Your household record is not here"
+                    message="It could not be read, so nothing can be changed yet."
+                    onRetry={() => void load()}
+                  />
+                )
+              ) : (
               <form
                 className="space-y-4"
                 onSubmit={(e) => {
@@ -449,6 +465,7 @@ export default function HouseholdMapPage() {
                   )}
                 </div>
               </form>
+              )}
             </CardContent>
           </Card>
         </div>
