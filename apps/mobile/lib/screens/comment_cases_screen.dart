@@ -29,7 +29,7 @@ class _CommentCasesScreenState extends State<CommentCasesScreen>{
   finally{if(mounted){setState(()=>_busy=false);}}
  }
  Future<void> _review(Map c,String decision) async {
-  final result=await Navigator.push<Map>(context,MaterialPageRoute(builder:(_)=>const CommentReviewEditor()));
+  final result=await Navigator.push<Map>(context,MaterialPageRoute(builder:(_)=>CommentReviewEditor(removes:decision=='REMOVE')));
   if(!mounted||result==null){return;}
   setState(()=>_busy=true);
   try{await widget.api.requestJson('/community/posts/${widget.postId}/comment-reports/${c['sequence']}/review',method:'POST',data:{'decision':decision,'notes':result['reason']});if(mounted){await _load();}}
@@ -62,7 +62,10 @@ class _CommentCasesScreenState extends State<CommentCasesScreen>{
         );
   return Scaffold(
     appBar: AppBar(
-      title: Text(copy(ne: 'रिपोर्ट गरिएका टिप्पणी', en: 'Reported comments')),
+      // Smaller rather than cut off at large text.
+      title: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(copy(ne: 'रिपोर्ट गरिएका टिप्पणी', en: 'Reported comments'))),
       actions: [
         IconButton(
           tooltip: copy(ne: 'फेरि लोड गर्नुहोस्', en: 'Refresh'),
@@ -154,7 +157,9 @@ class _CommentCasesScreenState extends State<CommentCasesScreen>{
 }
 class CommentReviewEditor extends StatefulWidget {
  final bool restoration;
- const CommentReviewEditor({super.key,this.restoration=false});
+ /// For a report review: whether the comment is taken away.
+ final bool? removes;
+ const CommentReviewEditor({super.key,this.restoration=false,this.removes});
  @override
  State<CommentReviewEditor> createState()=>_CommentReviewEditorState();
 }
@@ -172,6 +177,16 @@ class _CommentReviewEditorState extends State<CommentReviewEditor>{
           : copy(ne: 'रिपोर्ट समीक्षा', en: 'Review report')),
     ),
     body: ListView(padding: pageInsets(context, const EdgeInsets.all(20)), children: [
+      if (widget.removes != null) ...[
+        Text(widget.removes!
+            ? copy(
+                ne: 'यो टिप्पणी कुराकानीबाट सबैका लागि हट्छ। रिपोर्टको सूचीबाट फेरि राख्न सकिन्छ।',
+                en: 'This comment is taken out of the conversation for everybody. It can be put back from the list of reports.')
+            : copy(
+                ne: 'टिप्पणी जस्ताको तस्तै रहन्छ, र यो रिपोर्ट बन्द हुन्छ।',
+                en: 'The comment stays, and this report is closed.')),
+        const SizedBox(height: 16),
+      ],
       TextField(
         controller: _reason,
         maxLength: 1000,

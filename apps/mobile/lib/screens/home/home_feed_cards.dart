@@ -1489,7 +1489,6 @@ class HomeToReviewCard extends StatelessWidget {
   Widget build(BuildContext context) {
     if (items.isEmpty && codeJoins == 0) return const SizedBox.shrink();
     final copy = context.launchText;
-    final ne = context.usesNepali;
     final theme = Theme.of(context);
     final colors = context.colors;
     final total = items.length + codeJoins;
@@ -1550,8 +1549,6 @@ class HomeToReviewCard extends StatelessWidget {
                         const SizedBox(height: 1),
                         Text(
                           parts.join(' · '),
-                          maxLines: ne ? 2 : 1,
-                          overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.bodySmall,
                         ),
                       ],
