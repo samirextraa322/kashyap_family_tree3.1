@@ -23,6 +23,13 @@ There is no tappable link (that needs a web page and an Android link entry).
   Not in the contract; until then the app says a picture cannot be sent yet.
 - Closer notice targets (above).
 
+## Repairs after review 119 (FIX-120)
+- A refusal clears what was shown of the other family; only a lost connection keeps the page, with a line saying it may be old.
+- The ancestor is searched in the family named on the page, even if another family is opened meanwhile.
+- A suggested name stays on its page until the server has it.
+- Old notices and pushes open My family when the switch is off.
+- The page on top reads itself once when the app comes back to the front.
+
 ## Not built
 Joined tree (b08), events between branches, "only link", asking the other side to
 remind. No real phone, camera or TalkBack check.
@@ -31,6 +38,8 @@ Tests and pictures: `apps/mobile/test/family_joins_117_test.dart`;
 sheets in `~/.cache/kft-jest-cache/grandapp/sheets`.
 
 ## New Nepali sentences (to be read by a Nepali speaker)
+
+- यो पहिले पढिएको हो। अहिले नयाँ नहुन सक्छ।
 - ठूलो परिवार
 - तपाईंको परिवार अहिले कुनै ठूलो परिवारमा छैन।
 - नाम नराखिएको ठूलो परिवार

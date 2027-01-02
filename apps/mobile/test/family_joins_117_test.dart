@@ -98,6 +98,12 @@ class _World {
   final refuse = <String, String>{};
   bool offline = false;
   bool missingPictures = false;
+
+  /// The account belongs to a second family too.
+  bool several = false;
+
+  /// The family each search of the tree was made in.
+  final searched = <String?>[];
   final asked = <String>[];
   final posts = <(String, Map<String, dynamic>)>[];
   final server = Server();
@@ -118,11 +124,22 @@ class _World {
     }
     final mine = family(ne: 'तामाङ परिवार', role: role, members: 3, people: 12);
     if (path == '/capabilities') {
-      return jsonResponse({'familiesStart': true, if (on) 'familyCommonAncestor': true});
+      return jsonResponse({
+        'familiesStart': true,
+        if (several) 'severalFamilies': true,
+        if (on) 'familyCommonAncestor': true
+      });
     }
     if (path == '/families/mine') {
-      return jsonResponse({'families': [mine], 'canStartFamily': false});
+      return jsonResponse({
+        'families': [
+          mine,
+          if (several) {...mine, 'familyId': 'family-2', 'isActive': false}
+        ],
+        'canStartFamily': false
+      });
     }
+    if (path == '/genealogy/search') searched.add(request.headers['x-family-id']);
     if (path == '/families/family-1') return jsonResponse(mine);
     if (path == '/genealogy/search') return jsonResponse({'items': [_ancestor]});
     if (path == '/genealogy/people/p-1') return jsonResponse(_ancestor);
@@ -256,6 +273,18 @@ const _contractCodes = [
 ];
 
 Finder _key(String key) => find.byKey(Key(key));
+
+/// Pulled down to be read again.
+Future<void> _pull(WidgetTester tester) async {
+  await tester.fling(find.byType(ListView).last, const Offset(0, 500), 1200);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _resume(WidgetTester tester) async {
+  tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+  tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+  await tester.pumpAndSettle();
+}
 
 Future<void> _choose(WidgetTester tester) async {
   await tester.enterText(find.byKey(const Key('person-finder')), 'Devi');
@@ -511,6 +540,117 @@ void main() {
     await show(tester, NotificationInboxScreen(apiService: world.api));
     await press(tester, find.textContaining('new name or picture'));
     expect(find.byType(BigFamilyScreen), findsOneWidget);
+  });
+
+  testWidgets('a refusal takes the other family off the page', (tester) async {
+    for (final code in ['JOIN_NOT_FOUND', 'JOIN_NOT_WAITING']) {
+      final world = _World();
+      await show(tester, JoinCompareScreen(key: UniqueKey(), api: world.api, joinId: 'j-1'));
+      expect(find.text('1942 AD'), findsOneWidget);
+      world.refuse['/compare'] = code;
+      await _pull(tester);
+      expect(find.text('1942 AD'), findsNothing);
+      expect(_key('join-stale'), findsNothing);
+      expect(_key('join-problem'), findsOneWidget);
+    }
+  });
+
+  testWidgets('a refused step takes the buttons away, even when the next read fails', (tester) async {
+    final world = _World()..joins = [_join('ACTIVE', more: {'canSeparate': true})];
+    await show(tester, JoinDetailScreen(api: world.api, joinId: 'j-1'));
+    expect(find.textContaining('Lama'), findsWidgets);
+    world.refuse['/family-joins/j-1'] = 'JOIN_NOT_FOUND';
+    await _pull(tester);
+    expect(find.textContaining('Lama'), findsNothing);
+    expect(_key('join-separate'), findsNothing);
+  });
+
+  testWidgets('a lost connection keeps the page and says it may be old', (tester) async {
+    final world = _World();
+    await show(tester, JoinCompareScreen(api: world.api, joinId: 'j-1'));
+    expect(_key('join-stale'), findsNothing);
+    world.offline = true;
+    await _pull(tester);
+    expect(find.text('1942 AD'), findsOneWidget);
+    expect(_key('join-stale'), findsOneWidget);
+    world.offline = false;
+    await _pull(tester);
+    expect(_key('join-stale'), findsNothing);
+  });
+
+  testWidgets('the ancestor is searched in the family the page names', (tester) async {
+    for (final answering in [false, true]) {
+      final world = _World()..several = true;
+      final api = world.api;
+      await api.familyPlaces.capability(true);
+      await api.familyPlaces.acceptDirectory({
+        'families': [
+          {'familyId': 'family-1', 'isActive': true},
+          {'familyId': 'family-2'},
+        ]
+      });
+      await show(tester, answering ? JoinAnswerScreen(key: UniqueKey(), api: api) : JoinStartScreen(key: UniqueKey(), api: api));
+      if (answering) {
+        await tester.enterText(_key('join-code-input'), _code);
+        await press(tester, _key('join-look'));
+      }
+      await api.familyPlaces.choose('family-2');
+      await tester.pumpAndSettle();
+      await _choose(tester);
+      expect(world.searched, ['family-1']);
+    }
+  });
+
+  testWidgets('a name that did not go through is still there', (tester) async {
+    final world = _World()..group = _group();
+    await show(tester, BigFamilyScreen(api: world.api));
+    await press(tester, _key('join-propose-name'));
+    await tester.enterText(_key('join-name-en'), 'Hill family');
+    world.refuse['/proposals'] = 'GROUP_NAME_INVALID';
+    await press(tester, _key('join-name-send'));
+    expect(find.text('Hill family'), findsOneWidget);
+    world.refuse.clear();
+    world.offline = true;
+    await press(tester, _key('join-name-send'));
+    expect(find.textContaining('No connection'), findsOneWidget);
+    expect(find.text('Hill family'), findsOneWidget);
+    world.offline = false;
+    await press(tester, _key('join-name-send'));
+    expect(_key('join-name-en'), findsNothing);
+    expect(world.posts.last.$2, {'familyId': 'family-1', 'kind': 'NAME', 'nameEnglish': 'Hill family'});
+  });
+
+  testWidgets('an old notice with the switch off opens My family', (tester) async {
+    final world = _World(on: false);
+    for (final group in [false, true]) {
+      final page = (await tester.runAsync(
+          () => joinNoticePage(world.api, joinId: '11111111-1111-4111-8111-111111111111', group: group)))!;
+      await show(tester, Builder(key: UniqueKey(), builder: page));
+      expect(find.byType(FamilyGroupScreen), findsOneWidget);
+    }
+    final push = (await tester.runAsync(() => pushDestination(world.api, PushKind.familyJoin)))!;
+    await show(tester, Builder(key: UniqueKey(), builder: push));
+    expect(find.byType(FamilyGroupScreen), findsOneWidget);
+    await show(tester, NotificationInboxScreen(key: UniqueKey(), apiService: world.api));
+    await press(tester, find.textContaining('new name or picture'));
+    expect(find.byType(FamilyGroupScreen), findsOneWidget);
+    expect(find.byType(BigFamilyScreen), findsNothing);
+    expect(world.joinRequests, isEmpty);
+  });
+
+  testWidgets('back in front, only the page on top reads again, once', (tester) async {
+    final world = _World()..joins = [_join('ACTIVE')];
+    int reads(String path) => world.asked.where((a) => a == 'GET $path').length;
+    await show(tester, JoinsScreen(api: world.api));
+    expect(reads('/family-joins'), 1);
+    await _resume(tester);
+    expect(reads('/family-joins'), 2);
+    Navigator.of(tester.element(find.byType(JoinsScreen))).push<void>(MaterialPageRoute<void>(
+        builder: (_) => JoinDetailScreen(api: world.api, joinId: 'j-1'))).ignore();
+    await tester.pumpAndSettle();
+    await _resume(tester);
+    expect(reads('/family-joins/j-1'), 2);
+    expect(reads('/family-joins'), 2);
   });
 
   // Pictures for the eye: `--dart-define=UI_SNAPSHOT_DIR=…`.

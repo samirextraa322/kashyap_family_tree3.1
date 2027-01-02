@@ -11,6 +11,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/heritage.dart';
 import '../../widgets/look/app_icon.dart';
 import '../../widgets/look/look_parts.dart';
+import '../../widgets/look/quiet_loading.dart';
 import '../community/community_photo.dart';
 import '../new_family/family_page_parts.dart';
 import 'join_parts.dart';
@@ -273,10 +274,10 @@ class BigFamilyScreen extends StatelessWidget {
 
   Future<void> _proposeName(BuildContext context, JoinApi server, FamilyGroup group,
       JoinPageState<(Family, FamilyGroup?)> page) async {
-    final names = await Navigator.push<(String, String)>(context,
-        MaterialPageRoute(builder: (_) => const _NameScreen()));
-    if (names == null) return;
-    await page.run(() => server.proposeName(group.id, names.$1, names.$2));
+    // The words stay on their own page until the server has them.
+    await page.open(_NameScreen(
+        api: page.widget.api,
+        send: (ne, en) => server.proposeName(group.id, ne, en)));
   }
 
   Future<void> _proposePicture(BuildContext context, JoinApi server, FamilyGroup group,
@@ -298,7 +299,9 @@ class BigFamilyScreen extends StatelessWidget {
 }
 
 class _NameScreen extends StatefulWidget {
-  const _NameScreen();
+  const _NameScreen({required this.api, required this.send});
+  final GenealogyApiService api;
+  final Future<void> Function(String ne, String en) send;
 
   @override
   State<_NameScreen> createState() => _NameScreenState();
@@ -307,6 +310,14 @@ class _NameScreen extends StatefulWidget {
 class _NameScreenState extends State<_NameScreen> {
   final _ne = TextEditingController(), _en = TextEditingController();
   String? _hint;
+  bool _sending = false;
+  late final int _session = widget.api.pushSessionGeneration;
+
+  @override
+  void initState() {
+    super.initState();
+    _session;
+  }
 
   @override
   void dispose() {
@@ -315,13 +326,27 @@ class _NameScreenState extends State<_NameScreen> {
     super.dispose();
   }
 
-  void _done() {
+  Future<void> _done() async {
+    if (_sending || widget.api.pushSessionGeneration != _session) return;
     final ne = _ne.text.trim(), en = _en.text.trim();
     if (ne.isEmpty && en.isEmpty) {
       setState(() => _hint = context.launchText(ne: 'नाम लेख्नुहोस्।', en: 'Write a name.'));
       return;
     }
-    Navigator.pop(context, (ne, en));
+    setState(() {
+      _sending = true;
+      _hint = null;
+    });
+    try {
+      await widget.send(ne, en);
+      if (mounted) Navigator.pop(context);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _sending = false;
+        _hint = joinError(error, nepali: context.usesNepali);
+      });
+    }
   }
 
   @override
@@ -332,6 +357,7 @@ class _NameScreenState extends State<_NameScreen> {
       body: ListView(
         padding: balancedPageInsets(context, const EdgeInsets.fromLTRB(20, 12, 20, 32)),
         children: [
+          if (_sending) const BusyLine(),
           JoinText(copy(ne: 'कुनै एक भाषामा लेखे पुग्छ।', en: 'One language is enough.')),
           const SizedBox(height: 16),
           TextField(
@@ -353,7 +379,7 @@ class _NameScreenState extends State<_NameScreen> {
           FamilyPrimaryButton(
               buttonKey: const Key('join-name-send'),
               label: copy(ne: 'सुझाउनुहोस्', en: 'Suggest'),
-              onPressed: _done),
+              onPressed: _sending ? null : _done),
         ],
       ),
     );

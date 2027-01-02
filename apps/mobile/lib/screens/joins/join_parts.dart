@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../localization/launch_copy.dart';
 import '../../services/families.dart';
 import '../../services/family_joins.dart';
+import '../../services/friendly_error.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_dialog.dart';
@@ -27,6 +28,13 @@ Future<Family> joinFamily(GenealogyApiService api, String? familyId) async {
   }
   return found;
 }
+
+/// Requests made for the family [id] named on a page, whichever family is open.
+/// Null where the account has no family places to choose between.
+FamilyOperation? joinScope(GenealogyApiService api, String id) =>
+    api.familyPlaces.contains(id) && !api.familyPlaces.ended(id)
+        ? api.captureFamilyFor(id)
+        : null;
 
 bool mayJoinFamilies(Family family) =>
     family.role == 'OWNER' || family.role == 'ADMIN';
@@ -61,7 +69,7 @@ class JoinPage<T> extends StatefulWidget {
   State<JoinPage<T>> createState() => JoinPageState<T>();
 }
 
-class JoinPageState<T> extends State<JoinPage<T>> {
+class JoinPageState<T> extends State<JoinPage<T>> with WidgetsBindingObserver {
   late final int _session;
   final _scroll = ScrollController();
   T? _data;
@@ -70,6 +78,10 @@ class JoinPageState<T> extends State<JoinPage<T>> {
   String? _problem;
   int _serial = 0;
 
+  /// The last read did not get through: what is shown may have changed since.
+  bool _stale = false;
+  bool _reading = false;
+
   bool get current => mounted && widget.api.pushSessionGeneration == _session;
 
   @override
@@ -77,12 +89,14 @@ class JoinPageState<T> extends State<JoinPage<T>> {
     super.initState();
     _session = widget.api.pushSessionGeneration;
     widget.api.sessionChanges.addListener(_changed);
+    WidgetsBinding.instance.addObserver(this);
     reload();
   }
 
   @override
   void dispose() {
     widget.api.sessionChanges.removeListener(_changed);
+    WidgetsBinding.instance.removeObserver(this);
     _scroll.dispose();
     super.dispose();
   }
@@ -91,9 +105,20 @@ class JoinPageState<T> extends State<JoinPage<T>> {
     if (mounted && !current) setState(() => _data = null);
   }
 
-  Future<void> reload({bool keepProblem = false}) async {
+  /// Back in front: the page on top reads itself once more.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed || busy || _reading) return;
+    if (ModalRoute.of(context)?.isCurrent ?? true) reload();
+  }
+
+  /// Only a lost connection keeps what was read before. A refusal takes the
+  /// other family and its buttons off the page; [forget] after a refused step
+  /// does so whatever stops the next read.
+  Future<void> reload({bool keepProblem = false, bool forget = false}) async {
     if (!current) return;
     final serial = ++_serial;
+    _reading = true;
     if (!keepProblem) setState(() => _problem = null);
     try {
       final data = await widget.load();
@@ -101,13 +126,18 @@ class JoinPageState<T> extends State<JoinPage<T>> {
       setState(() {
         _data = data;
         _loaded = true;
+        _stale = false;
       });
     } catch (error) {
       if (!mounted || !current || serial != _serial) return;
       setState(() {
+        if (forget || !isConnectionProblem(error)) _data = null;
+        _stale = _data != null;
         _problem ??= joinError(error, nepali: context.usesNepali);
         _loaded = true;
       });
+    } finally {
+      if (serial == _serial) _reading = false;
     }
   }
 
@@ -118,18 +148,19 @@ class JoinPageState<T> extends State<JoinPage<T>> {
       busy = true;
       _problem = null;
     });
-    var done = false;
+    var done = false, refused = false;
     try {
       await work();
       done = true;
     } catch (error) {
       if (!mounted || !current) return false;
+      refused = const {401, 403, 404, 409}.contains(failureStatus(error));
       setState(() => _problem = joinError(error, nepali: context.usesNepali));
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
       });
     }
-    await reload(keepProblem: !done);
+    await reload(keepProblem: !done, forget: refused);
     if (mounted) setState(() => busy = false);
     return done;
   }
@@ -179,6 +210,14 @@ class JoinPageState<T> extends State<JoinPage<T>> {
                                     retryKey: const Key('join-retry'),
                                     onRetry: reload,
                                   ),
+                                  const SizedBox(height: 16),
+                                ],
+                                if (_stale && data != null) ...[
+                                  JoinNote(
+                                      copy(
+                                          ne: 'यो पहिले पढिएको हो। अहिले नयाँ नहुन सक्छ।',
+                                          en: 'This was read earlier. It may not be up to date.'),
+                                      key: const Key('join-stale')),
                                   const SizedBox(height: 16),
                                 ],
                                 if (data != null)

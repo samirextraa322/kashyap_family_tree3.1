@@ -22,8 +22,10 @@ import 'join_parts.dart';
 
 /// The chosen ancestor, as the reader's own family recorded them.
 class JoinAncestor extends StatelessWidget {
-  const JoinAncestor({super.key, required this.api, required this.person});
+  const JoinAncestor(
+      {super.key, required this.api, required this.person, this.familyId});
   final GenealogyApiService api;
+  final String? familyId;
   final PersonSummary person;
 
   @override
@@ -34,6 +36,7 @@ class JoinAncestor extends StatelessWidget {
       line: context.launchText(ne: 'साझा पुर्खा', en: 'Shared ancestor'),
       photo: PersonAvatar(
           api: api,
+          family: familyId == null ? null : joinScope(api, familyId!),
           personId: person.id,
           name: name,
           photoVersion: person.photoVersion,
@@ -47,8 +50,12 @@ class JoinAncestor extends StatelessWidget {
 /// Search of the reader's own tree for the shared ancestor.
 class JoinAncestorFinder extends StatelessWidget {
   const JoinAncestorFinder(
-      {super.key, required this.api, required this.onChosen});
+      {super.key,
+      required this.api,
+      required this.familyId,
+      required this.onChosen});
   final GenealogyApiService api;
+  final String familyId;
   final ValueChanged<PersonSummary> onChosen;
 
   @override
@@ -57,6 +64,7 @@ class JoinAncestorFinder extends StatelessWidget {
     return PersonFinder(
       key: const Key('join-ancestor-finder'),
       api: api,
+      family: joinScope(api, familyId),
       label: copy(ne: 'पुर्खाको नाम खोज्नुहोस्', en: 'Search the ancestor’s name'),
       labelAbove: true,
       note: (person) => person.nameOnly ||
@@ -88,6 +96,9 @@ class JoinStartScreen extends StatefulWidget {
 
 class _JoinStartScreenState extends State<JoinStartScreen> {
   late PersonSummary? _person = widget.person;
+
+  /// The family this page was opened for, kept when the open family changes.
+  late String? _familyId = widget.familyId;
   int _missing = 0;
   JoinInvite? _invite;
   bool _kept = false;
@@ -157,7 +168,11 @@ class _JoinStartScreenState extends State<JoinStartScreen> {
           title: _invite == null
               ? context.launchText(ne: 'निम्तो बनाउनुहोस्', en: 'Make an invitation')
               : context.launchText(ne: 'तपाईंको निम्तो', en: 'Your invitation'),
-          load: () => joinFamily(widget.api, widget.familyId),
+          load: () async {
+            final family = await joinFamily(widget.api, _familyId);
+            _familyId = family.id;
+            return family;
+          },
           builder: (context, family, page) => mayJoinFamilies(family)
               ? (_invite == null
                   ? _choose(context, family, page)
@@ -183,9 +198,10 @@ class _JoinStartScreenState extends State<JoinStartScreen> {
       if (person == null)
         JoinAncestorFinder(
             api: widget.api,
+            familyId: family.id,
             onChosen: (p) => setState(() => _person = p))
       else ...[
-        JoinAncestor(api: widget.api, person: person),
+        JoinAncestor(api: widget.api, person: person, familyId: family.id),
         Center(
           child: TextButton(
               key: const Key('join-change-person'),
@@ -248,7 +264,7 @@ class _JoinStartScreenState extends State<JoinStartScreen> {
     final copy = context.launchText;
     return [
       if (_person != null) ...[
-        JoinAncestor(api: widget.api, person: _person!),
+        JoinAncestor(api: widget.api, person: _person!, familyId: _familyId),
         const SizedBox(height: 16),
       ],
       QrPicture(

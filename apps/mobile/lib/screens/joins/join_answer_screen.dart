@@ -33,6 +33,9 @@ class JoinAnswerScreen extends StatefulWidget {
 class _JoinAnswerScreenState extends State<JoinAnswerScreen> {
   final _input = TextEditingController();
 
+  /// The family this page was opened for, kept when the open family changes.
+  late String? _familyId = widget.familyId;
+
   /// Set once the server has said the invitation works.
   Map<String, String>? _secret;
   String? _expiresAt;
@@ -101,7 +104,11 @@ class _JoinAnswerScreenState extends State<JoinAnswerScreen> {
         title: _secret == null
             ? context.launchText(ne: 'निम्तो हेर्नुहोस्', en: 'Open the invitation')
             : context.launchText(ne: 'उही पुर्खा छान्नुहोस्', en: 'Pick the same ancestor'),
-        load: () => joinFamily(widget.api, widget.familyId),
+        load: () async {
+          final family = await joinFamily(widget.api, _familyId);
+          _familyId = family.id;
+          return family;
+        },
         builder: (context, family, page) => !mayJoinFamilies(family)
             ? [
                 JoinNote(context.launchText(
@@ -210,9 +217,11 @@ class _JoinAnswerScreenState extends State<JoinAnswerScreen> {
       const SizedBox(height: 16),
       if (person == null)
         JoinAncestorFinder(
-            api: widget.api, onChosen: (p) => setState(() => _person = p))
+            api: widget.api,
+            familyId: family.id,
+            onChosen: (p) => setState(() => _person = p))
       else ...[
-        JoinAncestor(api: widget.api, person: person),
+        JoinAncestor(api: widget.api, person: person, familyId: family.id),
         Center(
           child: TextButton(
               key: const Key('join-change-person'),

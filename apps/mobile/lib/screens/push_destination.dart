@@ -50,6 +50,10 @@ Future<WidgetBuilder> joinNoticePage(GenealogyApiService api,
       places.chosenFamilyId != family) {
     await places.choose(family);
   }
+  // A notice can outlive the switch: then there is no such page to open.
+  if (!(await api.capabilities()).familyCommonAncestor) {
+    return (_) => FamilyGroupScreen(api: api);
+  }
   final id = pushDeliveryIdOf(joinId);
   if (group) return (_) => BigFamilyScreen(api: api, familyId: family);
   if (id != null) {
