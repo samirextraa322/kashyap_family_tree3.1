@@ -557,7 +557,8 @@ export class GenealogyImportPromotionService {
             + (SELECT count(*) FROM relative_invitations WHERE target_person_id=ANY($1::uuid[]) OR inviter_person_id=ANY($1::uuid[])) AS "linkInvitations",
           (SELECT count(*) FROM link_requests WHERE parent_person_id=ANY($1::uuid[]) OR child_person_id=ANY($1::uuid[]) OR created_person_id=ANY($1::uuid[])) AS "linkRequests",
           (SELECT count(*) FROM parent_links WHERE (parent_id=ANY($1::uuid[]) OR child_id=ANY($1::uuid[])) AND NOT (id=ANY($2::uuid[])))
-          + (SELECT count(*) FROM spouse_links WHERE (person_id=ANY($1::uuid[]) OR spouse_id=ANY($1::uuid[])) AND NOT (id=ANY($3::uuid[]))) AS "laterEdges",
+          + (SELECT count(*) FROM spouse_links WHERE (person_id=ANY($1::uuid[]) OR spouse_id=ANY($1::uuid[])) AND NOT (id=ANY($3::uuid[])))
+          + (SELECT count(*) FROM family_joins WHERE a_ancestor_person_id=ANY($1::uuid[]) OR b_ancestor_person_id=ANY($1::uuid[])) AS "laterEdges",
           (SELECT count(*) FROM event_invitations WHERE invited_person_id=ANY($1::uuid[]))
           + (SELECT count(*) FROM event_rsvp_history WHERE invited_person_id=ANY($1::uuid[]))
           + (SELECT count(DISTINCT e.id) FROM calendar_events e JOIN calendar_audience_previews cap ON cap.id=e.audience_preview_id

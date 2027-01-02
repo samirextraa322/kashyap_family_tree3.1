@@ -1,5 +1,6 @@
 import { placeVersionSql } from '../../common/family/place-summary';
 import { DatabaseService } from '../../database/database.service';
+import { envOn } from '../../platform/config/env-read';
 import { severalFamiliesEnabled } from '../../platform/config/app-config';
 import { Controller, Get, Inject, Optional, Req, Res, UseGuards } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -38,7 +39,7 @@ export class CapabilitiesController {
       ? (await this.db.query<{familyId:string;placeVersion:string}>(`SELECT f.id AS "familyId",${placeVersionSql()} AS "placeVersion"
           FROM families f JOIN family_memberships m ON m.family_id=f.id
           WHERE m.account_id=$1 AND m.status='ACTIVE' AND f.status='ACTIVE' ORDER BY f.id`,[user.id])).rows : undefined;
-    const payload = severalFamiliesEnabled(this.config) ? {...base, severalFamilies: true, ...(places ? {places} : {})} : base;
+    const payload = severalFamiliesEnabled(this.config) ? {...base, severalFamilies: true, ...(envOn('FAMILY_COMMON_ANCESTOR_ENABLED') ? {familyCommonAncestor: true} : {}), ...(places ? {places} : {})} : base;
     const etag = capabilitiesEtag(payload);
     res.setHeader('ETag', etag);
     res.setHeader('Cache-Control', 'private, no-cache');

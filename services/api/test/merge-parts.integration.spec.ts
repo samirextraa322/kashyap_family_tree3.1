@@ -56,7 +56,7 @@ describe('A merge takes everything along', () => {
       SELECT c.relname || '.' || a.attname AS col
         FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid
         JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = ANY(k.conkey)
-       WHERE k.contype = 'f' AND k.confrelid = 'persons'::regclass AND a.attname NOT IN ('family_id', 'family_a', 'family_b') -- the family half of a key
+       WHERE k.contype = 'f' AND k.confrelid = 'persons'::regclass AND a.attname NOT IN ('family_id', 'family_a', 'family_b', 'side_a_family_id', 'side_b_family_id', 'participant_family_id') -- the family half of a key
       UNION
       SELECT table_name || '.' || column_name FROM information_schema.columns c
         JOIN information_schema.tables t USING (table_schema, table_name)

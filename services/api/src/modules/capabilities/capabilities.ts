@@ -20,6 +20,8 @@ export interface Capabilities {
   places?: Array<{familyId:string;placeVersion:string}>;
   /** Omitted until the complete several-family release is supported. */
   severalFamilies?: boolean;
+  /** Omitted unless families can be joined under a shared ancestor. */
+  familyCommonAncestor?: boolean;
   communityReels: boolean;
   chatCalls: boolean;
   /** MSG-03: chat attachments go through signed upload intents (ADR-0011). */

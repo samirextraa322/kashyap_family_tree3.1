@@ -281,6 +281,15 @@ export class GenealogyLinkRepository {
     let spousesMigrated = 0;
     const survivor = (id: string) => (id === mergedPersonId ? survivingPersonId : id);
 
+    // Who is the same person in another family, and joins naming this record, follow the record that stays.
+    // First, so that the cycle check after a merge already sees them on the survivor.
+    await client.query(
+      `WITH a AS (UPDATE family_ancestor_links SET person_a_id = $2 WHERE person_a_id = $1),
+            b AS (UPDATE family_ancestor_links SET person_b_id = $2 WHERE person_b_id = $1),
+            c AS (UPDATE family_joins SET a_ancestor_person_id = $2 WHERE a_ancestor_person_id = $1)
+       UPDATE family_joins SET b_ancestor_person_id = $2 WHERE b_ancestor_person_id = $1`,
+      [mergedPersonId, survivingPersonId]);
+
     // 1 and 2. Parent links, whichever end the merged person is on.
     const parents = await client.query<ParentLinkRecord>(
       'SELECT * FROM parent_links WHERE child_id = $1 OR parent_id = $1 ORDER BY id', [mergedPersonId]);
