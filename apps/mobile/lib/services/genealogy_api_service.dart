@@ -302,6 +302,26 @@ class GenealogyApiService {
   final _asking = <String, Future<http.Response>>{};
   static const _sameMoment = Duration(milliseconds: 500);
 
+  /// Requests that change nothing Home, Events, News or the elder card show:
+  /// this phone's registration for alerts, marks on the notices list, and
+  /// looking up who an invitation would reach. The app sends some by itself.
+  /// Anything not named here counts as a change.
+  static final _changesNoPage = <(String, RegExp)>[
+    ('PUT', RegExp(r'^/notifications/push-registration$')),
+    ('DELETE', RegExp(r'^/notifications/push-registration$')),
+    ('POST', RegExp(r'^/notifications/[^/]+/(read|unread)$')),
+    ('POST', RegExp(r'^/notifications/read-all$')),
+    ('POST', RegExp(r'^/calendar/events/preview$')),
+  ];
+
+  bool _leavesPages(String method, Uri uri) {
+    final base = Uri.parse(baseUrl).path;
+    if (!uri.path.startsWith(base)) return false;
+    final path = uri.path.substring(base.length);
+    return _changesNoPage
+        .any((known) => known.$1 == method && known.$2.hasMatch(path));
+  }
+
   /// A push or a live chat message has arrived: an answer asked for before it
   /// may not tell of it, so the next question is sent anew. After a push the
   /// pages also forget what they showed.
@@ -767,7 +787,7 @@ class GenealogyApiService {
       // nothing.
       if (!uri.path.endsWith('/genealogy/relations')) {
         _asking.clear();
-        pageMemory.changed();
+        if (!_leavesPages(method, uri)) pageMemory.changed();
       }
       return ask();
     }
