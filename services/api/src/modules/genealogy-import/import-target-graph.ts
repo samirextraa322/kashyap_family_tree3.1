@@ -113,16 +113,27 @@ export async function validateTargetGraph(
   });
   if (!staged.length) return [];
 
-  const liveResult = await tx.query<{ parent: string; child: string }>(
-    'SELECT parent_id AS parent, child_id AS child FROM parent_links LIMIT $1',
+  // `same`: two records agreed to be one person in joined families (docs/22); they are one node below.
+  const liveResult = await tx.query<{ parent: string; child: string; same?: boolean }>(
+    `SELECT parent_id AS parent, child_id AS child, FALSE AS same FROM parent_links
+     UNION ALL SELECT person_a_id, person_b_id, TRUE FROM family_ancestor_links WHERE status = 'ACTIVE' LIMIT $1`,
     [EDGE_LIMIT + 1],
   );
   if (liveResult.rows.length > EDGE_LIMIT) {
     return [{ entity: 'BATCH', sourceId: payload.datasetKey, code: 'TARGET_GRAPH_VALIDATION_LIMIT_REACHED' }];
   }
 
+  const joined = new Map<string, string>();
+  const one = (id: string): string => {
+    while (joined.has(id)) id = joined.get(id)!;
+    return id;
+  };
+  for (const link of liveResult.rows) {
+    if (link.same && one(link.parent) !== one(link.child)) joined.set(one(link.parent), one(link.child));
+  }
+  for (const e of staged) { e.parent = one(e.parent); e.child = one(e.child); }
   const allEdges: Array<{ parent: string; child: string }> = [
-    ...liveResult.rows,
+    ...liveResult.rows.filter((e) => !e.same).map((e) => ({ parent: one(e.parent), child: one(e.child) })),
     ...staged.map((e) => ({ parent: e.parent, child: e.child })),
   ];
   const cycleNodes = findCycleNodes(allEdges);

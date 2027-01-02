@@ -227,37 +227,50 @@ export class GenealogyLinkRepository {
    * Directed Acyclic Graph Cycle Check:
    * Checks if candidate parentId is already a descendant of childId (or vice versa)
    * Fail-closed safety: throws MAX_TREE_DEPTH_EXCEEDED when depth exceeds safety bound (100)
+   * Records agreed to be the same person in joined families count as one (never as a step down).
    */
   async checkWouldCreateCycle(parentId: string, childId: string, client?: PoolClient): Promise<boolean> {
     if (parentId === childId) return true;
+    return this.isBelow(childId, parentId, 0, client);
+  }
 
+  /** Whether saying these two records are one person would make somebody their own ancestor. */
+  async wouldLinkCreateCycle(oneId: string, twoId: string, client?: PoolClient): Promise<boolean> {
+    return (await this.isBelow(oneId, twoId, 1, client)) || (await this.isBelow(twoId, oneId, 1, client));
+  }
+
+  /** Whether the person is already their own ancestor. */
+  async isOwnAncestor(personId: string, client?: PoolClient): Promise<boolean> {
+    return this.isBelow(personId, personId, 1, client);
+  }
+
+  /** Is `lowerId` found at least `steps` parent-to-child steps below `upperId` (identity links cost none)? */
+  private async isBelow(upperId: string, lowerId: string, steps: number, client?: PoolClient): Promise<boolean> {
     const MAX_SEARCH_DEPTH = 100;
     const sql = `
-      WITH RECURSIVE descendant_search AS (
-        -- Anchor: direct children of childId
-        SELECT pl.child_id as current_node, 1 as depth
-        FROM parent_links pl
-        WHERE pl.parent_id = $1 -- childId
-        
-        UNION ALL
-        
-        -- Recursive: children of current nodes
-        SELECT pl.child_id, ds.depth + 1
-        FROM parent_links pl
-        JOIN descendant_search ds ON pl.parent_id = ds.current_node
-        WHERE ds.depth <= ${MAX_SEARCH_DEPTH}
+      WITH RECURSIVE walk(node, depth) AS (
+        SELECT $1::uuid, 0
+        UNION
+        SELECT step.node, w.depth + step.down FROM walk w CROSS JOIN LATERAL (
+          SELECT pl.child_id AS node, 1 AS down FROM parent_links pl WHERE pl.parent_id = w.node
+          UNION ALL SELECT same.person_b_id, 0 FROM family_ancestor_links same WHERE same.person_a_id = w.node AND same.status = 'ACTIVE'
+          UNION ALL SELECT same.person_a_id, 0 FROM family_ancestor_links same WHERE same.person_b_id = w.node AND same.status = 'ACTIVE'
+        ) step
+        WHERE w.depth <= ${MAX_SEARCH_DEPTH}
       )
-      SELECT current_node, depth FROM descendant_search WHERE current_node = $2 OR depth > ${MAX_SEARCH_DEPTH};
+      SELECT node AS current_node, depth FROM walk WHERE (node = $2::uuid AND depth >= ${steps}) OR depth > ${MAX_SEARCH_DEPTH};
     `;
 
     try {
-      const res = await this.executeQuery<{ current_node: string; depth: number }>(sql, [childId, parentId], client);
+      const res = await this.executeQuery<{ current_node: string; depth: number }>(sql, [upperId, lowerId], client);
       const rows = res.rows;
+      // A circle that is already there runs the walk to its end: finding it is the answer.
+      if (steps > 0 && rows.some((r) => r.current_node === lowerId && Number(r.depth) >= steps)) return true;
       const exceededRow = rows.find((r) => Number(r.depth) > MAX_SEARCH_DEPTH);
       if (exceededRow) {
         throw new Error('MAX_TREE_DEPTH_EXCEEDED');
       }
-      const cycleMatch = rows.find((r) => r.current_node === parentId);
+      const cycleMatch = rows.find((r) => r.current_node === lowerId);
       return Boolean(cycleMatch);
     } catch (err) {
       if (err.message === 'MAX_TREE_DEPTH_EXCEEDED') {

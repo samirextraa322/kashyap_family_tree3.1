@@ -40,6 +40,7 @@ import {
 import { PoolClient } from 'pg';
 import { FamilyBranchesService } from '../families';
 import { mergeBranches } from './merge-branches';
+import { familyCommonAncestorEnabled } from '../../common/family/common-ancestor';
 
 @Injectable()
 export class DuplicateService {
@@ -790,6 +791,14 @@ export class DuplicateService {
             message: 'Merge operation aborted: resulting graph contains an ancestry cycle (DUP_5003)',
           });
         }
+      }
+
+      // The moved children may lead back up through a record of the survivor in a joined family.
+      if (familyCommonAncestorEnabled() && await this.linkRepo.isOwnAncestor(survivingPersonId, client)) {
+        throw new BadRequestException({
+          errorCode: ErrorCode.DUPLICATE_MERGE_CYCLE,
+          message: 'Merge operation aborted: resulting graph contains an ancestry cycle (DUP_5003)',
+        });
       }
 
       // The joined record's relatives may have been numbered from another tree.
