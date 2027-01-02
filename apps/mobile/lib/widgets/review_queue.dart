@@ -45,6 +45,10 @@ class _ReviewSectionState extends State<ReviewSection>
   final Map<String, ReviewAnswer> _unsure = {};
   String? _said, _loadProblem;
 
+  /// The card [_said] is about, while that card is still there.
+  String? _saidFor;
+  final _saidPlace = GlobalKey();
+
   bool get _current => mounted && widget.api.pushSessionGeneration == _session;
 
   // Scrolling away must not forget what was just said or is still being sent.
@@ -130,7 +134,7 @@ class _ReviewSectionState extends State<ReviewSection>
     if (!_current || _busy != null) return;
     setState(() {
       _busy = item.key;
-      _said = null;
+      _said = _saidFor = null;
     });
     try {
       final note = answer == ReviewAnswer.yes
@@ -173,9 +177,12 @@ class _ReviewSectionState extends State<ReviewSection>
           status != 404 &&
           status != 408) {
         if (!mounted) return;
-        setState(
-            () => _said = reviewRefusal(error, nepali: context.usesNepali));
+        setState(() {
+          _said = reviewRefusal(error, nepali: context.usesNepali);
+          _saidFor = item.key;
+        });
         await _load();
+        _showSaid();
         return;
       }
       await _check(item, answer, error);
@@ -184,6 +191,17 @@ class _ReviewSectionState extends State<ReviewSection>
     if (!mounted || !_current) return;
     setState(() => _said = _done(item, answer));
     await _load();
+    _showSaid();
+  }
+
+  /// What just happened is said at the top of the list, which may be far above
+  /// the button pressed. The next one to answer is right under it.
+  void _showSaid() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final place = _saidPlace.currentContext;
+      if (_current && place != null) Scrollable.ensureVisible(place);
+    });
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   /// The answer may or may not have arrived: the server is asked before
@@ -212,6 +230,7 @@ class _ReviewSectionState extends State<ReviewSection>
     final copy = context.launchText;
     setState(() {
       _unsure.remove(item.key);
+      _saidFor = item.key;
       _said = switch (outcome) {
         ReviewOutcome.done => _done(item, answer),
         ReviewOutcome.quicker => copy(
@@ -227,6 +246,7 @@ class _ReviewSectionState extends State<ReviewSection>
       };
     });
     await _load();
+    _showSaid();
   }
 
   Future<void> _checkAgain(ReviewItem item) async {
@@ -234,7 +254,7 @@ class _ReviewSectionState extends State<ReviewSection>
     if (answer == null || _busy != null || !_current) return;
     setState(() {
       _busy = item.key;
-      _said = null;
+      _said = _saidFor = null;
     });
     try {
       await _check(item, answer);
@@ -263,6 +283,8 @@ class _ReviewSectionState extends State<ReviewSection>
   }
 
   Future<void> _openJoin(FamilyCodeJoinRequest join) async {
+    // What was said about an earlier answer is not about this one.
+    setState(() => _said = _saidFor = null);
     await Navigator.push<bool>(
       context,
       MaterialPageRoute<bool>(
@@ -270,6 +292,7 @@ class _ReviewSectionState extends State<ReviewSection>
           api: widget.api,
           requestId: join.id,
           initialRequest: join,
+          askedBefore: _askedBefore(join),
         ),
       ),
     );
@@ -302,7 +325,7 @@ class _ReviewSectionState extends State<ReviewSection>
     if (yes != true || !_current) return;
     setState(() {
       _busy = decided.id;
-      _said = null;
+      _said = _saidFor = null;
     });
     String? said;
     try {
@@ -319,6 +342,7 @@ class _ReviewSectionState extends State<ReviewSection>
       _said = said;
     });
     await _load();
+    _showSaid();
   }
 
   Future<bool> _confirm(ReviewItem item) async {
@@ -326,7 +350,18 @@ class _ReviewSectionState extends State<ReviewSection>
     final nepali = context.usesNepali;
     final asker = item.asker(nepali) ?? item.email ?? _someone(context);
     final person = item.personName(nepali) ?? _someone(context);
-    final body = !item.isClaim
+    final added =
+        item.addedName(nepali) ?? item.relativeName(nepali) ?? _someone(context);
+    final body = const {'ADD_PARENT', 'ADD_CHILD', 'ADD_SPOUSE'}
+            .contains(item.type) && !item.isClaim
+        ? copy(
+            ne: 'स्वीकृत गर्नेबित्तिकै $added वंशवृक्षमा थपिनुहुन्छ।',
+            en: '$added is added to the family tree as soon as you approve.')
+        : item.type == 'RECORD_DEATH' && !item.isClaim
+        ? copy(
+            ne: 'स्वीकृत गर्नेबित्तिकै वंशवृक्षमा $person दिवंगत लेखिनुहुन्छ।',
+            en: '$person is marked as passed away in the family tree as soon as you approve.')
+        : !item.isClaim
         ? copy(
             ne: '$personको यो बदलाव स्वीकृत गर्नेबित्तिकै वंशवृक्षमा हुन्छ।',
             en: 'This change to $person is made in the family tree as soon as you approve it.')
@@ -350,6 +385,12 @@ class _ReviewSectionState extends State<ReviewSection>
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(body),
+                  if (!item.isClaim) ...[
+                    const SizedBox(height: 12),
+                    Text(dialog.launchText(
+                        ne: 'यसलाई फिर्ता लिने बटन छैन।',
+                        en: 'There is no undo button for this.')),
+                  ],
                   if (item.isClaim && item.alone) ...[
                     const SizedBox(height: 12),
                     Text(dialog.launchText(
@@ -401,7 +442,16 @@ class _ReviewSectionState extends State<ReviewSection>
     }
     final copy = context.launchText;
     final theme = Theme.of(context).textTheme;
-    final count = localDigits('${_items.length}', nepali: context.usesNepali);
+    // The same people the card on Home counts.
+    final waiting = _items.length + _codeJoins.length;
+    final count = localDigits('$waiting', nepali: context.usesNepali);
+    // One card for each person, their latest refusal. While they are asking
+    // again it cannot be undone, so the new request says it instead.
+    final seen = {for (final join in _codeJoins) join.accountId};
+    final refused = [
+      for (final join in _refused)
+        if (join.accountId.isEmpty || seen.add(join.accountId)) join
+    ];
     return Padding(
       key: const Key('review-section'),
       padding: const EdgeInsets.only(top: 20),
@@ -412,15 +462,12 @@ class _ReviewSectionState extends State<ReviewSection>
               header: true,
               child: Text(
                   '${copy(ne: 'हेर्न बाँकी', en: 'To review')}'
-                  '${_items.isEmpty ? '' : ' ($count)'}',
+                  '${waiting == 0 ? '' : ' ($count)'}',
                   key: const Key('review-title'),
                   style: theme.titleMedium)),
-          if (_said != null) ...[
+          if (_said != null && !_items.any((i) => i.key == _saidFor)) ...[
             const SizedBox(height: 8),
-            Semantics(
-                liveRegion: true,
-                child: Text(_said!,
-                    key: const Key('review-said'), style: theme.bodyLarge)),
+            KeyedSubtree(key: _saidPlace, child: _saidLine(theme)),
           ],
           if (_loadProblem != null) ...[
             const SizedBox(height: 8),
@@ -452,22 +499,27 @@ class _ReviewSectionState extends State<ReviewSection>
                   style: theme.titleMedium,
                 ),
                 subtitle: Text(
-                  join.needsOneMoreAdmin
-                      ? copy(
-                          ne: 'उहाँ १८ वर्षमुनिको भएकाले अर्को एक जना व्यवस्थापकले पनि ‘हो’ भन्नुपर्छ।',
-                          en: 'One more admin must also say yes, because this person is under 18.',
-                        )
-                      : copy(
-                          ne: 'पारिवारिक कोडबाट',
-                          en: 'With the family code',
-                        ),
+                  [
+                    if (join.needsOneMoreAdmin)
+                      copy(
+                        ne: 'उहाँ १८ वर्षमुनिको भएकाले अर्को एक जना व्यवस्थापकले पनि ‘हो’ भन्नुपर्छ।',
+                        en: 'One more admin must also say yes, because this person is under 18.',
+                      )
+                    else
+                      copy(
+                        ne: 'पारिवारिक कोडबाट',
+                        en: 'With the family code',
+                      ),
+                    if (_askedBefore(join))
+                      copy(ne: askedBeforeNe, en: askedBeforeEn),
+                  ].join('\n'),
                   style: theme.bodySmall,
                 ),
                 onTap: () => _openJoin(join),
               ),
             ),
           ],
-          for (final join in _refused) ...[
+          for (final join in refused) ...[
             const SizedBox(height: 10),
             SoftCard(
               key: Key('review-fcjoin-refused-${join.id}'),
@@ -570,6 +622,15 @@ class _ReviewSectionState extends State<ReviewSection>
       ),
     );
   }
+
+  bool _askedBefore(FamilyCodeJoinRequest join) =>
+      join.accountId.isNotEmpty &&
+      _refused.any((old) => old.accountId == join.accountId);
+
+  Widget _saidLine(TextTheme theme) => Semantics(
+      liveRegion: true,
+      child: Text(_said!,
+          key: const Key('review-said'), style: theme.bodyLarge));
 
   String _someone(BuildContext context) =>
       context.launchText(ne: 'परिवारका एक जना', en: 'somebody in the family');
@@ -766,6 +827,10 @@ class _ReviewSectionState extends State<ReviewSection>
                       ne: 'अहिले यो हेर्न सक्ने अर्को व्यवस्थापक हुनुहुन्न। परिवार प्रमुखले “व्यवस्थापक थप्नुहोस्” बाट एक जना थप्न सक्नुहुन्छ।',
                       en: 'There is no other admin who can look at this now. The family owner can add one with “Add an admin”.'),
                   style: theme.bodyLarge),
+            if (_said != null && _saidFor == item.key) ...[
+              const SizedBox(height: 12),
+              _saidLine(theme),
+            ],
             if (unsure) ...[
               line(
                   copy(
@@ -916,6 +981,11 @@ class _ReasonState extends State<_Reason> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
+            // Both kinds of note are shown to the sender: say so first.
+            Text(copy(
+                ne: 'पठाउने व्यक्तिले यो पढ्नुहुनेछ।',
+                en: 'The person who sent it will read this.')),
+            const SizedBox(height: 12),
             for (final (i, sentence) in _sentences(context).indexed)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),

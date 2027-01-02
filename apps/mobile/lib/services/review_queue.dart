@@ -311,8 +311,8 @@ String reviewRefusal(Object error, {required bool nepali}) {
         'यस्तै व्यक्ति वंशवृक्षमा पहिले नै हुन सक्नुहुन्छ। यसको निर्णय एडमिन वेबसाइटमा गर्नुहोस्।',
         'This person may already be in the tree. Decide this on the admin website.'),
     'STALE_UPDATE_DETECTED' => say(
-        'यो विवरण बीचमा बदलियो। पठाउने व्यक्तिले एक पटक फेरि पठाउनुपर्छ।',
-        'These details changed in the meantime. The sender has to send it again.'),
+        'यो विवरण बीचमा बदलिएकाले यो बदलाव भएन। पठाउने व्यक्तिलाई खबर जान्छ, उहाँले फेरि पठाउन सक्नुहुन्छ।',
+        'These details changed in the meantime, so nothing was changed. The sender is told and can send it again.'),
     'FORBIDDEN' || 'BRANCH_MISMATCH' => say(
         'यसको निर्णय गर्ने अनुमति तपाईंलाई छैन।',
         'You are not allowed to decide this one.'),
