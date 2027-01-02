@@ -18,12 +18,41 @@ about a person also the list, the counts, marking as read and the tap target.
 
 Proof: `services/api/test/notice-walls.integration.spec.ts`.
 
+## Every way a waiting family-code request ends without its applicant
+
+Each makes one `FAMILY_CODE_JOIN_ENDED` (the sentence that existed, nobody named) in the transaction that ends it.
+The shared piece is `database/repositories/family-code-ended.ts`.
+
+| Way | Covered by | Driven by a test row |
+|---|---|---|
+| Place taken by an approved claim | `claims/person-join.ts` `joinAccountToPerson` → `endRequestsWithoutPlace` | yes |
+| By a person invitation | same line | yes |
+| By a close relative's invitation | same line | yes |
+| By a QR code | same line | yes |
+| By an admin adding a newcomer | same line | yes |
+| By a distant relative's second yes | same line | yes |
+| By "other place" for another applicant | same line (the second path in the approval service is removed) | yes |
+| By plain approval of another applicant | same line | no: one waiting request per place is a database rule |
+| Merge: the record that stays has an account | `person-merge.ts` → `endRequestsWithoutPlace` | yes |
+| Merge: somebody waits for each record | `person-merge.ts` → `closeEndedRequests` | yes |
+| Record archived (asked for, or stood beside) | `genealogy.service.ts` `archivePerson` → `endRequestsWithoutPlace` | yes |
+| Record closed by a link-sample revert, a sole-admin undo, an import rollback | the same call in each | only the shared call itself |
+| Code revoked, waiting removed or not | `family-codes.service.ts` `revoke` → `tellRequestsEnded` | yes, both |
+| Owner takes the applicant out | `families.service.ts` `leave` → `tellRequestsEnded` | yes |
+| Family closed | no code closes a family | none |
+
+Nothing is sent to the one who got the place, or when the applicant withdraws, leaves or closes the account.
+Revoking without removing leaves the row in the admins' queue, as the choice says; the applicant is told then,
+because their app already reads it as ended, and nothing later tells them again. A device receipt and Home's unread
+number now include the applicant's own result.
+
 ## Left open
 
-- A join request that loses its place because somebody else is placed on it (approval or "other place") is ended by
-  `claims/person-join.ts` before the approval path looks for competitors, so `FAMILY_CODE_JOIN_ENDED` is never made and
-  the applicant is not told. Found while testing; not part of this job, not changed.
+- A request also stops being usable, with no row ended and no notice, when its code expires, its maker leaves or is
+  suspended, or the place is marked deceased.
+- An account that came only to ask is signed out when its request ends, as before. Its phone gets no push; the line
+  is in the list at the next sign-in.
+- Codes revoked before this change told nobody, and their kept rows are not told later.
 - Inbox lines already recorded for reminders and family-code reviews stay listed (general wording only).
 - The batched calendar push does not ask the actor wall at its first sending; it checks the host, and retries are covered.
-- Several-family home unread counts do not include an outsider's own refusal. The notice list does.
 - A birthday is not sent to people of a connected family that the family wall already keeps the person from.
