@@ -3,6 +3,7 @@
 // ============================================================================
 
 import { EventAudienceScope } from './enums.js';
+import type { EventDayDto, EventDayInputDto, EventManner, EventScheduleSummaryDto } from './event-days.js';
 
 export type GenealogyAudienceSelection =
   | { type: 'BRANCH'; branchId: string }
@@ -84,6 +85,10 @@ export interface CreateCalendarEventDto {
   invitedUserIds?: string[];
   /** RELATED #3: when true, guests who answer Going may report 1..20 people from their house. Off by default. */
   askPartySize?: boolean;
+  /** DAYS-116: a list of days instead of the event's own date, time and place. Refused unless /capabilities has eventDays. */
+  days?: EventDayInputDto[];
+  /** DAYS-116: only 'CELEBRATION' is accepted. */
+  manner?: EventManner;
 }
 
 /** Full original payload verifies its fingerprint; key-only recovery exposes only an owned result ID. */
@@ -153,6 +158,13 @@ export interface CalendarEventDetailDto {
   askPartySize?: boolean;
   /** RELATED #3: the caller's own household headcount (1..20 or null). Never exposes anyone else's number. */
   myPartySize?: number | null;
+  /**
+   * DAYS-116: present on an event with a list of days. Then `startsAt`, `solarDate`, `location` and `isAllDay` above
+   * are those of the first day this reader sees, which is what apps that know one date show.
+   */
+  schedule?: EventScheduleSummaryDto;
+  /** DAYS-116: the reader's days, on the event page only. */
+  days?: EventDayDto[];
   createdAt: string;
   updatedAt: string;
 }
