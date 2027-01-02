@@ -20,3 +20,18 @@ Tests: `services/api/test/follows-all-reachable.integration.spec.ts`, `e2e/porta
 
 Not covered: a picture chosen but with no text typed is not a stored draft, so sign-out does not ask about it.
 Of the F3 places, browser tests cover branches, weekly questions and the story editor; the others have none.
+
+## NEXT-87 (after joining PORTAL-108)
+
+- **Who a follow tells.** `who-may-open.integration.spec.ts` compares every follower's notice and list row with what
+  their own request for the page answers. It found that the first version told, and named, people of another family
+  and people a private branch hides the person from; that it read an account that is not a verified member as one;
+  and that a private branch made the row itself vanish from the list. All repaired. The walls are now asked once for
+  the whole set of followers (`accountsWalledFrom`).
+- **Family settings.** The name box is filled only from the stored English name; the hint shows the Nepali name.
+  Branch and group forms already hold stored values only.
+- **Map.** A filter or refresh no longer refills the household form; a new version of the record does.
+- **Try again** added to family settings and to the several-families gate. Every other portal page already had one
+  (each page was opened with its data reads failing).
+- **Calendar specs.** The family config now sends `Origin`, as the root config does.
+- Tests: `e2e/next87.spec.ts` (family name, chat reconnect, map form, try again).
