@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'async_hooks';
 import type { Request, Response, NextFunction } from 'express';
 
-const budgets = new AsyncLocalStorage<{ bounded: boolean; active: number; waiting: Array<{ grant: () => void; cancel: () => void }>; readOnly: boolean; snapshotAllowed: boolean; revision: number; privateBranches?: boolean; reads: Map<string, Promise<unknown>> }>();
+const budgets = new AsyncLocalStorage<{ bounded: boolean; active: number; waiting: Array<{ grant: () => void; cancel: () => void }>; readOnly: boolean; snapshotAllowed: boolean; revision: number; privateBranches?: boolean; otherFamilies?: boolean; reads: Map<string, Promise<unknown>> }>();
 export const requestQueryTimeout = (): number | undefined => budgets.getStore()?.bounded ? 15_000 : undefined;
 /** Background jobs, startup/migrations and explicitly long admin operations keep their existing budgets. */
 export function requestQueryBudget(req: Request, res: Response, next: NextFunction): void {
@@ -9,8 +9,9 @@ export function requestQueryBudget(req: Request, res: Response, next: NextFuncti
     || /^\/media-operations(\/|$)/i.test(req.path)
     || /^\/(me|profile)\/(export|retention\/review)\/?$/i.test(req.path);
   const budget = {bounded: !longJob, active: 0, waiting: [] as Array<{ grant: () => void; cancel: () => void }>,
-    revision: 0, readOnly: req.method === 'GET' || req.method === 'HEAD', snapshotAllowed: req.method === 'GET' || req.method === 'HEAD', reads: new Map<string, Promise<unknown>>(), privateBranches: undefined as boolean | undefined};
-  const close = () => {budget.snapshotAllowed = false; budget.readOnly = false; budget.reads.clear(); budget.privateBranches = undefined;};
+    revision: 0, readOnly: req.method === 'GET' || req.method === 'HEAD', snapshotAllowed: req.method === 'GET' || req.method === 'HEAD', reads: new Map<string, Promise<unknown>>(), privateBranches: undefined as boolean | undefined,
+    otherFamilies: undefined as boolean | undefined};
+  const close = () => {budget.snapshotAllowed = false; budget.readOnly = false; budget.reads.clear(); budget.privateBranches = undefined; budget.otherFamilies = undefined;};
   res.once?.('finish', close);
   res.once?.('close', close);
   budgets.run(budget, next);
@@ -46,6 +47,13 @@ export function rememberRequestPrivateBranches(value: boolean): void {
 }
 export function requestPrivateBranches(): boolean | undefined { return budgets.getStore()?.privateBranches; }
 
+/** Whether any family besides the first exists: the same rule as for private branches above. */
+export function rememberRequestOtherFamilies(value: boolean): void {
+  const budget = budgets.getStore();
+  if (budget?.readOnly) budget.otherFamilies = value;
+}
+export function requestOtherFamilies(): boolean | undefined { return budgets.getStore()?.otherFamilies; }
+
 /** Deduplicate a read within a GET only; no answer outlives its HTTP request. */
 export function requestRead<T>(key: string, read: () => Promise<T>): Promise<T> {
   const budget = budgets.getStore();
@@ -59,7 +67,7 @@ export function requestRead<T>(key: string, read: () => Promise<T>): Promise<T> 
 /** A GET handler can write; discard privacy answers before its writes. */
 export function invalidateRequestReads(): void {
   const budget = budgets.getStore();
-  if (budget) { budget.revision++; budget.readOnly = false; budget.reads.clear(); budget.privateBranches = undefined; }
+  if (budget) { budget.revision++; budget.readOnly = false; budget.reads.clear(); budget.privateBranches = undefined; budget.otherFamilies = undefined; }
 }
 
 export const requestSigninReusable = (): boolean => budgets.getStore()?.readOnly !== false;
@@ -76,7 +84,7 @@ export const isPureRequestRead = (): boolean => pureReads.getStore() === true;
 export function beginSigninReadSnapshot(): void {
   const budget = budgets.getStore();
   if (budget?.snapshotAllowed) {
-    budget.revision++; budget.reads.clear(); budget.privateBranches = undefined; budget.readOnly = true;
+    budget.revision++; budget.reads.clear(); budget.privateBranches = undefined; budget.otherFamilies = undefined; budget.readOnly = true;
   }
 }
 

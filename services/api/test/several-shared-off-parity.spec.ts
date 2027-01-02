@@ -37,16 +37,24 @@ const noticeFile = 'modules/community/community-notice-eligibility.ts';
 
 describe('R13 shared services: switch-off parity with 868ba6ed', () => {
   beforeEach(() => expect(familySqlScopeEnabled()).toBe(false));
-  it.each([true, false])('circles forPerson verified=%s: SQL, parameters and consent projection', async verified => {
-    await compare(async (before, query) => {
-      query.mockImplementation(async (sql: string) => ({ rows: sql.startsWith('SELECT p.id, p.profile_visibility')
-        ? ['me', 'parent', 'sibling'].map(id => ({ id, profile_visibility: id === 'sibling' ? 'PRIVATE' : 'VERIFIED_COMMUNITY', deceased: false, living_minor: false, show_in_family_line: true }))
-        : [{ kind: 'P', a: 'parent', b: 'me' }, { kind: 'P', a: 'parent', b: 'sibling' }] }));
+  // TRIPS-99 changed the SQL of forPerson on purpose: the links and the facts about the people in them now come
+  // in one statement (the one the calendar already used) instead of two, one trip to the database less on every
+  // page. The answer and consent projection must still equal the old two reads.
+  it.each([true, false])('circles forPerson verified=%s: same consent projection from one statement', async verified => {
+    const links = [{ kind: 'P', a: 'parent', b: 'me' }, { kind: 'P', a: 'parent', b: 'sibling' }];
+    const subjects = ['me', 'parent', 'sibling'].map(id => ({ id, profile_visibility: id === 'sibling' ? 'PRIVATE' : 'VERIFIED_COMMUNITY', deceased: false, living_minor: false, show_in_family_line: true }));
+    const run = async (before: boolean, query: Query) => {
       const obj = service(load(circleFile, before), 'FamilyCirclesService', {
         db: { query }, settings: { familyReach: async () => ({ relativesGenerations: 2, lineGenerations: null }) },
       });
-      return (obj.forPerson as (id: string, verified: boolean) => Promise<unknown>)('me', verified);
-    });
+      return runFamilyRequest(() => (obj.forPerson as (id: string, verified: boolean) => Promise<unknown>)('me', verified));
+    };
+    const old = jest.fn(async (sql: string) => ({ rows: sql.startsWith('SELECT p.id, p.profile_visibility') ? subjects : links }));
+    const now = jest.fn(async (_sql: string, _params: unknown[]) => ({ rows: [{ links, subjects }] }));
+    expect(await run(false, now as unknown as Query)).toEqual(await run(true, old as unknown as Query));
+    expect(old).toHaveBeenCalledTimes(2);
+    expect(now).toHaveBeenCalledTimes(1);
+    expect(now.mock.calls[0][1]).toEqual(['me', verified, 2, null]);
   });
   it.each([true, false])('circles viewersOf withLine=%s: SQL, parameters and response', async withLine => {
     await compare(async (before, query) => {

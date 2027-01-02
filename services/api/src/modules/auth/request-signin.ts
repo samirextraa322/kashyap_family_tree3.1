@@ -1,8 +1,9 @@
-import { beginSigninReadSnapshot, rememberRequestPrivateBranches, requestSigninReusable, requestReadRevision } from '../../database/request-query-budget';
+import { beginSigninReadSnapshot, rememberRequestPrivateBranches, rememberRequestOtherFamilies, requestSigninReusable, requestReadRevision } from '../../database/request-query-budget';
 import { Place, FamilyScopeRequest, personalChatSelectors, signinPlacesSql } from './family-context';
 import type { DatabaseService } from '../../database/database.service';
 import type { UserAccountRecord, UserRoleRecord } from '../../database/repositories/user.repository';
 import type { UserSessionRecord } from '../../database/repositories/session.repository';
+import { FIRST_FAMILY_ID } from '../../database/repositories/families';
 import { liveFamilyCodeWaitingSql } from '../../database/repositories/family-code-waiting';
 
 export interface RequestSignin {
@@ -12,6 +13,8 @@ export interface RequestSignin {
   roleRecords: Array<UserRoleRecord & {profile_order?: number}>;
   factor: { generation: number; enabled_at: string | null } | null;
   anyPrivate: boolean;
+  /** A family besides the first one exists, so the family wall has something to check. */
+  otherFamilies?: boolean;
   restricted: boolean;
   member: boolean;
   waiting: boolean;
@@ -38,6 +41,7 @@ export async function readSignin(db: DatabaseService, accountId: string, session
     (SELECT json_build_object('generation',a.generation,'enabled_at',a.enabled_at)
       FROM account_authenticators a WHERE a.user_id=$1) AS factor,
     EXISTS(SELECT 1 FROM family_branches WHERE is_private) AS "anyPrivate",
+    EXISTS(SELECT 1 FROM families WHERE id <> '${FIRST_FAMILY_ID}') AS "otherFamilies",
     EXISTS(SELECT 1 FROM family_code_join_requests WHERE account_id=$1) AS restricted,
     EXISTS(SELECT 1 FROM family_memberships WHERE account_id=$1 AND status='ACTIVE') AS member,
     EXISTS(${liveFamilyCodeWaitingSql()}) AS waiting`, [accountId, sessionId, ...(request ? selectors : [])])).rows[0];
@@ -54,5 +58,6 @@ export async function readSignin(db: DatabaseService, accountId: string, session
   // The only write in this statement initializes photos; the authority fields are live reads.
   beginSigninReadSnapshot();
   rememberRequestPrivateBranches(row.anyPrivate);
+  if (typeof row.otherFamilies === 'boolean') rememberRequestOtherFamilies(row.otherFamilies);
   return row;
 }

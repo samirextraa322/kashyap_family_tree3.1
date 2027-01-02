@@ -1,4 +1,4 @@
-import { pureRequestRead } from '../../database/request-query-budget';
+import { pureRequestRead, requestOtherFamilies } from '../../database/request-query-budget';
 import { connectedEventSql, connectedPostSql } from '../../database/repositories/connected-content';
 import { familySqlScopeEnabled } from '../../common/family/request-place';
 import { createHmac, randomBytes } from 'crypto';
@@ -199,8 +199,10 @@ export async function hiddenIds(db: DatabaseService, accountId: string | null, i
 
 async function otherFamilyIds(db: DatabaseService, accountId: string | null, ids: readonly string[], readingContent = false): Promise<string[]> {
   // With one family there is nothing to hide between families.
-  const others = await db.query<{ others: boolean }>(`SELECT EXISTS(SELECT 1 FROM families WHERE id <> '${FIRST_FAMILY_ID}') AS others`);
-  if (!others.rows[0]?.others) return [];
+  // A GET already asked this with the sign-in; a write asks again.
+  const others = requestOtherFamilies() ?? (await db.query<{ others: boolean }>(
+    `SELECT EXISTS(SELECT 1 FROM families WHERE id <> '${FIRST_FAMILY_ID}') AS others`)).rows[0]?.others;
+  if (!others) return [];
   return (await pureRequestRead(() => db.query<{ id: string }>(hiddenSql(readingContent), [ids, accountId]))).rows.map((r) => r.id);
 }
 

@@ -4,6 +4,7 @@ import type { PoolClient } from 'pg';
 import { Role } from '@kashyap/contracts';
 import { DatabaseService } from '../../../database/database.service';
 import { accountMinorSql, livingMinorSql } from '../../../common/privacy/known-minor';
+import { pureRequestRead } from '../../../database/request-query-budget';
 import { ApplicationSettingsService } from '../../application-settings';
 import {
   CircleReach, CircleSubject, FamilyCircle, FamilyCircles, FamilyGraph, NO_CIRCLES, circleSeen, classifyCircles, relativesAncestors,
@@ -110,15 +111,12 @@ export class FamilyCirclesService {
   /** A linked account that is not a verified member yet sees only its close family, as before. */
   async forPerson(personId: string, verified: boolean, client?: PoolClient): Promise<FamilyCircles> {
     const reach = await this.settings.familyReach(client);
-    const up = reach.lineGenerations === null ? MAX_GENERATIONS_UP : Math.max(reach.lineGenerations, relativesAncestors(reach));
-    const rows = (await this.db.query<LinkRow>(
-      viewerLinksSql(), [personId, verified ? up : 2, reach.relativesGenerations, verified], client)).rows;
-    const graph = graphOf(rows);
-    const circles = classifyCircles(personId, graph, reach, { withLine: verified });
-    if (!verified) for (const [id, circle] of circles) if (circle !== 'CLOSE') circles.delete(id);
-
-    const subjects = await this.subjects([...circles.keys()], client);
-    return projectCircles(personId,graph,circles,subjects);
+    // The links and the facts about everyone in them in one statement. It only reads, so what the request
+    // already knows (no private branch, no other family) stays known.
+    const data = (await pureRequestRead(() => this.db.query<ViewerCircleData>(
+      viewerCircleDataSql('$1::uuid', '$2::boolean', '$3::int', '$4::int'),
+      [personId, verified, reach.relativesGenerations, reach.lineGenerations], client))).rows[0];
+    return viewerCircles(personId, verified, reach, data);
   }
 
   /**
