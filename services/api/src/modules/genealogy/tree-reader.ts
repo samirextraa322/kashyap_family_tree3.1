@@ -31,20 +31,26 @@ const PEOPLE_SQL = `SELECT id, gender, generation, living_status, is_claimed, is
  * but never materialize the unbounded neighbourhood in the application (or in a CTE).
  * $4 is the remaining record allowance, $5/$6 the viewer's visible people/admin branches,
  * $7 global authority, $8 the viewer's account. Names and links are restricted to the cache.
+ * LATERAL with OFFSET 0 keeps every lookup on its index. With a plain join PostgreSQL read both whole tables for every
+ * person when it had no statistics yet (new server, restored backup, big import): 86 seconds for one generation.
  */
 function aroundSql(): string {
   return `WITH edges AS NOT MATERIALIZED (
-    SELECT q.id, 'P'::text AS kind, l.parent_id AS a, l.child_id AS b, l.created_at,
-      CASE WHEN l.parent_id = q.id THEN l.child_id ELSE l.parent_id END AS other,
-      CASE WHEN l.child_id = q.id THEN 0 ELSE 2 END AS priority
-    FROM unnest($1::uuid[]) q(id) JOIN parent_links l ON l.parent_id = q.id OR l.child_id = q.id
+    SELECT q.id, 'P'::text AS kind, l.parent_id AS a, l.child_id AS b, l.created_at, l.parent_id AS other, 0 AS priority
+    FROM unnest($1::uuid[]) q(id) CROSS JOIN LATERAL (SELECT * FROM parent_links WHERE child_id = q.id OFFSET 0) l
     UNION ALL
-    SELECT q.id, 'S', l.person_id, l.spouse_id, l.created_at,
-      CASE WHEN l.person_id = q.id THEN l.spouse_id ELSE l.person_id END, 1
-    FROM unnest($1::uuid[]) q(id) JOIN spouse_links l ON l.person_id = q.id OR l.spouse_id = q.id
+    SELECT q.id, 'P', l.parent_id, l.child_id, l.created_at, l.child_id, 2
+    FROM unnest($1::uuid[]) q(id) CROSS JOIN LATERAL (SELECT * FROM parent_links WHERE parent_id = q.id OFFSET 0) l
+    UNION ALL
+    SELECT q.id, 'S', l.person_id, l.spouse_id, l.created_at, l.spouse_id, 1
+    FROM unnest($1::uuid[]) q(id) CROSS JOIN LATERAL (SELECT * FROM spouse_links WHERE person_id = q.id OFFSET 0) l
+    WHERE l.status IS NULL OR l.status <> 'CANCELLED'
+    UNION ALL
+    SELECT q.id, 'S', l.person_id, l.spouse_id, l.created_at, l.person_id, 1
+    FROM unnest($1::uuid[]) q(id) CROSS JOIN LATERAL (SELECT * FROM spouse_links WHERE spouse_id = q.id OFFSET 0) l
     WHERE l.status IS NULL OR l.status <> 'CANCELLED'
   ), visible AS NOT MATERIALIZED (
-    SELECT e.* FROM edges e JOIN persons p ON p.id = e.other
+    SELECT e.* FROM edges e CROSS JOIN LATERAL (SELECT * FROM persons WHERE id = e.other OFFSET 0) p
     WHERE p.is_archived = FALSE AND (
       $7::boolean OR p.branch_id = ANY($6::uuid[]) OR p.id = ANY($5::uuid[])
       OR p.claimed_user_id = $8::uuid

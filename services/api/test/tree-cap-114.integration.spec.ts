@@ -10,7 +10,13 @@ const walk = (n: TreeNodeDto): TreeNodeDto[] =>
 /** A14 / J6. Real SQL, fictional public deceased people; no clocks or timing thresholds. */
 describe('TREE-CAP-114 (PostgreSQL)', () => {
   let f: FamilyFixture;
-  beforeAll(async () => { f = await familyFixture('tree_cap_114'); }, 120000);
+  beforeAll(async () => {
+    f = await familyFixture('tree_cap_114');
+    // The worst case on purpose: PostgreSQL knows nothing about its tables, as on a new server or after a restored backup.
+    for (const table of ['persons', 'parent_links', 'person_names', 'spouse_links']) {
+      await f.db.query(`ALTER TABLE ${table} SET (autovacuum_enabled = false)`);
+    }
+  }, 120000);
   afterAll(async () => { jest.restoreAllMocks(); await f?.close(); });
 
   async function seed(size: number, shape: 'children' | 'spouses' | 'deep-wide' | 'chain') {
@@ -62,6 +68,23 @@ describe('TREE-CAP-114 (PostgreSQL)', () => {
       return { tree, questions };
     } finally { spy.mockRestore(); }
   }
+
+  it('FIX-118 finds relatives through the index, also when PostgreSQL has no statistics', async () => {
+    const ids = await seed(10000, 'deep-wide');
+    const query = f.db.query.bind(f.db);
+    const plans: string[] = [];
+    const spy = jest.spyOn(f.db, 'query').mockImplementation((async (...args: Parameters<typeof query>) => {
+      if (String(args[0]).includes('candidates AS MATERIALIZED')) {
+        const plan = await query(`EXPLAIN ${args[0]}`, args[1]);
+        plans.push(plan.rows.map((r: Record<string, string>) => r['QUERY PLAN']).join('\n'));
+      }
+      return query(...args);
+    }) as typeof f.db.query);
+    try { await new TreeReader(f.db, new PrivacyEngineService(), undefined).read(ids[0], 1, 4); } finally { spy.mockRestore(); }
+    expect(plans.length).toBeGreaterThan(2);
+    // The old join read both tables whole for every person: 86 seconds for one generation.
+    for (const plan of plans) expect(plan).not.toMatch(/Seq Scan on (parent_links|spouse_links)/);
+  }, 60000);
 
   it('A14 caps 400 direct children, returns exact folded count and stable ordering', async () => {
     const ids = await seed(401, 'children');
