@@ -1146,7 +1146,7 @@ export class ChatService {
   * the reader's own report. Beside the message itself it says who sent it and in what kind of chat, nothing around it.
   */
  private async reportedMessage(reportId:string,userId:string,central:boolean,families:string[],behind:{persons:string[];accounts:string[]}){
-  const rows=(await this.db.query(`SELECT r.id,r.reason,r.status,r.created_at AS "createdAt",r.resolved_at AS "resolvedAt",
+  const rows=(await this.db.query<{senderId:string}&Record<string,unknown>>(`SELECT r.id,r.reason,r.status,r.created_at AS "createdAt",r.resolved_at AS "resolvedAt",
    m.id AS "messageId",m.sender_id AS "senderId",m.sender_id=$1 AS "ownMessage",
    c.conversation_type AS "chatType",m.deleted_at IS NOT NULL AS "isDeleted",CASE WHEN m.deleted_at IS NULL THEN m.message_text ELSE '' END AS content,
    CASE WHEN m.deleted_at IS NULL THEN (SELECT json_strip_nulls(json_build_object('mimeType',a.mime_type,'fileName',a.file_name,
@@ -1159,8 +1159,8 @@ export class ChatService {
      AND r.message_id IN (SELECT message_id FROM chat_message_reports WHERE id=$6)
      AND r.reporter_id IS DISTINCT FROM $1
    ORDER BY r.created_at,r.id LIMIT 100`,[userId,central,families,behind.persons,behind.accounts,reportId])).rows;
-  const names=await memberNames(this.db,rows.map((row:any)=>row.senderId),userId);
-  return rows.map(({senderId,...row}:any)=>{const name=names.get(senderId);return {...row,senderNameNepali:name?.nepali??null,senderNameEnglish:name?.english??null};});
+  const names=await memberNames(this.db,rows.map(row=>row.senderId),userId);
+  return rows.map(({senderId,...row})=>{const name=names.get(senderId);return {...row,senderNameNepali:name?.nepali??null,senderNameEnglish:name?.english??null};});
  }
  async resolveReport(reportId:string,user:AuthenticatedUser,body:any){
   member(user);uuid(reportId,'report');allowedFields(body,['decision','note']);
