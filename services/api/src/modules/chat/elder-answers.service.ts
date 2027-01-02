@@ -175,6 +175,42 @@ function parseSelfBirthDate(unlinkedProfile: unknown): string | null {
   return selfReportedAdBirthDate(birthDate);
 }
 
+interface ElderKinRow {
+  answered: string[];
+  up: Array<{ id: string; depth: number }>;
+  down: string[];
+  above: string[];
+  spouses: string[];
+}
+
+/** $1 the account, $2 its person (NULL: none). */
+function elderKinSql(): string {
+  const line = (name: string, from: 'child_id' | 'parent_id', to: 'child_id' | 'parent_id') => `${name}_walk(id, depth) AS (
+       SELECT ${to}, 1 FROM parent_links WHERE ${from} = $2::uuid AND confidence = 'VERIFIED'
+       UNION
+       SELECT l.${to}, w.depth + 1 FROM parent_links l JOIN ${name}_walk w ON l.${from} = w.id
+        WHERE l.confidence = 'VERIFIED' AND w.depth < 6),
+     ${name} AS MATERIALIZED (SELECT id, min(depth)::int AS depth FROM ${name}_walk GROUP BY id)`;
+  const spousesOf = (ids: string) => `SELECT CASE WHEN person_id = ANY(${ids}) THEN spouse_id ELSE person_id END AS id FROM spouse_links
+       WHERE status = 'CURRENT' AND confidence = 'VERIFIED' AND (person_id = ANY(${ids}) OR spouse_id = ANY(${ids}))`;
+  return `WITH RECURSIVE ${line('up', 'child_id', 'parent_id')},
+     ${line('down', 'parent_id', 'child_id')},
+     auncles AS MATERIALIZED (SELECT child_id AS id FROM parent_links WHERE confidence = 'VERIFIED'
+       AND parent_id = ANY(ARRAY(SELECT id FROM up WHERE depth >= 2)) AND child_id NOT IN (SELECT id FROM up))
+   SELECT ARRAY(SELECT q.question_id FROM chat_messages q
+        WHERE q.sender_id = $1::uuid AND q.question_id IS NOT NULL AND q.deleted_at IS NULL
+          AND EXISTS(SELECT 1 FROM chat_messages a WHERE a.conversation_id = q.conversation_id AND a.reply_to_message_id = q.id
+            AND a.sender_id <> $1::uuid AND a.deleted_at IS NULL)
+       UNION
+       SELECT ea.question_id FROM elder_question_answers ea JOIN chat_messages a ON a.id = ea.answer_message_id
+        WHERE (ea.elder_user_id = $1::uuid OR ea.asker_user_id = $1::uuid) AND a.deleted_at IS NULL) AS answered,
+     COALESCE((SELECT json_agg(up) FROM up), '[]'::json) AS up,
+     ARRAY(SELECT id FROM down) AS down,
+     ARRAY(SELECT id FROM auncles
+       UNION ${spousesOf('ARRAY(SELECT id FROM auncles UNION SELECT id FROM up)')}) AS above,
+     ARRAY(${spousesOf('ARRAY[$2::uuid]')}) AS spouses`;
+}
+
 @Injectable()
 export class ElderAnswersService {
   private readonly secret = getMediaHmacSecret();
@@ -237,25 +273,19 @@ export class ElderAnswersService {
 
   private async assertActiveMember(user: AuthenticatedUser, client: PoolClient): Promise<{ personId: string | null; roles: Role[] }> {
     member(user);
+    // The account and its live roles in one statement.
     const account = (
-      await client.query<{ person_id: string | null; is_active: boolean; is_suspended: boolean; deleted_at: Date | null }>(
-        'SELECT person_id, is_active, is_suspended, deleted_at FROM user_accounts WHERE id = $1',
+      await client.query<{ person_id: string | null; is_active: boolean; is_suspended: boolean; deleted_at: Date | null; roles: Role[] }>(
+        `SELECT person_id, is_active, is_suspended, deleted_at,
+           ARRAY(SELECT role::text FROM user_roles WHERE user_id = $1 AND role NOT IN ('GUEST', 'REGISTERED_USER')) AS roles
+         FROM user_accounts WHERE id = $1`,
         [user.id],
       )
     ).rows[0];
-    if (!account || !account.is_active || account.is_suspended || account.deleted_at) {
+    if (!account || !account.is_active || account.is_suspended || account.deleted_at || !account.roles.length) {
       throw new ForbiddenException('Verified member access required');
     }
-    const roles = (
-      await client.query<{ role: Role }>(
-        `SELECT role FROM user_roles WHERE user_id = $1 AND role NOT IN ('GUEST', 'REGISTERED_USER')`,
-        [user.id],
-      )
-    ).rows.map((r) => r.role);
-    if (!roles.length) {
-      throw new ForbiddenException('Verified member access required');
-    }
-    return { personId: account.person_id, roles };
+    return { personId: account.person_id, roles: account.roles };
   }
 
   private async viewerContext(user: AuthenticatedUser, client: PoolClient): Promise<ViewerContext> {
@@ -351,45 +381,19 @@ export class ElderAnswersService {
   async elders(user: AuthenticatedUser): Promise<ElderChoices> {
     return this.db.reading(async (client) => {
       const viewer = await this.viewerContext(user, client);
-      const answeredQuestionIds = (await client.query<{ question_id: string }>(
-        `SELECT q.question_id FROM chat_messages q
-          WHERE q.sender_id = $1 AND q.question_id IS NOT NULL AND q.deleted_at IS NULL
-            AND EXISTS(SELECT 1 FROM chat_messages a WHERE a.conversation_id = q.conversation_id AND a.reply_to_message_id = q.id
-              AND a.sender_id <> $1 AND a.deleted_at IS NULL)
-         UNION
-         SELECT ea.question_id FROM elder_question_answers ea JOIN chat_messages a ON a.id = ea.answer_message_id
-          WHERE (ea.elder_user_id = $1 OR ea.asker_user_id = $1) AND a.deleted_at IS NULL`,
-        [user.id],
-      )).rows.map((r) => r.question_id);
-      const none: ElderChoices = { eldest: false, elders: [], others: [], answeredQuestionIds };
       const myId = viewer.personId;
+      // Read together: the questions already answered, my line up and down by recorded parent links (with how many
+      // steps away), and who married into it.
+      const kin = (await client.query<ElderKinRow>(elderKinSql(), [user.id, myId ?? null])).rows[0];
+      const answeredQuestionIds = kin.answered;
+      const none: ElderChoices = { eldest: false, elders: [], others: [], answeredQuestionIds };
       if (!myId) return none;
       const circle = [...(viewer.circles?.seen.keys() ?? [])].filter((id) => id !== myId);
-      // Ancestors and descendants by recorded parent links, with how many steps away.
-      const line = async (from: 'child_id' | 'parent_id', to: 'child_id' | 'parent_id') =>
-        new Map((await client.query<{ id: string; depth: number }>(
-          `WITH RECURSIVE line(id, depth) AS (
-             SELECT ${to}, 1 FROM parent_links WHERE ${from} = $1 AND confidence = 'VERIFIED'
-             UNION
-             SELECT l.${to}, line.depth + 1 FROM parent_links l JOIN line ON l.${from} = line.id
-              WHERE l.confidence = 'VERIFIED' AND line.depth < 6)
-           SELECT id, min(depth)::int AS depth FROM line GROUP BY id`,
-          [myId],
-        )).rows.map((r) => [r.id, r.depth]));
-      const up = await line('child_id', 'parent_id');
-      const down = await line('parent_id', 'child_id');
-      const spousesOf = async (ids: string[]) => (await client.query<{ id: string }>(
-        `SELECT CASE WHEN person_id = ANY($1::uuid[]) THEN spouse_id ELSE person_id END AS id FROM spouse_links
-          WHERE status = 'CURRENT' AND confidence = 'VERIFIED' AND (person_id = ANY($1::uuid[]) OR spouse_id = ANY($1::uuid[]))`,
-        [ids],
-      )).rows.map((r) => r.id);
+      const up = new Map(kin.up.map((r) => [r.id, r.depth]));
+      const down = new Set(kin.down);
       // Uncles, aunts, great-uncles: the other children of a grandparent or further, and their spouses.
-      const grand = [...up].filter(([, depth]) => depth >= 2).map(([id]) => id);
-      const auncles = (await client.query<{ child_id: string }>(
-        `SELECT child_id FROM parent_links WHERE confidence = 'VERIFIED' AND parent_id = ANY($1::uuid[])`, [grand],
-      )).rows.map((r) => r.child_id).filter((id) => !up.has(id));
-      const above = new Set([...auncles, ...(await spousesOf([...auncles, ...up.keys()]))]);
-      const mySpouses = new Set(await spousesOf([myId]));
+      const above = new Set(kin.above);
+      const mySpouses = new Set(kin.spouses);
 
       const people = (await client.query<ElderCandidateRow>(
         `SELECT p.id, ${PERSON_SELECT_COLUMNS}, u.unlinked_profile, u.id AS user_id,

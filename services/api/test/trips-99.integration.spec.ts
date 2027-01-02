@@ -56,21 +56,25 @@ describe('TRIPS-99 database trips of the pages the phone opens', () => {
    * The ten requests the phone makes most. `inARow` is what the person waits for (one trip is 65 to 130 ms on the
    * test server); `total` is the work of the database connection. A change that raises either must say why here.
    */
-  it('holds the number of trips of the ten most used requests', async () => {
+  it('holds the number of trips of the ten most used requests and the three that were slowest', async () => {
     const config = f.app.get<AppConfig>(APP_CONFIG);
     config.severalFamilies.enabled = false;
     const person = `/genealogy/people/${f.ids.member}`;
     const budgets: [string, number, number][] = [
       ['/profile/me', 3, 4],
       ['/families/mine', 3, 3],
-      [person, 11, 15],
-      [`${person}/tree?ancestorGenerations=2&descendantGenerations=2`, 11, 11],
+      [person, 10, 14],
+      [`${person}/tree?ancestorGenerations=2&descendantGenerations=2`, 10, 10],
       ['/calendar/events', 4, 6],
-      ['/community/posts?limit=2', 7, 7],
+      ['/community/posts?limit=2', 6, 6],
       ['/chat/conversations', 5, 7],
       [`/chat/conversations/${f.ids.chat}/messages`, 6, 6],
-      ['/genealogy/search?page=1&limit=20', 6, 6],
+      ['/genealogy/search?page=1&limit=20', 5, 5],
       ['/change-requests/to-confirm', 3, 3],
+      // TRIPS-103: the slowest requests that were left (15 of 16, 12 and 12 of 16 before).
+      [`/calendar/events/${f.ids.event}`, 5, 7],
+      ['/elder-answers/elders', 5, 5],
+      [`/chat/reach/${f.ids.relative}`, 4, 4],
     ];
     const over: string[] = [];
     for (const [path, inARow, total] of budgets) {

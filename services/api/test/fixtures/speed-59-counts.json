@@ -1,7 +1,7 @@
 {
   "off /calendar/events": 6,
   "off /families/mine": 3,
-  "off /community/posts": 7,
+  "off /community/posts": 6,
   "off /profile/me": 4,
   "off /auth/mfa/status": 1,
   "off /chat/conversations": 3,
@@ -10,7 +10,7 @@
   "off POST /auth/email/password/login": 6,
   "on /calendar/events": 6,
   "on /families/mine": 4,
-  "on /community/posts": 7,
+  "on /community/posts": 6,
   "on /profile/me": 5,
   "on /auth/mfa/status": 1,
   "on /chat/conversations": 3,

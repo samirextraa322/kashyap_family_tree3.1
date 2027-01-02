@@ -189,10 +189,8 @@ describe('WEAK-SIGNAL idempotency', () => {
     function makeElderService(existingAudience: string) {
       const db = makeDb((sql) => {
         if (sql.includes('FROM user_accounts WHERE id = $1')) {
-          return { rows: [{ person_id: PERSON_ID, is_active: true, is_suspended: false, deleted_at: null }] };
-        }
-        if (sql.includes('FROM user_roles WHERE user_id = $1')) {
-          return { rows: [{ role: Role.VERIFIED_MEMBER }] };
+          // TRIPS-103: the account and its roles come back in one statement.
+          return { rows: [{ person_id: PERSON_ID, is_active: true, is_suspended: false, deleted_at: null, roles: [Role.VERIFIED_MEMBER] }] };
         }
         if (sql.includes('FROM chat_messages WHERE id = $1 FOR UPDATE')) return { rows: [answerRow] };
         if (sql.includes('FROM chat_messages WHERE id = $1 FOR SHARE')) return { rows: [questionRow] };

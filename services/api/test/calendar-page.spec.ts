@@ -148,9 +148,11 @@ describe('DEPTH-62 calendar page bulk reads',()=>{
       {id:'child',profile_visibility:'PUBLIC',deceased:false,living_minor:false,show_in_family_line:true},
     ]};
     // TRIPS-99: forPerson reads through this same bulk statement now (one trip instead of two).
-    const db={query:async()=>({rows:[data]})} as unknown as DatabaseService;
+    // TRIPS-103: the two reach settings come back in that statement too.
+    const rows=[{setting_key:'visibility.relatives_generations',value:3},{setting_key:'visibility.family_line_generations',value:12}];
+    const db={query:async()=>({rows:[{...data,reach:rows}]})} as unknown as DatabaseService;
     const reach={relativesGenerations:3,lineGenerations:12};
-    const service=new FamilyCirclesService(db,{familyReach:async()=>reach} as unknown as ApplicationSettingsService);
+    const service=new FamilyCirclesService(db,{} as ApplicationSettingsService);
     for(const verified of [false,true])expect(viewerCircles('parent',verified,reach,data)).toEqual(await service.forPerson('parent',verified));
     const sql=viewerCircleDataSql('v.person_id','v.verified','$3::int','$4::int');
     expect(sql).toContain('COALESCE($4::int,40)');

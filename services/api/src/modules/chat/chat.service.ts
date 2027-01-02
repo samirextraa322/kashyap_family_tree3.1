@@ -171,17 +171,21 @@ export class ChatService {
   const id=uuid(personId,'person');
   if(!user.roles.some(role=>role!==Role.GUEST&&role!==Role.REGISTERED_USER))return {action:'NONE'};
   let person;
-  try{person=await this.genealogy.getOpenPerson(id,this.viewer(user));}
+  try{person=await this.genealogy.openPersonFacts(id,this.viewer(user));}
   catch(error){if(error instanceof NotFoundException)return {action:'NONE'};throw error;}
   if(person.livingStatus===LivingStatus.DECEASED||person.id===user.personId)return {action:'NONE'};
-  const target=(await this.db.query(`SELECT u.id AS account_id FROM user_accounts u WHERE ${requestPlace() ? 'u.id=(SELECT claimed_user_id FROM persons WHERE id=$1 AND is_claimed)' : 'u.person_id=$1'} AND u.is_active=true AND u.is_suspended=false AND u.deleted_at IS NULL AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role NOT IN ('GUEST','REGISTERED_USER'))`,[person.id])).rows[0];
-  if(!target){
-   const unjoined=(await this.db.query('SELECT 1 FROM persons WHERE id=$1 AND is_claimed=FALSE AND claimed_user_id IS NULL AND is_archived=FALSE',[person.id])).rows.length;
-   return {action:unjoined?'INVITE':'NONE'};
-  }
-  if(target.account_id===user.id)return {action:'NONE'};
-  if((await this.db.query('SELECT 1 FROM chat_blocks WHERE (blocker_id=$1 AND blocked_id=$2) OR (blocker_id=$2 AND blocked_id=$1)',[user.id,target.account_id])).rows.length)return {action:'NONE'};
-  const mine=(await this.db.query(`SELECT p.*,p.birth_date_ad::text AS birth_date_ad FROM user_accounts u JOIN persons p ON p.id=${accountPersonSql('u')} WHERE u.id=$1`,[user.id])).rows[0];
+  // Read together: their account, whether they have not joined yet, a block either way, and my own record.
+  const found=(await this.db.query(`SELECT target.account_id,mine.*,
+    CASE WHEN target.account_id IS NULL THEN EXISTS(SELECT 1 FROM persons WHERE id=$1 AND is_claimed=FALSE AND claimed_user_id IS NULL AND is_archived=FALSE) END AS unjoined,
+    EXISTS(SELECT 1 FROM chat_blocks WHERE (blocker_id=$2 AND blocked_id=target.account_id) OR (blocker_id=target.account_id AND blocked_id=$2)) AS blocked
+   FROM (SELECT 1) one
+   LEFT JOIN LATERAL (SELECT u.id AS account_id FROM user_accounts u WHERE ${requestPlace() ? 'u.id=(SELECT claimed_user_id FROM persons WHERE id=$1 AND is_claimed)' : 'u.person_id=$1'} AND u.is_active=true AND u.is_suspended=false AND u.deleted_at IS NULL AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role NOT IN ('GUEST','REGISTERED_USER')) LIMIT 1) target ON TRUE
+   LEFT JOIN LATERAL (SELECT p.id AS my_person_id,p.is_minor_protected,p.living_status,p.birth_year_bs,p.birth_date_bs,p.birth_date_ad::text AS birth_date_ad
+     FROM user_accounts u JOIN persons p ON p.id=${accountPersonSql('u')} WHERE u.id=$2) mine ON TRUE`,[person.id,user.id])).rows[0];
+  if(!found.account_id)return {action:found.unjoined?'INVITE':'NONE'};
+  const target={account_id:found.account_id as string};
+  if(target.account_id===user.id||found.blocked)return {action:'NONE'};
+  const mine=found.my_person_id?found:undefined;
   if(!mine)return {action:'NONE'};
   if(this.privacy.isMinorOrUncertainAge(mine))return {action:!mine.is_minor_protected&&!mine.birth_date_ad&&!mine.birth_date_bs?'BIRTH_DATE':'NONE'};
   return {action:await directParticipantsEligible(this.db,[user.id,target.account_id].sort())?'MESSAGE':'NONE'};

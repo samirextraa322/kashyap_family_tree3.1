@@ -9,6 +9,28 @@ import {settingCatalog,settingDefinition,settingValue,integerSettingValue,number
 
  const CALENDAR_POLICY_KEYS = ['calendar.max_invitees','calendar.max_audience_persons','calendar.max_audience_edges','calendar.preview_ttl_minutes'] as const;
 
+export interface FamilyReach{relativesGenerations:number;lineGenerations:number|null}
+export interface FamilyReachRow{setting_key:string;value:unknown}
+
+/** What the two stored rows say. The one place that reads them, however they were fetched. */
+export function familyReachOf(rows:readonly FamilyReachRow[]):FamilyReach{
+ const read=(key:typeof RELATIVES_GENERATIONS_KEY|typeof FAMILY_LINE_GENERATIONS_KEY)=>{
+  const row=rows.find(r=>r.setting_key===key);if(!row)throw new Error('Missing family visibility setting');
+  return integerSettingValue(key,row.value);
+ };
+ const line=read(FAMILY_LINE_GENERATIONS_KEY);
+ return {relativesGenerations:read(RELATIVES_GENERATIONS_KEY),lineGenerations:line===settingCatalog[FAMILY_LINE_GENERATIONS_KEY].noLimitValue?null:line};
+}
+const numberOf=(key:string)=>`(SELECT value::text::int FROM application_settings WHERE setting_key='${key}')`;
+/**
+ * The same two rows as columns of a statement that needs them, so they are not a trip of their own: `rows` for
+ * familyReachOf, and `relatives` and `line` (NULL: no limit) for SQL. Nothing is kept between requests.
+ */
+export const familyReachColumnsSql=():string=>`(SELECT COALESCE(json_agg(json_build_object('setting_key',setting_key,'value',value)),'[]'::json)
+   FROM application_settings WHERE setting_key IN ('${RELATIVES_GENERATIONS_KEY}','${FAMILY_LINE_GENERATIONS_KEY}')) AS rows,
+ ${numberOf(RELATIVES_GENERATIONS_KEY)} AS relatives,
+ NULLIF(${numberOf(FAMILY_LINE_GENERATIONS_KEY)},${Number(settingCatalog[FAMILY_LINE_GENERATIONS_KEY].noLimitValue)}) AS line`;
+
 @Injectable()
 export class ApplicationSettingsService {
  constructor(private readonly db:DatabaseService,private readonly audit:AuditOutboxRepository){}
@@ -59,14 +81,9 @@ export class ApplicationSettingsService {
   * TREE-CIRCLES: how far members see, read on every request so a change counts from the next one.
   * The family line is never narrower than the relatives; null means no limit.
   */
- async familyReach(tx?:PoolClient):Promise<{relativesGenerations:number;lineGenerations:number|null}>{
-  const rows=(await this.db.query('SELECT setting_key,value FROM application_settings WHERE setting_key=ANY($1::text[])',[[RELATIVES_GENERATIONS_KEY,FAMILY_LINE_GENERATIONS_KEY]],tx)).rows;
-  const read=(key:typeof RELATIVES_GENERATIONS_KEY|typeof FAMILY_LINE_GENERATIONS_KEY)=>{
-   const row=rows.find(r=>r.setting_key===key);if(!row)throw new Error('Missing family visibility setting');
-   return integerSettingValue(key,row.value);
-  };
-  const line=read(FAMILY_LINE_GENERATIONS_KEY);
-  return {relativesGenerations:read(RELATIVES_GENERATIONS_KEY),lineGenerations:line===settingCatalog[FAMILY_LINE_GENERATIONS_KEY].noLimitValue?null:line};
+ async familyReach(tx?:PoolClient):Promise<FamilyReach>{
+  const rows=(await this.db.query<FamilyReachRow>('SELECT setting_key,value FROM application_settings WHERE setting_key=ANY($1::text[])',[[RELATIVES_GENERATIONS_KEY,FAMILY_LINE_GENERATIONS_KEY]],tx)).rows;
+  return familyReachOf(rows);
  }
  /** The two numbers are compared under one lock, so two admins saving at once cannot cross them. */
  private async assertFamilyReach(tx:PoolClient,key:string,value:unknown):Promise<void>{

@@ -5,8 +5,6 @@ import { DatabaseService } from '../src/database/database.service';
 import { requestQueryBudget } from '../src/database/request-query-budget';
 import { tripProbe } from './support/trip-probe';
 import { NotificationInboxService } from '../src/modules/notifications/notification-inbox.service';
-import { CalendarService } from '../src/modules/calendar/calendar.service';
-import type { CalendarEventDetailDto } from '@kashyap/contracts';
 import * as direct from '../src/modules/chat/direct-chat-safety';
 import * as community from '../src/modules/community/community-notice-eligibility';
 import * as wall from '../src/database/repositories/branch-wall';
@@ -106,24 +104,6 @@ describe('DEPTH-62 physical trips', () => {
     expect(result.items[1].subjectEn).toBe('Fictional Host');
     expect(query.mock.calls[1][0]).toContain('json_agg(n)');
     expect(query.mock.calls[1][0]).toContain('json_agg(e)');
-  });
-
-  it('calendar inviter rendering combines host and reader identities in one trip without broadening names', async () => {
-    const query=jest.fn(async(sql:string)=>({rows:sql.includes('FROM person_names')
-      ?[{person_id:'visible-person',language:'en',full_name:'Fictional Host'}]
-      :sql.includes('u.id=ANY')?[{id:'host',person_id:'visible-person',reader_person_id:'reader-person'},
-        {id:'hidden-host',person_id:'hidden-person',reader_person_id:'reader-person'}]:[{person_id:'reader-person'}]}));
-    const namesShownTo=jest.fn(async()=>new Set(['visible-person']));
-    const service=new CalendarService({query} as unknown as DatabaseService,{} as never,{namesShownTo} as never,{} as never);
-    const events=[{id:'event',createdByUserId:'host'},{id:'hidden-event',createdByUserId:'hidden-host'}] as CalendarEventDetailDto[];
-    const render=service as unknown as {withInviters(events:CalendarEventDetailDto[],actor:{id:string;roles:string[]}):Promise<CalendarEventDetailDto[]>};
-    const result=await render.withInviters(events,{id:'reader',roles:[]});
-    expect(query).toHaveBeenCalledTimes(2); // identities, then authorized names
-    expect(namesShownTo).toHaveBeenCalledWith({userId:'reader',personId:'reader-person',roles:[]},['visible-person','hidden-person'],expect.anything());
-    expect(JSON.stringify(result)).toBe(JSON.stringify([
-      {...events[0],invitedBy:{nameEnglish:'Fictional Host'}},events[1],
-    ]));
-    expect(query.mock.calls[0][0]).toContain('reader_person_id');
   });
 
   it('remembrance reads the fresh branch wall while circles are pending, and still omits hidden names', async () => {

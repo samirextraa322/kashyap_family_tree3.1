@@ -5,7 +5,7 @@ import { Role } from '@kashyap/contracts';
 import { DatabaseService } from '../../../database/database.service';
 import { accountMinorSql, livingMinorSql } from '../../../common/privacy/known-minor';
 import { pureRequestRead } from '../../../database/request-query-budget';
-import { ApplicationSettingsService } from '../../application-settings';
+import { ApplicationSettingsService, familyReachColumnsSql, familyReachOf, type FamilyReachRow } from '../../application-settings';
 import {
   CircleReach, CircleSubject, FamilyCircle, FamilyCircles, FamilyGraph, NO_CIRCLES, circleSeen, classifyCircles, relativesAncestors,
 } from './family-circles';
@@ -110,13 +110,14 @@ export class FamilyCirclesService {
 
   /** A linked account that is not a verified member yet sees only its close family, as before. */
   async forPerson(personId: string, verified: boolean, client?: PoolClient): Promise<FamilyCircles> {
-    const reach = await this.settings.familyReach(client);
-    // The links and the facts about everyone in them in one statement. It only reads, so what the request
-    // already knows (no private branch, no other family) stays known.
-    const data = (await pureRequestRead(() => this.db.query<ViewerCircleData>(
-      viewerCircleDataSql('$1::uuid', '$2::boolean', '$3::int', '$4::int'),
-      [personId, verified, reach.relativesGenerations, reach.lineGenerations], client))).rows[0];
-    return viewerCircles(personId, verified, reach, data);
+    // The two reach settings, the links and the facts about everyone in them in one statement. It only reads, so
+    // what the request already knows (no private branch, no other family) stays known.
+    const data = (await pureRequestRead(() => this.db.query<ViewerCircleData & { reach: FamilyReachRow[] }>(
+      `WITH reach AS MATERIALIZED (SELECT ${familyReachColumnsSql()})
+       SELECT reach.rows AS reach, circle.links, circle.subjects FROM reach
+        CROSS JOIN LATERAL (${viewerCircleDataSql('$1::uuid', '$2::boolean', 'reach.relatives', 'reach.line')}) circle`,
+      [personId, verified], client))).rows[0];
+    return viewerCircles(personId, verified, familyReachOf(data.reach), data);
   }
 
   /**

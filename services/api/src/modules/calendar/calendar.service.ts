@@ -2,12 +2,13 @@ import { loadCalendarPage, inviterHostsSql, type CalendarDetailData } from './ca
 import { invitationSql, countsSql, proxiesSql, calendarManagementGrantSql, selectionSql, invitedIdsSql } from './calendar-detail-sql';
 import { lockContentActor } from '../../common/family/content-actor';
 import { accountPersonSql, selectedContentFamilySql, selectedRoleSql, requestPlace, contentSourceColumnsSql, contentSourceValueSql, selectedAccountRolesSql } from '../../common/family/request-place';
-import { branchHidden } from '../../database/repositories/branch-wall';
+import { branchHiddenSql, branchHidden } from '../../database/repositories/branch-wall';
 import { accountFamiliesSql, familyForWrite, inFamilySql } from '../../database/repositories/families';
 import { searchPattern } from '../../common/search/feed-search';
 import type { PoolClient } from 'pg';
 import { createHash } from 'crypto';
 import { ApplicationSettingsService } from '../application-settings/application-settings.service';
+import { familyReachColumnsSql, familyReachOf } from '../application-settings';
 import { CalendarAudienceService } from './calendar-audience.service';
 import { dropRemovedGuests, followEventReply } from '../chat';
 import { bsInstantRange,calendarPeriod,periodCursor } from './calendar-period';
@@ -1019,47 +1020,49 @@ export class CalendarService {
   }
   async getEventById(id:string,actor:AuthenticatedUser,tz?:string){
     const zone=validateViewerTimeZone(tz);
-    const [event]=await this.withInviters([await this.getEvent(id,actor)],actor);
+    const event=await this.eventPage(id,actor,true);
     return withDeviceLocal({...event,...await this.pageExtras(event,actor.id)},zone);
   }
-  /** "Invited by NAME" on other people's events, when the viewer may see who the organizer is. */
-  private async withInviters(events:CalendarEventDetailDto[],actor:AuthenticatedUser):Promise<CalendarEventDetailDto[]>{
-    const others=[...new Set(events.filter(e=>e.createdByUserId!==actor.id).map(e=>e.createdByUserId))];
-    if(!others.length)return events;
-    const hosts=(await this.db.query(inviterHostsSql('$1::uuid[]','$2'),[others,actor.id])).rows as Array<{id:string;person_id:string;reader_person_id:string|null}>;
-    const mine=hosts[0]?.reader_person_id??null;
-    const shown=await this.audiences.namesShownTo({userId:actor.id,personId:mine,roles:actor.roles},hosts.map(h=>h.person_id),this.db);
-    const names=await namesByPerson(this.db,[...shown]);
-    const byHost=new Map(hosts.map(h=>[h.id,names.get(h.person_id)]));
-    return events.map(e=>{const name=byHost.get(e.createdByUserId);return name?{...e,invitedBy:name}:e;});
-  }
   private async pageExtras(event:CalendarEventDetailDto,userId:string){
-    const changes=event.lifecycleState==='ACTIVE'
-      ?await eventChanges(this.db,{id:event.id,version:event.version!,host_user_id:event.createdByUserId},userId):{};
-    const chat=(await this.db.query(`SELECT c.id,c.title,c.conversation_type AS type FROM chat_conversations c
-      JOIN chat_participants p ON p.conversation_id=c.id AND p.user_id=$2 AND p.left_at IS NULL AND p.removed_at IS NULL
-      WHERE c.event_id=$1`,[event.id,userId])).rows[0];
-    // How many a cancellation reaches: the same people the notice goes to.
-    const noticeCount=event.canManage?(await this.db.query(`SELECT count(*)::int AS count FROM calendar_events e JOIN user_accounts u ON
-        (u.id=e.host_user_id OR EXISTS(SELECT 1 FROM event_invitations i WHERE i.event_id=e.id AND i.revoked_at IS NULL
-          AND (i.invited_user_id=u.id OR i.invited_person_id=${accountPersonSql('u')})))
-      WHERE e.id=$1 AND u.id<>$2 AND ${eventVisibility()} AND NOT (u.id=ANY($3::uuid[]))`,[event.id,userId,(await branchHidden(this.db,userId)).accounts])).rows[0].count:undefined;
+    // The chat of the event, and how many a cancellation reaches (the same people the notice goes to), in one read.
+    // Whom a private branch hides from the reader is not counted (the set form of branchHidden, as the lists use it).
+    const chatAndCount=this.db.query(`SELECT
+        (SELECT row_to_json(chat) FROM (SELECT c.id,c.title,c.conversation_type AS type FROM chat_conversations c
+           JOIN chat_participants p ON p.conversation_id=c.id AND p.user_id=$2 AND p.left_at IS NULL AND p.removed_at IS NULL
+          WHERE c.event_id=$1 LIMIT 1) chat) AS chat,
+        CASE WHEN $3::boolean THEN (SELECT count(*)::int FROM calendar_events e JOIN user_accounts u ON
+            (u.id=e.host_user_id OR EXISTS(SELECT 1 FROM event_invitations i WHERE i.event_id=e.id AND i.revoked_at IS NULL
+              AND (i.invited_user_id=u.id OR i.invited_person_id=${accountPersonSql('u')})))
+          WHERE e.id=$1 AND u.id<>$2 AND ${eventVisibility()} AND NOT (u.id=ANY(ARRAY(SELECT unnest(hidden.accounts) FROM (${branchHiddenSql('$2::uuid')}) hidden)))) END AS notice_count`,
+      [event.id,userId,Boolean(event.canManage)]);
+    const [changes,found]=await Promise.all([
+      event.lifecycleState==='ACTIVE'
+        ?eventChanges(this.db,{id:event.id,version:event.version!,host_user_id:event.createdByUserId},userId):Promise.resolve({} as Awaited<ReturnType<typeof eventChanges>>),
+      chatAndCount,
+    ]);
+    const {chat,notice_count:noticeCount}=found.rows[0];
     return {
       ...(changes.startsAt||changes.location?{changes}:{}),
       ...(chat?{eventChat:chat}:{}),
-      ...(noticeCount===undefined?{}:{noticeCount}),
+      ...(event.canManage?{noticeCount}:{}),
     };
   }
   async getEvent(id:string,actor:AuthenticatedUser):Promise<CalendarEventDetailDto>{
+    return this.eventPage(id,actor,false);
+  }
+  /** One event by the list's own one-statement projection: after the same late-joiner catch-up and visibility rule. */
+  private async eventPage(id:string,actor:AuthenticatedUser,withInviter:boolean):Promise<CalendarEventDetailDto>{
     const eventId=uuid(id);
     await Promise.all([
       syncLateClaimerCalendarInbox(this.db,actor.id),
-      syncLateClaimerReminders(this.db,actor.id),
+      syncLateClaimerReminders(this.db,actor.id,{combineStatements:true}),
     ]);
-    const e=requestPlace() ? (await this.db.query(`SELECT e.* FROM calendar_events e JOIN user_accounts u ON u.id=$2 WHERE e.id=$1 AND ${eventViewableOrSuperAdmin()}`,[eventId,actor.id])).rows[0] : (await this.db.query(`SELECT * FROM calendar_events WHERE id=$1`,[eventId])).rows[0];
-    if(!e)throw new NotFoundException('Calendar event not found');
-    if(!await this.canViewEvent(e,actor))throw new NotFoundException('Calendar event not found');
-    return this.detail(e,actor.id);
+    // Whether this member may open it, and how far they see, in the statement that reads it.
+    const found=(await this.db.query(`SELECT e.*,reach.rows AS family_reach FROM calendar_events e JOIN user_accounts u ON u.id=$2
+      CROSS JOIN (SELECT ${familyReachColumnsSql()}) reach WHERE e.id=$1 AND ${eventViewableOrSuperAdmin()}`,[eventId,actor.id])).rows[0];
+    if(!found)throw new NotFoundException('Calendar event not found');
+    const {family_reach:reach,...e}=found;
+    return (await this.pageDetails([e as Parameters<CalendarService['pageDetails']>[0][number]],actor,familyReachOf(reach),withInviter))[0];
   }
   private async canViewEvent(e:any,actor:AuthenticatedUser,client?:any){
     return !!(await this.db.query(`SELECT 1 FROM calendar_events e JOIN user_accounts u ON u.id=$2 WHERE e.id=$1 AND ${eventViewableOrSuperAdmin()}`,[e.id,actor.id],client)).rows.length;

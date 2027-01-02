@@ -245,7 +245,7 @@
     }
   },
   "relative-issue": {
-    "calls": 27,
+    "calls": 26,
     "status": 201,
     "body": {
       "id": "UUID_9",
@@ -258,7 +258,7 @@
     }
   },
   "relative-answer": {
-    "calls": 28,
+    "calls": 27,
     "status": 200,
     "body": {
       "status": "WAITING",
@@ -375,7 +375,7 @@
     }
   },
   "community-feed-off": {
-    "calls": 4,
+    "calls": 3,
     "status": 200,
     "body": {
       "items": [],
@@ -430,7 +430,7 @@
     }
   },
   "community-detail-off": {
-    "calls": 10,
+    "calls": 9,
     "status": 200,
     "body": {
       "locality": null,
@@ -473,7 +473,7 @@
     }
   },
   "community-comments-off": {
-    "calls": 7,
+    "calls": 6,
     "status": 200,
     "body": []
   },
@@ -529,7 +529,7 @@
     }
   },
   "calendar-detail-off": {
-    "calls": 19,
+    "calls": 10,
     "status": 200,
     "body": {
       "recurrenceRuleId": null,

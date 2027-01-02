@@ -29,6 +29,7 @@ import {
   PrivacyVisibility,
   ParentType,
   SpouseStatus,
+  LivingStatus,
   Role,
   GenealogyExportQueryDto,
   GenealogyExportDto,
@@ -1102,20 +1103,43 @@ export class GenealogyService {
     return person;
   }
 
+  /**
+   * The door of a person's page: the record behind the id, and whether this viewer may open it at all. The page
+   * and openPersonFacts both come through here. `viewer` already holds its circles.
+   */
+  private async personDoor(id: string, viewer?: ViewerContext) {
+    const canonicalRes = await this.personRepo!.resolveCanonicalPerson(id);
+    const person = canonicalRes.person;
+    // Somebody of a connected family is shown as a short card, whatever roles the viewer holds in their own.
+    const across = person && !canonicalRes.wasRedirected ? await connectedCards(this.db!, viewer?.userId) : undefined;
+    if (across?.has(person!.id)) return { canonicalRes, person: person!, across };
+    if (!person || (this.privacyEngine && !this.privacyEngine.isRecordVisible(person, viewer))) throw this.personNotFound();
+    return { canonicalRes, person, across: undefined };
+  }
+
+  /**
+   * What getOpenPerson would answer about who this is and whether they are living, by the same rules and with the
+   * same "not found", without reading the rest of the page.
+   */
+  async openPersonFacts(id: string, viewer: ViewerContext): Promise<{ id: string; livingStatus: LivingStatus }> {
+    if (!this.isDatabaseAvailable) return this.getOpenPerson(id, viewer);
+    const seeing = await this.withCircles(viewer);
+    const { person, across } = await this.personDoor(id, seeing);
+    // A page that would show a name only is not open (projectPersonDetail asks the same question).
+    if (!across && this.privacyEngine?.isNameOnly(seeing, person.id, person.branch_id || undefined)) throw this.personNotFound();
+    return { id: person.id, livingStatus: person.living_status };
+  }
+
   async getPersonById(id: string, viewer?: ViewerContext): Promise<PersonDetailDto> {
     if (this.isDatabaseAvailable) {
       viewer = await this.withCircles(viewer);
-      const canonicalRes = await this.personRepo!.resolveCanonicalPerson(id);
-      const person = canonicalRes.person;
-      // Somebody of a connected family is shown as a short card, whatever roles the viewer holds in their own.
-      const across = person && !canonicalRes.wasRedirected ? await connectedCards(this.db!, viewer?.userId) : undefined;
-      if (across?.has(person!.id)) {
-        const detail = await connectedDetail(this.db!, across, person!.id);
+      const { canonicalRes, person, across } = await this.personDoor(id, viewer);
+      if (across) {
+        const detail = await connectedDetail(this.db!, across, person.id);
         await this.personPhotos?.addPhotoVersions(
           [detail, ...[...detail.parents, ...detail.spouses, ...detail.children, ...(detail.siblings ?? [])].map((link) => link.person)], viewer);
         return detail;
       }
-      if (!person || (this.privacyEngine && !this.privacyEngine.isRecordVisible(person, viewer))) throw this.personNotFound();
 
       const activeId = person.id;
 

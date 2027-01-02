@@ -1,5 +1,6 @@
 /** Public surface of the application-settings module. */
-export { ApplicationSettingsService } from './application-settings.service';
+export { ApplicationSettingsService, familyReachOf, familyReachColumnsSql } from './application-settings.service';
+export type { FamilyReachRow } from './application-settings.service';
 export {
   AUTO_PROPOSE_THRESHOLD_KEY,
   BS_CONVERSION_APPROVED_KEY,
